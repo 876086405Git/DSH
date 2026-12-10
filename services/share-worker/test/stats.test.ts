@@ -203,7 +203,7 @@ describe('daily device codes', () => {
     expect(storage.data.size).toBe(1);
     now = storage.alarm!;
     await salt.alarm();
-    expect(storage.data.size).toBe(0);
+    expect(storage.data.get('salt')).toEqual({ minDay: statsDay(now) });
     // A fresh one the next day, not yesterday's.
     resetStatsMemo();
     await deviceCode(env, req('/'), now);

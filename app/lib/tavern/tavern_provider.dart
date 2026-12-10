@@ -16,6 +16,10 @@ import 'tavern_channels.dart';
 import 'tavern_script_host.dart';
 import 'tavern_settings.dart';
 
+/// Invalidated after a global regex library edit. Cached floors follow it
+/// without reading the editor's list of scripts and large replacement texts.
+final tavernDisplayRulesProvider = Provider<Object>((ref) => Object());
+
 final tavernProvider = Provider<Tavern>((ref) {
   final tavern = DeferredTavern(() async {
     final support = await getApplicationSupportDirectory();

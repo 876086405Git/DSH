@@ -14,12 +14,12 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../ui/chat/media/generate_header.dart';
+import '../media/generate_header.dart';
 import 'engine_settings_state.dart';
 import 'media_catalog.dart';
 import 'plugins_state.dart';
 
-export '../ui/chat/media/generate_header.dart' show GenerateHeader, GenerateHeaderCode, GenerateKind, GenerateModelTag;
+export '../media/generate_header.dart' show GenerateHeader, GenerateHeaderCode, GenerateKind, GenerateModelTag;
 export 'media_catalog.dart';
 
 // ── The plugin ───────────────────────────────────────────────────────────────

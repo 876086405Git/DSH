@@ -96,7 +96,7 @@ String? tavernChatCharacterName(Uint8List bytes) {
   try {
     var text = utf8.decode(bytes);
     if (text.startsWith('﻿')) text = text.substring(1);
-    final first = const LineSplitter().convert(text).firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
+    final first = LineSplitter.split(text).firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
     final head = jsonDecode(first);
     final name = head is Map ? head['character_name'] : null;
     return name is String && name.trim().isNotEmpty ? name.trim() : null;

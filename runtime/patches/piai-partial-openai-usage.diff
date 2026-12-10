@@ -1,0 +1,126 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
+@@ -14,6 +14,7 @@
+ import { getDeclaredTools, resolveTranscript, resolveTranscriptTools, } from "../utils/transcript.js";
+ import { appendGrammarToolInputJsonDelta, closeGrammarToolInputJson, createGrammarToolInputProperties, getGrammarToolInput, getJsonSchemaToolParameters, resolveGrammarConstrainedSampling, resolveJsonSchemaStrictSampling, } from "./constrained-sampling.js";
+ import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.js";
++import { cumulativeOpenAIUsage } from "./openai-responses-shared.js";
+ import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.js";
+ import { buildBaseOptions, clampThinkingBudgetToAnswerRoom, resolveSamplingParams, thinkingBudgetForLevel, } from "./simple-options.js";
+ import { transformMessages } from "./transform-messages.js";
+@@ -336,6 +337,7 @@
+                 }
+                 return { block, state };
+             };
++            const observeUsage = cumulativeOpenAIUsage();
+             for await (const chunk of openaiStream) {
+                 await options?.onProviderStreamEvent?.(chunk, model);
+                 if (!chunk || typeof chunk !== "object")
+@@ -346,17 +348,13 @@
+                 if (typeof chunk.model === "string" && chunk.model.length > 0 && chunk.model !== model.id) {
+                     output.responseModel ||= chunk.model;
+                 }
+-                if (chunk.usage) {
+-                    output.usage = parseChunkUsage(chunk.usage, model);
+-                }
+                 const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
++                // Some compatible providers attach usage to the choice instead.
++                const usage = chunk.usage ?? choice?.usage;
++                if (usage)
++                    output.usage = parseChunkUsage(observeUsage(chunk.id, usage), model);
+                 if (!choice)
+                     continue;
+-                // Fallback: some providers (e.g., Moonshot) return usage
+-                // in choice.usage instead of the standard chunk.usage
+-                if (!chunk.usage && choice.usage) {
+-                    output.usage = parseChunkUsage(choice.usage, model);
+-                }
+                 if (choice.finish_reason) {
+                     output.rawStopReason = choice.finish_reason;
+                     const finishReasonResult = mapStopReason(choice.finish_reason);
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
+@@ -9,6 +9,39 @@
+ // =============================================================================
+ // Utilities
+ // =============================================================================
++// Each physical stream owns one accumulator. A later cumulative field replaces
++// the same field; a sparse frame leaves the other observed counts intact.
++export function cumulativeOpenAIUsage() {
++    let responseId;
++    let observed;
++    const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
++    function update(previous, fields) {
++        const result = { ...previous };
++        for (const [name, value] of Object.entries(fields))
++            if (value != null)
++                result[name] = value;
++        return result;
++    }
++    return (id, usage) => {
++        if (!id || id !== responseId)
++            observed = undefined;
++        responseId = id;
++        if (!usage)
++            return observed;
++        const next = update(observed, usage);
++        for (const key of ["prompt_tokens_details", "completion_tokens_details", "input_tokens_details", "output_tokens_details"]) {
++            if (isObject(observed?.[key]) && isObject(usage[key]))
++                next[key] = update(observed[key], usage[key]);
++        }
++        // Completions gateways use three spellings for the same cache-read
++        // counter. A newer alias corrects the older spelling, including to zero.
++        const cacheRead = usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cached_tokens;
++        if (cacheRead != null)
++            next.prompt_tokens_details = { ...next.prompt_tokens_details, cached_tokens: cacheRead };
++        observed = next;
++        return observed;
++    };
++}
+ function encodeTextSignatureV1(id, phase) {
+     const payload = { v: 1, id };
+     if (phase)
+@@ -385,6 +418,7 @@
+         return item;
+ }
+ export async function processResponsesStream(openaiStream, output, stream, model, options) {
++    const observeUsage = cumulativeOpenAIUsage();
+     let sawTerminalResponseEvent = false;
+     let snapshotOnly = model.api === "openai-responses";
+     let snapshotId, lastSequence;
+@@ -519,18 +553,19 @@
+         if (response?.id) {
+             output.responseId = response.id;
+         }
+-        if (response?.usage) {
+-            const inputDetails = response.usage.input_tokens_details;
++        const usage = observeUsage(response?.id, response?.usage);
++        if (usage) {
++            const inputDetails = usage.input_tokens_details;
+             const cachedTokens = inputDetails?.cached_tokens || 0;
+             const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
+             output.usage = {
+                 // OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
+-                input: Math.max(0, (response.usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
+-                output: response.usage.output_tokens || 0,
++                input: Math.max(0, (usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
++                output: usage.output_tokens || 0,
+                 cacheRead: cachedTokens,
+                 cacheWrite: cacheWriteTokens,
+-                reasoning: response.usage.output_tokens_details?.reasoning_tokens || 0,
+-                totalTokens: response.usage.total_tokens || 0,
++                reasoning: usage.output_tokens_details?.reasoning_tokens || 0,
++                totalTokens: usage.total_tokens || 0,
+                 cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+             };
+         }
+@@ -577,6 +612,9 @@
+                 if (completed) finalText = completedTextItem(response);
+             }
+         }
++        if (event.type === "response.created" || event.type === "response.in_progress") {
++            observeUsage(event.response.id, event.response.usage);
++        }
+         if (event.type === "response.created") {
+             output.responseId = event.response.id;
+         }

@@ -346,6 +346,52 @@ void main() {
       expect(find.text('乙'), findsOneWidget);
     });
 
+    testWidgets('tip line pauses its timer when backgrounded or covered and resumes when visible', (tester) async {
+      usePhoneView(tester);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        testApp(
+          Navigator(
+            key: navigator,
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                body: Center(
+                  child: TipLine(tips: const ['甲', '乙', '丙'], start: 0),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('甲'), findsOneWidget);
+
+      // Backgrounding pauses the 7 s dwell timer.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(tipDwell * 2);
+      expect(find.text('甲'), findsOneWidget);
+
+      // Resuming restarts it cleanly.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(tipDwell);
+      await pumpFrames(tester, 6);
+      expect(find.text('乙'), findsOneWidget);
+
+      // Pushing an opaque route covers the page and pauses the timer.
+      navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('cover'))));
+      await tester.pumpAndSettle();
+      await tester.pump(tipDwell * 2);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('乙'), findsOneWidget);
+
+      // Once visible again, the timer resumes and advances to the next tip.
+      await tester.pump(tipDwell);
+      await pumpFrames(tester, 6);
+      expect(find.text('丙'), findsOneWidget);
+    });
+
     testWidgets('the default tips are all there, each fits two lines', (tester) async {
       await _pumpState(tester, ChatEmptyState(connected: true, onSuggestion: (_) {}));
       final tips = defaultTips();

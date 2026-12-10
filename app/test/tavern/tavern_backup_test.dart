@@ -58,7 +58,7 @@ class _Backed extends PreviewTavern {
   @override
   Future<TavernBackupInfo> backup(String destinationPath) async {
     paths.add(destinationPath);
-    File(destinationPath).writeAsBytesSync([0x50, 0x4b, 5, 6]);
+    File(destinationPath).writeAsBytesSync([0x50, 0x4b, 5, paths.length]);
     return TavernBackupInfo(
       createdAt: DateTime(2026, 11, 11),
       sqliteUserVersion: 6,
@@ -77,6 +77,7 @@ Future<List<(String, String)>> _open(
   WidgetTester tester,
   PreviewTavern tavern, {
   String? picked,
+  Directory? backupDirectory,
   Future<TavernBackupInfo> Function(String path)? restore,
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -88,7 +89,7 @@ Future<List<(String, String)>> _open(
     ProviderScope(
       overrides: [
         tavernProvider.overrideWith((ref) => tavern),
-        tavernBackupDirProvider.overrideWithValue(() async => _temp),
+        tavernBackupDirProvider.overrideWithValue(() async => backupDirectory ?? _temp),
         tavernBackupShareProvider.overrideWithValue((path, name) async => shared.add((path, name))),
         tavernBackupPickerProvider.overrideWithValue(() async => picked),
         tavernRestoreProvider.overrideWithValue(restore ?? (path) async => throw StateError('not expected')),
@@ -106,12 +107,20 @@ Future<List<(String, String)>> _open(
   return shared;
 }
 
-Future<void> _tap(WidgetTester tester, String key) async {
+Future<void> _tap(WidgetTester tester, String key, {bool Function()? completed}) async {
   final row = find.byKey(ValueKey(key));
   await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
   unawaited(Scrollable.ensureVisible(tester.element(row), alignment: 0.5));
   await tester.pumpAndSettle();
   await tester.tap(row);
+  if (completed != null) {
+    // Allow real temporary-file operations to finish between test frames.
+    final wait = Stopwatch()..start();
+    while (!completed() && wait.elapsed < const Duration(seconds: 5)) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
   await tester.pumpAndSettle();
 }
 
@@ -119,7 +128,7 @@ void main() {
   setUp(() => _temp = Directory.systemTemp.createTempSync('dsh-tavern-backup-test-'));
   tearDown(() => _temp.deleteSync(recursive: true));
 
-  test('the archive picker selects exactly one ZIP and returns null when cancelled', () async {
+  test('the archive picker returns the local file path and null when cancelled', () async {
     final original = FilePickerPlatform.instance;
     final picker = _ArchivePicker();
     FilePickerPlatform.instance = picker;
@@ -128,7 +137,7 @@ void main() {
     addTearDown(container.dispose);
 
     final pick = container.read(tavernBackupPickerProvider);
-    final archive = File('${_temp.path}/tavern.zip');
+    final archive = File.fromUri(_temp.uri.resolve('tavern.zip'));
     picker.selected = _ArchiveFile(archive.uri);
     expect(await pick(), archive.path);
     picker.selected = null;
@@ -144,11 +153,12 @@ void main() {
 
   testWidgets('备份 writes one ZIP, hands it on, and says how much is in it', (tester) async {
     final tavern = _Backed();
-    final shared = await _open(tester, tavern);
-    await _tap(tester, 'tavern-backup');
+    final missing = Directory('${_temp.path}/not-yet-created/nested');
+    final shared = await _open(tester, tavern, backupDirectory: missing);
+    await _tap(tester, 'tavern-backup', completed: () => shared.isNotEmpty);
 
     expect(tavern.paths, hasLength(1));
-    expect(tavern.paths.single, startsWith(_temp.path));
+    expect(File(tavern.paths.single).parent.path, missing.path);
     final (path, name) = shared.single;
     expect(path, tavern.paths.single);
     expect(name, matches(RegExp(r'^dshgo-tavern-\d{8}-\d{4}\.zip$')));
@@ -156,11 +166,47 @@ void main() {
     expect(find.text('备份好了：12 个文件，3.5 MB'), findsOneWidget);
   });
 
+  testWidgets('later exports keep the ZIP already handed to a share recipient', (tester) async {
+    final tavern = _Backed();
+    final shares = await _open(tester, tavern);
+    // Occupy the minute names on either side of a clock rollover too.
+    final now = DateTime.now();
+    final oldFiles = [
+      for (final offset in [-1, 0, 1])
+        (File('${_temp.path}/${tavernBackupName(now.add(Duration(minutes: offset)))}')..writeAsBytesSync([42])),
+    ];
+    await _tap(tester, 'tavern-backup', completed: () => shares.isNotEmpty);
+    await _tap(tester, 'tavern-backup', completed: () => shares.length == 2);
+    expect(shares, hasLength(2));
+    expect(shares.first.$1, isNot(shares.last.$1));
+    expect(shares.first.$2, isNot(shares.last.$2));
+    for (var i = 0; i < shares.length; i++) {
+      final (path, name) = shares[i];
+      expect(File(path).uri.pathSegments.last, name);
+      expect(File(path).readAsBytesSync(), [0x50, 0x4b, 5, i + 1]);
+    }
+    for (final existing in oldFiles) {
+      expect(existing.readAsBytesSync(), [42]);
+    }
+  });
+
   testWidgets('a backup that fails says so and hands nothing on', (tester) async {
     final shared = await _open(tester, PreviewTavern(tick: Duration.zero));
-    await _tap(tester, 'tavern-backup');
+    await _tap(tester, 'tavern-backup', completed: () => find.textContaining('没能备份').evaluate().isNotEmpty);
     expect(shared, isEmpty);
+    expect(_temp.listSync(), isEmpty);
     expect(find.textContaining('没能备份'), findsOneWidget);
+  });
+
+  testWidgets('an unusable backup directory leaves its file alone and reports failure', (tester) async {
+    final blocker = File('${_temp.path}/cache')..writeAsStringSync('keep');
+    final tavern = _Backed();
+    final shared = await _open(tester, tavern, backupDirectory: Directory(blocker.path));
+    await _tap(tester, 'tavern-backup', completed: () => find.textContaining('没能备份').evaluate().isNotEmpty);
+    expect(find.textContaining('没能备份'), findsOneWidget);
+    expect(tavern.paths, isEmpty);
+    expect(shared, isEmpty);
+    expect(blocker.readAsStringSync(), 'keep');
   });
 
   testWidgets('恢复 asks first; only on 恢复 does it replace the tavern', (tester) async {

@@ -1,0 +1,31 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
+@@ -406,16 +406,20 @@
+     const item = response.output.length === 1 ? response.output[0] : undefined;
+     if (item?.type !== "message" || item.role !== "assistant" || item.status !== "completed"
+         || typeof item.id !== "string" || !item.id.trim() || (item.phase != null && item.phase !== "final_answer")
+-        || !Array.isArray(item.content) || item.content.length !== 1
++        || !Array.isArray(item.content)
+         || !Object.keys(item).every(key => ["type", "id", "role", "status", "phase", "content"].includes(key)))
+         return;
+-    const part = item.content[0];
+-    if (part?.type === "output_text" && typeof part.text === "string" && part.text.trim()
+-        && (part.annotations == null || Array.isArray(part.annotations) && part.annotations.length === 0)
+-        && (part.logprobs == null || Array.isArray(part.logprobs) && part.logprobs.length === 0)
+-        && Object.keys(part).every(key => ["type", "text", "annotations", "logprobs"].includes(key))
+-        && (response.output_text == null || response.output_text === part.text))
+-        return item;
++    let text = "";
++    for (const part of item.content) {
++        if (part?.type !== "output_text" || typeof part.text !== "string"
++            || part.annotations != null && !(Array.isArray(part.annotations) && part.annotations.length === 0)
++            || part.logprobs != null && !(Array.isArray(part.logprobs) && part.logprobs.length === 0)
++            || !Object.keys(part).every(key => ["type", "text", "annotations", "logprobs"].includes(key)))
++            return;
++        text += part.text;
++    }
++    if (text.trim() && (response.output_text == null || response.output_text === text))
++        return item.content.length === 1 ? item : { ...item, content: [{ type: "output_text", text }] };
+ }
+ export async function processResponsesStream(openaiStream, output, stream, model, options) {
+     const observeUsage = cumulativeOpenAIUsage();

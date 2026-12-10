@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dsh_app/tavern/tavern_preview.dart';
 import 'package:dsh_app/tavern/tavern_provider.dart';
 import 'package:dsh_app/ui/tavern/tavern_chat_page.dart';
@@ -70,6 +72,79 @@ class _Saved extends PreviewTavern {
       ],
     );
   }
+}
+
+class _CountedFields extends MapView<String, Object?> {
+  _CountedFields(super.map);
+  int reads = 0;
+  int encodings = 0;
+
+  @override
+  Object? operator [](Object? key) {
+    reads++;
+    return super[key];
+  }
+
+  @override
+  void forEach(void Function(String, Object?) action) {
+    encodings++;
+    super.forEach(action);
+  }
+}
+
+class _CountedSnapshot extends TavernStateSnapshot {
+  _CountedSnapshot(this.fields, String chatId)
+    : super(chatId: chatId, nodeId: 'one', legacy: true, initialized: true, valueExists: true, automaticEnabled: false);
+
+  final _CountedFields fields;
+
+  @override
+  Object? get values => {'pack': fields};
+}
+
+class _CountedState extends PreviewTavern {
+  _CountedState(this.fields);
+  final _CountedFields fields;
+
+  @override
+  Future<TavernStateSnapshot> readState(String chatId) async => _CountedSnapshot(fields, chatId);
+}
+
+/// The engine returns a detached list on each read of this snapshot.
+class _ObservedSnapshot extends TavernStateSnapshot {
+  _ObservedSnapshot({required super.values, required super.changes})
+    : super(
+        chatId: 'state',
+        nodeId: 'turn',
+        legacy: false,
+        initialized: true,
+        valueExists: true,
+        automaticEnabled: true,
+      );
+
+  var issuesReads = 0;
+  var changesReads = 0;
+
+  @override
+  List<Map<String, Object?>> get issues {
+    issuesReads++;
+    return super.issues;
+  }
+
+  @override
+  List<Map<String, Object?>> get changes {
+    changesReads++;
+    return super.changes;
+  }
+}
+
+class _ObservedState extends PreviewTavern {
+  _ObservedState(this.snapshot) : super(tick: Duration.zero);
+
+  final _ObservedSnapshot snapshot;
+
+  @override
+  Future<TavernStateSnapshot> readState(String chatId) async => snapshot;
 }
 
 /// [_Saved], its edits written at their whole path.
@@ -146,6 +221,42 @@ Future<void> _change(WidgetTester tester, String key, String text) async {
 }
 
 void main() {
+  testWidgets('one detached change list supplies all visible state marks', (tester) async {
+    Map<String, Object?> delta(String path, num old, num next) => {
+      'path': path,
+      'old': old,
+      'new': next,
+      'oldExists': true,
+      'newExists': true,
+    };
+
+    final snapshot = _ObservedSnapshot(
+      values: {
+        '好感': 3.5,
+        '地点': {'层/级': 4},
+        '重复': 3,
+        '地': '北',
+        for (var i = 0; i < 8; i++) '旁项$i': i,
+      },
+      changes: [delta('/好感', 4, 3.5), delta('/地点/层~1级', 1, 4), delta('/重复', 1, 2), delta('/重复', 2, 3)],
+    );
+    await _openState(tester, _ObservedState(snapshot));
+    final labels = [
+      for (final title in ['好感', '地点', '重复'])
+        tester.widget<Text>(find.byKey(ValueKey('tavern-state-change-$title'))).data,
+    ];
+    expect(labels, ['−0.5', '变了', '变了']);
+    expect(find.byKey(const ValueKey('tavern-state-change-地')), findsNothing);
+    expect(snapshot.issuesReads, greaterThan(0));
+    expect(snapshot.changesReads, snapshot.issuesReads);
+
+    final before = snapshot.changesReads;
+    await tester.enterText(find.byKey(const ValueKey('tavern-state-search')), '没有匹配的变量');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tavern-state-no-match')), findsOneWidget);
+    expect(snapshot.changesReads, before);
+  });
+
   testWidgets('状态 lists what the macros saved, sorted; one opens whole', (tester) async {
     await _openState(
       tester,
@@ -223,6 +334,21 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('tavern-state-search')), '没有这个');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tavern-state-no-match')), findsOneWidget);
+  });
+
+  testWidgets('a folded field is sampled for search and its last value can still be found', (tester) async {
+    final fields = _CountedFields({for (var i = 0; i < 500; i++) 'field$i': i == 499 ? 'needle' : i});
+    await _openState(tester, _CountedState(fields));
+    final search = find.byKey(const ValueKey('tavern-state-search'));
+    expect(search, findsOneWidget);
+    expect(fields.reads, lessThan(100));
+    expect(_row('/pack/field499'), findsNothing);
+
+    fields.encodings = 0;
+    await tester.enterText(search, 'needle');
+    await tester.pumpAndSettle();
+    expect(_row('/pack/field499'), findsOneWidget);
+    expect(fields.encodings, 0);
   });
 
   testWidgets('with nothing saved, 状态 says what will be there', (tester) async {

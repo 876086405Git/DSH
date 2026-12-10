@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/expand_reveal.dart';
+import '../../common/fluid_bits.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../render/code_block.dart';
@@ -17,6 +18,7 @@ import 'dsh_ui_plugin_controls_state.dart';
 import 'dsh_ui_plugin_row.dart';
 import 'dsh_ui_plugin_tones.dart';
 import 'dsh_ui_plugin_styles.dart';
+import 'dsh_ui_style.dart';
 import 'dsh_ui_widgets.dart';
 
 class PluginControlsScope extends InheritedNotifier<PluginDraftController> {
@@ -53,7 +55,9 @@ class DshUiControlButton extends StatelessWidget {
     this.semanticLabel,
     this.trailingIcon,
     this.leadingIcon,
+    this.leadingWidget,
     this.icon,
+    this.iconWidget,
     this.mirrorIcon = false,
     this.tone = DshUiButtonTone.neutral,
     this.fill,
@@ -70,9 +74,11 @@ class DshUiControlButton extends StatelessWidget {
 
   /// Drawn before the label text.
   final IconData? leadingIcon;
+  final Widget? leadingWidget;
 
   /// Drawn instead of the label text (the label stays the semantics).
   final IconData? icon;
+  final Widget? iconWidget;
 
   /// Mirror [icon] horizontally (a glyph that must point the other way in
   /// right-to-left text but does not mirror by itself).
@@ -134,27 +140,29 @@ class DshUiControlButton extends StatelessWidget {
               children: [
                 Opacity(
                   opacity: busy ? 0 : 1,
-                  child: icon != null
-                      ? Transform.flip(flipX: mirrorIcon, child: Icon(icon, size: 20))
-                      : leadingIcon != null
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(leadingIcon, size: small ? 16 : 18),
-                            const SizedBox(width: 6),
-                            Flexible(child: Text(label, textAlign: TextAlign.center)),
-                          ],
-                        )
-                      : trailingIcon == null
-                      ? Text(label, textAlign: TextAlign.center)
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(child: Text(label, textAlign: TextAlign.center)),
-                            const SizedBox(width: 8),
-                            Icon(trailingIcon, size: 20),
-                          ],
-                        ),
+                  child:
+                      iconWidget ??
+                      (icon != null
+                          ? Transform.flip(flipX: mirrorIcon, child: Icon(icon, size: 20))
+                          : leadingWidget != null || leadingIcon != null
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                leadingWidget ?? Icon(leadingIcon, size: small ? 16 : 18),
+                                const SizedBox(width: 6),
+                                Flexible(child: Text(label, textAlign: TextAlign.center)),
+                              ],
+                            )
+                          : trailingIcon == null
+                          ? Text(label, textAlign: TextAlign.center)
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(child: Text(label, textAlign: TextAlign.center)),
+                                const SizedBox(width: 8),
+                                Icon(trailingIcon, size: 20),
+                              ],
+                            )),
                 ),
                 if (busy)
                   SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: foreground)),
@@ -273,6 +281,14 @@ class _DshUiInputViewState extends State<DshUiInputView> {
             selection: TextSelection.collapsed(offset: shown.length),
           );
         }
+        final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
+        final dark = theme.brightness == Brightness.dark;
+        final restingBorder = OutlineInputBorder(
+          borderRadius: AppShape.radiusMd,
+          borderSide: hasWallpaper
+              ? BorderSide(color: colors.onSurface.withValues(alpha: dark ? 0.14 : 0.12), width: 0.8)
+              : BorderSide(color: tones.line),
+        );
         final editor = TextField(
           key: ValueKey('input:${node.path}'),
           controller: _text,
@@ -296,7 +312,7 @@ class _DshUiInputViewState extends State<DshUiInputView> {
           cursorColor: colors.primary,
           decoration: InputDecoration(
             filled: true,
-            fillColor: colors.surface,
+            fillColor: hasWallpaper ? context.dshUiWell : colors.surface,
             hoverColor: Colors.transparent,
             focusColor: Colors.transparent,
             hintText: node.placeholder,
@@ -310,14 +326,12 @@ class _DshUiInputViewState extends State<DshUiInputView> {
             errorMaxLines: 3,
             contentPadding: const EdgeInsets.all(12),
             constraints: const BoxConstraints(minHeight: 48),
-            border: OutlineInputBorder(borderRadius: AppShape.radiusMd),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: AppShape.radiusMd,
-              borderSide: BorderSide(color: tones.line),
-            ),
+            border: hasWallpaper ? restingBorder : OutlineInputBorder(borderRadius: AppShape.radiusMd),
+            enabledBorder: restingBorder,
+            disabledBorder: hasWallpaper ? restingBorder : null,
             focusedBorder: OutlineInputBorder(
               borderRadius: AppShape.radiusMd,
-              borderSide: BorderSide(color: colors.primary, width: 2),
+              borderSide: BorderSide(color: colors.primary, width: hasWallpaper ? 1.5 : 2),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: AppShape.radiusMd,
@@ -1535,6 +1549,7 @@ class _PluginCodeBlockState extends State<_PluginCodeBlock> {
         builder: (context, box) {
           final inset = dshUiPluginAdaptivePadding(context, requested: 12, availableWidth: box.maxWidth).left;
           final label = copied ? context.l10n.commonCopied : context.l10n.commonCopy;
+          final drawCheck = copied && AppMotion.fluid(context);
           // Narrow: the copy target keeps its glyph and drops the word.
           final compact = box.maxWidth < dshUiPluginContentMinWidth(context) + 48;
           return ConstrainedBox(
@@ -1554,8 +1569,10 @@ class _PluginCodeBlockState extends State<_PluginCodeBlock> {
                   key: ValueKey('plugin-code-copy:${widget.path}'),
                   label: label,
                   semanticLabel: label,
-                  icon: compact ? (copied ? AppIcons.done : AppIcons.copy) : null,
-                  leadingIcon: compact ? null : (copied ? AppIcons.done : AppIcons.copy),
+                  icon: compact && !drawCheck ? (copied ? AppIcons.done : AppIcons.copy) : null,
+                  iconWidget: compact && drawCheck ? const DrawnCheck(size: 20) : null,
+                  leadingIcon: !compact && !drawCheck ? (copied ? AppIcons.done : AppIcons.copy) : null,
+                  leadingWidget: !compact && drawCheck ? const DrawnCheck(size: 16) : null,
                   tone: DshUiButtonTone.quiet,
                   small: true,
                   fill: tones.well,

@@ -199,5 +199,51 @@ void main() {
       expect(rest.appliedCount, c.appliedCount - 3);
       expect(rest.density, UiDensity.compact);
     });
+
+    test('UiAction and UiHeaderItem structural equality and hashCode match across all subtypes', () {
+      const sendA = UiSendAction('hello');
+      const sendB = UiSendAction('hello');
+      const sendC = UiSendAction('world');
+      expect(sendA, sendB);
+      expect(sendA.hashCode, sendB.hashCode);
+      expect(sendA, isNot(sendC));
+
+      const cmdA = UiCommandAction('plan', args: 'x');
+      const cmdB = UiCommandAction('plan', args: 'x');
+      const cmdNoArgs = UiCommandAction('plan');
+      expect(cmdA, cmdB);
+      expect(cmdA.hashCode, cmdB.hashCode);
+      expect(cmdA, isNot(cmdNoArgs));
+
+      const openA = UiOpenAction('search');
+      const openB = UiOpenAction('search');
+      const openC = UiOpenAction('settings');
+      expect(openA, openB);
+      expect(openA.hashCode, openB.hashCode);
+      expect(openA, isNot(openC));
+      expect(openA, isNot(sendA));
+
+      final linkA = UiLinkAction(Uri.parse('https://example.com'));
+      final linkB = UiLinkAction(Uri.parse('https://example.com'));
+      final linkC = UiLinkAction(Uri.parse('https://example.org'));
+      expect(linkA, linkB);
+      expect(linkA.hashCode, linkB.hashCode);
+      expect(linkA, isNot(linkC));
+
+      const builtinA = UiHeaderBuiltinItem(UiHeaderBuiltin.newChat);
+      const builtinB = UiHeaderBuiltinItem(UiHeaderBuiltin.newChat);
+      const builtinC = UiHeaderBuiltinItem(UiHeaderBuiltin.detail);
+      expect(builtinA, builtinB);
+      expect(builtinA.hashCode, builtinB.hashCode);
+      expect(builtinA, isNot(builtinC));
+
+      const customA = UiHeaderCustomItem(id: 'daily', icon: 'bolt', label: '日报', action: sendA);
+      const customB = UiHeaderCustomItem(id: 'daily', icon: 'bolt', label: '日报', action: sendB);
+      const customC = UiHeaderCustomItem(id: 'daily', icon: 'bolt', label: '日报', action: sendC);
+      expect(customA, customB);
+      expect(customA.hashCode, customB.hashCode);
+      expect(customA, isNot(customC));
+      expect(customA, isNot(builtinA));
+    });
   });
 }

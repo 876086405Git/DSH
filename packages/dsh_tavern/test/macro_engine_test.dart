@@ -699,5 +699,15 @@ void main() {
         );
       }
     });
+
+    test('parser indexOf fast path preserves surplus braces, escaped braces and unclosed openers', () {
+      final c = context();
+      expect(engine.expand('plain text without braces', c), 'plain text without braces');
+      expect(engine.expand(r'escaped \{ and \} without macros', c), 'escaped { and } without macros');
+      expect(engine.expand('{{{user}}}', c), '{U}');
+      expect(engine.expand('{{{{user}}}}', c), '{{U}}');
+      expect(engine.expand('trailing {{{', c), 'trailing {{{');
+      expect(engine.expand('{{unclosed then {{user}}', c), '{{unclosed then U');
+    });
   });
 }

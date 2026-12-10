@@ -17,6 +17,33 @@ test('actual EntryAbility registers the companion widget data channel', async t 
   const f = await widgetFixture(t); assert(f.methods, 'COMPANION_WIDGET_CHANNEL_MISSING');
 });
 
+for (const stale of ['old revision', 'unscoped line', 'other archive']) {
+  test('a cleared companion line stays cleared after another engine sends ' + stale, async t => {
+    const f = await widgetFixture(t, { now: noon });
+    const binding = { memoryArchiveId: 'phone', memoryControlRevision: 4 };
+    const line = { line: '原来那句话', saidAt: noon };
+    await f.call(fields({ name: '鲸鱼娘', ...line })).done;
+    const cleared = await f.call(fields({ ...binding, line: null, saidAt: null })).done;
+    assert.equal((await f.snapshot()).line, undefined);
+    f.detach();
+    const reopened = f.attach();
+    const prior = stale === 'old revision' ? { ...binding, memoryControlRevision: 3 }
+      : stale === 'other archive' ? { memoryArchiveId: 'another', memoryControlRevision: 8 } : {};
+    const staleReply = await f.call(fields({ ...prior, ...line }), 'update', reopened).done;
+    const kept = await f.snapshot();
+    assert.deepEqual([kept.line, kept.saidAt, kept.name, cleared.value, staleReply.value],
+      [undefined, undefined, '鲸鱼娘', true, false]);
+    assert.equal(f.updates.at(-1).data.line, '');
+    const current = await f.call(fields({ ...binding, line: '另一件新事', saidAt: noon + 1 }), 'update', reopened).done;
+    assert.deepEqual(current, { value: true });
+    assert.equal((await f.snapshot()).line, '另一件新事');
+    // A newer control revision also clears an old line when it only changes status.
+    await f.call(fields({ ...binding, memoryControlRevision: 5, statusWaiting: '稍后见' }), 'update', reopened).done;
+    const refreshed = await f.snapshot();
+    assert.deepEqual([refreshed.line, refreshed.saidAt, refreshed.statusWaiting], [undefined, undefined, '稍后见']);
+  });
+}
+
 test('all nine Android fields persist in application scope, null deletes and absent survives', async t => {
   const f = await widgetFixture(t, { now: noon });
   const values = { name: '鲸鱼娘', status: '吃点心', activity: 'snack', untilMs: noon + 1,

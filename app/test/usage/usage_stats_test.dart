@@ -9,15 +9,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/phone/phone_channel.dart';
+import 'package:dsh_app/runtime/runtime_bridge.dart';
+import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/android_features.dart';
+import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/notify_state.dart' show appForegroundProvider;
+import 'package:dsh_app/state/phone_state.dart' show phoneChannelProvider;
 import 'package:dsh_app/usage/usage_ledger.dart';
 import 'package:dsh_app/usage/usage_net.dart';
 import 'package:dsh_app/usage/usage_stats.dart';
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../shell/golden_harness.dart' show FakeRuntime;
 import 'support.dart';
 
 const noticed = {UsageStatsController.noticedKey: true};
@@ -96,6 +103,47 @@ class _FirstHeld extends FakeUsageHttp {
     requests.add(jsonDecode(json) as Map<String, Object?>);
     return first.future;
   }
+}
+
+class _RecordingLocalConnection extends DshConnection {
+  _RecordingLocalConnection() : super(Uri.parse('http://127.0.0.1:1'));
+
+  int collectCalls = 0;
+
+  @override
+  Future<DshHttpResponse> postBytes(
+    String path,
+    List<int> bytes, {
+    Map<String, String>? query,
+    String contentType = 'application/octet-stream',
+    Duration? timeout,
+    bool followRedirects = true,
+    int? maxResponseBytes,
+    DshHttpAbort? abort,
+  }) async {
+    if (path == '/dsh-go/v1/usage/collect') collectCalls++;
+    return DshHttpResponse(200, 'application/json', utf8.encode('{"v":1,"epoch":"e1","days":{}}'));
+  }
+}
+
+class _MutableRuntime extends FakeRuntime {
+  _MutableRuntime(super.initial);
+
+  void setPhase(RuntimePhase phase, {String? mode}) {
+    state = LocalRuntimeState(
+      loaded: true,
+      status: RuntimeStatus(phase: phase, currentExecutionMode: mode),
+    );
+  }
+}
+
+class _FixedLocalConnection extends LocalConnectionController {
+  _FixedLocalConnection(this._connection);
+
+  final HostConnection _connection;
+
+  @override
+  Future<HostConnection?> build() async => _connection;
 }
 
 Future<Map<String, Object?>> stored() async {
@@ -532,5 +580,90 @@ void main() {
     now = DateTime(2026, 10, 29, 9);
     await c.usage.foreground();
     expect(http.requests, isEmpty);
+  });
+
+  test('debounced ledger writes flush to SharedPreferences on background transition', () async {
+    final c = await start(prefs: noticed);
+    await c.count(UsageCount.turns, 3);
+    // Count is debounced in memory until the debounce window or background flush.
+    c.read(appForegroundProvider.notifier).set(false);
+    await settle();
+    final saved = UsageLedger.decode((await stored())[UsageStatsController.daysKey] as String?);
+    expect(saved.days['2026-10-28']?.counts[UsageCount.turns], 3);
+  });
+
+  testWidgets('background pauses usage lease timer when local engine is stopped, keeps renewing while running', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(noticed);
+    final localConn = _RecordingLocalConnection();
+    final localClient = DshClient(localConn);
+    late _MutableRuntime runtime;
+    final c = ProviderContainer(
+      overrides: [
+        usageClockProvider.overrideWithValue(() => now),
+        usageHttpProvider.overrideWithValue(http),
+        usageDeviceProvider.overrideWithValue(() async => testDevice),
+        usageLanguageProvider.overrideWithValue(() => 'zh'),
+        usageResumesProvider.overrideWithValue((onResume) {
+          resume = onResume;
+          return () => resume = null;
+        }),
+        phoneChannelProvider.overrideWithValue(NoPhone()),
+        operatingSystemProvider.overrideWithValue('android'),
+        localRuntimeProvider.overrideWith(() {
+          return runtime = _MutableRuntime(
+            const LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: RuntimePhase.installed)),
+          );
+        }),
+        localConnectionProvider.overrideWith(
+          () => _FixedLocalConnection(HostConnection(client: localClient, label: 'local', isLocal: true)),
+        ),
+      ],
+    );
+    try {
+      c.read(usageStatsProvider);
+      await tester.pump();
+      await tester.pump();
+      expect(c.read(usageStatsProvider).collecting, isTrue);
+
+      // Background with local engine stopped: immediate flush once, then timer pauses (0 ticks over 5 min).
+      c.read(appForegroundProvider.notifier).set(false);
+      await tester.pump();
+      final afterBackgroundStop = localConn.collectCalls;
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(minutes: 1));
+      }
+      expect(
+        localConn.collectCalls,
+        afterBackgroundStop,
+        reason: 'idle stopped engine must not run periodic background lease ticks',
+      );
+
+      // Local engine running while still backgrounded: timer stays active and renews the 3-min bridge lease.
+      runtime.setPhase(RuntimePhase.running, mode: 'direct');
+      await tester.pump();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(minutes: 1));
+      }
+      expect(
+        localConn.collectCalls,
+        afterBackgroundStop + 5,
+        reason: 'running local engine must renew the 3-min usage lease every minute even in background',
+      );
+
+      // Stopping the local engine while still backgrounded pauses the timer again.
+      runtime.setPhase(RuntimePhase.installed);
+      await tester.pump();
+      final afterEngineStopped = localConn.collectCalls;
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(minutes: 1));
+      }
+      expect(localConn.collectCalls, afterEngineStopped);
+    } finally {
+      c.dispose();
+      await localClient.close();
+      await tester.pump();
+    }
   });
 }

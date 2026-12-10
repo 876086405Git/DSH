@@ -5,7 +5,7 @@
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/engine_settings_state.dart' show SettingsNamespaceView;
+import '../../state/engine_settings/schema_sections.dart' show namespaceTitle;
 
 import '../features/feature_widgets.dart' show FeatureMessage;
 import '../plugins/config/plugin_config_page.dart';
@@ -15,10 +15,12 @@ import 'general_settings_page.dart';
 import 'namespace_copy.dart';
 import 'runtime_settings_pages.dart';
 import 'schema_documentation.dart';
-import 'schema_fields.dart' show humanizeKey;
 import 'schema_form.dart';
 import 'subagent_settings_page.dart';
 import 'web_search_page.dart';
+
+export '../../state/engine_settings/schema_sections.dart'
+    show curatedNamespaces, internalNamespaces, isPluginForm, namespaceTitle;
 
 /// The generated form of one namespace, live fields only
 /// (`settings/describe`); plugins open [PluginConfigPage].
@@ -52,54 +54,6 @@ class EngineSettingsPage extends StatelessWidget {
     );
   }
 }
-
-/// A namespace's page title.
-String namespaceTitle(String ns) => namespaceTitles[ns] ?? humanizeKey(ns);
-
-/// Namespaces that have a curated page of their own.
-const curatedNamespaces = {
-  'subagent',
-  'subagent-model-selection-settings',
-  'agent-loop',
-  'bash-sandbox',
-  'pwsh-sandbox',
-  'web',
-  'web-search-deepseek',
-  'web-deepseek-api',
-  'ui-settings',
-  'ui-chat',
-  'ui-conversation',
-  'session-log-deepseek',
-  // 设置 › 图像与视频.
-  'dsh-media',
-  'media',
-};
-
-/// The engine's own plumbing and the web client's private state: native
-/// pages of their own elsewhere, or nothing to set on a phone. Not what
-/// makes an entry a plugin: that is `PluginConfigScope` (an allowlist), for
-/// the plugin settings page and everything that lists it.
-const internalNamespaces = {
-  'permission',
-  'agent-preset-registry',
-  'agent-default-model',
-  'locale',
-  'ui-theme',
-  'ui-settings-account',
-  'ui-settings-general',
-  'llm-pi-ai',
-  'llm-deepseek',
-  'llm-deepseek-account',
-};
-
-/// A namespace's live settings worth a generated form: not curated, not
-/// plumbing, offered by the plugin (or known to the app), with fields.
-/// Whether it is a plugin at all is `PluginConfigScope.allows`'s call.
-bool isPluginForm(SettingsNamespaceView view) =>
-    !curatedNamespaces.contains(view.ns) &&
-    !internalNamespaces.contains(view.ns) &&
-    (view.autoGenerate || namespaceCopy.containsKey(view.ns)) &&
-    hasFormFields(view);
 
 /// The page for [ns]: curated when there is one, the plugin's
 /// configuration otherwise.

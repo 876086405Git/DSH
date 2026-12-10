@@ -48,9 +48,10 @@ const tavernCanvasHostJs = r'''
   function presetIdentity(p){var s=(p&&p.source)||{};return JSON.stringify([p&&p.ref,s.loadedPresetId||null]);}
   // One write at a time: an edit due while one is out waits for it, then is
   // compared with what that wrote (stAgain; a later one joins it).
-  var stTarget=null,stSaving=false,stAgain=false;
+  var stPendingCopy=null,stSaving=false,stAgain=false;
   function saveSettingsDebounced(){
-    if(!stTimer){stBusy++;stTarget=stCopyOf;}
+    if(!stTimer)stBusy++;
+    stPendingCopy=stCopy;
     clearTimeout(stTimer);stTimer=setTimeout(saveSettings,300);
   }
   // Not kept (refused, or another preset chosen meanwhile): the preset as it
@@ -59,31 +60,37 @@ const tavernCanvasHostJs = r'''
   function saveSettings(){
     stTimer=0;
     if(stSaving){if(stAgain)stBusy--;stAgain=true;return;}
-    var target=stTarget;stTarget=null;
-    if(presetIdentity(res.preset)!==target||stCopyOf!==target){dropEdit();return;}
-    var changed={},n=0;
+    var copy=stPendingCopy,target=stCopyOf;stPendingCopy=null;
+    if(copy!==stCopy||presetIdentity(res.preset)!==target){dropEdit();return;}
+    var changed={},removed=[],n=0;
     for(var k in stCopy||{})if(k!=='preset_settings_openai'&&JSON.stringify(stCopy[k])!==JSON.stringify(stBase[k])){changed[k]=clone(stCopy[k]);n++;}
-    if(!n){stBusy--;return;}
+    for(var k in stBase)if(k!=='preset_settings_openai'&&!Object.prototype.hasOwnProperty.call(stCopy,k))removed.push(k);
+    if(!n&&!removed.length){stBusy--;return;}
+    function applyChanges(raw){
+      Object.assign(raw,changed);
+      removed.forEach(function(key){delete raw[key];});
+      return raw;
+    }
     // The library's preset the chat uses, unless a working copy of it is what
     // generation reads: then that.
-    var src=res.preset.source||{},id=src.loadedPresetId;
+    var src=res.preset.source||{},id=src.loadedPresetId,version=res.preset.version;
     stSaving=true;
     (id&&!src.working?call('readPreset',{ref:{kind:'stored',presetId:id}}):Promise.resolve(res.preset)).then(function(s){
-      return call('replacePreset',{ref:s.ref,raw:Object.assign(clone(s.raw),changed),expectedVersion:s.version});
+      return call('replacePreset',{ref:s.ref,raw:applyChanges(clone(s.raw)),expectedVersion:s.version});
     }).then(function(r){
-      if(stCopyOf===target)stBase=Object.assign({},stBase,changed);
-      if(r.ref.kind==='current'&&presetIdentity(res.preset)===target)res.preset=r;
+      if(stCopy===copy)stBase=applyChanges(Object.assign({},stBase));
+      if(r.ref.kind==='current'&&presetIdentity(res.preset)===target&&res.preset.version===version)res.preset=r;
       stSaving=false;stBusy--;
       saveQueued();
     },function(e){
       stSaving=false;
-      // An edit of another preset, waiting or queued, goes on as it was.
-      if(stTarget!==null&&stTarget!==target){stBusy--;saveQueued();}
+      // Edits of a different copy, including a reopened preset, keep their turn.
+      if(stPendingCopy!==null&&stPendingCopy!==copy){stBusy--;saveQueued();}
       else{
-        // One of this preset goes too: the preset is read again as it is.
+        // An edit of the same copy goes too: read the current settings again.
         if(stAgain){stAgain=false;stBusy--;}
         if(stTimer){clearTimeout(stTimer);stTimer=0;stBusy--;}
-        stTarget=null;
+        stPendingCopy=null;
         dropEdit();
       }
       toastr.error(String(e&&e.message||e));
@@ -100,25 +107,43 @@ const tavernCanvasHostJs = r'''
   // press there clicks it here. A panel the script opens then is its own,
   // over this page. Made when the first script runs.
   var stHost=null,pressSeq=0,pressSent='[]';
-  var pressable='button,[role=button],.menu_button,.qr--button,.list-group-item,[onclick]';
+  // A clone copies data attributes. Assign IDs by element identity so a
+  // moved button keeps its ID and a copied button gets its own.
+  var pressIds=new WeakMap(),pressTargets=new Map();
+  var buttonClasses=['menu_button','qr--button','list-group-item'];
+  var pressable='button,[role=button],.'+buttonClasses.join(',.')+',[onclick]';
+  function hasButtonClass(value){
+    return (value||'').split(/[ \t\n\f\r]+/).some(function(k){return buttonClasses.indexOf(k)>=0;});
+  }
   function hostAnchors(){
     if(stHost)return;
     stHost=document.createElement('div');stHost.id='dsh-st-host';stHost.style.setProperty('display','none','important');
     stHost.innerHTML='<div id="send_form"><div id="qr--bar"><div class="qr--buttons"></div></div></div><div id="extensionsMenu"></div>';
     document.body.appendChild(stHost);
-    new MutationObserver(tellPressable).observe(stHost,{childList:true,subtree:true,characterData:true});
+    new MutationObserver(function(records){
+      // Active and hover classes do not change which buttons the composer shows.
+      if(records.some(function(r){
+        return r.attributeName!=='class'||hasButtonClass(r.oldValue)!==hasButtonClass(r.target.getAttribute('class'));
+      }))tellPressable();
+    }).observe(stHost,{
+      childList:true,subtree:true,characterData:true,attributeOldValue:true,
+      attributeFilter:['title','aria-label','role','class','onclick']
+    });
   }
   function tellPressable(){
-    var list=[];
+    var list=[],targets=new Map();
     [].forEach.call(stHost.querySelectorAll(pressable),function(el){
       if(el.parentElement.closest(pressable))return;
       var label=(el.textContent||'').replace(/\s+/g,' ').trim()||el.title||el.getAttribute('aria-label')||'';
       if(!label)return;
-      if(!el.dataset.dshPress)el.dataset.dshPress=String(++pressSeq);
-      list.push({id:el.dataset.dshPress,label:label});
+      var id=pressIds.get(el);
+      if(!id){id=String(++pressSeq);pressIds.set(el,id);}
+      if(el.dataset.dshPress!==id)el.dataset.dshPress=id;
+      targets.set(id,el);list.push({id:id,label:label});
     });
+    pressTargets=targets;
     var json=JSON.stringify(list);if(json===pressSent)return;pressSent=json;
     post({type:'hostButtons',buttons:list});
   }
-  function press(id){var el=stHost&&stHost.querySelector('[data-dsh-press="'+id+'"]');if(el)el.click();}
+  function press(id){var el=pressTargets.get(id);if(el&&stHost.contains(el))el.click();}
 ''';

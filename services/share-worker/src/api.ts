@@ -19,7 +19,12 @@ const API_HEADERS: Record<string, string> = {
 };
 
 export function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
+  return jsonText(status, JSON.stringify(body), extra);
+}
+
+/** A JSON document that has already been encoded, such as a signed card. */
+export function jsonText(status: number, text: string, extra: Record<string, string> = {}): Response {
+  return new Response(text, {
     status,
     headers: { ...API_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...extra },
   });
@@ -178,7 +183,7 @@ export async function fetchBlob(request: Request, env: Env, id: string): Promise
 export async function remove(request: Request, env: Env, id: string): Promise<Response> {
   const admin = request.headers.get('X-Admin-Key');
   const auth = request.headers.get('Authorization') ?? '';
-  const bearer = /^Bearer\s+([A-Za-z0-9_-]{16,128})$/.exec(auth.trim())?.[1] ?? null;
+  const bearer = /^Bearer\s+([A-Za-z0-9_-]{16,128})$/i.exec(auth.trim())?.[1] ?? null;
   if (admin === null && bearer === null) return error(401, 'unauthorized');
   const adminAllowed = admin !== null && !!env.ADMIN_KEY && env.ADMIN_KEY.length >= 32 && (await sameSecret(admin, env.ADMIN_KEY));
   if (!adminAllowed && !(await burstAllowed(env.READ_LIMIT, clientKey(request)))) {

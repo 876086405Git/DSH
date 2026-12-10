@@ -25,7 +25,7 @@ function githubApi(env: Env): string {
   return url.origin;
 }
 export async function user(request: Request, env: Env): Promise<Owner> {
-  const token = request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_]{1,255})$/)?.[1];
+  const token = request.headers.get('Authorization')?.match(/^Bearer +([A-Za-z0-9_]{1,255})$/i)?.[1];
   need(token, 'account_auth_required', 401);
   // The App names the account system it signed in with, so a client built
   // for another one fails plainly before its credential leaves the Worker.

@@ -111,6 +111,68 @@ class GitHubDeviceFlow {
     }
   }
 
+  /// Checks whether the authenticated user has starred [ownerRepo] (`owner/repo`).
+  ///
+  /// GitHub answers `204 No Content` when starred and `404 Not Found` when not;
+  /// even a zero-scope (`scope: ""`) OAuth token can read public star status.
+  /// When `204` confirms the star, a best-effort single-page read with
+  /// `application/vnd.github.star+json` extracts the exact `starred_at` instant.
+  Future<({bool starred, int? starredAtMs})> checkRepoStarred(String token, String ownerRepo) async {
+    try {
+      final response = await _api.request(
+        'GET',
+        githubApiOrigin.resolve('/user/starred/$ownerRepo'),
+        headers: {
+          'authorization': 'Bearer $token',
+          'accept': 'application/vnd.github+json',
+          'x-github-api-version': '2022-11-28',
+        },
+      );
+      await response.discard();
+      if (response.status == 404) return (starred: false, starredAtMs: null);
+      if (response.status == 401) workshopInvalid('workshop_account_auth_invalid');
+      if (response.status != 204) workshopInvalid('workshop_account_unavailable');
+      final starredAtMs = await _tryReadStarredAt(token, ownerRepo);
+      return (starred: true, starredAtMs: starredAtMs);
+    } on Object catch (error) {
+      throw workshopTransportError(error);
+    }
+  }
+
+  Future<int?> _tryReadStarredAt(String token, String ownerRepo) async {
+    try {
+      final response = await _api.request(
+        'GET',
+        githubApiOrigin.resolve('/user/starred?per_page=50&sort=created&direction=desc'),
+        headers: {
+          'authorization': 'Bearer $token',
+          'accept': 'application/vnd.github.star+json',
+          'x-github-api-version': '2022-11-28',
+        },
+      );
+      if (response.status != 200) {
+        await response.discard();
+        return null;
+      }
+      final decoded = await workshopResponseJson(response, maxBytes: 512 * 1024);
+      if (decoded is! List) return null;
+      final target = ownerRepo.toLowerCase();
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final repo = item['repo'];
+        final fullName = repo is Map ? repo['full_name'] : null;
+        final starredAt = item['starred_at'];
+        if (fullName is String && fullName.toLowerCase() == target && starredAt is String) {
+          final parsed = DateTime.tryParse(starredAt);
+          if (parsed != null) return parsed.toUtc().millisecondsSinceEpoch;
+        }
+      }
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
   /// OAuth answers its errors in a JSON body, with 200 from GitHub and 400 per
   /// RFC 8628; anything else (a redirect, an outage page) is not an answer.
   Future<Map<String, Object?>> _form(String path, Map<String, String> fields) async {

@@ -145,7 +145,12 @@ class CompanionAgentPhoneTools {
       final words = text.join('\n');
       if (_current && words.trim().isNotEmpty) {
         final line = words.split('\n').firstWhere((s) => s.trim().isNotEmpty).trim();
-        _onStep(line.length <= 160 ? line : '${line.substring(0, 160)}…');
+        if (line.length <= 160) {
+          _onStep(line);
+        } else {
+          final end = (line.codeUnitAt(159) & 0xfc00) == 0xd800 ? 159 : 160;
+          _onStep('${line.substring(0, end)}…');
+        }
       }
       // Preserve actual text/error status. A screenshot was not consumed by this
       // text-only model; never serialize its base64 as purported visual evidence.

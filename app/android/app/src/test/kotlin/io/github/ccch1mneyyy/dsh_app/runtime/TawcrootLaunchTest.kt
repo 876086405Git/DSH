@@ -86,6 +86,10 @@ class TawcrootLaunchTest {
             TawcrootLaunch.writeDevView(view)
             assertEquals("/proc/self/fd", Files.readSymbolicLink(File(dir, "dev-view/fd").toPath()).toString())
             assertEquals("/dev/null", Files.readSymbolicLink(File(dir, "dev-view/null").toPath()).toString())
+            // Changing a link's target replaces the stale symlink.
+            val updated = TawcrootLaunch.DevView(File(dir, "dev-view").path, mapOf("fd" to "/proc/self/fd", "null" to "/dev/urandom"))
+            TawcrootLaunch.writeDevView(updated)
+            assertEquals("/dev/urandom", Files.readSymbolicLink(File(dir, "dev-view/null").toPath()).toString())
         } finally {
             dir.deleteRecursively()
         }

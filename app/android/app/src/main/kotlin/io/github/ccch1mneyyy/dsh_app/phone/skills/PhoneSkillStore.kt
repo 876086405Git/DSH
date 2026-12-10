@@ -19,6 +19,8 @@ import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 import java.util.UUID
 
+internal class AcceptedSkillWriteException(val fingerprint: String, cause: IOException) : IOException(cause)
+
 /** Access on RuntimeController's serialized rootfs worker. No task or registry lock crosses IO.
  * Only the app-private record is authoritative. An app-private staged publication is replayed
  * after interruption; a conflicting independently edited guest document is never silently replaced. */
@@ -128,6 +130,24 @@ internal class PhoneSkillStore(
 
     fun get(name: String): PhoneSkillSaved = saved(existing(name))
 
+    fun previewImport(markdown: String): PhoneSkillDocument = parseImport(markdown).also {
+        // A valid input can still exceed the size limit after adding managed frontmatter.
+        PhoneSkillDocument.metadata(it.render("trial", "written", null))
+    }
+
+    private fun parseImport(markdown: String) = checked(PhoneSkillDocument.Markdown(markdown, importing = true).document())
+
+    fun importMarkdown(markdown: String): PhoneSkillSaved {
+        val document = parseImport(markdown)
+        val name = document.name
+        val old = load(name)
+        if (drafts().any { it.document.name == name } || occupied(name, old))
+            throw PhoneSkillProblem("duplicate", "A skill with this name already exists.")
+        val status = PhoneSkillStatus()
+        val next = Record(name, document.render(status.state, "written", null), status, now(), archive(old))
+        return saved(commit(next, previous = null))
+    }
+
     fun putDraft(document: PhoneSkillDocument, from: PhoneSkillOrigin, target: PhoneSkillBase? = null,
         source: String = "learned", script: Map<String, Any?>? = null): PhoneSkillPending {
         val safe = checked(document)
@@ -156,16 +176,19 @@ internal class PhoneSkillStore(
         return next
     }
 
-    fun accept(id: String, editedSections: Map<String, String>? = null): PhoneSkillSaved {
+    fun accept(id: String, editedSections: Map<String, String>? = null, acceptedFingerprint: String? = null): PhoneSkillSaved {
         val pending = drafts()
         val draft = pending.firstOrNull { it.id == id }
         if (draft == null) {
             val accepted = list().skills.firstOrNull { it.status.lastAccepted == id } ?: changedSkill()
-            // The receipt survives edits and restores; this reply describes the current saved sections.
-            if (editedSections != null &&
-                checked(accepted.document.copy(sections = editedSections)).sections != accepted.document.sections) changedSkill()
-            return accepted
+            if (editedSections == null) return accepted
+            val sections = checked(accepted.document.copy(sections = editedSections)).sections
+            if (sections == accepted.document.sections) return accepted
+            // Only a confirmed write whose final I/O failed can continue editing this exact version.
+            if (acceptedFingerprint == null || acceptedFingerprint != accepted.readFingerprint) changedSkill()
+            return save(accepted.document.name, sections = sections, reportAcceptedWrite = true)
         }
+        if (acceptedFingerprint != null) changedSkill()
         val document = checked(if (editedSections == null) draft.document else draft.document.copy(sections = editedSections))
         val old = load(document.name)
         val original = old?.body
@@ -182,8 +205,8 @@ internal class PhoneSkillStore(
         val status = (if (original == null) PhoneSkillStatus() else old.status).copy(lastAccepted = id, needsRelearn = false)
         val next = Record(document.name, document.render(status.state, draft.source, draft.from), status, now(),
             archive(old), script, legacyScoring = original != null && old.legacyScoring)
-        val result = saved(commit(next, hash, scriptHash(old?.script)))
-        writeDrafts(pending.filter { it.id != id })
+        val result = saved(commit(next, hash, scriptHash(old?.script), reportAcceptedWrite = true))
+        finishWrite(next, reportAcceptedWrite = true) { writeDrafts(pending.filter { it.id != id }) }
         return result
     }
 
@@ -193,7 +216,8 @@ internal class PhoneSkillStore(
     }
 
     fun save(name: String, display: String? = null, description: String? = null, whenToUse: String? = null,
-        sections: Map<String, String>? = null, sectionEdits: Map<String, String>? = null): PhoneSkillSaved {
+        sections: Map<String, String>? = null, sectionEdits: Map<String, String>? = null,
+        reportAcceptedWrite: Boolean = false): PhoneSkillSaved {
         if (sections != null && sectionEdits != null) invalidSkill("sections")
         val old = existing(name)
         val current = saved(old)
@@ -208,7 +232,8 @@ internal class PhoneSkillStore(
         if (body == old.body) return current
         val script = old.script.takeIf { safe.sections == document.sections }
         return saved(commit(old.copy(body = body, script = script, updated = now(), versions = archive(old),
-            status = old.status.copy(needsRelearn = script != null && old.status.needsRelearn)), hash, scriptHash(old.script)))
+            status = old.status.copy(needsRelearn = script != null && old.status.needsRelearn)), hash,
+            scriptHash(old.script), reportAcceptedWrite = reportAcceptedWrite))
     }
 
     fun removeScript(name: String): PhoneSkillSaved = changeScript(existing(name), null)
@@ -445,7 +470,7 @@ internal class PhoneSkillStore(
     }
 
     private fun commit(next: Record, previous: String?, previousScript: String? = null, statusOnly: Boolean = false,
-        stateBeforeCommit: Boolean = false): Record {
+        stateBeforeCommit: Boolean = false, reportAcceptedWrite: Boolean = false): Record {
         // Validate before even a restore's derived sidecar or a staged record can change.
         next.body?.let(::unpack)
         val staged = next.copy(previous = previous, previousScript = previousScript, statusOnly = statusOnly)
@@ -453,8 +478,17 @@ internal class PhoneSkillStore(
         if (stateBeforeCommit) projectState(staged)
         atomic(records.resolve(next.name + ".pending"), Json.write(staged.disk()))
         if (!publish(staged)) changedSkill()
-        if (!stateBeforeCommit) projectState(staged)
+        if (!stateBeforeCommit) finishWrite(next, reportAcceptedWrite) { projectState(staged) }
         return next
+    }
+
+    private inline fun finishWrite(record: Record, reportAcceptedWrite: Boolean, write: () -> Unit) {
+        try {
+            write()
+        } catch (error: IOException) {
+            if (!reportAcceptedWrite) throw error
+            throw AcceptedSkillWriteException(saved(record).readFingerprint, error)
+        }
     }
 
     private fun publish(record: Record): Boolean {

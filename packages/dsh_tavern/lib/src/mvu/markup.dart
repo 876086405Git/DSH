@@ -29,13 +29,10 @@ _MvuMarkup _mvuScanMarkup(String input) {
     caseSensitive: false,
   ).hasMatch(input);
   final tagPattern = RegExp(
-    r'^<(\/?)\s*(updatevariable|variableupdate|update|json_?patch|think|thinking|reasoning|analysis|analyze)\b[^>]*>',
+    r'<(\/?)\s*(updatevariable|variableupdate|update|json_?patch|think|thinking|reasoning|analysis|analyze)\b[^>]*>',
     caseSensitive: false,
   );
-  final thinkingPattern = RegExp(
-    r'^<(\/?)\s*(think|thinking|reasoning|analysis|analyze)\b[^>]*>',
-    caseSensitive: false,
-  );
+  final thinkingPattern = RegExp(r'<(\/?)\s*(think|thinking|reasoning|analysis|analyze)\b[^>]*>', caseSensitive: false);
   const thinkingNames = <String>{'think', 'thinking', 'reasoning', 'analysis', 'analyze'};
   void hide(int start, int end) {
     for (var index = start; index < end; index++) {
@@ -80,7 +77,7 @@ _MvuMarkup _mvuScanMarkup(String input) {
       lineStart = index + 1;
     }
     if (ignored.isNotEmpty) {
-      final tag = thinkingPattern.firstMatch(input.substring(index));
+      final tag = character == '<' ? thinkingPattern.matchAsPrefix(input, index) : null;
       if (tag != null) {
         final name = tag.group(2)!.toLowerCase();
         if (tag.group(1)!.isNotEmpty && name == ignored.last) {
@@ -88,8 +85,8 @@ _MvuMarkup _mvuScanMarkup(String input) {
         } else if (tag.group(1)!.isEmpty) {
           ignored.add(name);
         }
-        hide(index, index + tag.end);
-        index += tag.end - 1;
+        hide(index, tag.end);
+        index = tag.end - 1;
         if (ignored.isEmpty) {
           pendingData = true;
         }
@@ -122,7 +119,7 @@ _MvuMarkup _mvuScanMarkup(String input) {
       continue;
     }
     if (character == '<') {
-      final tag = tagPattern.firstMatch(input.substring(index));
+      final tag = tagPattern.matchAsPrefix(input, index);
       if (tag != null) {
         final name = tag.group(2)!.toLowerCase();
         final closing = tag.group(1)!.isNotEmpty;
@@ -130,7 +127,7 @@ _MvuMarkup _mvuScanMarkup(String input) {
           if (!closing) {
             ignored.add(name);
           }
-          hide(index, index + tag.end);
+          hide(index, tag.end);
         } else {
           if (closing) {
             if (markupDepth > 0) {
@@ -139,17 +136,12 @@ _MvuMarkup _mvuScanMarkup(String input) {
           } else {
             markupDepth++;
           }
-          tags.add((
-            kind: name.startsWith('json') ? 'patch' : 'update',
-            closing: closing,
-            start: index,
-            end: index + tag.end,
-          ));
+          tags.add((kind: name.startsWith('json') ? 'patch' : 'update', closing: closing, start: index, end: tag.end));
           mode = null;
           scalarIndent = null;
           pendingData = !closing;
         }
-        index += tag.end - 1;
+        index = tag.end - 1;
         continue;
       }
     }
@@ -256,6 +248,8 @@ List<String> _mvuPointer(String path) {
 }
 
 List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {required bool blocksOnly}) {
+  if (!input.contains('<') && (blocksOnly || !input.contains('_.'))) return [];
+
   final scanned = _mvuScanMarkup(input);
   final patches = _mvuMarkupBlocks(input, scanned, 'patch');
   final updates = _mvuMarkupBlocks(input, scanned, 'update');
@@ -375,23 +369,32 @@ List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {requi
   for (final block in patches) {
     legacy.fillRange(block.start, block.end, ' ');
   }
+  final allowed = <_MvuBlock>[];
   if (blocksOnly) {
-    for (var index = 0; index < legacy.length; index++) {
-      if (!updates.any((block) => block.closed && index >= block.contentStart && index < block.contentEnd)) {
-        legacy[index] = ' ';
-      }
+    // The stack pairs nested tags, then sorts by opening offset. Keep the
+    // outermost closed ranges and mask only the gaps between them.
+    var keptEnd = 0;
+    for (final block in updates) {
+      if (!block.closed || block.contentStart < keptEnd) continue;
+      legacy.fillRange(keptEnd, block.contentStart, ' ');
+      keptEnd = block.contentEnd;
+      allowed.add(block);
     }
+    legacy.fillRange(keptEnd, legacy.length, ' ');
   }
   final legacyText = legacy.join();
   final callPattern = RegExp(r'_\.(set|insert|assign|remove|unset|delete|add)\(');
+  final reasonPattern = RegExp(r'\s*//(.*)');
   var position = 0;
+  var rangeIndex = 0;
   while (position < input.length) {
-    final match = callPattern.firstMatch(legacyText.substring(position));
-    if (match == null) {
+    final matches = callPattern.allMatches(legacyText, position).iterator;
+    if (!matches.moveNext()) {
       break;
     }
-    final start = position + match.start;
-    final open = position + match.end;
+    final match = matches.current;
+    final start = match.start;
+    final open = match.end;
     final close = _mvuClosingParen(input, open);
     if (close < 0) {
       issues.add(
@@ -419,23 +422,30 @@ List<MvuCommand> _mvuExtractCommands(String input, List<MvuIssue> issues, {requi
       continue;
     }
     end++;
-    if (blocksOnly && !updates.any((block) => block.closed && start >= block.contentStart && end <= block.contentEnd)) {
-      issues.add(
-        MvuIssue(
-          'invalid_command',
-          'The complete command must be inside a closed update block.',
-          source: input.substring(start, end),
-          offset: start,
-        ),
-      );
-      position = end;
-      continue;
+    if (blocksOnly) {
+      // The unmasked command starts inside a retained range; its closing
+      // parenthesis and semicolon, read from the original text, must too.
+      while (allowed[rangeIndex].contentEnd <= start) {
+        rangeIndex++;
+      }
+      if (end > allowed[rangeIndex].contentEnd) {
+        issues.add(
+          MvuIssue(
+            'invalid_command',
+            'The complete command must be inside a closed update block.',
+            source: input.substring(start, end),
+            offset: start,
+          ),
+        );
+        position = end;
+        continue;
+      }
     }
     var reason = '';
-    final comment = RegExp(r'^\s*//(.*)').firstMatch(input.substring(end));
+    final comment = reasonPattern.matchAsPrefix(input, end);
     if (comment != null) {
       reason = comment.group(1)!.trim();
-      end += comment.end;
+      end = comment.end;
     }
     final type = match.group(1)!;
     final fullMatch = input.substring(start, end);

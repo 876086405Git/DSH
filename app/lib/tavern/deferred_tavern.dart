@@ -724,6 +724,12 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
       (await _ready).presetSelection(chatId: chatId);
 
   @override
+  Future<void> updateDefaultPresetNumbers(Map<String, num> fields) {
+    final changes = Map<String, num>.of(fields);
+    return _ready.then((engine) => engine.updateDefaultPresetNumbers(changes));
+  }
+
+  @override
   Future<void> setDefaultPreset(String? presetId) async => (await _ready).setDefaultPreset(presetId);
 
   @override

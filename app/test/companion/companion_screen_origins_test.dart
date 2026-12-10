@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_app/companion/companion_screen_origins.dart';
@@ -29,6 +30,19 @@ class _FirstReadFails extends _Preferences {
   }
 }
 
+class _PruneStore extends CompanionMemoryStore {
+  _PruneStore(super.database) : super(nowMilliseconds: () => 1000);
+
+  void Function()? afterDeletionRead;
+
+  @override
+  int get latestMessageDeletion {
+    final value = super.latestMessageDeletion;
+    afterDeletionRead?.call();
+    return value;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const session = 'room:🌊';
@@ -38,6 +52,45 @@ void main() {
   const second = 'screen:$session:00000000-0000-4000-8000-000000000002';
   const legacy = 'screen:$session:00000000-0000-8000-8000-000000000003';
   const unbound = 'screen::00000000-0000-4000-8000-000000000004';
+
+  for (final (name, hosts, sources, extra, secondHost) in <(String, Object?, Object?, Map<String, Object?>, bool)>[
+    ('healthy evidence', [a, b], {first: a, second: b}, {}, true),
+    ('one damaged source', [a], {first: a, second: 17}, {}, false),
+    ('one damaged Host name', [a, null], {first: a, second: b}, {}, true),
+    ('missing Host directory', null, {first: a, second: b}, {}, true),
+    ('one listed Host contradicts a proven second Host', [a], {first: a, second: b}, {}, true),
+    ('one listed Host contradicts a persisted source conflict', [a], {first: a, second: ''}, {}, false),
+    ('unreadable uncertainty flag', [a], {first: a, second: ''}, {'uncertain': 'unknown'}, false),
+  ]) {
+    test('cold screen routing preserves independently proven originals: $name', () async {
+      final original = SharedPreferencesStorePlatform.instance;
+      final key = 'flutter.companion_screen_origins_v1:${jsonEncode(['archive', 'role', session])}';
+      final backing = _Preferences(false, {key: jsonEncode({'hosts': hosts, 'sources': sources, ...extra})});
+      void install(SharedPreferencesStorePlatform platform) {
+        SharedPreferencesStorePlatform.instance = platform;
+        SharedPreferences.resetStatic();
+      }
+      install(backing);
+      addTearDown(() => install(original));
+      final origins = CompanionScreenOrigins();
+      await origins.ready;
+      final rows = [for (final id in [first, second, legacy]) <String, Object?>{'id': id}];
+      List<String> select(CompanionScreenOrigins reader, String host) =>
+          reader.select(archive: 'archive', role: 'role', session: session, host: host,
+            possibleHosts: {host}, rows: rows).map((row) => row['id']! as String).toList();
+
+      expect(select(origins, a), [first]);
+      expect(select(origins, b), [if (secondHost) second]);
+      await origins.settled;
+      install(_Preferences(false, await backing.getAll()));
+      final reopened = CompanionScreenOrigins();
+      await reopened.ready;
+      expect(select(reopened, a), [first]);
+      expect(select(reopened, b), [if (secondHost) second]);
+      expect(reopened.recordedHost('archive', 'role', session, first), a);
+      await reopened.settled;
+    });
+  }
 
   test('a temporary first read failure never rewrites the former Host as a unique legacy room', () async {
     final original = SharedPreferencesStorePlatform.instance;
@@ -72,6 +125,41 @@ void main() {
     expect([whenUnreadable, ...during, pick(cold, a), pick(cold, b)],
         [isEmpty, [first], [second], [first], [second]]);
     await cold.settled;
+  });
+
+  test('routing retries a deleted screen source after an archive read lock clears', () async {
+    SharedPreferences.setMockInitialValues({});
+    final directory = await Directory.systemTemp.createTemp('screen-origins-lock-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final store = _PruneStore(sqlite3.open(path));
+    addTearDown(store.close);
+    final writer = sqlite3.open(path);
+    addTearDown(writer.close);
+    final role = store.ensureCompanionCharacter(sourceKey: 'fixture')['id'] as String;
+    final archive = store.archiveId;
+    final origins = CompanionScreenOrigins();
+    await origins.ready;
+    store.submitMessage(id: first, sessionId: store.lightSessionId, role: 'assistant',
+        text: '一起看过。', saidAtUtc: 1000, offsetMinutes: 0, characterId: role);
+    origins.record(archive: archive, role: role, session: session, host: a, source: first);
+    await origins.settled;
+    expect(origins.recordedHost(archive, role, session, first), a);
+    store.deleteMessage(id: first, expectedSourceRev: 1);
+    store.afterDeletionRead = () => writer.execute('BEGIN EXCLUSIVE');
+    try {
+      expect(() => origins.prune(store),
+          throwsA(isA<SqliteException>().having((error) => error.resultCode, 'resultCode', SqlError.SQLITE_BUSY)));
+    } finally {
+      store.afterDeletionRead = null;
+      writer.execute('ROLLBACK');
+    }
+    origins.prune(store);
+    await origins.settled;
+    SharedPreferences.resetStatic();
+    final reopened = CompanionScreenOrigins();
+    await reopened.ready;
+    expect(reopened.recordedHost(archive, role, session, first), isNull);
   });
 
   for (final reuseEmptyRoom in [true, false]) {

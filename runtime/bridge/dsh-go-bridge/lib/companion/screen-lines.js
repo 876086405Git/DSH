@@ -1,5 +1,5 @@
 import { CompanionError, fields, invalid, uuid } from './schema.js';
-import { contextId, FULL_PRESET } from './prompt-context.js';
+import { contextId, FULL_PRESET, hasScreenWords, legacyScreenDirection } from './prompt-context.js';
 
 function screenLine(body) {
   if (!fields(body, ['sessionId', 'id', 'text', 'saidAtUtc', 'source'], ['saw']) || !contextId(body.sessionId)
@@ -38,7 +38,9 @@ export function createCompanionScreenLines({ ctx }) {
       if (typeof agent.dshGoAppendScreenLine !== 'function') {
         throw new CompanionError(503, 'screen-lines-unavailable', 'This engine does not support screen lines');
       }
-      return agent.dshGoAppendScreenLine(line);
+      // Older phones could replay an invisible line. Leave its id available for visible words.
+      if (!hasScreenWords(line.text)) return { ok: true, status: 'skipped' };
+      return agent.dshGoAppendScreenLine(line, legacyScreenDirection);
     },
     dispose() { closed = true; },
   };

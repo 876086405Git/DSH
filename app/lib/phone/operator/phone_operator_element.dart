@@ -33,6 +33,14 @@ class PhoneOperatorElement {
   // l10n:keep BackgroundTree.redact masks a card or an ID after capping its label
   static final _backgroundMask = RegExp(r'«(?:银行卡|身份证) \*{4}[0-9]{3}[0-9Xx]»');
 
+  // Native text does not report layout-dependent glyphs (for example, a soft hyphen at a line break).
+  static final _evidenceText = RegExp(
+    r'[^\s\p{Control}\p{Default_Ignorable_Code_Point}]',
+    unicode: true,
+  );
+
+  static bool hasEvidenceText(String text) => _evidenceText.hasMatch(text);
+
   static bool mayBeClipped(String field, {required bool background}) {
     if (!field.endsWith('…')) return false;
     // A cut before the low surrogate yields one fewer unit. BackgroundTree may
@@ -119,7 +127,7 @@ class PhoneOperatorElement {
     for (final field in [readings.first.$1, readings.first.$2]) {
       for (final rune in field.runes) {
         final part = String.fromCharCode(rune);
-        if (part.trim().isNotEmpty && common(part)) return part;
+        if (hasEvidenceText(part) && common(part)) return part;
       }
     }
     return '';

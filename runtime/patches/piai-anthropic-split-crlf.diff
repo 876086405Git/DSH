@@ -1,0 +1,23 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
+@@ -299,6 +299,7 @@
+     const decoder = new TextDecoder();
+     const state = { event: null, data: [], raw: [] };
+     let buffer = "";
++    let previousChunkEndedInCR = false;
+     try {
+         while (true) {
+             if (signal?.aborted) {
+@@ -308,7 +309,11 @@
+             if (done) {
+                 break;
+             }
+-            buffer += decoder.decode(value, { stream: true });
++            const chunk = decoder.decode(value, { stream: true });
++            if (chunk.length === 0) continue;
++            // consumeLine already consumed the preceding CR, even at a chunk boundary.
++            buffer += previousChunkEndedInCR && chunk.startsWith("\n") ? chunk.slice(1) : chunk;
++            previousChunkEndedInCR = chunk.endsWith("\r");
+             let consumed = consumeLine(buffer);
+             while (consumed) {
+                 buffer = consumed.rest;

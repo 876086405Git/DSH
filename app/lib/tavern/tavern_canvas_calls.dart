@@ -160,10 +160,20 @@ class TavernCanvasCalls {
     final params = request['params'] ?? const <Object?, Object?>{};
     if (params is! Map || params.containsKey('contextId')) return _wire.handle(request);
     final asScript = params['asScript'];
-    void drop() => asScript is String ? _scriptContexts.remove(asScript) : _context = null;
+    final opening = asScript is String ? _scriptContexts[asScript] ??= _openScript(asScript) : _context ??= _open();
+    // A script disabled and enabled again can share its key with a retired
+    // context whose call is still being answered.
+    void drop() {
+      if (asScript is String) {
+        if (identical(_scriptContexts[asScript], opening)) _scriptContexts.remove(asScript);
+      } else if (identical(_context, opening)) {
+        _forget();
+      }
+    }
+
     final String context;
     try {
-      context = await (asScript is String ? _scriptContexts[asScript] ??= _openScript(asScript) : _context ??= _open());
+      context = await opening;
     } on TavernScriptException catch (e) {
       drop();
       return {'id': request['id'], 'ok': false, 'error': tavernScriptErrorJson(e)};
@@ -180,13 +190,7 @@ class TavernCanvasCalls {
       'params': {...params, 'contextId': context, ..._filters(params, context)},
     });
     // The engine let it go (reopened, closed): the next call opens anew.
-    if (reply['error'] case {'code': 'closedContext' || 'noContext'}) {
-      if (asScript is String) {
-        _scriptContexts.remove(asScript);
-      } else {
-        _forget();
-      }
-    }
+    if (reply['error'] case {'code': 'closedContext' || 'noContext'}) drop();
     return reply;
   }
 
@@ -313,34 +317,65 @@ class TavernCanvasPersonaAvatars {
   /// A picture file as the page shows it.
   final Future<String?> Function(String? path) read;
 
-  final _sent = <String, String?>{};
+  final _sent = <String, ({String? path, int request, bool started})>{};
+  int _nextRequest = 0;
 
-  void reset() => _sent.clear();
+  int _roster = 0;
 
-  /// What the page is to be told for [personas]: each persona whose picture
-  /// changed, with it as a data: URL (null: none now). One that changed again
-  /// while this was reading is left to the later call.
-  Future<List<(String, String?)>> changes(List<TavernPersona> personas) async {
-    final changed = <TavernPersona>[];
+  void reset() {
+    _roster++;
+    _sent.clear();
+  }
+
+  /// A snapshot of the changes ready to be applied together.
+  Future<List<(String, String?)>> changes(List<TavernPersona> personas) async => (await updates(personas)).toList();
+
+  /// Check that each picture still belongs to this page and selection when the
+  /// caller advances the iterator, including after an earlier bridge write.
+  Future<Iterable<(String, String?)>> updates(List<TavernPersona> personas, {Future<void>? selection}) async {
+    final roster = ++_roster;
+    final present = <String>{};
     for (final persona in personas) {
-      final had = _sent.containsKey(persona.id);
-      if (had ? _sent[persona.id] == persona.avatarPath : persona.avatarPath == null) {
-        _sent[persona.id] = persona.avatarPath;
-        continue;
+      present.add(persona.id);
+      if (_sent[persona.id]?.path != persona.avatarPath) {
+        _sent[persona.id] = (path: persona.avatarPath, request: ++_nextRequest, started: false);
       }
-      _sent[persona.id] = persona.avatarPath;
-      changed.add(persona);
     }
-    final out = <(String, String?)>[];
-    for (final persona in changed) {
+    _sent.removeWhere((id, _) => !present.contains(id));
+    if (selection != null) {
+      // A page can use a picture only after it has accepted the roster.
+      // A later roster or document owns the next read when this one loses.
+      try {
+        await selection;
+      } on Object {
+        return const [];
+      }
+      if (roster != _roster) return const [];
+    }
+    final changed = <(String, String?, int)>[];
+    for (final persona in personas) {
+      final picture = _sent[persona.id];
+      if (picture == null || picture.started) continue;
+      _sent[persona.id] = (path: picture.path, request: picture.request, started: true);
+      changed.add((persona.id, picture.path, picture.request));
+    }
+    final ready = <(String, int, String?)>[];
+    for (final (id, path, request) in changed) {
+      if (_sent[id]?.request != request) continue;
       String? url;
       try {
-        url = await read(persona.avatarPath);
+        url = await read(path);
       } on Object {
         url = null;
       }
-      if (_sent[persona.id] == persona.avatarPath) out.add((persona.id, url));
+      ready.add((id, request, url));
     }
-    return out;
+    return _current(ready);
+  }
+
+  Iterable<(String, String?)> _current(List<(String, int, String?)> ready) sync* {
+    for (final (id, request, url) in ready) {
+      if (_sent[id]?.request == request) yield (id, url);
+    }
   }
 }

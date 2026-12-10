@@ -261,7 +261,7 @@ static DshImageScanStatus jpeg_huffman(Jpeg *j, const uint8_t *p, size_t n) {
 }
 static DshImageScanStatus jpeg(Scan *s, const uint8_t *p, size_t n) {
     Jpeg j;
-    size_t at = 2;
+    size_t at = 2, jfif_at = 2;
     int entropy = 0, scan_data = 0;
     unsigned rst = 0;
     memset(&j, 0, sizeof(j)); j.strict = 1;
@@ -369,13 +369,17 @@ static DshImageScanStatus jpeg(Scan *s, const uint8_t *p, size_t n) {
             entropy = 1; scan_data = 0; rst = 0;
         } else if (marker == 0xe0 && len >= 5 && memcmp(v, "JFIF\0", 5) == 0) {
             size_t thumb;
-            if (j.jfif || marker_at != 2 || len < 14 || v[5] != 1 || v[6] > 2 ||
+            if (j.jfif || marker_at != jfif_at || len < 14 || v[5] != 1 || v[6] > 2 ||
                 v[7] > 2 || !be16(v + 8) || !be16(v + 10)) return BAD;
             thumb = 3u * (size_t)v[12] * v[13];
             if (len != 14 + thumb || ((v[12] == 0) != (v[13] == 0))) return BAD;
             j.jfif = 1;
             if (thumb) s->meta = 1;
         } else if (marker == 0xe1 && len >= 6 && memcmp(v, "Exif\0\0", 6) == 0) {
+            /* OpenHarmony inserts Exif immediately after SOI, before an existing
+             * JFIF APP0. Accept that order for input; Exif still marks the image
+             * as metadata-bearing, so it cannot enter the clean output subset. */
+            if (marker_at == 2) jfif_at = at;
             exif(s, v, len);
         } else if (marker == 0xe2 && len >= 12 && memcmp(v, "ICC_PROFILE\0", 12) == 0) {
             s->meta = 1; /* No ICC interpretation or decompression. */

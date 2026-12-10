@@ -42,7 +42,7 @@ class CompanionNoticeStatus {
 }
 
 typedef CompanionNoticeApp = ({String pkg, String name, int count, Uint8List? icon});
-typedef CompanionNoticePending = ({String pkg, String key, int atMs});
+typedef CompanionNoticePending = ({String pkg, String key, int atMs, int? queuedElapsedMs});
 typedef CompanionNoticeSegment = ({String text, int atMs, String? personId});
 typedef CompanionNoticeItem = ({String key, List<CompanionNoticeSegment> segments});
 
@@ -123,7 +123,12 @@ class CompanionNoticeChannel implements CompanionNotices {
     final rows = await _channel.invokeListMethod<Object?>('notices.pending');
     return [
       for (final row in rows!.cast<Map>())
-        (pkg: row['pkg'] as String, key: row['key'] as String, atMs: row['atMs'] as int),
+        (
+          pkg: row['pkg'] as String,
+          key: row['key'] as String,
+          atMs: row['atMs'] as int,
+          queuedElapsedMs: row['queuedElapsedMs'] is int ? row['queuedElapsedMs'] as int : null,
+        ),
     ];
   }
 

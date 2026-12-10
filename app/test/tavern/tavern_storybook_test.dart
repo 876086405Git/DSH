@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -142,13 +143,14 @@ void main() {
     late String chat;
     late List<TavernChatFile> handed;
 
-    Future<void> open(WidgetTester tester, Widget home) async {
+    Future<void> open(WidgetTester tester, Widget home, {Future<PersonaSelection>? pendingSelection}) async {
       SharedPreferences.setMockInitialValues({});
       handed = [];
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             tavernProvider.overrideWith((ref) => tavern),
+            if (pendingSelection != null) tavernPersonaSelectionProvider(chat).overrideWith((_) => pendingSelection),
             tavernChatSinkProvider.overrideWithValue((files) async => handed.addAll(files)),
           ],
           child: MaterialApp(
@@ -160,7 +162,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      if (pendingSelection == null) await tester.pumpAndSettle();
     }
 
     Future<void> converse(int turns) async {
@@ -215,6 +217,42 @@ void main() {
       final text = utf8.decode(handed.single.bytes);
       expect(text, startsWith('雨夜\n\n林晚 和 你'));
       expect(text, contains('你：\n第 1 问'));
+    });
+
+    testWidgets('export waits for the initial persona selection', (tester) async {
+      final pending = Completer<PersonaSelection>();
+      final persona = await tavern.createPersona(name: '阿青');
+      await tavern.bindPersona(chat, persona.id);
+      await open(
+        tester,
+        TavernStorybookPage(chatId: chat, character: '林晚'),
+        pendingSelection: pending.future,
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tavern-book-text')), findsNothing);
+
+      pending.complete(await tavern.personaSelection(chatId: chat));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TavernStoryCard>(find.byType(TavernStoryCard)).story.byline, '林晚 和 阿青');
+    });
+
+    testWidgets('the card and text follow a new chat persona without editing the title', (tester) async {
+      await tester.runAsync(() => converse(1));
+      await open(tester, TavernStorybookPage(chatId: chat, character: '林晚'));
+      TavernStory card() => tester.widget<TavernStoryCard>(find.byType(TavernStoryCard)).story;
+      expect(card().byline, '林晚 和 你');
+
+      final persona = await tavern.createPersona(name: '阿青');
+      await tavern.bindPersona(chat, persona.id);
+      await tester.pumpAndSettle();
+      expect(card().byline, '林晚 和 阿青');
+      expect(card().lines.singleWhere((line) => line.you).speaker, '阿青');
+
+      await tester.tap(find.byKey(const ValueKey('tavern-book-text')));
+      await tester.pumpAndSettle();
+      final text = utf8.decode(handed.single.bytes);
+      expect(text, contains('林晚 和 阿青'));
+      expect(text, contains('阿青：\n第 0 问'));
     });
 
     testWidgets('the long image holds the latest lines and says how many came before', (tester) async {

@@ -118,6 +118,10 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
   static const blurKey = 'performance.blur';
   static const animationsKey = 'performance.animations';
   static const fluidKey = 'performance.fluid';
+  static const progressiveBlurKey = 'performance.progressive_blur';
+  static const textShimmerKey = 'performance.text_shimmer';
+  static const textScrambleKey = 'performance.text_scramble';
+  static const dynamicToolbarKey = 'performance.dynamic_toolbar';
   static const refreshRateKey = 'performance.refresh_rate';
   static const frameCacheKey = 'performance.frame_cache';
   late Future<void> ready;
@@ -137,6 +141,10 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
         blur: prefs.getBool(blurKey),
         animations: prefs.getBool(animationsKey),
         fluid: prefs.getBool(fluidKey),
+        progressiveBlur: prefs.getBool(progressiveBlurKey),
+        textShimmer: prefs.getBool(textShimmerKey),
+        textScramble: prefs.getBool(textScrambleKey),
+        dynamicToolbar: prefs.getBool(dynamicToolbarKey),
         refreshRate: RefreshRateMode.values.asNameMap()[prefs.getString(refreshRateKey)] ?? RefreshRateMode.auto,
         frameCache: prefs.getBool(frameCacheKey) ?? true,
         loaded: true,
@@ -168,6 +176,14 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
   Future<void> setAnimations(bool value) =>
       _save((s) => s.copyWith(animations: value), (p) => p.setBool(animationsKey, value));
   Future<void> setFluid(bool value) => _save((s) => s.copyWith(fluid: value), (p) => p.setBool(fluidKey, value));
+  Future<void> setProgressiveBlur(bool value) =>
+      _save((s) => s.copyWith(progressiveBlur: value), (p) => p.setBool(progressiveBlurKey, value));
+  Future<void> setTextShimmer(bool value) =>
+      _save((s) => s.copyWith(textShimmer: value), (p) => p.setBool(textShimmerKey, value));
+  Future<void> setTextScramble(bool value) =>
+      _save((s) => s.copyWith(textScramble: value), (p) => p.setBool(textScrambleKey, value));
+  Future<void> setDynamicToolbar(bool value) =>
+      _save((s) => s.copyWith(dynamicToolbar: value), (p) => p.setBool(dynamicToolbarKey, value));
   Future<void> setRefreshRate(RefreshRateMode mode) =>
       _save((s) => s.copyWith(refreshRate: mode), (p) => p.setString(refreshRateKey, mode.name));
   Future<void> setFrameCache(bool value) async {
@@ -184,6 +200,10 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
     await p.remove(blurKey);
     await p.remove(animationsKey);
     await p.remove(fluidKey);
+    await p.remove(progressiveBlurKey);
+    await p.remove(textShimmerKey);
+    await p.remove(textScrambleKey);
+    await p.remove(dynamicToolbarKey);
   });
 }
 
@@ -211,6 +231,10 @@ Map<String, Object?> performanceDiagnostics(Ref ref) {
       'blurOverride': prefs.blur,
       'animationsOverride': prefs.animations,
       'fluidOverride': prefs.fluid,
+      'progressiveBlurOverride': prefs.progressiveBlur,
+      'textShimmerOverride': prefs.textShimmer,
+      'textScrambleOverride': prefs.textScramble,
+      'dynamicToolbarOverride': prefs.dynamicToolbar,
       'refreshRate': prefs.refreshRate.name,
       if (ref.read(operatingSystemProvider) == 'ohos') 'frameCache': prefs.frameCache,
     },

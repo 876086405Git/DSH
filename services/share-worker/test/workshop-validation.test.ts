@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { WorkshopArchive, inflate, nameAlias, strictJson } from '../src/workshop-archive';
 import { validatePack, validatePet } from '../src/workshop-pack';
 import { validatePng } from '../src/workshop-png';
-import { chunk, companion, metaFor, pet, petManifest, png, zip } from './workshop-fixtures';
+import { BASE_META, chunk, companion, metaFor, pet, petManifest, png, zip } from './workshop-fixtures';
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../../app/test/pets/fixtures/${name}.json`, import.meta.url), 'utf8'));
 const accepted = (f: () => unknown) => { try { f(); return true; } catch { return false; } };
 
@@ -115,6 +115,28 @@ it('validates theme packs, referenced PNGs/fonts, and rejects undeclared extras'
     ['theme.json', Buffer.from(JSON.stringify({ ...themeManifest, surfaces: { preset: 'paper' }, typography: {}, extraField: true }))],
   ]);
   expect(() => validatePack(unknownKey, metaFor(unknownKey, { kind: 'theme' }), 6)).toThrow('theme_schema');
+});
+it.each([
+  { name: 'root image without a public preview', prefix: '', preview: false },
+  { name: 'root image shared with the public preview', prefix: '', preview: true },
+  { name: 'wrapped image distinct from the root public preview', prefix: 'sample/', preview: true },
+])('counts each theme archive member once: $name', ({ prefix, preview }) => {
+  const manifest = Buffer.from(JSON.stringify({
+    schema: 1, id: BASE_META.id, name: 'Synthetic theme', author: BASE_META.author,
+    license: BASE_META.license, source: BASE_META.source,
+    surfaces: { backdropImage: 'preview.png' },
+  }));
+  const members: [string, Uint8Array][] = [
+    [prefix + 'theme.json', manifest], [prefix + 'preview.png', png(2, 2)],
+  ];
+  if (prefix && preview) members.push(['preview.png', png(1, 1)]);
+  const bytes = zip(members);
+  expect(validatePack(bytes, metaFor(bytes, {
+    kind: 'theme', previewSource: preview ? 'theme-preview' : undefined,
+  }), 6)).toMatchObject({
+    files: members.length,
+    expandedBytes: members.reduce((sum, [, data]) => sum + data.length, 0),
+  });
 });
 it('accepts the theme seam fields and rejects out-of-range values, unknown enums and mislabelled images', () => {
   const base = { schema: 1, id: 'sample', name: 'Seams', author: 'Synthetic author', license: 'CC0-1.0', source: 'https://example.org/synthetic' };

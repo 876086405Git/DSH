@@ -68,8 +68,13 @@
 set -euo pipefail
 # Python's stdio defaults to the ANSI code page on Windows (GBK here); 1.1.0's Chinese notes came out garbled.
 export PYTHONUTF8=1
-# Native Windows jq.exe writes CRLF, which breaks bash `read` and exact string checks.
-case "$(uname -s)" in MINGW*|MSYS*) jq() { command jq "$@" | tr -d '\r'; } ;; esac
+# Native Windows jq.exe writes CRLF, and MSYS2 rewrites `/beta/...` arguments to Windows paths.
+case "$(uname -s)" in
+  MINGW*|MSYS*)
+    export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/beta/;/download/;/run/"
+    jq() { command jq "$@" | tr -d '\r'; }
+    ;;
+esac
 
 usage() {
   echo "usage: CF_TOKEN_FILE=<file> $0 <dist dir> [--run] [--dry-run] [--github] [--no-dl] [--no-cn] [--no-latest] [--skip-verify]" >&2
@@ -276,9 +281,11 @@ PY
   fi
 
   up() {
-    local code length
-    read -r code length < <({ curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" || echo "000 -"; } | tr -d '\r')
-    [[ "$code" == 200 ]] || return 1
+    local code length checked
+    checked=$(curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" | tr -d '\r') || die "can't check $1 before upload"
+    read -r code length <<<"$checked"
+    [[ "$code" == 404 ]] && return 1
+    [[ "$code" == 200 ]] || die "$1 answered HTTP $code; not uploading"
     [[ "$length" == "${SIZE[$2]}" ]] || die "$1 is already up with another size; publish a new version"
     note "already there: $2"
   }
@@ -500,11 +507,14 @@ fi
 # ── 1. R2: dshgo-share, dshgo-dl ─────────────────────────────────────────
 step "1/5 R2 $BUCKET/beta/$VERSION/$([[ $DL_ON == 1 ]] && echo ", $DL_BUCKET/download/$VERSION/")"
 # Already up? Same size: skip it (step 4 still checks the bytes). Another size: refuse.
+# Only a completed HEAD 404 permits an upload; a failed check is not absence.
 up() { # URL NAME [curl args…]
-  local code length
+  local code length checked
   # tr: Windows builds of curl end -w output with \r\n.
-  read -r code length < <({ curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" || echo "000 -"; } | tr -d '\r')
-  [[ "$code" == 200 ]] || return 1
+  checked=$(curl -sS --retry 5 --retry-all-errors -o /dev/null -I "${@:3}" -w '%{http_code} %header{content-length}\n' "$1" | tr -d '\r') || die "can't check $1 before upload"
+  read -r code length <<<"$checked"
+  [[ "$code" == 404 ]] && return 1
+  [[ "$code" == 200 ]] || die "$1 answered HTTP $code; not uploading"
   [[ "$length" == "${SIZE[$2]}" ]] || die "$1 is already up with another size; publish a new version"
   note "already there: $2"
 }

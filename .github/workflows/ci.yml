@@ -117,9 +117,23 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Cache pip and npm on hosted runners
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: checks-deps-${{ runner.os }}-${{ runner.arch }}-Pillow13.0.0-numpy2.4.0-${{ hashFiles('sdk/plugin-kit/package.json', 'market/package-lock.json', 'services/share-worker/package-lock.json') }}
+          restore-keys: |
+            checks-deps-${{ runner.os }}-${{ runner.arch }}-Pillow13.0.0-numpy2.4.0-
+            checks-deps-${{ runner.os }}-${{ runner.arch }}-
       - name: Generated files are in sync
         run: |
-          python3 app/tool/l10n_merge.py --check
+          # When `analyze` runs (`app == 'true'`), it runs full `l10n_merge.py` + `git diff`.
+          if [ "${{ needs.changes.outputs.app }}" != "true" ]; then
+            python3 app/tool/l10n_merge.py --check
+          fi
           python3 app/tool/guide_sync.py --check
           node sdk/plugin-kit/scripts/sync-skill.mjs --check
           # Not --check: this also writes site/build/share, which the share worker builds from.
@@ -127,10 +141,22 @@ jobs:
           git diff --exit-code -- app/lib/share_code/replay_viewer.g.dart
       - name: Python tooling
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+          if [[ "$RUNNER_NAME" == dshgo-arch* ]]; then
+            py_ver=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+            venv="$HOME/.cache/dsh-ci/$RUNNER_NAME/py-venv-${py_ver}-pillow13.0.0-numpy2.4.0"
+            if [ ! -x "$venv/bin/python" ] || ! "$venv/bin/python" -c 'import PIL, numpy' 2>/dev/null; then
+              rm -rf "$venv"
+              mkdir -p "$(dirname "$venv")"
+              python3 -m venv "$venv"
+              "$venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+            fi
+          else
+            venv="$RUNNER_TEMP/venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install -q Pillow==13.0.0 numpy==2.4.0
+          fi
           for dir in tooling tooling/phone_task_benchmark runtime/tests app/tool; do
-            "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
+            "$venv/bin/python" -m unittest discover -s "$dir" -p 'test_*.py'
           done
       - name: OHOS gate runner contract
         run: python3 tooling/ohos/tests/run-gates.test.py
@@ -167,6 +193,15 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - &pub-cache
+        name: Cache pub packages on hosted runners
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: pub-cache-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('app/pubspec.lock', 'packages/*/pubspec.lock') }}
+          restore-keys: |
+            pub-cache-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-
       - run: flutter pub get --enforce-lockfile
       - name: Analyze, and generated localization matches its source
         run: |
@@ -185,25 +220,29 @@ jobs:
     if: needs.changes.outputs.app_tests == 'true'
     # Compiling a test file is one thread on one frontend_server, so the only
     # lever is more shards, and GitHub-hosted runners scale out where the local
-    # box stops. All twelve run there: each starts within a minute or two and has
-    # 16 GiB to itself. On the local box three shards fit in memory at best, waited
-    # behind the other local jobs, and downloaded native libraries over a flaky link.
-    # 1421 files over twelve shards is about 118 each.
-    # The companion page test alone takes about 400 s, longer than any shard, so it
-    # runs in two parts of its own (page: 0-1), each about as long as a shard, and the
-    # shards leave it out. Every hosted job counts against the account's concurrency.
+    # box stops. General suites run across 10 hosted shards while the two slow
+    # outlier suites (`companion_page_test.dart` ~650s total -> 3 shards,
+    # `companion_agent_visit_test.dart` ~380s -> 2 shards) run in parallel parts
+    # of their own so no single shard drags CI past ~5 minutes. Total hosted
+    # concurrency stays under the 20-runner account ceiling.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-        page: [none]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        split_file: [none]
+        split_index: [0]
+        split_total: [0]
         include:
-          - { shard: page-0, page: 0 }
-          - { shard: page-1, page: 1 }
+          - { shard: page-0, split_file: test/companion/companion_page_test.dart, split_index: 0, split_total: 3 }
+          - { shard: page-1, split_file: test/companion/companion_page_test.dart, split_index: 1, split_total: 3 }
+          - { shard: page-2, split_file: test/companion/companion_page_test.dart, split_index: 2, split_total: 3 }
+          - { shard: visit-0, split_file: test/companion/companion_agent_visit_test.dart, split_index: 0, split_total: 2 }
+          - { shard: visit-1, split_file: test/companion/companion_agent_visit_test.dart, split_index: 1, split_total: 2 }
     env:
-      SPLIT_TEST: test/companion/companion_page_test.dart
+      SPLIT_PAGE_TEST: test/companion/companion_page_test.dart
+      SPLIT_VISIT_TEST: test/companion/companion_agent_visit_test.dart
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
       NOTO_EMOJI_VERSION: v2.051
@@ -214,6 +253,14 @@ jobs:
       - *checkout
       - *node
       - *flutter
+      - *pub-cache
+      - name: Cache native build hooks on hosted runners
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/.dart_tool/hooks_runner/shared
+          key: hooks-shared-app-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: |
+            hooks-shared-app-${{ runner.os }}-${{ runner.arch }}-
       # The goldens have Noto Color Emoji 2.051; Ubuntu's 2.047 draws the glyphs differently.
       # Only the files the tests read, cached: the 206 MB of packages sometimes take apt's
       # mirror longer than the job's whole timeout. Saved right after the download, so a
@@ -254,19 +301,21 @@ jobs:
           sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
       # fish and zsh for test/remote/ssh_start_completion_test.dart, cached like the fonts and
       # for the same reason. The packages are whatever this runner image lacks, so the image
-      # version is in the key.
+      # version is in the key. Split companion shards never run SSH tests.
       - name: Name the runner image
         id: image
+        if: matrix.split_file == 'none'
         run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
       - name: Restore the account shells for SSH bootstrap tests
         id: shells
+        if: matrix.split_file == 'none'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-shells
           key: test-shells-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}
       - name: Download the shells
         # fish/zsh are installed on the local runner already.
-        if: steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
+        if: matrix.split_file == 'none' && steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends --download-only fish zsh
@@ -274,13 +323,13 @@ jobs:
           echo "$ImageVersion" > ~/test-shells/image
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} ~/test-shells/ \;
       - name: Save the shells
-        if: steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
+        if: matrix.split_file == 'none' && steps.shells.outputs.cache-hit != 'true' && !startsWith(runner.name, 'dshgo-arch')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/test-shells
           key: ${{ steps.shells.outputs.cache-primary-key }}
       - name: Install the shells
-        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
+        if: ${{ matrix.split_file == 'none' && !startsWith(runner.name, 'dshgo-arch') }}
         run: |
           debs=(~/test-shells/*.deb)
           [ ! -e "${debs[0]}" ] || sudo dpkg -i "${debs[@]}"
@@ -292,9 +341,9 @@ jobs:
       # that fails in its bundle is run again by itself, and that result is the one that counts.
       # A hosted runner has four cores and 16 GiB to itself: four testers at a time.
       - name: Test this shard's bundles
-        if: github.event_name == 'pull_request' && matrix.page == 'none'
+        if: github.event_name == 'pull_request' && matrix.split_file == 'none'
         run: |
-          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/12 --without "$SPLIT_TEST" > "$RUNNER_TEMP/targets.txt"
+          python3 tool/bundle_tests.py --shard ${{ matrix.shard }}/10 --without "$SPLIT_PAGE_TEST" --without "$SPLIT_VISIT_TEST" > "$RUNNER_TEMP/targets.txt"
           flutter test --no-pub --concurrency=4 --reporter github --file-reporter "json:$RUNNER_TEMP/bundles.json" $(cat "$RUNNER_TEMP/targets.txt") && exit
           # No report means flutter test stopped before any test (a build hook, say); its output above says why.
           test -s "$RUNNER_TEMP/bundles.json" || exit 1
@@ -309,12 +358,12 @@ jobs:
       # the bundles are held to.
       # Split by file, not with --total-shards: that still compiles every file on every shard.
       - name: Test this shard's files one by one
-        if: github.event_name != 'pull_request' && matrix.page == 'none'
-        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF "$SPLIT_TEST" | sort | awk 'NR % 12 == ${{ matrix.shard }}')
-      # One compile, half the tests: flutter test --total-shards splits the cases.
-      - name: Test half of the companion page
-        if: matrix.page != 'none'
-        run: flutter test --no-pub --reporter github --total-shards 2 --shard-index ${{ matrix.page }} "$SPLIT_TEST"
+        if: github.event_name != 'pull_request' && matrix.split_file == 'none'
+        run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | grep -vxF -e "$SPLIT_PAGE_TEST" -e "$SPLIT_VISIT_TEST" | sort | awk 'NR % 10 == ${{ matrix.shard }}')
+      # One compile, split cases across dedicated runners for the slowest outlier suites.
+      - name: Test part of a split suite
+        if: matrix.split_file != 'none'
+        run: flutter test --no-pub --reporter github --total-shards ${{ matrix.split_total }} --shard-index ${{ matrix.split_index }} "${{ matrix.split_file }}"
       - name: Keep golden diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -335,6 +384,14 @@ jobs:
     steps:
       - *checkout
       - *flutter
+      - *pub-cache
+      - name: Cache native build hooks on hosted runners
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/dsh_client/.dart_tool/hooks_runner/shared
+          key: hooks-shared-client-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/dsh_client/pubspec.lock') }}
+          restore-keys: |
+            hooks-shared-client-${{ runner.os }}-${{ runner.arch }}-
       - name: Dependencies, and OpenSSH for the transport interoperability tests
         env:
           PACKAGES: ${{ needs.changes.outputs.dart_packages }}
@@ -466,8 +523,9 @@ jobs:
           test -f "$node_headers/node_api.h"
           c++ -std=c++17 -shared -fPIC -I "$node_headers" tooling/ohos/tests/runtime-zip-zlib.cc -lz -o "$RUNNER_TEMP/ohos-test-zlib.node"
           OHOS_TEST_ZLIB_ADDON="$RUNNER_TEMP/ohos-test-zlib.node" node --test tooling/ohos/tests/lifecycle-host.test.mjs tooling/ohos/tests/transient-task.test.mjs tooling/ohos/tests/runtime-channel.test.mjs
+          # test_bridge_dependencies.py already runs in `checks` (same inputs/env);
+          # test_patch_dsh.py runs here with DSH_FS_LOCAL_ORIGINAL_JS set for its npm patch test.
           python3 -I runtime/tests/test_patch_dsh.py
-          python3 -I runtime/tests/test_bridge_dependencies.py
       # Evidence for people, not a check: a dropped upload must not fail the job.
       - name: Keep actual engine replay evidence
         if: always()
@@ -517,6 +575,17 @@ jobs:
           fi
           sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" ~/test-fonts/NotoSansCJK-*.ttc
           sudo install -Dm644 ~/test-fonts/NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
+      - name: Cache pub and native build hooks on hosted runners
+        if: ${{ !cancelled() && needs.changes.outputs.memory == 'true' && !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.pub-cache
+            app/.dart_tool/hooks_runner/shared
+            packages/dsh_client/.dart_tool/hooks_runner/shared
+          key: replay-dart-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('app/pubspec.lock', 'packages/dsh_client/pubspec.lock') }}
+          restore-keys: |
+            replay-dart-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-
       # checkout cleans .dart_tool, and the sqlite3 build hook would fetch its library from
       # GitHub again on every run; the local runner's link drops that download now and then.
       # The hook reuses a file whose hash matches and writes through a temporary file, so a
@@ -578,6 +647,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - *flutter
+      - *pub-cache
       - name: Flutter plugins and local.properties
         working-directory: app
         run: |

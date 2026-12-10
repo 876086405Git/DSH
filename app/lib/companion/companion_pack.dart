@@ -395,9 +395,10 @@ class CompanionPackStore {
   );
 
   /// Deletes the shelved character with [key]; the active one stays as is.
-  Future<void> removeShelved(String key) => _exclusive(
+  Future<void> removeShelved(String key, {WorkshopReceipt? expectedWorkshop}) => _exclusive(
     () => _change(stopReaders: false, () async {
       final shelved = _shelved(key);
+      if (expectedWorkshop != null) await workshopCheckRemoval(shelved, expectedWorkshop);
       if (!await shelved.exists()) return;
       final trash = Directory('${root.path}/pack.trash');
       if (await trash.exists()) await trash.delete(recursive: true);

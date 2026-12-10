@@ -156,10 +156,14 @@ def gh(*args: str) -> str:
 
 
 def previous_releases(tag: str, count: int) -> list[str]:
-    """The tags of the [count] newest published releases other than [tag]."""
-    releases = json.loads(gh("release", "list", "--exclude-drafts", "--limit", "50", "--json", "tagName,publishedAt"))
+    """The tags of the [count] newest published releases other than [tag]. A stable release
+    patches from stable ones only: pre-releases (the DSH Run line among them) ship other APKs."""
+    releases = json.loads(
+        gh("release", "list", "--exclude-drafts", "--limit", "50", "--json", "tagName,publishedAt,isPrerelease")
+    )
     releases.sort(key=lambda r: r["publishedAt"], reverse=True)
-    return [r["tagName"] for r in releases if r["tagName"] != tag][:count]
+    stable = "-" not in tag
+    return [r["tagName"] for r in releases if r["tagName"] != tag and not (stable and r.get("isPrerelease"))][:count]
 
 
 def listed(sums: pathlib.Path, name: str) -> str | None:

@@ -180,7 +180,13 @@ class TavernCard {
 /// Pure container codec. Run CPU work off the UI isolate (as CharacterLibrary
 /// does); no asset URL is fetched and no card content is executed here.
 class CardCodec {
-  const CardCodec();
+  const CardCodec() : _stableAssets = false;
+
+  /// Exports a library snapshot whose resource buffers stay unchanged for
+  /// this synchronous encoding. The default codec reads every URI afresh.
+  const CardCodec.forStoredExport() : _stableAssets = true;
+
+  final bool _stableAssets;
 
   /// Decodes an image directly, without reading or adopting card metadata.
   /// Callers run this CPU work in the existing image isolate boundary.
@@ -403,6 +409,8 @@ class CardCodec {
       } else {
         assets[file.name] = Uint8List.fromList(content);
       }
+      // Each asset now owns its copy. Drop the archive's decompressed cache before the next entry.
+      file.clear();
     }
     if (source == null) {
       throw const TavernImportError('CHARX 根目录缺少 card.json。');
@@ -466,6 +474,7 @@ class CardCodec {
     }
     final assets = data['assets'];
     if (assets is! List<Object?>) return;
+    Map<(Uint8List, String), String>? encoded;
     for (final asset in assets.whereType<Map<String, Object?>>()) {
       final uri = asset['uri'];
       if (uri is! String) continue;
@@ -473,7 +482,10 @@ class CardCodec {
         continue;
       }
       final bytes = card.assetBytes(uri);
-      if (bytes != null) asset['uri'] = Uri.dataFromBytes(bytes, mimeType: _assetMime(_text(asset['ext']))).toString();
+      if (bytes == null) continue;
+      final mime = _assetMime(_text(asset['ext']));
+      String dataUri() => Uri.dataFromBytes(bytes, mimeType: mime).toString();
+      asset['uri'] = _stableAssets ? (encoded ??= {}).putIfAbsent((bytes, mime), dataUri) : dataUri();
     }
   }
 }
@@ -588,10 +600,13 @@ Map<String, Object?> _upgrade(Map<String, Object?> source) {
 }
 
 Map<String, Object?> _toV2(Map<String, Object?> v3) {
-  final json = _cloneMap(v3);
+  // This projection is serialized immediately. Copy only containers changed
+  // below so V3-only fields such as inline media are never cloned for V2.
+  final json = Map<String, Object?>.of(v3);
   json['spec'] = 'chara_card_v2';
   json['spec_version'] = '2.0';
-  final data = json['data'] as Map<String, Object?>;
+  final data = Map<String, Object?>.of(v3['data']! as Map<String, Object?>);
+  json['data'] = data;
   for (final field in const [
     'nickname',
     'creator_notes_multilingual',
@@ -607,7 +622,11 @@ Map<String, Object?> _toV2(Map<String, Object?> v3) {
   if (book is Map<String, Object?>) {
     final entries = book['entries'];
     if (entries is List<Object?>) {
-      for (final entry in entries.whereType<Map<String, Object?>>()) {
+      final projected = [
+        for (final entry in entries) entry is Map<String, Object?> ? Map<String, Object?>.of(entry) : entry,
+      ];
+      data['character_book'] = {...book, 'entries': projected};
+      for (final entry in projected.whereType<Map<String, Object?>>()) {
         entry.remove('use_regex');
         if (entry['content'] case final String content) {
           entry['content'] = content.replaceAll(RegExp(r'^@@[^\r\n]*(?:\r?\n|$)', multiLine: true), '');
@@ -674,15 +693,16 @@ class _PngChunk {
   final Uint8List data;
   final Uint8List bytes;
 
+  int get _separator => type == 'tEXt' ? data.indexOf(0) : -1;
+
   String? get keyword {
-    if (type != 'tEXt') return null;
-    final end = data.indexOf(0);
-    return end > 0 ? latin1.decode(data.sublist(0, end)) : null;
+    final end = _separator;
+    return end > 0 ? latin1.decoder.convert(data, 0, end) : null;
   }
 
   String? get text {
-    if (keyword == null) return null;
-    return latin1.decode(data.sublist(data.indexOf(0) + 1));
+    final end = _separator;
+    return end > 0 ? latin1.decoder.convert(data, end + 1) : null;
   }
 }
 
@@ -698,7 +718,9 @@ List<_PngChunk> _pngChunks(Uint8List bytes) {
     if (end > bytes.length) throw const FormatException('PNG 数据块不完整。');
     final type = ascii.decode(bytes.sublist(offset + 4, offset + 8));
     final storedCrc = data.getUint32(end - 4);
-    if (_crc32(bytes, offset + 4, end - 4) != storedCrc) throw const FormatException('PNG CRC 校验失败。');
+    if (getCrc32(Uint8List.sublistView(bytes, offset + 4, end - 4)) != storedCrc) {
+      throw const FormatException('PNG CRC 校验失败。');
+    }
     if (result.isEmpty && (type != 'IHDR' || size != 13)) throw const FormatException('PNG 缺少 IHDR。');
     result.add(
       _PngChunk(type, Uint8List.sublistView(bytes, offset + 8, end - 4), Uint8List.sublistView(bytes, offset, end)),
@@ -716,25 +738,18 @@ List<_PngChunk> _pngChunks(Uint8List bytes) {
   return result;
 }
 
-Uint8List _textChunk(String keyword, String text) {
-  final content = [...latin1.encode(keyword), 0, ...latin1.encode(text)];
-  final bytes = Uint8List(content.length + 12);
-  final data = ByteData.sublistView(bytes)..setUint32(0, content.length);
-  bytes.setRange(4, 8, ascii.encode('tEXt'));
-  bytes.setRange(8, 8 + content.length, content);
-  data.setUint32(bytes.length - 4, _crc32(bytes, 4, bytes.length - 4));
+Uint8List _textChunk(String keyword, String base64Text) {
+  // Both the fixed card keyword and the base64 payload are ASCII. Leave the
+  // zero separator in place and write directly into the finished PNG chunk.
+  final textStart = 8 + keyword.length + 1;
+  final crcStart = textStart + base64Text.length;
+  final bytes = Uint8List(crcStart + 4);
+  final data = ByteData.sublistView(bytes)..setUint32(0, crcStart - 8);
+  bytes.setRange(4, 8, 'tEXt'.codeUnits);
+  bytes.setRange(8, textStart - 1, keyword.codeUnits);
+  bytes.setRange(textStart, crcStart, base64Text.codeUnits);
+  data.setUint32(crcStart, getCrc32(Uint8List.sublistView(bytes, 4, crcStart)));
   return bytes;
-}
-
-int _crc32(List<int> bytes, int start, int end) {
-  var crc = 0xffffffff;
-  for (var i = start; i < end; i++) {
-    crc ^= bytes[i];
-    for (var bit = 0; bit < 8; bit++) {
-      crc = (crc >>> 1) ^ ((crc & 1) != 0 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) & 0xffffffff;
 }
 
 Uint8List _blankPng() => Uint8List.fromList(image.encodePng(image.Image(width: 1, height: 1, numChannels: 4)));

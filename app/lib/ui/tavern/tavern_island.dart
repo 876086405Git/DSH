@@ -7,8 +7,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:dsh_tavern/dsh_tavern.dart' show TavernMessage, TavernRole;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -20,7 +22,8 @@ import '../../tavern/tavern_page_perf.dart';
 import '../../tavern/tavern_provider.dart' show tavernPersonaSelectionProvider;
 import '../../tavern/tavern_settings.dart';
 import '../web/web_view_guard.dart';
-import 'tavern_canvas_view.dart' show tavernCanvasLibrariesProvider, tavernLibraryNames;
+import '../web/web_view_page.dart' show RendererGone;
+import 'tavern_canvas_view.dart' show tavernLibrariesProvider, tavernWebViewTextZoom;
 import 'tavern_toasts.dart';
 
 /// Builds the island for a part's HTML. Tests swap it.
@@ -29,52 +32,232 @@ final tavernIslandBuilderProvider = Provider<Widget Function(String html)>(
       (html) => TavernHtmlIsland(key: ValueKey(html), html: html),
 );
 
+typedef _IslandInputs = (String, String, String, String, TavernRole, bool);
+
 /// The message the islands under it are in: what their scripts read of the
 /// story starts there (its floor, its variables).
 class TavernIslandMessage extends InheritedWidget {
-  const TavernIslandMessage({
-    super.key,
-    required this.chatId,
-    required this.nodeId,
-    required this.text,
-    required this.name,
-    required this.user,
-    required super.child,
-  });
+  const TavernIslandMessage({super.key, required this.chatId, required this.message, this.part = 0, required super.child});
 
   final String chatId;
-  final String nodeId;
-  final String text;
-  final String name;
-  final bool user;
+  final TavernMessage message;
+  final int part;
+
+  _IslandInputs get _storyInputs =>
+      (chatId, message.nodeId, message.text, message.speaker, message.role, message.hidden);
 
   static TavernIslandMessage? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TavernIslandMessage>();
 
   @override
-  bool updateShouldNotify(TavernIslandMessage old) =>
-      old.chatId != chatId || old.nodeId != nodeId || old.text != text || old.name != name || old.user != user;
+  bool updateShouldNotify(TavernIslandMessage old) => old._storyInputs != _storyInputs || old.part != part;
 }
 
-class TavernHtmlIsland extends ConsumerStatefulWidget {
+/// The story owns a WebView for each visible island, plus up to two nearby
+/// blocks. The list can lay out cached messages using lightweight placeholders.
+class TavernIslandViewport extends StatefulWidget {
+  const TavernIslandViewport({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<TavernIslandViewport> createState() => _IslandViewportState();
+}
+
+class _IslandViewportState extends State<TavernIslandViewport> {
+  final slots = <_IslandSlotState>{};
+  bool _queued = false;
+
+  void schedule() {
+    if (_queued || slots.isEmpty) return;
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _queued = false;
+      if (!mounted) return;
+      final visible = <_IslandSlotState>{};
+      final nearby = <(_IslandSlotState, double)>[];
+      for (final slot in slots) {
+        final distance = slot.distance();
+        if (distance < 0) {
+          visible.add(slot);
+        } else if (distance <= 160) {
+          nearby.add((slot, distance));
+        }
+      }
+      nearby.sort((a, b) => a.$2.compareTo(b.$2));
+      visible.addAll(nearby.take(2).map((candidate) => candidate.$1));
+      for (final slot in slots) {
+        slot.show(visible.contains(slot));
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    schedule();
+    return _IslandViewportScope(
+      viewport: this,
+      child: NotificationListener<Notification>(
+        onNotification: (n) {
+          if (n is SizeChangedLayoutNotification ||
+              (n is ScrollNotification && n.depth == 0) ||
+              (n is ScrollMetricsNotification && n.depth == 0)) {
+            schedule();
+          }
+          return false;
+        },
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _IslandViewportScope extends InheritedWidget {
+  const _IslandViewportScope({required this.viewport, required super.child});
+
+  final _IslandViewportState viewport;
+
+  @override
+  bool updateShouldNotify(_IslandViewportScope old) => viewport != old.viewport;
+}
+
+class TavernHtmlIsland extends StatefulWidget {
   const TavernHtmlIsland({super.key, required this.html});
 
   final String html;
 
-  /// Heights it may take (logical px): a sliver before it reports, and no
-  /// taller than a long page.
   static const minHeight = 24.0;
   static const maxHeight = 4000.0;
 
   @override
-  ConsumerState<TavernHtmlIsland> createState() => _TavernHtmlIslandState();
+  State<TavernHtmlIsland> createState() => _IslandSlotState();
 }
 
-class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
+class _IslandSlotState extends State<TavernHtmlIsland> {
+  _IslandViewportState? _viewport;
+  (String, String, int)? _slotKey;
+  double _height = 48;
+  bool _visible = false;
+  bool _gone = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final viewport = context.dependOnInheritedWidgetOfExactType<_IslandViewportScope>()?.viewport;
+    if (_viewport != viewport) {
+      _viewport?.slots.remove(this);
+      _viewport?.schedule();
+      _viewport = viewport;
+      viewport?.slots.add(this);
+    }
+    final at = TavernIslandMessage.maybeOf(context);
+    final key = at == null ? null : (at.chatId, at.message.nodeId, at.part);
+    if (key != _slotKey) {
+      _slotKey = key;
+      final saved = key == null ? null : PageStorage.maybeOf(context)?.readState(context, identifier: key);
+      if (saved is (int, double, bool) && saved.$1 == widget.html.hashCode) {
+        _height = saved.$2;
+        _gone = saved.$3;
+      } else {
+        _height = 48;
+        _gone = false;
+      }
+    }
+    viewport?.schedule();
+  }
+
+  @override
+  void didUpdateWidget(TavernHtmlIsland old) {
+    super.didUpdateWidget(old);
+    if (old.html != widget.html) {
+      _height = 48;
+      _gone = false;
+      _saveSlot();
+    }
+  }
+
+  void _saveSlot() {
+    final key = _slotKey;
+    if (key != null) {
+      PageStorage.maybeOf(context)?.writeState(context, (widget.html.hashCode, _height, _gone), identifier: key);
+    }
+  }
+
+  // Measured in the scrolling viewport's coordinates, including reverse lists.
+  double distance() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return double.infinity;
+    if (RenderAbstractViewport.maybeOf(box) case final RenderBox viewport) {
+      final rect = MatrixUtils.transformRect(box.getTransformTo(viewport), Offset.zero & box.size);
+      if (rect.isEmpty || !rect.isFinite) return double.infinity;
+      return max(-rect.bottom, rect.top - viewport.size.height);
+    }
+    return -1;
+  }
+
+  void show(bool visible) {
+    if (visible != _visible) setState(() => _visible = visible);
+  }
+
+  void _measure(double height) {
+    _height = height;
+    _saveSlot();
+  }
+
+  void _markGone() {
+    if (_gone || !mounted) return;
+    setState(() => _gone = true);
+    _saveSlot();
+  }
+
+  void _reopen() {
+    if (!_gone) return;
+    setState(() => _gone = false);
+    _saveSlot();
+  }
+
+  @override
+  void dispose() {
+    _viewport?.slots.remove(this);
+    _viewport?.schedule();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizeChangedLayoutNotifier(
+    child: _viewport != null && !_visible
+        ? SizedBox(height: _height)
+        : _gone
+        ? ConstrainedBox(
+            constraints: BoxConstraints(minHeight: _height),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [RendererGone(label: context.l10n.webPageClosed, onReopen: _reopen)],
+            ),
+          )
+        : _IslandPage(html: widget.html, height: _height, onHeight: _measure, onGone: _markGone),
+  );
+}
+
+class _IslandPage extends ConsumerStatefulWidget {
+  const _IslandPage({required this.html, required this.height, required this.onHeight, required this.onGone});
+
+  final String html;
+  final double height;
+  final ValueChanged<double> onHeight;
+  final VoidCallback onGone;
+
+  @override
+  ConsumerState<_IslandPage> createState() => _IslandPageState();
+}
+
+class _IslandPageState extends ConsumerState<_IslandPage> {
   WebViewController? _controller;
   late final WebViewGuard _guard = WebViewGuard(onGone: _onGone);
-  double _height = 48;
+  late double _height = widget.height;
   bool _gone = false;
+  int _generation = 0;
   (String, bool, bool, bool, int, String?)? _loaded;
 
   /// Its turn to load came ([_IslandQueue]).
@@ -84,14 +267,15 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
   /// YAML, what they may read of the story; not loaded while either is on
   /// its way.
   List<String> _libraries = const [];
+  ({TavernOptionalLibraries? libraries, bool readsStory})? _needs;
   Map<String, Object?>? _story;
 
   /// What of [_story] is this island's own (its floor, its words): the
-  /// latest floor's, the chat's and the other variables go along but, as in
+  /// floor variables, the latest floor's and the chat's go along but, as in
   /// 酒馆助手, an island already drawn is not loaded again for them — its
   /// page is told them (dshStoryUpdate), and MVU's update events fire.
   String? _storyKey;
-  (Object?, String?, String?, String?)? _storyFrom;
+  (TavernIslandStory?, _IslandInputs?, String?, bool)? _storyFrom;
   bool _waiting = true;
 
   /// The page's script has run (it reported a height): it can be told the
@@ -109,38 +293,45 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
   }
 
   @override
-  void didUpdateWidget(TavernHtmlIsland old) {
+  void didUpdateWidget(_IslandPage old) {
     super.didUpdateWidget(old);
-    if (old.html != widget.html) _open();
+    if (old.html != widget.html) {
+      _needs = null;
+      _waiting = true; // _prepare selects this HTML's libraries before loading it.
+    }
   }
 
   /// The theme's colours for the page, and the last set the loaded page was given.
   Map<String, Color> _colors = const {};
   Map<String, Color>? _shown;
-  bool _pageLoaded = false;
 
-  /// The page's own light / dark (prefers-color-scheme), kept with the app's:
-  /// set at attach, then in place on a theme change, as the colours are.
-  bool _wantDark = false;
-  bool? _darkSent;
+  /// The system text scale and the app's color scheme apply to the native
+  /// WebView, including changes that arrived while its guard was attaching.
+  late ({bool dark, int zoom}) _appearance;
+  ({bool dark, int zoom})? _sentAppearance;
 
-  void _syncDark() {
-    if (_darkSent == null || _darkSent == _wantDark) return;
-    _darkSent = _wantDark;
-    unawaited(_guard.setDark(_wantDark).catchError((_) {}));
+  void _syncAppearance() {
+    final sent = _sentAppearance;
+    if (sent == null || sent == _appearance) return;
+    _sentAppearance = _appearance;
+    if (sent.dark != _appearance.dark) unawaited(_guard.setDark(_appearance.dark).catchError((_) {}));
+    if (sent.zoom != _appearance.zoom) unawaited(_guard.setTextZoom(_appearance.zoom).catchError((_) {}));
   }
 
-  void _pushColors() {
+  // Some platforms retain the navigation delegate across loads. A finish
+  // notification may retry the current colors, but never establishes readiness.
+  void _pushColors({bool finished = false}) {
     final controller = _controller;
-    if (!mounted || !_pageLoaded || controller == null || mapEquals(_shown, _colors)) return;
-    _shown = _colors;
-    unawaited(controller.runJavaScript(tavernPageColorsJs(_colors)).catchError((_) {}));
+    if (!mounted || controller == null || (!_live && !finished) || (_live && mapEquals(_shown, _colors))) return;
+    if (_live) _shown = _colors;
+    final script = tavernPageColorsJs(_colors);
+    unawaited(controller.runJavaScript('if(window.dshIslandPage===$_generation){$script}').catchError((_) {}));
   }
 
   /// Loads the page, again when what it shows or how it is guarded changes.
   void _open() {
+    if (_gone || _waiting) return;
     final theme = Theme.of(context);
-    if (_waiting) return;
     final (noScripts, offline, lowPower) = ref.read(
       tavernSettingsProvider.select((s) => (s.islandNoScripts, s.islandOffline, s.lowPower)),
     );
@@ -149,8 +340,12 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
     // what they write, once per step.
     final (text, accent) = (theme.colorScheme.onSurface, theme.colorScheme.primary);
     _colors = {'text': text, 'accent': accent};
-    _wantDark = theme.brightness == Brightness.dark;
-    _syncDark();
+    final bodySize = theme.textTheme.bodyLarge?.fontSize ?? 15.0;
+    _appearance = (
+      dark: theme.brightness == Brightness.dark,
+      zoom: tavernWebViewTextZoom(MediaQuery.textScalerOf(context), bodySize),
+    );
+    _syncAppearance();
     final key = (widget.html, noScripts, offline, lowPower, _libraries.length, _storyKey);
     if (key == _loaded) {
       _pushColors();
@@ -162,14 +357,16 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       return;
     }
     _turn = false;
-    _pageLoaded = false;
+    _shown = null;
     _loaded = key;
+    final generation = ++_generation;
     final document = tavernIslandDocument(
       widget.html,
       text: text,
       accent: accent,
-      fontSize: theme.textTheme.bodyLarge?.fontSize ?? 15,
+      fontSize: bodySize,
       nonce: _nonce(),
+      page: generation,
       noScripts: noScripts,
       offline: offline,
       libraries: _libraries,
@@ -178,32 +375,39 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       perf: tavernPerfLog,
     );
     final controller = _controller ??= WebViewController();
-    final textZoom = MediaQuery.textScalerOf(context).scale(100).round().clamp(50, 300);
-    final dark = theme.brightness == Brightness.dark;
+    // Each mode loads into the same controller. Only the latest setup may
+    // navigate after its platform calls return.
+    bool current() => mounted && !_gone && generation == _generation && controller == _controller;
     _live = _untold = false;
     unawaited(() async {
       await Future.wait(
         [
           controller.setJavaScriptMode(JavaScriptMode.unrestricted),
           controller.setBackgroundColor(Colors.transparent),
-          controller.addJavaScriptChannel('TavernIsland', onMessageReceived: (m) => _onMessage(m.message)),
+          controller.addJavaScriptChannel(
+            'TavernIsland',
+            onMessageReceived: (m) {
+              if (mounted && !_gone && controller == _controller) _onMessage(m.message);
+            },
+          ),
           controller.setNavigationDelegate(
             NavigationDelegate(
-              onNavigationRequest: _onNavigation,
+              onNavigationRequest: (request) =>
+                  mounted && controller == _controller ? _onNavigation(request) : NavigationDecision.prevent,
               onPageFinished: (_) {
-                _pageLoaded = true;
-                _shown = null;
-                _pushColors();
+                if (!mounted || _gone || controller != _controller) return;
+                _pushColors(finished: true);
               },
             ),
           ),
         ].map((f) => f.catchError((_) {})),
       );
-      if (!mounted || controller != _controller) return;
-      await _guard.attach(controller, dark: dark, textZoom: textZoom).catchError((_) {});
-      if (!mounted || controller != _controller) return;
-      _darkSent = dark;
-      _syncDark();
+      if (!current()) return;
+      final appearance = _appearance;
+      await _guard.attach(controller, dark: appearance.dark, textZoom: appearance.zoom).catchError((_) {});
+      if (!current()) return;
+      _sentAppearance = appearance;
+      _syncAppearance();
       await controller.loadHtmlString(document, baseUrl: tavernFrameBaseUrl).catchError((_) {});
     }());
   }
@@ -223,6 +427,15 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       }
       if (data is! Map) return;
       switch (data['type']) {
+        case 'height':
+          final h = data['height'];
+          if (data['page'] != _generation || h is! num || !h.isFinite) return;
+          if (!_live) {
+            _live = true;
+            _pushColors();
+            if (_untold) _tell();
+          }
+          _resize(h.toDouble());
         case 'toast':
           final messenger = ScaffoldMessenger.maybeOf(context);
           if (messenger != null) _toasts.show(messenger, data);
@@ -234,25 +447,29 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       }
       return;
     }
-    final h = double.tryParse(message);
-    if (h == null) return;
-    if (!_live) {
-      _live = true;
-      if (_untold) _tell();
-    }
+    // An old card may post a bare number for its initial size. After a
+    // navigation such a value cannot be attributed to the current document.
+    final legacy = double.tryParse(message);
+    if (_generation == 1 && legacy != null && legacy.isFinite) _resize(legacy);
+  }
+
+  void _resize(double h) {
     final height = h.clamp(TavernHtmlIsland.minHeight, TavernHtmlIsland.maxHeight).toDouble();
-    if ((height - _height).abs() >= 1) setState(() => _height = height);
+    if ((height - _height).abs() >= 1) {
+      widget.onHeight(height);
+      setState(() => _height = height);
+    }
   }
 
   /// Tells the page the story as it is now.
   void _tell() {
+    // The next physical message can be prepared before its turn in the load queue.
+    if (_loaded?.$6 != _storyKey) return;
     _untold = false;
     final story = _story;
     final controller = _controller;
     if (story == null || controller == null) return;
-    unawaited(
-      controller.runJavaScript('window.dshStoryUpdate&&dshStoryUpdate(${jsonEncode(story)});').catchError((_) {}),
-    );
+    unawaited(controller.runJavaScript(tavernIslandStoryUpdateJs(_generation, story)).catchError((_) {}));
   }
 
   /// The page itself stays put; a link opens outside the app.
@@ -276,49 +493,45 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
   /// Works out what its scripts get. A page that reads its own message
   /// must wait for that actual floor, even when an older story is ready.
   ({String chatId, Object? error})? _prepare() {
-    final scripted =
-        !ref.watch(tavernSettingsProvider.select((s) => s.islandNoScripts)) && tavernIslandHasScript(widget.html);
-    final libraries = scripted ? ref.watch(tavernCanvasLibrariesProvider) : null;
-    final at = scripted && tavernIslandReadsStory(widget.html) ? TavernIslandMessage.maybeOf(context) : null;
+    final (loaded, noScripts) = ref.watch(tavernSettingsProvider.select((s) => (s.loaded, s.islandNoScripts)));
+    final needs = !loaded || noScripts
+        ? null
+        : _needs ??= tavernIslandHasScript(widget.html)
+            ? (libraries: tavernIslandOptionalLibraries(widget.html), readsStory: tavernIslandReadsStory(widget.html))
+            : (libraries: null, readsStory: false);
+    final selection = needs?.libraries;
+    final libraries = selection == null ? null : ref.watch(tavernLibrariesProvider(selection));
+    final at = (needs?.readsStory ?? false) ? TavernIslandMessage.maybeOf(context) : null;
     final story = at == null ? null : ref.watch(tavernIslandStoryProvider(at.chatId));
     // The reader's name (SillyTavern's name1).
     final persona = at == null ? null : ref.watch(tavernPersonaSelectionProvider(at.chatId));
-    // zod and YAML (over half a megabyte) only where the page could use them.
-    final libs = [
-      for (final (i, code) in (libraries?.value ?? const <String>[]).indexed)
-        if (tavernIslandNeeds(tavernLibraryNames[i], widget.html)) code,
-    ];
+    final libs = libraries?.value ?? const <String>[];
     final name1 = persona?.value?.persona?.name;
-    final from = (story?.value, at?.nodeId, at?.text, name1);
+    final format = at != null && tavernIslandFormatsMessages(widget.html);
+    final from = (story?.value, at?._storyInputs, name1, format);
     final read = from == _storyFrom
         ? _story
         : at == null
         ? null
-        : story?.value?.forMessage(
-            at.nodeId,
-            text: at.text,
-            name: at.name,
-            user: at.user,
-            persona: name1 ?? '',
-            chatId: at.chatId,
-          );
+        : story?.value?.forMessage(at.message, persona: name1 ?? '', chatId: at.chatId, format: format);
     final missing = at != null && (read == null || (story?.hasError ?? false))
         ? (chatId: at.chatId, error: story?.error)
         : null;
     final waiting =
+        !loaded ||
         missing != null ||
         (libraries?.isLoading ?? false) ||
         (story?.isLoading ?? false) ||
         (persona?.isLoading ?? false);
-    if (waiting == _waiting && libs.length == _libraries.length && from == _storyFrom) return missing;
+    if (waiting == _waiting && identical(libs, _libraries) && from == _storyFrom) return missing;
     _storyFrom = from;
     // What else moves without loading the page again.
-    const told = ['latest', 'chat', 'last', 'global', 'character', 'floors'];
-    final own = read == null ? null : jsonEncode({...read}..removeWhere((k, _) => told.contains(k)));
-    final moved = _story != null && read != null && own == _storyKey;
+    const told = ['data', 'display', 'latest', 'chat', 'last', 'global', 'character', 'floors'];
+    final own = read == null ? null : jsonEncode([at!.message.nodeId, {...read}..removeWhere((k, _) => told.contains(k))]);
+    final moved = read != null && _loaded?.$6 == own;
     // Kept for whenever it loads again (a theme change), though not a reason to.
     _story = read;
-    if (waiting == _waiting && libs.length == _libraries.length && own == _storyKey) {
+    if (waiting == _waiting && identical(libs, _libraries) && own == _storyKey) {
       // The rest of the story moved: the page is told, not loaded again.
       if (moved) _live ? _tell() : _untold = true;
       return missing;
@@ -335,8 +548,16 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
 
   void _onGone(bool crashed) {
     if (_gone || !mounted) return;
-    setState(() => _gone = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_guard.destroy()));
+    _IslandQueue.instance.leave(this);
+    _guard.dispose();
+    // Release this specific native view after the frame that removes it.
+    WebViewGuard.release(_controller);
+    _gone = true;
+    _controller = null;
+    _loaded = null;
+    _sentAppearance = null;
+    _live = _turn = false;
+    widget.onGone();
   }
 
   /// Its turn: it loads now.
@@ -369,8 +590,16 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
   Widget build(BuildContext context) {
     // Its guards or 省电渲染 changed: load again.
     ref.listen(
-      tavernSettingsProvider.select((s) => (s.islandNoScripts, s.islandOffline, s.lowPower)),
-      (_, _) => _open(),
+      tavernSettingsProvider.select((s) => (s.loaded, s.islandNoScripts, s.islandOffline, s.lowPower)),
+      (previous, next) {
+        if (previous?.$1 != next.$1 || previous?.$2 != next.$2) {
+          // A queued load may run before the next build selects this mode's
+          // libraries and story. _prepare will reopen once they have settled.
+          _waiting = true;
+        } else {
+          _open();
+        }
+      },
     );
     final missing = _prepare();
     if (missing != null) {
@@ -396,7 +625,7 @@ class _TavernHtmlIslandState extends ConsumerState<TavernHtmlIsland> {
       );
     }
     final controller = _controller;
-    if (_gone || controller == null) return const SizedBox(height: TavernHtmlIsland.minHeight);
+    if (_gone || controller == null) return SizedBox(height: _height);
     return AnimatedSize(
       duration: const Duration(milliseconds: 160),
       alignment: Alignment.topCenter,
@@ -420,17 +649,17 @@ class _IslandQueue {
   /// How long after one starts the next may.
   static const beat = Duration(milliseconds: 48);
 
-  final _waiting = <_TavernHtmlIslandState>{};
+  final _waiting = <_IslandPageState>{};
   Timer? _timer;
 
   /// [island] loads when its turn comes. Those that ask in the same frame
   /// are all there before the first is picked.
-  void wait(_TavernHtmlIslandState island) {
+  void wait(_IslandPageState island) {
     _waiting.add(island);
     _timer ??= Timer(Duration.zero, _next);
   }
 
-  void leave(_TavernHtmlIslandState island) => _waiting.remove(island);
+  void leave(_IslandPageState island) => _waiting.remove(island);
 
   void _next() {
     _timer = null;

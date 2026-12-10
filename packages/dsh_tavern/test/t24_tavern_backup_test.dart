@@ -408,13 +408,15 @@ void main() {
     expect(await _restoreArtifacts(workspace), isEmpty);
   });
 
-  test('empty directories survive the ZIP and restore round trip', () async {
+  test('empty files and directories survive the ZIP and restore round trip', () async {
     await Directory('${root.path}/themes/empty').create(recursive: true);
+    await _write(root, 'themes/no-overrides.txt', []);
     await _save(root, output);
     final other = Directory('${workspace.path}/other');
     await restoreTavernBackup(output, other, validateStaging: (_, _) async {});
     expect(await Directory('${other.path}/themes/empty').exists(), true);
     expect(await Directory('${other.path}/themes/empty').list().isEmpty, true);
+    expect(await File('${other.path}/themes/no-overrides.txt').readAsBytes(), isEmpty);
   });
 
   test('validation failure preserves the old root and the input archive', () async {

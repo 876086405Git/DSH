@@ -304,6 +304,11 @@ class PhoneOperatorBridge {
       verificationPackage: verificationPackage is String ? verificationPackage : null,
       readRestricted: raw['readRestricted'] == true,
       sensitiveWriteAcknowledged: raw['sensitiveWriteAcknowledged'] == true,
+      partialInputAcknowledgedOn: switch (raw['partialInputAcknowledgedOn']) {
+        'main' => 'main',
+        'background' => 'background',
+        _ => null,
+      },
       writeNotDispatched: raw['writeNotDispatched'] == true,
       targetSensitive: targetSensitivity && raw['targetSensitive'] is bool ? raw['targetSensitive'] as bool : null,
       expectMetAtDispatch: raw['expectMetAtDispatch'] is bool ? raw['expectMetAtDispatch'] as bool : null,

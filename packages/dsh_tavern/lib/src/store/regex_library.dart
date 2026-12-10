@@ -330,7 +330,7 @@ final class RegexLibrary {
     final report = record.importReport;
     if (report == null) return null;
     if (report.kind != TavernImportKind.regex) throw const FormatException('Invalid regex import report.');
-    return report.withStale(report.fingerprint != importFingerprint(TavernImportKind.regex, record.raw));
+    return report;
   });
 
   Future<TavernImportReport> recheckImport(String id) => _exclusive(() async {
@@ -400,7 +400,7 @@ final class RegexLibrary {
                   'sourceText': script.sourceText,
                   'importedAt': script.importedAt.toIso8601String(),
                   'diagnostics': [for (final issue in script.diagnostics) issue.toJson()],
-                  if (script.importReport != null) 'importReport': script.importReport!.toJson(),
+                  'importReport': ?script.importReport?.toJson(),
                 },
             ],
           },

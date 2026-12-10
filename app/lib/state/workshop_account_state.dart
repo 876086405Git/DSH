@@ -14,7 +14,6 @@
 // pull requests are read with (state/pull_request/): that token never goes to
 // the Worker, only to api.github.com.
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,9 +93,12 @@ class WorkshopAccountController extends Notifier<WorkshopAccountState> {
 
   static const _signedOut = WorkshopAccountState(phase: WorkshopAccountPhase.signedOut);
 
+  Future<void>? _restoring;
+  Future<void> get ready => _restoring ?? Future<void>.value();
+
   @override
   WorkshopAccountState build() {
-    unawaited(_restore(ref.read(workshopAccountStoreProvider), _attempt));
+    _restoring = _restore(ref.read(workshopAccountStoreProvider), _attempt);
     return const WorkshopAccountState(phase: WorkshopAccountPhase.restoring);
   }
 

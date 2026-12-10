@@ -1,0 +1,48 @@
+{
+  "visitCalendarTitle": "来过的日子",
+  "visitStreakLabel": "连续来了",
+  "visitDaysUnit": "{count, plural, other{天}}",
+  "@visitDaysUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "visitThisMonth": "本月",
+  "visitInAll": "一共",
+  "visitMonthPrevious": "上个月",
+  "visitMonthNext": "下个月",
+  "visitDayCame": "{date}，来过",
+  "@visitDayCame": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "visitMilestoneFirst": "第一个泡泡，欢迎来海边",
+  "visitMilestone3": "连续 3 天，鲸鱼记住你了",
+  "visitMilestone7": "整整一周，海边多了张熟面孔",
+  "visitMilestone14": "两周没断，浪都认得你了",
+  "visitMilestone30": "连续 30 天，攒满一个月的泡泡",
+  "visitMilestone100": "100 天了，这片海有你一份",
+  "visitMilestone365": "一整年，谢谢你每天都来",
+  "visitTopLine": "来过 {count} 天",
+  "@visitTopLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "visitStarsLine": "{stars} 人在 GitHub 点了 Star",
+  "@visitStarsLine": {
+    "placeholders": {
+      "stars": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  }
+}

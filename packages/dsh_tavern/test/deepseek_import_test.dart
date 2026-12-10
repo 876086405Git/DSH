@@ -55,12 +55,99 @@ void main() {
     expect(session.messages.singleWhere((m) => m.id == 8).parentId, 6);
   });
 
+  test('selecting a filtered root keeps its descendants outside the restored path', () async {
+    final messages = [
+      _message(1, null, 'ASSISTANT', const [], status: 'FAILED'),
+      _message(2, 1, 'USER', [_text('REQUEST', '另一次提问')]),
+      _message(3, 2, 'ASSISTANT', [_text('RESPONSE', '后来的回答')]),
+      _message(4, 2, 'ASSISTANT', const [], status: 'FAILED'),
+      _message(5, null, 'ASSISTANT', const [], status: 'FAILED'),
+    ];
+    File(zip).writeAsBytesSync(
+      _export({
+        'selected': _session('空根', current: 1, messages),
+        'ancestor': _session('有祖先', current: 4, messages),
+        'unknown': _session('未知', current: 999, messages),
+        'missing': _session('缺失', messages)..remove('current_message_id'),
+        'null': _session('空值', messages),
+      }),
+    );
+    final states = readDeepSeekSessions(zip, ['selected', 'ancestor', 'unknown', 'missing', 'null']);
+    expect(states.map((s) => s.currentId), [null, 2, 3, 3, 3]);
+    expect(states.first.currentPath, isEmpty);
+    expect(states.first.messages.map((m) => (m.id, m.parentId)), [(2, null), (3, 2)]);
+
+    final model = _Model();
+    Future<TavernEngine> open() => TavernEngine.openDirectory(
+      Directory('${directory.path}/tavern'),
+      config: TavernModelConfig(apiKey: () async => 'fixture', model: 'fixture'),
+      modelClient: model,
+    );
+    final writer = await open();
+    final TavernDeepSeekImported imported;
+    try {
+      imported = (await writer.importDeepSeekSessions(zip, ['selected'])).single;
+    } finally {
+      await writer.close();
+    }
+    final reader = await open();
+    addTearDown(reader.close);
+    final chatId = imported.chatId;
+    expect(await reader.path(chatId), isEmpty);
+    final tree = await reader.tree(chatId);
+    expect(tree.map((n) => n.preview), ['另一次提问', '后来的回答']);
+    expect(tree.every((n) => !n.isCurrentPath), isTrue);
+    await reader.send(chatId, '从此处续聊').toList();
+    final prompt = jsonEncode(model.bodies.single['messages']);
+    expect(prompt, contains('从此处续聊'));
+    expect(prompt, isNot(contains('另一次提问')));
+    expect(prompt, isNot(contains('后来的回答')));
+    await reader.selectNode(chatId, tree.first.nodeId, restoreDescendants: true);
+    expect((await reader.path(chatId)).map((m) => m.text), ['另一次提问', '后来的回答']);
+  });
+
   test('another zip is not an export', () {
     final other = '${directory.path}/other.zip';
     File(other).writeAsBytesSync(ZipEncoder().encode(Archive()..addFile(ArchiveFile.bytes('a.txt', utf8.encode('a')))));
     expect(isDeepSeekExport(other), isFalse);
     expect(() => listDeepSeekExport(other), throwsA(isA<DeepSeekExportException>()));
   });
+
+  for (final (offset, truncatedEmoji) in [(38, '🌊'), (39, ''), (40, '')]) {
+    test('imported card text keeps whole surrogate pairs at title offset $offset', () async {
+      final namePrefix = '鲸' * offset;
+      final bodyPrefix = '鲸' * (3960 + offset);
+      final body = '$bodyPrefix🌊尾';
+      File(zip).writeAsBytesSync(
+        _export({
+          'one': _session('$namePrefix🌊尾', current: 3, [
+            _message(1, null, 'USER', [_text('REQUEST', body)]),
+            _message(2, 1, 'ASSISTANT', [_text('RESPONSE', body)]),
+            _message(3, 2, 'USER', [_text('REQUEST', '远' * 65536)]),
+          ]),
+        }),
+      );
+      Future<TavernEngine> open() => TavernEngine.openDirectory(
+        Directory('${directory.path}/tavern'),
+        config: TavernModelConfig(apiKey: () async => 'fixture', model: 'fixture'),
+        modelClient: _Model(),
+      );
+      final writer = await open();
+      final TavernDeepSeekImported imported;
+      try {
+        imported = (await writer.importDeepSeekSessions(zip, ['one'])).single;
+      } finally {
+        await writer.close();
+      }
+      final reader = await open();
+      addTearDown(reader.close);
+      final character = (await reader.character(imported.characterId))!;
+      final opening = '$bodyPrefix$truncatedEmoji…';
+      expect(character.name, '$namePrefix$truncatedEmoji');
+      expect(character.description, '这段对话最开始的内容，一直作为设定保留：\n\n用户：$opening\n\n你：$opening');
+      expect((await reader.path(imported.chatId)).first.text, body);
+    });
+  }
 
   test('a conversation taken in continues where it stopped', () async {
     final model = _Model();

@@ -2,6 +2,8 @@
 // the replies on a chat's current line took, as the model reported it,
 // added up. Alternatives swiped away are not on the line and not counted.
 
+import 'dart:async';
+
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -147,9 +149,33 @@ class TavernChatUsage {
 /// first; chats with nothing reported left out. Read afresh each time.
 final tavernAllUsageProvider = FutureProvider.autoDispose<List<TavernChatUsage>>((ref) async {
   final tavern = ref.watch(tavernProvider);
-  final chats = await tavern.watchChats().first;
-  final all = [for (final chat in chats) TavernChatUsage(chat, await tavernSessionUsage(tavern, chat.id))]
-    ..removeWhere((c) => c.usage.replies == 0);
+  final disposed = Completer<List<TavernChatSummary>>();
+  late StreamSubscription<List<TavernChatSummary>> subscription;
+  // Give Stream.first the original subscription so it owns normal first/error/cancel ordering.
+  final first = tavern
+      .watchChats()
+      .transform<List<TavernChatSummary>>(
+        StreamTransformer((stream, cancelOnError) {
+          return subscription = stream.listen(null, cancelOnError: cancelOnError);
+        }),
+      )
+      .first;
+  final removeDispose = ref.onDispose(() {
+    subscription.cancel().ignore();
+    disposed.complete(const []);
+  });
+  final List<TavernChatSummary> chats;
+  try {
+    chats = await Future.any([first, disposed.future]);
+  } finally {
+    removeDispose();
+  }
+  final all = <TavernChatUsage>[];
+  for (final chat in chats) {
+    if (!ref.mounted) return const [];
+    final usage = await tavernSessionUsage(tavern, chat.id);
+    if (usage.replies != 0) all.add(TavernChatUsage(chat, usage));
+  }
   all.sort((a, b) => b.total.compareTo(a.total));
   return all;
 }, retry: (_, _) => null);

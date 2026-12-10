@@ -6,12 +6,13 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import worker from '../src/index';
-import { makeCtx, makeEnv } from './fakes';
+import { serveObject } from '../src/files';
+import { FakeCache, makeCtx, makeEnv } from './fakes';
 
 const key = 'beta/0.9.8/dsh-go-0.9.8-arm64.apk';
 const url = 'https://go.dshtui.com/download/0.9.8/dsh-go-0.9.8-arm64.apk';
 const runtimes: Miniflare[] = [];
-async function setup() {
+async function setup(size = 1024 * 1024) {
   const mf = new Miniflare({ telemetry: { enabled: false }, cf: false, workers: [{ config: {
     name: 'local', compatibilityDate: '2026-10-01',
     manifest: { mainModule: 'index.js', modules: { 'index.js': { type: 'esm', contents: 'export default {fetch(){return new Response("local");}}' } } },
@@ -20,12 +21,12 @@ async function setup() {
   const c = { ...makeEnv({ DOWNLOAD_ACCESS: 'public' }), ...makeCtx() };
   const bucket = await mf.getR2Bucket('BUCKET', 'local');
   c.env.BUCKET = bucket as unknown as R2Bucket;
-  const bytes = new Uint8Array(1024 * 1024);
+  const bytes = new Uint8Array(size);
   const meta = await bucket.put(key, bytes);
   return { ...c, bucket, etag: meta!.httpEtag, uploaded: meta!.uploaded, size: bytes.length,
     request: (headers: HeadersInit, method = 'GET') => worker.fetch(new Request(url, { method, headers }), c.env, c.ctx) };
 }
-afterEach(async () => { vi.restoreAllMocks(); await Promise.all(runtimes.splice(0).map(mf => mf.dispose())); });
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); await Promise.all(runtimes.splice(0).map(mf => mf.dispose())); });
 
 it('rejects a long invalid list in a bounded subprocess without backtracking', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'conditional-tags-'));
@@ -118,6 +119,132 @@ it('unmatched validators still return the requested byte range', async () => {
   expect(response.status).toBe(206);
   expect(response.headers.get('content-range')).toBe(`bytes 10-19/${c.size}`);
   expect((await response.arrayBuffer()).byteLength).toBe(10);
+});
+
+it('ignores Range when the If-Range strong ETag does not match', async () => {
+  const c = await setup(32);
+  const response = await c.request({ Range: 'bytes=1-', 'If-Range': '"other-representation"' });
+  const body = new Uint8Array(await response.arrayBuffer());
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-range')).toBeNull();
+  expect(response.headers.get('content-length')).toBe(String(c.size));
+  expect(body).toEqual(new Uint8Array(c.size));
+});
+
+it.each([
+  ['strong', 'bytes=1-', 206],
+  ['weak', 'bytes=1-', 200],
+  ['different', 'bytes=32-', 200],
+  ['strong', 'bytes=32-', 416],
+] as const)('handles a %s If-Range tag with %s as %i', async (kind, range, status) => {
+  const c = await setup(32);
+  const tag = kind === 'strong' ? c.etag : kind === 'weak' ? 'W/' + c.etag : '"different"';
+  const response = await c.request({ Range: range, 'If-Range': tag });
+  const body = new Uint8Array(await response.arrayBuffer());
+  expect(response.status).toBe(status);
+  expect(response.headers.get('content-range')).toBe(status === 416 ? 'bytes */32' : status === 206 ? 'bytes 1-31/32' : null);
+  if (status !== 416) expect(body).toEqual(new Uint8Array(status === 206 ? 31 : 32));
+});
+
+it('keeps a matching cache validator ahead of a mismatched If-Range', async () => {
+  const c = await setup(32);
+  for (const range of ['bytes=1-', 'bytes=32-']) {
+    const response = await c.request({ Range: range, 'If-Range': '"different"', 'If-None-Match': c.etag });
+    expect(response.status).toBe(304);
+    expect(response.headers.get('content-range')).toBeNull();
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+  }
+});
+
+it.each([
+  [true, -1000, 200], [true, 0, 206], [true, 1000, 200], [false, 0, 200],
+] as const)('uses If-Range date only for immutable=%s at offset=%i (%i)', async (immutable, offset, status) => {
+  vi.stubGlobal('caches', undefined);
+  const c = await setup(32);
+  const response = await serveObject(new Request(url, { headers: {
+    Range: 'bytes=1-', 'If-Range': new Date(c.uploaded.getTime() + offset).toUTCString(),
+  } }), c.env, c.ctx, { key, name: 'file.apk', cacheControl: 'no-store', ...(immutable ? { edgeKey: url } : {}) });
+  const body = new Uint8Array(await response.arrayBuffer());
+  expect(response.status).toBe(status);
+  expect(body).toEqual(new Uint8Array(status === 206 ? 31 : 32));
+});
+
+it.each([false, true])('rechecks actual R2 metadata and preserves validators on full refetch (304=%s)', async notModified => {
+  const c = await setup(32);
+  const next = new Uint8Array(17).fill(2);
+  const nextMeta = await c.bucket.put('replacement', next);
+  const original = c.env.BUCKET, cancel = vi.fn();
+  let gets = 0;
+  c.env.BUCKET = { get: async (objectKey: string, options: R2GetOptions) => {
+    gets++;
+    // Change the mutable object before each real read; no HEAD result can select the body.
+    await c.bucket.put(objectKey, gets === 1 ? new Uint8Array(32).fill(1) : next);
+    const object = await original.get(objectKey, options);
+    if (gets === 1 && object && 'body' in object) {
+      const originalCancel = object.body.cancel.bind(object.body);
+      object.body.cancel = async reason => { cancel(); await originalCancel(reason); };
+    }
+    return object;
+  } } as R2Bucket;
+  const response = await serveObject(new Request(url, { headers: {
+    Range: 'bytes=1-', 'If-Range': c.etag, 'If-None-Match': notModified ? nextMeta!.httpEtag : '"unrelated"',
+  } }), c.env, c.ctx, { key, name: 'update.json', cacheControl: 'no-store' });
+  const body = new Uint8Array(await response.arrayBuffer());
+  expect(response.status).toBe(notModified ? 304 : 200);
+  expect(body).toEqual(notModified ? new Uint8Array() : next);
+  expect(response.headers.get('etag')).toBe(nextMeta!.httpEtag);
+  expect(response.headers.get('content-range')).toBeNull();
+  expect(response.headers.get('content-length')).toBe(notModified ? null : '17');
+  expect(gets).toBe(2);
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])('serves a warm If-Range response without R2 (match=%s)', async matches => {
+  const c = await setup(32), cache = new FakeCache();
+  vi.stubGlobal('caches', { default: cache });
+  await (await c.request({})).arrayBuffer();
+  await c.settle();
+  const originalMatch = cache.match.bind(cache), cancel = vi.fn();
+  const match = vi.spyOn(cache, 'match').mockImplementation(async request => {
+    const hit = await originalMatch(request);
+    if (hit?.body && !request.headers.has('Range')) {
+      const originalCancel = hit.body.cancel.bind(hit.body);
+      hit.body.cancel = async reason => { cancel(); await originalCancel(reason); };
+    }
+    return hit;
+  });
+  const get = vi.fn(async () => { throw new Error('warm cache must not read R2'); });
+  c.env.BUCKET = { get } as unknown as R2Bucket;
+  const response = await c.request({ Range: 'bytes=1-', 'If-Range': matches ? c.etag : '"different"' });
+  const body = new Uint8Array(await response.arrayBuffer());
+  expect(response.status).toBe(matches ? 206 : 200);
+  expect(response.headers.get('x-cache')).toBe('HIT');
+  expect(body).toEqual(new Uint8Array(matches ? 31 : 32));
+  expect(get).not.toHaveBeenCalled();
+  expect(match).toHaveBeenCalledTimes(matches ? 2 : 1);
+  expect(cancel).toHaveBeenCalledTimes(matches ? 1 : 0);
+});
+
+it('rechecks R2 if the matching cached representation disappears before its range lookup', async () => {
+  const c = await setup(32), cache = new FakeCache();
+  vi.stubGlobal('caches', { default: cache });
+  await (await c.request({})).arrayBuffer();
+  await c.settle();
+  const next = new Uint8Array(17).fill(3);
+  const nextMeta = await c.bucket.put(key, next);
+  const originalMatch = cache.match.bind(cache);
+  vi.spyOn(cache, 'match').mockImplementation(async request => {
+    if (request.headers.has('Range')) cache.entries.clear();
+    return originalMatch(request);
+  });
+  const response = await c.request({ Range: 'bytes=1-', 'If-Range': c.etag });
+  const body = new Uint8Array(await response.arrayBuffer());
+  await c.settle();
+  expect(response.status).toBe(200);
+  expect(response.headers.get('x-cache')).toBe('MISS');
+  expect(response.headers.get('etag')).toBe(nextMeta!.httpEtag);
+  expect(response.headers.get('content-range')).toBeNull();
+  expect(body).toEqual(next);
 });
 
 it('conditional HEAD cancels an unneeded R2 body and ignores Range', async () => {

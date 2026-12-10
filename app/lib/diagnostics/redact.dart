@@ -1,7 +1,7 @@
 // The masking every line of a diagnostics bundle goes through before it leaves
 // the phone.
 
-import '../ui/chat/secret_mask.dart' show findSecrets;
+import 'secret_mask.dart' show findSecrets;
 import 'ansi.dart';
 
 /// What a removed value becomes.
@@ -31,10 +31,10 @@ const _space =
     '\u2028\u2029\u202F\u205F\u3000\uFEFF';
 final _inlineSpace = _space.replaceAll('\r', '').replaceAll('\n', '');
 
-final _assignment = RegExp(
-  r'''(?<![A-Za-z0-9_])([A-Za-z0-9_.-]*(?:passw(?:or)?d|passphrase|secret|credential|cookie|authorization|api[_-]?key|apikey|access[_-]?key|private[_-]?key|token)[A-Za-z0-9_.-]*)("?[^\S\r\n]*[:=])''',
-  caseSensitive: false,
-);
+/// A field name whose value is masked as a credential.
+const diagnosticSecretFieldName =
+    r'(?<![A-Za-z0-9_])[A-Za-z0-9_.-]*(?:passw(?:or)?d|passphrase|secret|credential|cookie|authorization|api[_-]?key|apikey|access[_-]?key|private[_-]?key|token)[A-Za-z0-9_.-]*';
+final _assignment = RegExp('($diagnosticSecretFieldName)' r'''("?[^\S\r\n]*[:=])''', caseSensitive: false);
 // `name=` at the end of a word is base64 padding (`YWJj=`), not an empty next field.
 final _nextAssignment = RegExp(r'''[A-Za-z0-9_.-]+"?[^\S\r\n]*(?:=(?![=\s]|$)|:(?=[^\S\r\n]))''');
 final _secretName = RegExp(r'passw(?:or)?d|passphrase|secret|credential|cookie|authorization', caseSensitive: false);
@@ -49,7 +49,7 @@ final _privateKeyEnd = RegExp(r'-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----');
 
 /// Known credential prefixes kept in front of the mark, so a reader still
 /// sees which kind of key was there (`sk-•••`).
-const _prefixes = [
+const diagnosticCredentialPrefixes = [
   'github_pat_',
   'sk_live_',
   'sk_test_',
@@ -90,10 +90,11 @@ const _prefixes = [
 ///
 /// Unlike the chat's display mask, nothing of a key's own characters stays.
 /// Lines longer than [maxLineLength] are cut first (an inlined image in a
-/// log line says nothing to a reader, and it keeps the scan short).
-String redactDiagnostics(String text) {
+/// log line says nothing to a reader, and it keeps the scan short). Callers
+/// applying other privacy filters can defer that cut until all spans are masked.
+String redactDiagnostics(String text, {bool truncateLongLines = true}) {
   var out = stripAnsi(text);
-  if (out.length > maxLineLength) {
+  if (truncateLongLines && out.length > maxLineLength) {
     out = out
         .split('\n')
         .map((line) {
@@ -230,7 +231,7 @@ bool _assignmentAt(String text, int start) =>
 
 int _maskedEnd(String text, int start) {
   if (text.startsWith(redactionMark, start)) return start + redactionMark.length;
-  for (final prefix in _prefixes) {
+  for (final prefix in diagnosticCredentialPrefixes) {
     if (text.startsWith('$prefix$redactionMark', start)) return start + prefix.length + redactionMark.length;
   }
   return start;
@@ -261,7 +262,7 @@ String _maskSpan(String secret) {
     final end = _privateKeyEnd.firstMatch(secret)?[0];
     return '$begin\n$redactionMark${end == null ? '' : '\n$end'}';
   }
-  for (final prefix in _prefixes) {
+  for (final prefix in diagnosticCredentialPrefixes) {
     if (secret.startsWith(prefix)) return '$prefix$redactionMark';
   }
   return redactionMark;

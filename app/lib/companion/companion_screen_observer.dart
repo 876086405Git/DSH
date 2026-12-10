@@ -33,7 +33,7 @@ class CompanionScreenObserver {
   static const _events = EventChannel('dsh/companion_screen/state');
   final state = ValueNotifier<Map<String, Object?>>(const {'enabled': false});
   final _pace = CompanionScreenPace();
-  Record? _quipHistoryScope;
+  CompanionScreenHistoryScope? _quipHistoryScope;
   late final void Function(String) _userCallback;
   late final void Function(String, int, double?) _costCallback;
   late final void Function(bool) _visionCallback;
@@ -364,6 +364,8 @@ class CompanionScreenObserver {
   // This callback only drops the sample; it never cancels the Agent again.
   void _retireSample() {
     _generation++;
+    _sampling = false;
+    _validating = false;
     _inFlightSample = null;
     _emptyText = null;
     _captureRetry?.cancel();
@@ -544,7 +546,9 @@ class CompanionScreenObserver {
     } on Object {
       valid = false;
     } finally {
-      _validating = false;
+      if (generation == _generation) {
+        _validating = false;
+      }
     }
     if (!valid && generation == _generation && _inFlightSample == sample) _cancel();
   }
@@ -732,28 +736,30 @@ class CompanionScreenObserver {
         'op': 'note', 'scene': reading.scene, 'generation': state.value['generation'],
       }).then(_stateReply());
       if (!_enabled || generation != _generation) return;
-      final historyScope = agent.screenHistoryScope;
-      if (_quipHistoryScope != historyScope) {
-        _pace.clearQuips();
-        _quipHistoryScope = historyScope;
-      }
+      // Check the scope before using cached words.
       bool isNewLine(String text) {
+        final scope = agent.screenHistoryScope;
+        if (!companionScreenHistoryMatches(_quipHistoryScope, scope)) _pace.clearQuips();
+        _quipHistoryScope = scope;
         final words = companionScreenLineWords(text);
         return _pace.quipIsNew(
           words,
           now: agent.screenElapsedMs,
-          earlierRepeats: () => agent.screenLineRepeats(words),
+          historyRepeats: (displayed) => agent.screenLineRepeats(words, displayed: displayed),
         );
       }
-      void presented(String text) {
+      void presented(String text, String id) {
         outcome = 'shown';
-        _pace.shown(agent.screenElapsedMs, reading, quip: false, text: text);
-        final currentScope = agent.screenHistoryScope;
-        if (historyScope != currentScope) {
-          // The display happened, but its old words do not belong here.
-          _pace.clearQuips();
-          _quipHistoryScope = currentScope;
+        final scope = _quipHistoryScope;
+        int? nextSeq;
+        try {
+          // A peer can commit while the surface is acknowledging this display.
+          if (scope != null) nextSeq = scope.owner.store.archive['next_seq']! as int;
+        } on Object {
+          // A failed archive read must still count the line the person saw,
+          // with an unknown frontier rather than one read before the display.
         }
+        _pace.shown(agent.screenElapsedMs, reading, quip: false, text: text, id: id, nextSeq: nextSeq);
       }
       var attemptedQuip = false;
       if (_pace.quipDue(agent.screenElapsedMs, reading, userBusy: sample['busy'] != false) &&
@@ -766,6 +772,11 @@ class CompanionScreenObserver {
         if (await isPresenting?.call() ?? false) return;
         if (!await _valid(token, generation, requireIdle: _pace.waitsForIdle(reading))) return;
         if (!_enabled || generation != _generation || agent.running) return;
+        // A second owner may save or correct the same line while the overlay is answering.
+        if (_quipHistoryScope != agent.screenHistoryScope && !isNewLine(reading.quip)) {
+          outcome = 'skipped';
+          return;
+        }
         attemptedQuip = true;
         await agent.presentScreenQuip(
           text: reading.quip,
@@ -776,7 +787,7 @@ class CompanionScreenObserver {
           app: context['app_label'] as String?,
           saw: reading.saw,
           scene: reading.scene,
-          onShown: presented,
+          onShownOriginal: presented,
         );
         if (outcome == 'shown') return;
       }
@@ -805,7 +816,7 @@ class CompanionScreenObserver {
               _enabled &&
               generation == _generation,
           lineRepeats: (text) => repeatedAside = !isNewLine(text),
-          onShown: presented,
+          onShownOriginal: presented,
           onFailure: (reason) {
             failure = reason;
           },
@@ -842,8 +853,10 @@ class CompanionScreenObserver {
           // A failed native acknowledgement cannot erase a line already shown.
         }
       }
-      if (generation == _generation) _inFlightSample = null;
-      _sampling = false;
+      if (generation == _generation) {
+        _inFlightSample = null;
+        _sampling = false;
+      }
     }
   }
 }

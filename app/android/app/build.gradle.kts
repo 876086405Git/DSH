@@ -31,7 +31,7 @@ val variantSuffix = when {
     sideBuild -> ".test"
     else -> ""
 }
-// Static shortcuts name their target package literally; side/run release
+// Static shortcuts name their target package literally; side/run
 // resources get a copy naming their own, and run builds also get a distinct
 // warm amber adaptive-icon background (registered further down).
 abstract class VariantResources : DefaultTask() {
@@ -184,6 +184,9 @@ android {
             "org/bouncycastle/pqc/crypto/picnic/lowmcL1.bin.properties",
             "org/bouncycastle/pqc/crypto/picnic/lowmcL3.bin.properties",
             "org/bouncycastle/pqc/crypto/picnic/lowmcL5.bin.properties",
+            "DebugProbesKt.bin",
+            "META-INF/*.version",
+            "kotlin-tooling-metadata.json",
         )
     }
 
@@ -290,8 +293,8 @@ if (variantSuffix.isNotEmpty()) {
         generateRunIconBackground.set(runBuild)
         outputDir.set(layout.buildDirectory.dir(if (runBuild) "generated/run-res" else "generated/side-res"))
     }
-    // Generated resources sit above main's; only release builds may be side/run builds.
-    androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    // Generated resources sit above main's for every side/run variant.
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(variantResources, VariantResources::outputDir)
     }
 }

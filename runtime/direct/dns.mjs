@@ -13,7 +13,36 @@ import { syncBuiltinESMExports } from 'node:module';
 const nativeLookup = dns.lookup;
 const nativePromiseLookup = dns.promises.lookup;
 const NOT_FOUND = new Set(['ENODATA', 'ENOTFOUND']);
+const VALID_HINTS = (dns.ADDRCONFIG || 0) | (dns.V4MAPPED || 0) | (dns.ALL || 0);
+const VALID_ORDERS = new Set(['ipv4first', 'ipv6first', 'verbatim']);
+const DNS_CACHE_MAX = 256;
+const DNS_CACHE_MIN_TTL_MS = 1_000;
+const DNS_CACHE_MAX_TTL_MS = 60_000;
+const IFACE_CACHE_TTL_MS = 2_000;
 const normalizeHost = (name) => name.toLowerCase().replace(/\.$/, '');
+
+function fastValidateOptions(options, isPromise) {
+  if (options === undefined) return { family: 0, hints: 0, all: false, verbatim: undefined, order: undefined };
+  if (typeof options === 'number') {
+    if (options === 0 || options === 4 || options === 6) {
+      return { family: options, hints: 0, all: false, verbatim: undefined, order: undefined };
+    }
+    return null;
+  }
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) return null;
+  const { family, hints, all, verbatim, order } = options;
+  let fam = 0;
+  if (family === undefined || family === 0) fam = 0;
+  else if (family === 4 || family === 6) fam = family;
+  else if (!isPromise && (family === 'IPv4' || family === 'IPv6')) fam = family === 'IPv4' ? 4 : 6;
+  else return null;
+  if (hints !== undefined && (typeof hints !== 'number' || !Number.isInteger(hints) || hints !== (hints & VALID_HINTS))) return null;
+  if (all !== undefined && typeof all !== 'boolean') return null;
+  if (verbatim !== undefined && typeof verbatim !== 'boolean') return null;
+  if (order !== undefined && (typeof order !== 'string' || !VALID_ORDERS.has(order))) return null;
+  if (order !== undefined && verbatim !== undefined) return null;
+  return { family: fam, hints: hints ?? 0, all: all ?? false, verbatim, order };
+}
 
 export function readDnsConfig(resolvText, hostsText = '') {
   const servers = [];
@@ -51,9 +80,19 @@ function lookupError(hostname, causes) {
  * default is ipv4first.
  * The returned refresh/close seams are also used by the local UDP tests.
  */
-export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, watch = true } = {}) {
+export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, watch = true, cache = false } = {}) {
   let current;
   let configurationError;
+  const answerCache = cache ? new Map() : null;
+  let ifaceCache = null;
+  const useTtlOption = cache && Resolver === dns.Resolver;
+  const cachePut = (key, value) => {
+    if (!answerCache) return;
+    if (answerCache.size >= DNS_CACHE_MAX && !answerCache.has(key)) {
+      answerCache.delete(answerCache.keys().next().value);
+    }
+    answerCache.set(key, value);
+  };
   const refresh = () => {
     try {
       const config = readDnsConfig(fs.readFileSync(resolvConf, 'utf8'), fs.readFileSync(hostsFile, 'utf8'));
@@ -67,8 +106,12 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
       // In-flight requests retain their old resolvers. Never cancel another lookup.
       current = { ...config, resolvers: { 4: resolver(), 6: resolver() } };
       configurationError = undefined;
+      answerCache?.clear();
+      ifaceCache = null;
     } catch (error) {
       configurationError = error;
+      answerCache?.clear();
+      ifaceCache = null;
       if (!current) throw error;
     }
   };
@@ -79,6 +122,23 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
       if (filename == null || ['resolv.conf', 'hosts'].includes(String(filename))) refresh();
     });
     watcher.on('error', (error) => { configurationError = error; });
+  }
+
+  function availableFamilies() {
+    const now = Date.now();
+    if (cache && ifaceCache !== null && now < ifaceCache.expiresAt) return ifaceCache.available;
+    let available = null;
+    try {
+      const entries = Object.values(networkInterfaces()).flat();
+      // An empty observation does not establish that either family is absent.
+      // Nonempty observations retain the existing loopback/family filtering.
+      if (entries.length) {
+        available = new Set(entries.filter((e) => e && !e.internal)
+          .map((e) => e.family === 'IPv6' || e.family === 6 ? 6 : 4));
+      }
+    } catch { /* retain both families when Android denies interface enumeration */ }
+    if (cache) ifaceCache = { available, expiresAt: now + IFACE_CACHE_TTL_MS };
+    return available;
   }
 
   async function resolve(hostname, options) {
@@ -94,29 +154,58 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
     if (hints & dns.ADDRCONFIG) {
       // Loopback alone does not establish Internet reachability. A platform that
       // denies getifaddrs cannot safely infer which family to suppress.
-      try {
-        const entries = Object.values(networkInterfaces()).flat();
-        // An empty observation does not establish that either family is absent.
-        // Nonempty observations retain the existing loopback/family filtering.
-        if (entries.length) {
-          const available = new Set(entries.filter((e) => e && !e.internal)
-            .map((e) => e.family === 'IPv6' || e.family === 6 ? 6 : 4));
-          families = families.filter((value) => available.has(value));
-        }
-      } catch { /* retain both families when Android denies interface enumeration */ }
+      const available = availableFamilies();
+      if (available !== null) families = families.filter((value) => available.has(value));
     }
-    const hostEntries = snapshot.hosts.get(normalizeHost(hostname));
+    const normalized = normalizeHost(hostname);
+    const hostEntries = snapshot.hosts.get(normalized);
     const failures = [];
     let answers;
     if (hostEntries) answers = hostEntries.filter((entry) => families.includes(entry.family))
       .map(({ address, family }) => ({ address, family }));
     else {
+      const asciiName = domainToASCII(hostname) || hostname;
       const query = (value, resolver) => new Promise((done) => {
-        resolver[value === 4 ? 'resolve4' : 'resolve6'](domainToASCII(hostname) || hostname, (error, addresses) => {
-          done({ error, answers: error ? [] : addresses.map((address) => ({ address, family: value })) });
-        });
+        const method = value === 4 ? 'resolve4' : 'resolve6';
+        const onReply = (error, records) => {
+          if (error) return done({ error, answers: [], ttlMs: 0 });
+          let minTtl = Infinity;
+          const mappedAnswers = records.map((record) => {
+            if (typeof record === 'string') return { address: record, family: value };
+            if (typeof record.ttl === 'number' && Number.isFinite(record.ttl) && record.ttl < minTtl) {
+              minTtl = record.ttl;
+            }
+            return { address: record.address, family: value };
+          });
+          const ttlMs = Number.isFinite(minTtl) && minTtl > 0
+            ? Math.min(DNS_CACHE_MAX_TTL_MS, Math.max(DNS_CACHE_MIN_TTL_MS, minTtl * 1000))
+            : 0;
+          done({ error: null, answers: mappedAnswers, ttlMs });
+        };
+        if (useTtlOption) resolver[method](asciiName, { ttl: true }, onReply);
+        else resolver[method](asciiName, onReply);
       });
-      const responses = await Promise.all(families.map((value) => query(value, snapshot.resolvers[value])));
+      const now = answerCache ? Date.now() : 0;
+      const responses = await Promise.all(families.map(async (value) => {
+        const cacheKey = answerCache ? `${value}:${normalized}` : '';
+        if (answerCache) {
+          const hit = answerCache.get(cacheKey);
+          if (hit !== undefined) {
+            if (now < hit.expiresAt) {
+              return { error: null, answers: hit.answers.map(({ address, family }) => ({ address, family })), ttlMs: 0 };
+            }
+            answerCache.delete(cacheKey);
+          }
+        }
+        const response = await query(value, snapshot.resolvers[value]);
+        if (answerCache && current === snapshot && !response.error && response.answers.length && response.ttlMs > 0) {
+          cachePut(cacheKey, {
+            answers: response.answers.map(({ address, family }) => ({ address, family })),
+            expiresAt: Date.now() + response.ttlMs,
+          });
+        }
+        return response;
+      }));
       // Node passes REFUSED through instead of trying the other configured servers.
       // Keep partial-family success fast; only retry a lookup that has no address.
       if (snapshot.servers.length > 1 && !responses.some((response) => response.answers.length)) {
@@ -153,13 +242,15 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
 
   function lookup(hostname, options, callback) {
     if (typeof options === 'function') { callback = options; options = undefined; }
-    // This IP-only call delegates option/callback validation to the exact Node
-    // version in the runtime and performs no DNS/network access.
-    nativeLookup('127.0.0.1', options, typeof callback === 'function' ? () => {} : callback);
+    let parsed = typeof callback === 'function' ? fastValidateOptions(options, false) : null;
+    if (parsed === null) {
+      // Unusual/invalid option or callback shapes stay on the exact Node version's validator.
+      nativeLookup('127.0.0.1', options, typeof callback === 'function' ? () => {} : callback);
+      parsed = typeof options === 'number' ? { family: options } : (options ?? {});
+    }
     if (!hostname || typeof hostname !== 'string' || hostname.includes('\0') || isIP(hostname)) {
       return nativeLookup(hostname, options, callback);
     }
-    const parsed = typeof options === 'number' ? { family: options } : (options ?? {});
     resolve(hostname, parsed).then(
       (answers) => parsed.all ? process.nextTick(callback, null, answers)
         : process.nextTick(callback, null, answers[0].address, answers[0].family),
@@ -174,16 +265,24 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
     }));
   }
   async function promiseLookup(hostname, options) {
-    // Node 24's Promise API validates family more strictly than callback lookup.
-    await nativePromiseLookup('127.0.0.1', options);
-    return callbackPromise(hostname, options);
+    const parsed = fastValidateOptions(options, true);
+    if (parsed === null) {
+      // Node 24's Promise API validates family more strictly than callback lookup.
+      await nativePromiseLookup('127.0.0.1', options);
+      return callbackPromise(hostname, options);
+    }
+    if (!hostname || typeof hostname !== 'string' || hostname.includes('\0') || isIP(hostname)) {
+      return nativePromiseLookup(hostname, options);
+    }
+    const answers = await resolve(hostname, parsed);
+    return parsed.all ? answers : answers[0];
   }
   lookup[promisify.custom] = callbackPromise;
   return { lookup, promiseLookup, refresh, close: () => watcher?.close() };
 }
 
 export function installLookup(options) {
-  const adapter = createLookup(options);
+  const adapter = createLookup({ cache: true, ...options });
   dns.lookup = adapter.lookup;
   dns.promises.lookup = adapter.promiseLookup;
   syncBuiltinESMExports();

@@ -66,6 +66,22 @@ String tavernBackupName(DateTime at) {
   return 'dshgo-tavern-${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}.zip';
 }
 
+// A recipient may still read a previous share by path. Reserve both the path
+// and its basename before the engine atomically publishes the next ZIP.
+Future<File> _reserveBackupFile(Directory directory, String name) async {
+  await directory.create(recursive: true);
+  final stem = name.substring(0, name.length - '.zip'.length);
+  for (var number = 1; ; number++) {
+    final candidate = number == 1 ? name : '$stem-$number.zip';
+    final file = File('${directory.path}/$candidate');
+    try {
+      return await file.create(exclusive: true);
+    } on PathExistsException {
+      continue;
+    }
+  }
+}
+
 /// Backs the tavern up and hands the ZIP on; says how it went.
 Future<void> backupTavern(BuildContext context, WidgetRef ref) async {
   final l10n = context.l10n;
@@ -73,19 +89,27 @@ Future<void> backupTavern(BuildContext context, WidgetRef ref) async {
   final tavern = ref.read(tavernProvider);
   final share = ref.read(tavernBackupShareProvider);
   final name = tavernBackupName(DateTime.now());
-  final dir = await ref.read(tavernBackupDirProvider)();
-  final path = '${dir.path}/$name';
+  final getDirectory = ref.read(tavernBackupDirProvider);
   messenger?.showBriefNotice(l10n.tavernBackingUp);
+  File? file;
   final TavernBackupInfo info;
   try {
-    info = await tavern.backup(path);
+    file = await _reserveBackupFile(await getDirectory(), name);
+    info = await tavern.backup(file.path);
   } on Object catch (e) {
+    if (file != null) {
+      try {
+        await file.delete();
+      } on FileSystemException {
+        // A temporary file may already have been cleaned up.
+      }
+    }
     messenger?.showBriefNotice(l10n.tavernBackupFailed('$e'));
     return;
   }
   messenger?.showBriefNotice(l10n.tavernBackedUp(info.fileCount, tavernSize(info.totalBytes)));
   try {
-    await share(path, name);
+    await share(file.path, file.uri.pathSegments.last);
   } on Object catch (e) {
     messenger?.showBriefNotice(l10n.tavernBackupFailed('$e'));
   }

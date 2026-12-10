@@ -40,7 +40,7 @@ class DshService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val controller = RuntimeController.get(this)
         when (intent?.action) {
-            ACTION_INSTALL -> {
+            ACTION_INSTALL -> if (!controller.rootMaintenanceBlocksRuntime()) {
                 protection.detach(this)
                 controller.clearServiceRecovery()
                 // First unpack or an upgrade: keep the process (and the CPU) up until it is done.
@@ -119,7 +119,11 @@ class DshService : Service() {
                 acquireWakeLock()
                 registerNetworkCallback(controller)
                 logBackgroundPolicy(controller)
-                controller.startProcess()
+                if (!controller.startProcess()) {
+                    protection.detach(this)
+                    running = false
+                    stopForegroundCompat()
+                }
             }
         }
         // A newer accepted command may still be waiting for onStartCommand, including a no-op stop.

@@ -68,18 +68,28 @@ function stage(float = true, fetcher, devices = {}) {
   let nextFrame = 1, releases = 0, lost = 0, reads = 0, draws = 0, reloads = 0, initialized = 0, textures = 0;
   let now = 0;
   const scene = { clear() {}, resize() {}, configure() {}, busy: () => false, step() {}, marks: new Proxy({}, { get: () => () => {} }) };
-  const element = () => ({ style: {}, classList: { add() {}, remove() {} },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 5, height: 4 }) });
-  const canvas = { ...element(), clientWidth: 5, clientHeight: 4, width: 5, height: 4,
+  const elements = new Map();
+  const element = (key) => {
+    const el = { style: {}, classList: { add() {}, remove() {} },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 5, height: 4 }) };
+    if (key) elements.set(key, el);
+    return el;
+  };
+  const canvas = { ...element('stage'), clientWidth: 5, clientHeight: 4, width: 5, height: 4,
     addEventListener: (name, fn) => canvasEvents.set(name, fn) };
   const document = { hidden: false, documentElement: { dataset: {} },
-    getElementById: id => id === 'stage' ? canvas : element(), querySelector: element,
+    getElementById: id => id === 'stage' ? canvas : (elements.get(id) ?? element(id)),
+    querySelector: sel => elements.get(sel) ?? element(sel),
     addEventListener: (name, fn) => documentEvents.set(name, fn) };
   const gl = { viewport() {}, clearColor() {}, clear() {}, enable() {}, blendFunc() {}, bindFramebuffer() {},
     getContextAttributes: () => ({ alpha: true }), getParameter: () => 1024,
     createTexture() { textures++; return {}; }, bindTexture() {}, texParameteri() {}, texImage2D() {}, generateMipmap() {},
     getExtension: () => ({ loseContext() { lost++; } }),
-    readPixels(x, y, w, h, format, type, target) { reads++; target.fill(0); target[(w + 1) * 4 + 3] = 255; } };
+    readPixels(x, y, w, h, format, type, target) {
+      reads++;
+      if (devices.readPixels) { devices.readPixels(w, h, target); return; }
+      target.fill(0); target[(w + 1) * 4 + 3] = 255;
+    } };
   canvas.getContext = () => gl;
   const model = { release() { releases++; if (devices.releaseError) throw new Error('synthetic release failure'); }, stopMotions() {}, startExpression() {},
     tick() {}, draw() { draws++; }, setRenderTargetSize() {}, moving: false, masks: null,
@@ -91,7 +101,7 @@ function stage(float = true, fetcher, devices = {}) {
     CubismMatrix44: class { setMatrix() {} },
     CubismFramework: { startUp() { initialized++; }, initialize() {} }, Option: class {} };
   const window = { CubismFw: Fw, CompanionFloat: { FrameGate, opaqueBounds, BoundsFollower, stateEffect },
-    companionScene: float ? null : scene, devicePixelRatio: 3,
+    companionScene: float ? null : scene, devicePixelRatio: devices.dpr ?? 3,
     DshCompanion: { postMessage: value => posts.push(JSON.parse(value)) },
     addEventListener: (name, fn) => windowEvents.set(name, fn) };
   const source = fs.readFileSync(path.join(assets, 'stage.js'), 'utf8');
@@ -100,7 +110,7 @@ function stage(float = true, fetcher, devices = {}) {
   const entry = '\n  boot();\n})();';
   assert.equal(source.split(entry).length, 2);
   const context = vm.createContext({ window, document, URL, URLSearchParams, AbortController,
-    location: { href: 'http://127.0.0.1:1234/private/app/index.html', search: float ? '?mode=float' : '',
+    location: { href: 'http://127.0.0.1:1234/private/app/index.html', search: devices.search ?? (float ? '?mode=float' : ''),
       reload() { reloads++; } },
     performance: { now: () => now },
     requestAnimationFrame: fn => { const id = nextFrame++; frames.set(id, fn); return id; },
@@ -122,7 +132,7 @@ function stage(float = true, fetcher, devices = {}) {
     state() { return { mood: life.mood, emotion: life.emotion, actions: [...life.actions.keys()], disposed: floatDisposed }; }
   };
 })();`), context, { timeout: 1000 });
-  return { api: context.harness, command: value => window.stage.command(value), canvas,
+  return { api: context.harness, command: value => window.stage.command(value), debug: () => window.stage.debug(), canvas, elements,
     install: () => context.harness.install(model, gl), document, documentEvents, canvasEvents, windowEvents, posts, frames,
     at(time) { now = time; },
     render(time) { now = time; context.harness.render(time); },
@@ -135,7 +145,8 @@ test('real float render path has a hard ceiling, reports buffer bounds and no ro
   const s = stage(); s.install(); s.render(0);
   for (let i = 1; i <= 120; i++) s.next(i * 1000 / 120);
   assert.ok(s.counts().draws <= 31);
-  assert.equal(s.counts().reads, s.counts().draws);
+  assert.ok(s.counts().reads < s.counts().draws, 'idle float throttles GPU readPixels after first bounds');
+  assert.ok(s.counts().reads >= 2 && s.counts().reads <= 7, `expected ~5 Hz reads in 1 s, got ${s.counts().reads}`);
   assert.equal(s.posts.length, 1, 'unchanged bounds need no new native geometry');
   // The 5×4 CSS canvas on a 3× screen: the buffer is drawn at device density.
   // The one drawn pixel (1, 10)–(2, 11), with the window's room to spare (two
@@ -422,4 +433,81 @@ test('a release exception cannot suppress context loss or the native fallback no
   assert.equal(s.frames.size, 0);
   assert.deepEqual(s.posts.filter(p => p.type === 'floatError'),
     [{ type: 'floatError', code: 'companion_context_lost' }]);
+});
+
+test('float reads every frame until first non-null bounds, then reads immediately on state, tap, resize or thaw', () => {
+  let opaque = false;
+  const s = stage(true, undefined, {
+    readPixels(w, h, target) {
+      target.fill(0);
+      if (opaque) target[(w + 1) * 4 + 3] = 255;
+    },
+  });
+  s.install();
+  // Before first opaque pixel, every rendered frame reads so startup bounds arrive immediately.
+  s.render(0);
+  s.next(40);
+  assert.equal(s.counts().reads, 2);
+  assert.equal(s.posts.length, 1);
+  assert.equal(s.posts[0].bounds, null);
+  opaque = true;
+  s.next(80);
+  assert.equal(s.counts().reads, 3);
+  assert.equal(s.posts.length, 2);
+  assert.notEqual(s.posts[1].bounds, null);
+  // Next idle frame within 200 ms skips readPixels.
+  s.next(120);
+  assert.equal(s.counts().reads, 3);
+  // State change triggers immediate read on next frame.
+  s.command({ type: 'petState', state: 'attention' });
+  s.next(160);
+  assert.equal(s.counts().reads, 4);
+  // Tap triggers immediate read on next frame.
+  s.command({ type: 'tap', x: 0.5, y: 0.5 });
+  s.next(200);
+  assert.equal(s.counts().reads, 5);
+  // Canvas resize triggers immediate read on next frame.
+  s.canvas.clientWidth = 6;
+  s.next(240);
+  assert.equal(s.counts().reads, 6);
+  // Freeze + thaw triggers immediate read on next frame.
+  s.command({ type: 'freeze' });
+  s.command({ type: 'thaw' });
+  s.next(280);
+  assert.equal(s.counts().reads, 7);
+});
+
+test('float DPR cap stays at 4 normally and drops to 2 under gpuBudget=low', () => {
+  const full = stage(true, undefined, { dpr: 4, search: '?mode=float' });
+  full.install(); full.render(0);
+  assert.equal(full.canvas.width, 20);
+  const low = stage(true, undefined, { dpr: 4, search: '?mode=float&gpuBudget=low' });
+  low.install(); low.render(0);
+  assert.equal(low.canvas.width, 10);
+});
+
+test('room ignores deviceorientation when paused and skips water/parallax in custom backdrop mode', () => {
+  const s = stage(false);
+  s.install();
+  s.command({ type: 'backdrop', mode: 'custom' });
+  const reefFar = s.elements.get('.reef.far');
+  const whale = s.elements.get('.whale');
+  reefFar.style.transform = '';
+  whale.style.transform = '';
+  s.render(100);
+  s.render(200);
+  assert.equal(reefFar.style.transform, '');
+  assert.equal(whale.style.transform, '');
+  // Switching back to water immediately refreshes whale and resumes parallax on render.
+  s.command({ type: 'backdrop', mode: 'water' });
+  assert.notEqual(whale.style.transform, '');
+  // Tilting while paused does not register orientation tilt.
+  s.command({ type: 'pause' });
+  s.windowEvents.get('deviceorientation')({ beta: 45, gamma: 30 });
+  s.windowEvents.get('deviceorientation')({ beta: 65, gamma: 50 });
+  s.command({ type: 'resume' });
+  reefFar.style.transform = '';
+  s.render(300);
+  assert.equal(reefFar.style.transform, 'translate3d(0px, 0px, 0)');
+  assert.equal(s.debug().quality, 1);
 });

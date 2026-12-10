@@ -11,11 +11,12 @@ import 'dart:io';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/notify_state.dart';
+import 'package:dsh_app/state/app_mode_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/ui_mode_state.dart';
 import 'package:dsh_app/ui/common/side_insets.dart';
+import 'package:dsh_app/ui/modes/mode_switch.dart';
 import 'package:dsh_app/ui/pets/pet_settings_page.dart';
-import 'package:dsh_app/ui/shell/page_frame.dart';
 import 'package:dsh_app/ui/web/dsh_web_launcher.dart';
 import 'package:dsh_app/ui/web/mode_home.dart';
 import 'package:dsh_app/ui/web/web_back.dart';
@@ -595,13 +596,14 @@ void main() {
       expect(find.text('网页首页 {newSession: true}'), findsOneWidget);
     });
 
-    testWidgets('the drawer\'s key switches to the web', (tester) async {
+    testWidgets('模式 switches to the web', (tester) async {
       SharedPreferences.setMockInitialValues({UiModeController.key: 'native'});
-      await tester.pumpWidget(testApp(const Scaffold(body: Center(child: WebModeKey()))));
+      await tester.pumpWidget(
+        testApp(Scaffold(body: SingleChildScrollView(child: ModeSheet(current: AppMode.work, onOpen: (_) {})))),
+      );
       await tester.pumpAndSettle();
-      final container = ProviderScope.containerOf(tester.element(find.byType(WebModeKey)));
-      expect(tester.getSize(find.byType(GlassIconButton)), const Size.square(36));
-      await tester.tap(find.byType(WebModeKey));
+      final container = ProviderScope.containerOf(tester.element(find.byType(ModeSheet)));
+      await tester.tap(find.byKey(const ValueKey('mode-web')));
       await tester.pumpAndSettle();
       expect(container.read(uiModeProvider).mode, UiMode.web);
     });

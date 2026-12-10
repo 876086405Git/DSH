@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { join } from 'node:path'
+import { createSiwcOAuth } from '../../assets/engine/auth/siwc/oauth.mjs'
 import { registerSiwcProvider } from '../../assets/engine/auth/siwc/provider.mjs'
 
 test('loads from the real engine entry when the install is not at /opt/dsh', async () => {
@@ -80,11 +81,13 @@ function sse(...events) {
   return new Response(events.map(frame).join(''), { headers: { 'content-type': 'text/event-stream' } })
 }
 
-function harness(handler, { signedIn = true, token = async () => fakeToken, getAttachments } = {}) {
+function harness(handler, {
+  signedIn = true, token = async () => fakeToken, getAttachments,
+  oauth = { status: () => ({ signedIn }), token, rejectAccess() {}, replayScope: () => 'mock-account-registration' },
+} = {}) {
   let adapter
   const routes = []
   const requests = []
-  const oauth = { status: () => ({ signedIn }), token, rejectAccess() {}, replayScope: () => 'mock-account-registration' }
   const llm = {
     registerAdapter(ids, instance) {
       routes.push(ids)
@@ -102,6 +105,52 @@ function harness(handler, { signedIn = true, token = async () => fakeToken, getA
 async function collect(chunks, output = []) {
   for await (const chunk of chunks) output.push(chunk)
   return output
+}
+
+for (const [name, end] of [['EOF', 'eof'], ['DONE', 'done'], ['broken body', 'broken']]) {
+  test('SIWC retains only reported usage when the Responses stream disconnects: ' + name, async t => {
+    const snapshot = (type, id, usage) => ({ type: 'response.' + type, response: {
+      id, status: 'in_progress', ...(usage === undefined ? {} : { usage }),
+    } })
+    for (const [label, frames, expected] of [
+      ['missing', [snapshot('created', 'r')], undefined],
+      ['created', [snapshot('created', 'r', { input_tokens: 14, input_tokens_details: { cached_tokens: 4 } })],
+        { inputTokens: 10, cacheReadTokens: 4 }],
+      ['explicit zero', [snapshot('in_progress', 'r', { output_tokens: 0 })], { outputTokens: 0 }],
+      ['sparse updates', [snapshot('created', 'r', { input_tokens: 14 }),
+        snapshot('in_progress', 'r', { output_tokens: 3 })], { inputTokens: 14, outputTokens: 3 }],
+      ['new queued response', [snapshot('created', 'old', { output_tokens: 9 }),
+        { type: 'response.queued', response: { id: 'new', status: 'queued', usage: { output_tokens: 73 } } }], undefined],
+      ['newly created queued response', [snapshot('created', 'old', { output_tokens: 9 }),
+        { type: 'response.created', response: { id: 'new', status: 'queued' } }], undefined],
+      ['same response still identified', [snapshot('created', 'old', { output_tokens: 9 }),
+        { type: 'response.queued', response: { id: 'old', status: 'queued' } }], { outputTokens: 9 }],
+      ['replacement without counts', [snapshot('created', 'old', { output_tokens: 9 }),
+        snapshot('in_progress', 'new')], undefined],
+    ]) {
+      await t.test(label, async () => {
+        const h = harness(() => {
+          if (end !== 'broken') return sse(...frames, ...(end === 'done' ? ['[DONE]'] : []))
+          const data = new TextEncoder().encode(frames.map(frame).join(''))
+          let sent = false
+          return new Response(new ReadableStream({
+            pull(controller) {
+              if (sent) controller.error(new Error('synthetic socket failure'))
+              else { sent = true; controller.enqueue(data) }
+            },
+          }, { highWaterMark: 0 }), { headers: { 'content-type': 'text/event-stream' } })
+        })
+        const chunks = []
+        await assert.rejects(collect(h.adapter.stream(options), chunks), error => {
+          assert.equal(error.code, end === 'broken' ? 'TRANSPORT' : 'STREAM_CLOSED')
+          assert.deepEqual(error[Symbol.for('dsh-go.reportedResponseUsage')], expected)
+          return true
+        })
+        assert.deepEqual(chunks, [])
+        assert.equal(h.requests.length, 1)
+      })
+    }
+  })
 }
 
 test('visible models use catalog order and display names without invented capabilities', async () => {
@@ -571,17 +620,110 @@ test('OpenAI errors reach the engine as recoverable auth, context and rate-limit
   }
 })
 
-test('an invalid signed identity marks the current token for renewal without retrying inference', async () => {
+test('catalog and explicitly rejected inference recover in the same call with one shared OAuth rotation', { timeout: 2000 }, async () => {
+  const nextToken = 'mock-renewed-access'
+  const rotated = []
+  let exchanges = 0
+  const oauth = createSiwcOAuth({
+    store: {
+      async load() {
+        return {
+          clientId: 'oaiapp_mock', subject: 'mock-subject', email: null, idToken: 'mock-identity',
+          scopes: ['openid', 'offline_access', 'resource.invoke', 'chatgpt.tokens.use.direct'],
+          accessToken: fakeToken, refreshToken: 'mock-refresh', expiresAt: Date.now() + 3_600_000,
+        }
+      },
+      async save(grant) { rotated.push(grant.accessToken) },
+    },
+    async fetch(url, init) {
+      assert.equal(url, 'https://auth.openai.com/api/accounts/oauth/token')
+      assert.equal(init.body.get('grant_type'), 'refresh_token')
+      assert.equal(init.body.get('refresh_token'), 'mock-refresh')
+      exchanges++
+      return Response.json({
+        access_token: nextToken, refresh_token: 'mock-rotated-refresh', token_type: 'Bearer', expires_in: 3600,
+      })
+    },
+  })
+  const bothRejected = Promise.withResolvers()
+  let denied = 0
+  const { adapter, requests } = harness(async (url, { headers }) => {
+    const listing = url === base + '/models'
+    if (headers.Authorization === 'Bearer ' + fakeToken) {
+      if (++denied === 2) bothRejected.resolve()
+      await bothRejected.promise
+      // Catalog is read-only; a bare 401 is sufficient to renew. Inference
+      // requires explicit invalid_token so an ambiguous failure isn't replayed.
+      return listing ? new Response(null, { status: 401 })
+        : Response.json({ error: { code: 'invalid_token' } }, { status: 401 })
+    }
+    assert.equal(headers.Authorization, 'Bearer ' + nextToken)
+    return listing ? Response.json({ models: [visionRow] }) : sse(started, delta, ended, complete)
+  }, { oauth })
+  const [models, chunks] = await Promise.all([adapter.listModels(), collect(adapter.stream(options))])
+  assert.deepEqual(models, [visionInfo])
+  assert.equal(chunks.at(-1).type, 'finish')
+  assert.equal(exchanges, 1)
+  assert.deepEqual(rotated, [nextToken])
+  assert.equal(requests.length, 4)
+  const bodies = requests.filter(({ method }) => method === 'POST').map(({ body }) => body)
+  assert.equal(bodies.length, 2)
+  assert.equal(bodies[0], bodies[1])
+})
+
+test('a second 401 is surfaced after one renewal attempt', async () => {
+  let reads = 0
+  const { adapter, requests, oauth } = harness(() => Response.json({ error: { code: 'invalid_token' } }, {
+    status: 401, headers: { 'x-request-id': 'req_' + reads },
+  }), { token: async () => 'mock-access-' + ++reads })
+  const rejected = []
+  oauth.rejectAccess = (token) => rejected.push(token)
+  await assert.rejects(collect(adapter.stream(options)), (error) => {
+    assert.equal(error.code, 'SIWC_SIGN_IN_REQUIRED')
+    assert.equal(error.failure.requestId, 'req_2')
+    return true
+  })
+  assert.deepEqual(rejected, ['mock-access-1', 'mock-access-2'])
+  assert.equal(reads, 2)
+  assert.equal(requests.length, 2)
+})
+
+test('a cancelled request or a different account cannot replay the chat', async (t) => {
+  for (const mode of ['caller cancelled', 'different account']) await t.test(mode, async () => {
+    const caller = new AbortController()
+    let reads = 0
+    const { adapter, requests, oauth } = harness(() => Response.json({ error: { code: 'invalid_token' } }, {
+      status: 401,
+    }), { token: async () => {
+      if (++reads === 1) return fakeToken
+      if (mode === 'caller cancelled') caller.abort()
+      return 'mock-other-access'
+    } })
+    if (mode === 'different account') oauth.replayScope = (token) => token === fakeToken ? 'original' : 'other'
+    await assert.rejects(collect(adapter.stream({ ...options, signal: caller.signal })), {
+      code: mode === 'caller cancelled' ? 'ABORTED' : 'SIWC_SIGN_IN_REQUIRED',
+    })
+    assert.equal(reads, 2)
+    assert.equal(requests.length, 1)
+  })
+})
+
+test('ambiguous or account-level auth errors mark the token without retrying inference', async () => {
   for (const response of [
+    new Response(null, { status: 401 }),
     Response.json({ error: { code: 'subscription_sharing_invalid_user' } }, { status: 401 }),
     Response.json({ error: { code: 'subscription_sharing_invalid_user' } }, { status: 403 }),
     sse({ type: 'response.failed', response: { error: { code: 'subscription_sharing_invalid_user' } } }),
   ]) {
-    const { adapter, oauth, requests } = harness(() => response)
+    let reads = 0
+    const { adapter, oauth, requests } = harness(() => response, {
+      token: async () => ++reads === 1 ? fakeToken : 'mock-new-access',
+    })
     const rejected = []
     oauth.rejectAccess = (token) => rejected.push(token)
     await assert.rejects(collect(adapter.stream(options)), { code: 'SIWC_SIGN_IN_REQUIRED' })
     assert.deepEqual(rejected, [fakeToken])
+    assert.equal(reads, 1)
     assert.equal(requests.length, 1)
   }
 })

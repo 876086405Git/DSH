@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
 
+import 'companion_initiative.dart';
 import 'companion_notice_channel.dart';
 
 enum CompanionNoticeAction { say, remember }
@@ -20,6 +21,7 @@ class CompanionNoticeDecision {
     required this.epoch,
     required this.consentEpoch,
     required this.offerReply,
+    this.batchClock,
   });
 
   final CompanionNoticeAction action;
@@ -27,6 +29,13 @@ class CompanionNoticeDecision {
   final String? personId;
   final int atMs, epoch, consentEpoch;
   final bool offerReply;
+  final CompanionInitiativeClock? batchClock;
+
+  int ageAt(CompanionInitiativeClock now) {
+    final start = batchClock;
+    if (start == null || start.monoMs < 0 || now.monoMs < start.monoMs) return now.wallMs - atMs;
+    return (start.wallMs - atMs) + (now.monoMs - start.monoMs);
+  }
 }
 
 final _unsafeCharacters = RegExp(r'[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]');
@@ -56,6 +65,7 @@ List<CompanionNoticeDecision> companionNoticeDecisions(
   String json,
   CompanionNoticeBatch batch, {
   required String Function(String kind, String value) fingerprint,
+  CompanionInitiativeClock? batchClock,
 }) {
   if (json.length > 16000) {
     throw const FormatException('Oversize notice response');
@@ -142,6 +152,7 @@ List<CompanionNoticeDecision> companionNoticeDecisions(
         eventId: fingerprint('event/${batch.pkg}', _normalized(source.text)),
         personId: source.personId,
         atMs: source.atMs,
+        batchClock: batchClock,
         epoch: batch.epoch,
         consentEpoch: batch.consentEpoch,
         offerReply: say && row['offerReply'] == true,

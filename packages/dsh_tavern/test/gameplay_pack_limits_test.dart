@@ -48,6 +48,23 @@ void main() {
     );
   });
 
+  test('pack digest preserves raw manifest bytes and canonical path framing', () {
+    final asset = Uint8List(65537)..last = 255;
+    final entries = [
+      ArchiveFile.bytes('资源.bin', asset),
+      ArchiveFile.string('pack.json', '\uFEFF{"formatVersion":1,"packId":"demo","packVersion":"1"}\n'),
+      ArchiveFile.bytes('a/empty', Uint8List(0)),
+    ];
+    for (final order in [entries, entries.reversed]) {
+      final archive = Archive();
+      for (final entry in order) {
+        archive.addFile(entry);
+      }
+      final pack = decodeGameplayPack(Uint8List.fromList(ZipEncoder().encode(archive)));
+      expect(pack.digest, '3c687a22d7626eb7877968dec615cea7b0a75d4f74c98a586f2fb5eea835b729');
+    }
+  });
+
   test('bounded imports retain undeclared bytes and their content identity', () async {
     final h = await ScriptFixture.open();
     final original = _zip();

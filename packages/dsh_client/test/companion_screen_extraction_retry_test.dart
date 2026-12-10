@@ -161,6 +161,42 @@ void main() {
     });
   }
 
+  for (final explicitFirst in [false, true]) {
+    test('a disconnected screen extraction replays an empty references list (explicit first: $explicitFirst)', () {
+      final source = show('screen::raincoat', character);
+      final story = {'collection': 'our_story', 'text': firstFact, 'source': source};
+      final first = start(character);
+      final created = store.applyAgentMemoryTool(turnId: first, callId: 'first', toolName: 'remember',
+        input: {...story, if (explicitFirst) 'references': <String>[]});
+      expect(created.applied, isTrue, reason: created.code);
+      final request = reserve(first)!;
+      store.markRequestSent(request);
+      store.finishRequest(request, terminal: 'cancelled');
+      store.finishAgentMaintenance(turnId: first, complete: false);
+      final cardId = created.targetId!;
+      store.setPinned(id: cardId, expectedRowRev: store.cards().single['row_rev']! as int, pinned: true);
+      reopen();
+
+      final retry = start(character);
+      final replayed = store.applyAgentMemoryTool(turnId: retry, callId: 'retried', toolName: 'remember',
+        input: {...story, if (!explicitFirst) 'references': <String>[]});
+      expect(replayed.applied, isTrue, reason: replayed.code);
+      expect(replayed.changedCardIds, isEmpty);
+      final pinned = store.cards().single;
+      expect([pinned['id'], pinned['pinned']], [cardId, true]);
+
+      store.grantAgentCards(turnId: retry, cardRevisions: {cardId: pinned['row_rev']! as int});
+      final independent = store.applyAgentMemoryTool(turnId: retry, callId: 'with-reference', toolName: 'remember',
+        input: {...story, 'references': [cardId]});
+      expect(independent.changedCardIds, hasLength(1), reason: independent.code);
+      expect(independent.targetId, isNot(cardId));
+      store.finishAgentMaintenance(turnId: retry, complete: true);
+      reopen();
+      expect(store.cards(), hasLength(2));
+      expect(store.messages().single['extraction_state'], 'done');
+    });
+  }
+
   for (final edit in ['pin', 'keywords']) {
     test('a resumed single-source creation preserves an intervening $edit', () {
       final source = show('screen::edited-card', character);

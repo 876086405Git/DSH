@@ -10,14 +10,62 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'companion_state.dart';
+import 'social/companion_social_roster.dart';
 
 const _identityPrefix = 'companion_identity_v1:';
 
 /// Whose name and persona the settings hold right now.
 const _ownerKey = 'companion_identity_owner';
+const _handoffKey = 'companion_identity_handoff_v1';
 
-/// One handoff at a time: a second switch waits for the first to finish.
-Future<bool> _queue = Future.value(false);
+/// The last pending handoff. An idle queue holds no future from its caller's zone.
+Future<bool>? _queue;
+
+Future<bool> _enqueue(Future<bool> Function() handoff) {
+  final tail = (_queue ?? Future<bool>.value(false)).then((_) => _safely(handoff));
+  _queue = tail;
+  return tail.whenComplete(() {
+    if (identical(_queue, tail)) _queue = null;
+  });
+}
+
+/// The character whose name and persona the settings hold (her source key), with no room open;
+/// null before any companion has moved in.
+Future<String?> currentCompanionSourceKey() async {
+  await _queue;
+  return (await SharedPreferences.getInstance()).getString(_ownerKey);
+}
+
+/// Read a settled durable owner, including on restart after a handoff.
+Future<String?> currentSocialRosterOwner() async {
+  await _queue;
+  final prefs = await SharedPreferences.getInstance();
+  final owner = prefs.getString(_ownerKey);
+  if (owner == null) return null;
+  final handoff = prefs.get(_handoffKey);
+  // A legacy installation has only the owner key. After an interrupted
+  // handoff the active pack's arrival completes or supersedes the intent.
+  if (handoff == null) return jsonEncode([0, owner]);
+  final entry = _readHandoff(handoff);
+  return entry != null && entry.target == owner ? jsonEncode([entry.serial, owner]) : null;
+}
+
+({int serial, String? target})? _readHandoff(Object? raw) {
+  if (raw is! String) return null;
+  try {
+    final value = jsonDecode(raw);
+    if (value is List && value.length == 2) {
+      final serial = value[0];
+      final target = value[1];
+      if (serial is int && serial >= 0 && (target == null || target is String)) {
+        return (serial: serial, target: target as String?);
+      }
+    }
+  } on FormatException {
+    // An incomplete setting is repaired on the next actual arrival.
+  }
+  return null;
+}
 
 /// Makes the name and persona settings [key]'s: whoever they belonged to
 /// keeps hers for when she's back, and [key] gets what she had (none yet:
@@ -27,8 +75,15 @@ Future<bool> _queue = Future.value(false);
 /// It runs wherever she arrives (a switch here, a Workshop install made
 /// elsewhere, a restart after one was cut short), so the settings always
 /// follow whoever is in the room.
-Future<bool> companionAdoptIdentity(WidgetRef ref, String key) =>
-    _queue = _queue.then((_) => _safely(() => _adopt(ref, key)));
+Future<bool> companionAdoptIdentity(WidgetRef ref, String key) => _enqueue(() => _adopt(ref, key));
+
+// Record the target before updating either character's settings. Even if the
+// controller sleeps through A -> B -> A it must reject its old confirmation.
+Future<bool> _beginHandoff(SharedPreferences prefs, String? target) {
+  final raw = prefs.get(_handoffKey);
+  final previous = raw == null ? 0 : _readHandoff(raw)?.serial ?? DateTime.now().microsecondsSinceEpoch;
+  return prefs.setString(_handoffKey, jsonEncode([previous + 1, target]));
+}
 
 /// Settings that can't be read or written (or a room already gone) leave
 /// things as they are; the next arrival tries again.
@@ -41,21 +96,39 @@ Future<bool> _safely(Future<bool> Function() step) async {
 }
 
 Future<bool> _adopt(WidgetRef ref, String key) async {
+  final changes = ref.read(socialRosterChangeProvider.notifier);
   final names = ref.read(companionNameProvider.notifier);
   final personas = ref.read(companionPersonaProvider.notifier);
-  await personas.ready;
+  await Future.wait([names.ready, personas.ready]);
   final prefs = await SharedPreferences.getInstance();
   final owner = prefs.getString(_ownerKey);
-  if (owner == key) return false;
+  final raw = prefs.get(_handoffKey);
+  final handoff = _readHandoff(raw);
+  final corrupt = raw != null && handoff == null;
+  final incomplete = handoff != null && handoff.target != owner;
+  if (owner == key && corrupt) {
+    if (await _beginHandoff(prefs, owner)) changes.changed();
+    return false;
+  }
+  if (owner == key && !incomplete) return false;
   if (owner == null) {
-    await prefs.setString(_ownerKey, key);
+    if (await _beginHandoff(prefs, key) && await prefs.setString(_ownerKey, key)) changes.changed();
     return false;
   }
   final persona = ref.read(companionPersonaProvider);
-  await prefs.setString(
-    '$_identityPrefix$owner',
-    jsonEncode({'name': ref.read(companionNameProvider), 'custom': persona.custom}),
-  );
+  if (!incomplete) {
+    // Save the old settings before marking a handoff in progress. A restart
+    // must never replace that snapshot with half of the incoming settings.
+    final kept = await prefs.setString(
+      '$_identityPrefix$owner',
+      jsonEncode({'name': ref.read(companionNameProvider), 'custom': persona.custom}),
+    );
+    if (!kept) return false;
+  }
+  // Returning to the old owner cancels a partial handoff. Keep its target
+  // distinct from owner until both settings have been restored.
+  final restoringOwner = owner == key;
+  if (!restoringOwner && !await _beginHandoff(prefs, key)) return false;
   Map<Object?, Object?>? saved;
   try {
     final decoded = jsonDecode(prefs.getString('$_identityPrefix$key') ?? 'null');
@@ -63,24 +136,30 @@ Future<bool> _adopt(WidgetRef ref, String key) async {
   } on FormatException {
     // Unreadable: she starts as her pack has her.
   }
-  await names.set(saved?['name'] as String?);
-  await personas.set(CompanionPersonaSettings(custom: saved?['custom'] as String? ?? '', callMe: persona.callMe));
-  await prefs.setString(_ownerKey, key);
+  if (!await names.setWithResult(saved?['name'] as String?)) return false;
+  final nextPersona = CompanionPersonaSettings(custom: saved?['custom'] as String? ?? '', callMe: persona.callMe);
+  if (!await personas.setWithResult(nextPersona)) return false;
+  final committed = restoringOwner ? await _beginHandoff(prefs, key) : await prefs.setString(_ownerKey, key);
+  if (!committed) return false;
+  changes.changed();
   return true;
 }
 
 /// [key] left the phone: what was kept for her goes, and if the settings were
 /// hers they go back to the defaults (how she calls the person stays).
-Future<void> companionForgetIdentity(WidgetRef ref, String key) =>
-    _queue = _queue.then((_) => _safely(() => _forget(ref, key)));
+Future<void> companionForgetIdentity(WidgetRef ref, String key) => _enqueue(() => _forget(ref, key));
 
 Future<bool> _forget(WidgetRef ref, String key) async {
+  final changes = ref.read(socialRosterChangeProvider.notifier);
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove('$_identityPrefix$key');
   if (prefs.getString(_ownerKey) != key) return false;
-  await prefs.remove(_ownerKey);
+  if (!await _beginHandoff(prefs, null)) return false;
   final persona = ref.read(companionPersonaProvider);
-  await ref.read(companionNameProvider.notifier).set(null);
-  await ref.read(companionPersonaProvider.notifier).set(CompanionPersonaSettings(callMe: persona.callMe));
+  if (!await ref.read(companionNameProvider.notifier).setWithResult(null)) return false;
+  final nextPersona = CompanionPersonaSettings(callMe: persona.callMe);
+  if (!await ref.read(companionPersonaProvider.notifier).setWithResult(nextPersona)) return false;
+  if (!await prefs.remove(_ownerKey)) return false;
+  changes.changed();
   return true;
 }

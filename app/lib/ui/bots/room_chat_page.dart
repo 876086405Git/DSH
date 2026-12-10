@@ -9,10 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/settings_state.dart';
+import '../../state/bot_draft_quote.dart';
 import '../../state/bots_state.dart';
+import '../../state/settings_state.dart';
 import '../chat/composer.dart';
 import '../chat/widgets/chat_card.dart';
+import '../chat/widgets/quote_chip.dart';
 import '../common/status_dot.dart';
 import '../features/feature_kit.dart';
 import '../shell/page_frame.dart';
@@ -196,7 +198,15 @@ class _RoomChatPageState extends ConsumerState<RoomChatPage> {
     final rows = transcriptRows(chat.items, pending: chat.pending, typing: typing);
     final topInset = BotChatHeader.heightOf(context);
     final readOnly = status.readOnly != null;
+    final quoteDraft = botDraftQuoteProvider((host: status.host, botId: null, roomId: room.id));
+    final quote = ref.watch(quoteDraft);
+    void quoteSelection(String passage) {
+      if (room.id != widget.roomId || !sendTarget.current(context, ref)) return;
+      ref.read(quoteDraft.notifier).select(passage);
+      _focus.requestFocus();
+    }
 
+    final onQuote = readOnly || api == null ? null : quoteSelection;
     return BotChatFrame(
       header: BotChatHeader(
         face: RoomAvatar(room: room, team: team, size: BotChatHeader.faceSize),
@@ -227,7 +237,7 @@ class _RoomChatPageState extends ConsumerState<RoomChatPage> {
                   BotStreamingRow() => const SizedBox.shrink(),
                   BotTypingRow(:final bot, :final label) => BotTypingLine(bot: bot, label: label),
                   BotItemRow(:final item, :final continued) => switch (item.kind) {
-                    DsBotItemKind.user => BotUserMessage(text: item.text, images: item.images),
+                    DsBotItemKind.user => BotUserMessage(text: item.text, images: item.images, onQuote: onQuote),
                     DsBotItemKind.bot => GroupMessage(
                       item: item,
                       bot: team.bot(item.botId),
@@ -237,6 +247,7 @@ class _RoomChatPageState extends ConsumerState<RoomChatPage> {
                           ? null
                           : () => Navigator.of(context).push(BotChatPage.route(item.botId!)),
                       onShowAll: item.whole == null ? null : () => _showAll(item, fullTextScope),
+                      onQuote: onQuote,
                     ),
                     DsBotItemKind.event => BotEventLine(
                       text: roomEventText(item),
@@ -331,6 +342,11 @@ class _RoomChatPageState extends ConsumerState<RoomChatPage> {
           onSend: () => _send(sendTarget),
           onStop: _stopGuard.action(roomId: room.id),
           onKeyEvent: _mentions.handleKey,
+          tray: quote == null || readOnly
+              ? null
+              : ComposerTrayStack(
+                  quote: QuoteChip(quote: quote, onRemove: ref.read(quoteDraft.notifier).clear),
+                ),
           leading: MentionKey(
             onPressed: api == null || readOnly
                 ? null

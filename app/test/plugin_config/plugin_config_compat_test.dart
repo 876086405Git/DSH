@@ -9,7 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_app/l10n/l10n.dart';
-import 'package:dsh_app/state/plugin_config/plugin_config_memory.dart';
+import 'plugin_config_memory.dart';
 import 'package:dsh_app/state/plugin_config/plugin_config_state.dart';
 import 'package:dsh_app/ui/common/list_page_row.dart';
 import 'package:dsh_app/ui/engine_settings/engine_settings_hub.dart';

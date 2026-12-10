@@ -145,7 +145,7 @@ class RemoteSessionTransfer {
       } on FormatException {
         throw _invalid('Invalid session export Base64.');
       }
-      if (decoded.length > chunkBytes || base64Encode(decoded) != encoded) {
+      if (decoded.length > chunkBytes || !isCanonicalStandardBase64(encoded, decoded.length)) {
         throw _invalid('Invalid session export chunk encoding or size.');
       }
       if (bytes.length + decoded.length > _maxSessionBytes) throw _tooLarge();
@@ -206,7 +206,7 @@ class RemoteSessionTransfer {
           await _session.rpc.call('session.transfer.import.chunk', {
             'handle': handle,
             'offset': offset,
-            'data': base64Encode(data.gzipBytes.sublist(offset, end)),
+            'data': base64Encode(Uint8List.sublistView(data.gzipBytes, offset, end)),
           }),
         );
         if (ack['receivedBytes'] is! int || ack['receivedBytes'] != end) {

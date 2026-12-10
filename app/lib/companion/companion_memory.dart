@@ -21,6 +21,7 @@ import 'companion_state.dart' show companionScreenOriginsProvider;
 import 'companion_widget.dart';
 
 const _screenMemoryKey = 'companion_screen_memory';
+const _hostUsageRefresh = Duration(seconds: 15);
 const _memoryBudgetKey = 'companion_memory_budget';
 
 // All phone folders share this preference. Its cache changes before a platform
@@ -76,7 +77,11 @@ class CompanionMemoryOwner extends ChangeNotifier {
     int Function()? nowMilliseconds,
     CompanionMemoryEmbeddings? embeddings,
   }) : _now = nowMilliseconds ?? (() => DateTime.now().millisecondsSinceEpoch),
-       embeddings = embeddings ?? CompanionMemoryEmbeddings();
+       embeddings = embeddings ?? CompanionMemoryEmbeddings() {
+    store.onParkedHostChatUsage = _retryUnwrittenHostUsage;
+    store.onHostChatUsageImported = changed;
+    _retryUnwrittenHostUsage();
+  }
 
   final CompanionMemoryStore store;
   final CompanionLocal legacy;
@@ -89,12 +94,25 @@ class CompanionMemoryOwner extends ChangeNotifier {
     retainReceipt: retainReceipt,
   );
   late final hostTasks = CompanionHostTasks(store: store, changed: changed, retainReceipt: retainReceipt);
+  // A newly opened owner can share this exact archive with an older draining one.
+  static final _pendingChatOwners = <Object, CompanionMemoryOwner>{};
+  late final Object _chatArchive = store.databasePath.isEmpty ? this : (store.databasePath, store.archiveId);
+  final _chatWrites = <void Function()>[];
+  final _queuedReplyJournals = <void Function(), bool Function(bool retrySeparately)>{};
+  final _unwrittenChatReplies = <String, bool Function()>{};
+  Future<void>? _chatWriteRetry;
+  bool _flushingChatWrites = false;
   Future<bool>? _localMigration;
   Future<bool>? _widgetClear;
   final Map<DshClient, Future<bool>> _hostMigrations = {};
   final Set<Future<void>> _receipts = {};
-  final Map<String, Future<void>> _usageReads = {};
-  final Map<String, ({int at, int delay})> _usageAttempts = {};
+  // Another owner can reopen this archive before an observed receipt has reached either file.
+  static final _pendingHostUsageSaves = <Object, Future<void>>{};
+  final Map<String, void Function()> _drainedScreenReceipts = {};
+  final _queuedUsageReads = <String>{};
+  final _usageReads = <String, ({DshClient client, Completer<void> done})>{};
+  Timer? _hostUsageRetry;
+  final Map<String, ({String host, int at, int delay})> _usageAttempts = {};
   CompanionMemoryWorker? _worker;
   FutureOr<CompanionMemoryTransport?> Function()? _route;
   Object? _room;
@@ -107,6 +125,35 @@ class CompanionMemoryOwner extends ChangeNotifier {
   String? _rawEraseTimerId;
   int? _rawEraseTimerDeadline;
   int? _rawEraseTimerControlRevision;
+
+  final _shownScreenLines = <({
+    void Function() save, String? phoneId, CompanionShownScreenLine? original, int? displayGrant,
+  })>[];
+  // Only the contiguous prefix is durable. Followers cannot pass a receipt
+  // whose auxiliary database was briefly busy too.
+  int _durableShownLines = 0;
+  // Settled callbacks and their text can go while the receipt file is busy.
+  final _shownReceiptsToDiscard = <({String archiveId, String sourceId})>{};
+
+  final _presentingPhoneScreenIds = <String>{};
+
+  Future<T> duringPhoneScreenPresentation<T>(String id, Future<T> Function() present) async {
+    _presentingPhoneScreenIds.add(id);
+    try {
+      return await present();
+    } finally {
+      _presentingPhoneScreenIds.remove(id);
+    }
+  }
+
+  Set<String> get pendingPhoneScreenIds => {
+    ..._presentingPhoneScreenIds,
+    for (final line in _shownScreenLines) ?line.phoneId,
+  };
+  Completer<void>? _shownLinesDrained;
+  Timer? _shownLineRetry;
+  int _shownRetrySeconds = 1;
+  bool _savingShownLines = false;
 
   bool get working => _worker?.busy == true;
 
@@ -347,7 +394,176 @@ class CompanionMemoryOwner extends ChangeNotifier {
     if (invalidated) changed();
   }
 
+  Future<void>? get cancelledWorkDrain => _worker?.cancellationDrain;
+
   void cancelWork() => _worker?.cancel();
+
+  /// A physical screen request can finish while another connection holds the archive.
+  /// Replaying the receipt updates local accounting without sending another request.
+  void settleScreenReceipt(String id, void Function() settle) {
+    _drainedScreenReceipts[id] = settle;
+    retryScreenReceipts();
+  }
+
+  void retryScreenReceipts({bool closing = false}) {
+    for (final id in _drainedScreenReceipts.keys.toList()) {
+      final settle = _drainedScreenReceipts.remove(id);
+      if (settle == null) continue;
+      try {
+        settle();
+      } on SqliteException catch (error) {
+        if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) rethrow;
+        _drainedScreenReceipts[id] = settle;
+        // On close, later callbacks can still journal their usage while this archive is locked.
+        if (!closing) return;
+      }
+    }
+    store.retryDeferredScreenUsage();
+  }
+
+  /// A completed chat still owns its local writes after the window leaves.
+  void finishChatWrite(void Function() write, {void Function()? onQueued, bool Function(bool retrySeparately)? journalReply}) {
+    final writer = _pendingChatOwners[_chatArchive] ?? this;
+    // Older queued writes are reported and skipped, but the caller still sees
+    // its own write fail on this first attempt, as before the queue existed.
+    var immediate = true;
+    (Object, StackTrace)? failure;
+    void queued() {
+      try {
+        write();
+      } on Object catch (error, stack) {
+        if (immediate && !(error is SqliteException && _chatWriteBusy(error))) failure = (error, stack);
+        rethrow;
+      }
+    }
+
+    if (journalReply != null) writer._queuedReplyJournals[queued] = journalReply;
+    writer._chatWrites.add(queued);
+    try {
+      writer._attemptChatWrites();
+    } finally {
+      immediate = false;
+    }
+    // An earlier busy write can prevent this reply from reaching its own callback.
+    if (onQueued != null && writer._chatWrites.contains(queued)) {
+      onQueued();
+    }
+    final retry = writer._chatWriteRetry;
+    if (!identical(writer, this) && retry != null) retainReceipt(retry);
+    if (failure case (final error, final stack)) Error.throwWithStackTrace(error, stack);
+  }
+
+  bool journalChatReply(String requestId, bool Function() persist, {Map<String, Object?>? retryUsage}) {
+    final saved = persist();
+    if (saved) {
+      _unwrittenChatReplies.remove(requestId);
+    } else if (retryUsage != null && store.databasePath.isNotEmpty) {
+      // BUSY writes retain their FIFO retry. FULL and READONLY release the failed write.
+      var needsUsage = true;
+      _unwrittenChatReplies[requestId] = () {
+        if (persist()) return true;
+        if (needsUsage) {
+          // The archive can recover before the journal. Billing takes no message sequence.
+          try {
+            store.recordUsage(requestId, retryUsage);
+            store.finishRequest(requestId, terminal: retryUsage['terminal']! as String);
+            needsUsage = false;
+          } on SqliteException catch (error) {
+            if (!_chatWriteBusy(error) && error.resultCode != SqlError.SQLITE_FULL &&
+                error.resultCode != SqlError.SQLITE_READONLY) {
+              rethrow;
+            }
+          } on DshRemoteException catch (error) {
+            if (error.code != 'companion/conflict') rethrow;
+            return true;
+          }
+        }
+        return false;
+      };
+    }
+    return saved;
+  }
+
+  // These receipts do not keep later inputs waiting in the write queue.
+  void _retryUnwrittenChatReplies() => _unwrittenChatReplies.removeWhere((_, persist) => persist());
+
+  void retryChatWrites() {
+    _retryUnwrittenChatReplies();
+    (_pendingChatOwners[_chatArchive] ?? this)._attemptChatWrites();
+  }
+
+  void _attemptChatWrites() {
+    try {
+      _flushChatWrites();
+    } on SqliteException catch (error) {
+      if (!_chatWriteBusy(error)) rethrow;
+      _pendingChatOwners[_chatArchive] = this;
+      if (_chatWriteRetry == null) retainReceipt(_chatWriteRetry = _retryChatWrites());
+    }
+  }
+
+  void flushChatWrites() {
+    _retryUnwrittenChatReplies();
+    (_pendingChatOwners[_chatArchive] ?? this)._flushChatWrites();
+  }
+
+  void _flushChatWrites() {
+    if (_flushingChatWrites) return;
+    _flushingChatWrites = true;
+    try {
+      while (_chatWrites.isNotEmpty) {
+        final write = _chatWrites.removeAt(0);
+        try {
+          write();
+        } on SqliteException catch (error) {
+          if (_chatWriteBusy(error)) {
+            _chatWrites.insert(0, write);
+            // Another blocked item can precede a completed reply. Give every
+            // undelivered receipt its own chance without changing archive FIFO.
+            _queuedReplyJournals.removeWhere((_, journal) => journal(false));
+            rethrow;
+          }
+          // The complete reply and its usage may still fit in the separate receipt journal.
+          if (error.resultCode == SqlError.SQLITE_FULL || error.resultCode == SqlError.SQLITE_READONLY) {
+            _queuedReplyJournals[write]?.call(true);
+          }
+          // SQLite exception messages can include the user's words in bound parameters.
+          debugPrint('Companion could not finish a queued chat write (SqliteException ${error.extendedResultCode}).');
+        } on DshRemoteException {
+          debugPrint('Companion could not finish a queued chat write (DshRemoteException).');
+        } on Object {
+          _queuedReplyJournals.remove(write);
+          rethrow;
+        }
+        _queuedReplyJournals.remove(write);
+      }
+    } finally {
+      _flushingChatWrites = false;
+      if (_chatWrites.isEmpty && identical(_pendingChatOwners[_chatArchive], this)) {
+        _pendingChatOwners.remove(_chatArchive);
+      }
+    }
+  }
+
+  Future<void> _retryChatWrites() async {
+    var delay = Duration.zero;
+    try {
+      while (_chatWrites.isNotEmpty) {
+        await Future<void>.delayed(delay);
+        try {
+          _flushChatWrites();
+        } on SqliteException catch (error) {
+          if (!_chatWriteBusy(error)) rethrow;
+          delay = Duration(seconds: (delay.inSeconds * 2).clamp(1, 60));
+        }
+      }
+    } finally {
+      _chatWriteRetry = null;
+    }
+  }
+
+  bool _chatWriteBusy(SqliteException error) =>
+      error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED;
 
   /// Chat usage and explicit task commands can finish after leaving the
   /// room. Register their drain before dispatch so disposal cannot close
@@ -370,19 +586,53 @@ class CompanionMemoryOwner extends ChangeNotifier {
   /// instance. Never rediscover its identity or resend its model prompt.
   Future<void> refreshHostChatUsage(DshClient client, String hostKey) {
     if (_disposed) return Future.value();
-    return _usageReads.putIfAbsent(hostKey, () {
-      final read = _readHostChatUsage(client, hostKey);
-      retainReceipt(read);
-      return read.whenComplete(() {
-        _usageReads.remove(hostKey);
-      });
-    });
+    _queuedUsageReads.add(hostKey);
+    final previous = _usageReads[hostKey];
+    if (previous != null && identical(previous.client, client)) return previous.done.future;
+    final read = (client: client, done: Completer<void>());
+    _usageReads[hostKey] = read;
+    read.done.complete(_drainHostChatUsage(hostKey, read, previous?.done.future));
+    retainReceipt(read.done.future);
+    return read.done.future;
   }
 
-  Future<void> _readHostChatUsage(DshClient client, String hostKey) async {
+  Future<void> _drainHostChatUsage(
+    String hostKey,
+    ({DshClient client, Completer<void> done}) read,
+    Future<void>? previous,
+  ) async {
+    if (previous != null) {
+      try {
+        await previous;
+      } on Object {
+        // The old reader reports its own failure. A new connection gets a fresh pass.
+      }
+    }
+    bool current() => !_disposed && identical(_usageReads[hostKey]?.done, read.done);
+    ({Object error, StackTrace stack})? failure;
+    try {
+      while (current() && _queuedUsageReads.remove(hostKey)) {
+        try {
+          await _readHostChatUsage(read.client, hostKey, current);
+        } on Object catch (error, stack) {
+          failure ??= (error: error, stack: stack);
+        }
+      }
+      if (failure != null) Error.throwWithStackTrace(failure.error, failure.stack);
+    } finally {
+      if (identical(_usageReads[hostKey]?.done, read.done)) {
+        _queuedUsageReads.remove(hostKey);
+        _usageReads.remove(hostKey);
+      }
+    }
+  }
+
+  Future<void> _readHostChatUsage(DshClient client, String hostKey, bool Function() current) async {
+    if (store.retryDeferredHostChatUsage()) changed();
     final now = _now();
+    final deliveries = store.pendingHostChatDeliveries(hostKey);
     final pending =
-        store.pendingHostChatDeliveries(hostKey).where((row) {
+        deliveries.where((row) {
           final attempt = _usageAttempts[row['id']];
           return attempt == null || now < attempt.at || now - attempt.at >= attempt.delay;
         }).toList()..sort((a, b) {
@@ -392,14 +642,12 @@ class CompanionMemoryOwner extends ChangeNotifier {
               ? first.compareTo(second)
               : (a['observed_at_ms'] as int).compareTo(b['observed_at_ms'] as int);
         });
-    // Read opportunities only come on opening and connection changes now, so
-    // one visits every root. Completed immutable receipts leave the queue even
-    // when fees are unknown.
+    // An issued GET still settles. Leave unstarted deliveries to the new connection.
     for (final delivery in pending) {
-      if (_disposed) break;
+      if (!current()) break;
       final id = delivery['id']! as String;
       final attempted = _now();
-      _usageAttempts[id] = (at: attempted, delay: 5 * 60000);
+      _usageAttempts[id] = (host: hostKey, at: attempted, delay: 5 * 60000);
       try {
         final snapshot = await client.readCompanionChatUsage(
           instanceId: delivery['instance_id']! as String,
@@ -407,12 +655,115 @@ class CompanionMemoryOwner extends ChangeNotifier {
           requestId: delivery['request_id']! as String,
         );
         if (snapshot == null) continue;
-        if (store.importHostChatUsage(deliveryId: id, snapshot: snapshot.toJson())) changed();
-        _usageAttempts[id] = (at: attempted, delay: snapshot.state == 'unknown' ? 5 * 60000 : 15000);
+        _saveObservedHostChatUsage(delivery, snapshot.toJson());
+        _usageAttempts[id] = (
+          host: hostKey,
+          at: attempted,
+          delay: snapshot.state == 'unknown' ? 5 * 60000 : _hostUsageRefresh.inMilliseconds,
+        );
       } on Object {
         // A failed read proves neither a free request nor a new bridge identity.
         // Known receipts remain; a later read opportunity may obtain more.
       }
+    }
+    // A settled reply can be older than a running receipt already in SQLite.
+    // Keep the backoff only for deliveries the store can still poll on this host.
+    try {
+      final remaining = pending.isEmpty ? deliveries : store.pendingHostChatDeliveries(hostKey);
+      final active = remaining.map((row) => row['id']).toSet();
+      _usageAttempts.removeWhere((id, attempt) => attempt.host == hostKey && !active.contains(id));
+    } on SqliteException {
+      // The next refresh can prune after a concurrent writer releases SQLite.
+    }
+  }
+
+  void _saveObservedHostChatUsage(MemoryRow delivery, Map<String, Object?> snapshot) {
+    final observedAt = _now();
+    bool save() {
+      var partialCommit = false;
+      final bool? saved;
+      try {
+        saved = store.retainObservedHostChatUsage(
+          delivery, snapshot, observedAt, onPartialCommit: () => partialCommit = true,
+        );
+      } catch (_) {
+        try {
+          _retryUnwrittenHostUsage();
+          if (partialCommit) changed();
+        } finally {
+          rethrow;
+        }
+      }
+      if (saved != null) _retryUnwrittenHostUsage();
+      if (saved == true || partialCommit) changed();
+      return saved != null;
+    }
+
+    final previous = _pendingHostUsageSaves[_chatArchive];
+    // Only file-backed stores queue observations across busy writes.
+    if ((previous == null || store.databasePath.isNotEmpty) && save()) return;
+    Future<void> persist() async {
+      var usedAttempts = 1;
+      if (previous != null) {
+        final waiting = Stopwatch()..start();
+        // The same physical receipt can arrive under two deliveries, even across a clock change.
+        try {
+          await previous;
+        } on Object {
+          // A rejected observation has finished and cannot hold up the next receipt.
+        }
+        // Count the retry intervals spent in the queue, but always try once at the front.
+        usedAttempts += waiting.elapsed.inSeconds;
+        if (save()) return;
+      }
+      for (; usedAttempts < _hostUsageRefresh.inSeconds; usedAttempts++) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (save()) return;
+      }
+      _retryUnwrittenHostUsage();
+    }
+
+    final pending = _pendingHostUsageSaves[_chatArchive] = persist();
+    retainReceipt(pending.whenComplete(() {
+      if (identical(_pendingHostUsageSaves[_chatArchive], pending)) _pendingHostUsageSaves.remove(_chatArchive);
+    }));
+  }
+
+  // The read's bounded retry budget need not keep its owner or bridge alive.
+  // This owner can also pick up a previous owner's outstanding observations.
+  void _retryUnwrittenHostUsage([Duration delay = const Duration(seconds: 1)]) {
+    if (_disposed || _hostUsageRetry != null || !store.hasPendingHostChatUsage) return;
+    _hostUsageRetry = Timer(delay, () {
+      _hostUsageRetry = null;
+      final saved = store.retryDeferredHostChatUsage();
+      _retryUnwrittenHostUsage(_hostUsageRefresh);
+      if (saved) changed();
+    });
+  }
+
+  final _pendingFinalPresence = <String, void Function()>{};
+  bool get hasPendingFinalPresence => _pendingFinalPresence.isNotEmpty;
+
+  /// The room measured this final interval before leaving or changing role.
+  void saveFinalPresence(String segmentId, void Function() save) {
+    try {
+      save();
+    } on SqliteException catch (error) {
+      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) {
+        _pendingFinalPresence[segmentId] = save;
+        return;
+      }
+    } on Object {
+      // Optional presence cannot be reapplied to a different or missing character.
+    }
+    _pendingFinalPresence.remove(segmentId);
+  }
+
+  void retryFinalPresence() {
+    while (_pendingFinalPresence.isNotEmpty) {
+      final checkpoint = _pendingFinalPresence.entries.first;
+      saveFinalPresence(checkpoint.key, checkpoint.value);
+      if (_pendingFinalPresence.containsKey(checkpoint.key)) return;
     }
   }
 
@@ -637,6 +988,121 @@ class CompanionMemoryOwner extends ChangeNotifier {
     };
   }
 
+  /// Once shown, the phone copy belongs to this archive even after the room closes.
+  Future<void> saveShownScreenLine(
+    void Function() save, {String? phoneId, CompanionShownScreenLine? original, int? displayGrant}
+  ) async {
+    (SqliteException, StackTrace)? writeFailure;
+    if (_shownScreenLines.isEmpty) {
+      try {
+        save();
+        return;
+      } on SqliteException catch (error, stack) {
+        if (error.resultCode == SqlError.SQLITE_FULL ||
+            (error.resultCode == SqlError.SQLITE_READONLY && original != null)) {
+          writeFailure = (error, stack);
+        } else if (error.resultCode != SqlError.SQLITE_BUSY && error.resultCode != SqlError.SQLITE_LOCKED) {
+          rethrow;
+        }
+      }
+      if (_shownLinesDrained == null) {
+        _shownLinesDrained = Completer<void>();
+        retainReceipt(_shownLinesDrained!.future);
+      }
+    }
+    _shownScreenLines.add((save: save, phoneId: phoneId, original: original, displayGrant: displayGrant));
+    if (writeFailure?.$1.resultCode != SqlError.SQLITE_READONLY) {
+      _journalShownScreenLines();
+      await Future<void>.delayed(Duration.zero);
+    }
+    flushShownScreenLines();
+    // Keep the observation, but preserve the failure of the caller's own write.
+    if (writeFailure case (final error, final stack)) Error.throwWithStackTrace(error, stack);
+  }
+
+  void _journalShownScreenLines() {
+    while (_durableShownLines < _shownScreenLines.length) {
+      final queued = _shownScreenLines[_durableShownLines];
+      final line = queued.original;
+      if (line != null && !store.deferShownScreenOriginal(
+        line, displayGrant: queued.displayGrant, retryAfterIsolation: true,
+      )) {
+        return;
+      }
+      _durableShownLines++;
+    }
+  }
+
+  void flushShownScreenLines({bool beforeUserMessage = false}) {
+    if (_savingShownLines || _shownLinesDrained == null) return;
+    _savingShownLines = true;
+    try {
+      while (_shownScreenLines.isNotEmpty) {
+        final queued = _shownScreenLines.first;
+        var settled = true;
+        try {
+          queued.save();
+        } on Object catch (error) {
+          if (error is SqliteException &&
+              (error.resultCode == SqlError.SQLITE_BUSY ||
+                  error.resultCode == SqlError.SQLITE_LOCKED ||
+                  error.resultCode == SqlError.SQLITE_FULL)) {
+            rethrow;
+          }
+          if (error is SqliteException && error.resultCode == SqlError.SQLITE_READONLY &&
+              queued.original != null && _durableShownLines == 0) {
+            // This owner still holds the only copy. A writable journal can accept it
+            // even while the archive remains read-only.
+            _journalShownScreenLines();
+            if (_durableShownLines == 0) rethrow;
+          }
+          settled = error is DshRemoteException;
+          // A line the archive permanently rejects must
+          // not hold back the lines after it or the next user message.
+          debugPrint('Companion could not finish saving its shown line (${error.runtimeType})');
+        }
+        if (_durableShownLines > 0) {
+          _durableShownLines--;
+          final original = queued.original;
+          if (settled && original != null) {
+            _shownReceiptsToDiscard.add((archiveId: original.history.id, sourceId: original.id));
+          }
+        }
+        _shownScreenLines.removeAt(0);
+      }
+    } on SqliteException {
+      // Uncommitted originals keep their order ahead of the next user message.
+      if (beforeUserMessage) rethrow;
+    } finally {
+      _savingShownLines = false;
+      while (_shownReceiptsToDiscard.isNotEmpty) {
+        final id = _shownReceiptsToDiscard.first;
+        try {
+          if (!store.discardShownScreenReceipt(archiveId: id.archiveId, sourceId: id.sourceId)) break;
+        } on SqliteException catch (error) {
+          debugPrint('Companion could not clean up a settled screen receipt (SQLite ${error.extendedResultCode}).');
+        } on FileSystemException catch (error) {
+          debugPrint('Companion could not open a settled screen receipt (OS ${error.osError?.errorCode}).');
+        }
+        _shownReceiptsToDiscard.remove(id);
+      }
+      if (_shownScreenLines.isEmpty && _shownReceiptsToDiscard.isEmpty) {
+        _shownLineRetry?.cancel();
+        _shownLineRetry = null;
+        _shownRetrySeconds = 1;
+        _shownLinesDrained!.complete();
+        _shownLinesDrained = null;
+      } else {
+        _shownLineRetry ??= Timer(Duration(seconds: _shownRetrySeconds), () {
+          _shownLineRetry = null;
+          _shownRetrySeconds = (_shownRetrySeconds * 2).clamp(1, 60);
+          _journalShownScreenLines();
+          flushShownScreenLines();
+        });
+      }
+    }
+  }
+
   void clearNoticeMemories() {
     store.clearNoticeMemories();
     changed();
@@ -654,6 +1120,9 @@ class CompanionMemoryOwner extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    store.onParkedHostChatUsage = null;
+    store.onHostChatUsageImported = null;
+    _hostUsageRetry?.cancel();
     maintenanceWork.dispose();
     store.invalidateRawErase();
     _cancelRawEraseExpiry();
@@ -668,11 +1137,33 @@ class CompanionMemoryOwner extends ChangeNotifier {
       for (final task in _hostMigrations.values) task.then<void>((_) {}),
       if (_worker != null) _worker!.stop(),
     ];
+    void closeStore() {
+      // A draining request can enqueue another write after dispose captured pending.
+      if (_receipts.isNotEmpty) {
+        unawaited(Future.wait([for (final task in _receipts) task.catchError((Object _) {})]).then((_) => closeStore()));
+        return;
+      }
+      try {
+        _retryUnwrittenChatReplies();
+        retryFinalPresence();
+        retryScreenReceipts(closing: true);
+      } finally {
+        _pendingFinalPresence.clear();
+        _drainedScreenReceipts.clear();
+        // A later owner of this archive must not hand its writes to a closed store.
+        _chatWrites.clear();
+        _queuedReplyJournals.clear();
+        _unwrittenChatReplies.clear();
+        _pendingChatOwners.removeWhere((_, owner) => identical(owner, this));
+        store.close();
+      }
+    }
+
     if (pending.isEmpty) {
-      store.close();
+      closeStore();
     } else {
       // Receipts from a cancelled request finish before its connection closes.
-      unawaited(Future.wait([for (final task in pending) task.catchError((Object _) {})]).then((_) => store.close()));
+      unawaited(Future.wait([for (final task in pending) task.catchError((Object _) {})]).then((_) => closeStore()));
     }
     super.dispose();
   }

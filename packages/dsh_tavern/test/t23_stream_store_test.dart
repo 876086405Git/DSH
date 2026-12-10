@@ -356,6 +356,32 @@ void main() {
     expect(_sync(database), 2);
   });
 
+  test('reopen promotes a surviving checkpoint and purges a marked checkpoint in the same chat', () async {
+    final removed = store.append(
+      chat,
+      parentId: node.nodeId,
+      role: TavernRole.character,
+      speaker: 'Speaker',
+      text: 'removedoriginal',
+    );
+    store.beginStreamingWrites();
+    store.writeStreamingBody(chat, node.nodeId, text: 'survivingdraft');
+    store.writeStreamingBody(chat, removed.nodeId, text: 'removeddraft');
+    store.endStreamingWrites();
+    store.softDeleteFrom(chat, removed.nodeId);
+
+    await store.close();
+    database = sqlite3.open(path);
+    store = ChatStore.fromDatabase(database);
+    expect(store.message(chat, node.nodeId).text, 'survivingdraft');
+    expect(() => store.message(chat, removed.nodeId), throwsStateError);
+    expect(_matches(database, 'survivingdraft'), [node.nodeId]);
+    expect(_matches(database, 'removedoriginal'), isEmpty);
+    expect(_matches(database, 'removeddraft'), isEmpty);
+    expect(database.select('SELECT id FROM nodes WHERE id = ?', [removed.nodeId]), isEmpty);
+    _integrity(database);
+  });
+
   test('recovery failure rolls back body index and evidence clearing before open returns', () async {
     store.beginStreamingWrites();
     store.writeStreamingBody(chat, node.nodeId, text: 'recoveredword');

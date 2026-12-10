@@ -243,6 +243,33 @@ test('a URL line written as bytes ends it too', (context) => {
   assert.equal(f.existsSync, original);
 });
 
+test('a URL marker split across stdout chunks still uninstalls the cache', (context) => {
+  const t = tree(context);
+  const { f } = spyFs();
+  const original = f.existsSync;
+  const out = fakeStdout();
+  const originalWrite = out.write;
+  install({ roots: t.roots, fsImpl: f, stdout: out });
+  out.write('dsh web: http://127.0.0.1:3080/?to');
+  assert.notEqual(f.existsSync, original);
+  out.write('ken=abc\n');
+  assert.equal(f.existsSync, original);
+  assert.equal(out.write, originalWrite);
+});
+
+test('a URL marker streamed one byte at a time still uninstalls the cache', (context) => {
+  const t = tree(context);
+  const { f } = spyFs();
+  const original = f.existsSync;
+  const out = fakeStdout();
+  install({ roots: t.roots, fsImpl: f, stdout: out });
+  const bytes = new TextEncoder().encode('dsh web: http://127.0.0.1:3080/?token=abc\n');
+  for (let i = 0; i < bytes.length; i++) {
+    out.write(bytes.subarray(i, i + 1));
+  }
+  assert.equal(f.existsSync, original);
+});
+
 
 test('raw dot parent slash and relative spellings preserve each original API', (context) => {
   const t = tree(context);

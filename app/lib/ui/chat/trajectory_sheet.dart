@@ -13,6 +13,7 @@ import '../../l10n/l10n.dart';
 import '../../state/chat_state.dart';
 import '../common/app_sheet.dart';
 import '../common/expand_reveal.dart';
+import '../common/scroll_edge_fade.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/think_glyph.dart';
 import '../common/tool_glyph.dart';
@@ -91,7 +92,7 @@ class TrajectorySheet extends ConsumerWidget {
                   _Header(trace: trace, total: total),
                   _Composition(trace: trace, total: total),
                   Expanded(
-                    child: _EdgeFade(
+                    child: ScrollEdgeFade(
                       child: _FollowTail(
                         controller: controller,
                         follow: trace.running,
@@ -186,30 +187,6 @@ class _FollowTailState extends State<_FollowTail> {
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-/// 滚动区上下各 12dp 渐隐:内容从卡片底下"沉"下去,不是被一刀切断。
-class _EdgeFade extends StatelessWidget {
-  const _EdgeFade({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) {
-        final edge = rect.height <= 0 ? 0.0 : (12 / rect.height).clamp(0.0, 0.5);
-        return LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
-          stops: [0, edge, 1 - edge, 1],
-        ).createShader(rect);
-      },
-      child: child,
-    );
-  }
 }
 
 /// 标题行:左上角关闭,"本轮轨迹 · 47 秒";没正常结束时下面一行说明。

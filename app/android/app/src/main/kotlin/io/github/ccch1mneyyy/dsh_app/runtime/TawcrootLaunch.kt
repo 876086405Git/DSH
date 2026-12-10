@@ -111,8 +111,15 @@ object TawcrootLaunch {
         check(!Files.isSymbolicLink(dir.toPath()) && (dir.isDirectory || dir.mkdirs())) { "tawcroot: cannot create ${dir.name}" }
         for ((name, target) in view.links) {
             val link = File(dir, name).toPath()
+            val expected = File(target).toPath()
+            val existing = try {
+                if (Files.isSymbolicLink(link)) Files.readSymbolicLink(link) else null
+            } catch (_: Exception) {
+                null
+            }
+            if (existing == expected) continue
             Files.deleteIfExists(link)
-            Files.createSymbolicLink(link, File(target).toPath())
+            Files.createSymbolicLink(link, expected)
         }
     }
 

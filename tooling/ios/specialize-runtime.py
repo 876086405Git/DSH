@@ -148,6 +148,11 @@ ATTACHMENT_EDITS = (
     ('\t\tconst boundary = typeof directRoot === "string" && (home === directRoot || home.startsWith(directRoot + "/")) ? directRoot : parse(home).root;',
      '\t\tconst hostHome = process.env.HOME;\n'
      '\t\tconst boundary = hostHome && resolve(hostHome) === hostHome && home === join(hostHome, ".dsh") && home === resolveDshHome() ? hostHome : typeof directRoot === "string" && (home === directRoot || home.startsWith(directRoot + "/")) ? directRoot : parse(home).root;'),
+    # iOS keeps the boundary above, not the OpenHarmony publication preload.
+    ('\t\tconst ohosBoundary = process.platform === "openharmony"\n'
+     '\t\t\t? globalThis[Symbol.for("dsh.go.ohos.publication")]?.attachmentHomeBoundary?.(home) : void 0;\n'
+     '\t\tawait ensureDurableDirectory(home, ohosBoundary ?? boundary);',
+     '\t\tawait ensureDurableDirectory(home, boundary);'),
     ('const loadSharp = createLazyRequire("sharp", import.meta.url);',
      'const loadSharp = createLazyRequire("./ios-sharp.cjs", import.meta.url);'),
     ('\tif (process.platform === "openharmony") throw new AttachmentError("鸿蒙本机尚无可用的图像解码/重编码库；请连接电脑处理图像。普通文件仍可上传或保存。", "OHOS_IMAGE_CODEC_UNAVAILABLE");\n',

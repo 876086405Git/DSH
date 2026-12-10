@@ -65,7 +65,12 @@ class StudioGroup extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 foregroundColor: theme.colorScheme.onSurfaceVariant,
               ),
-              icon: Icon(open ? AppIcons.collapse : AppIcons.expand, size: 14),
+              icon: AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: AppMotion.of(context, AppMotion.collapse),
+                curve: AppMotion.collapseCurve,
+                child: const Icon(AppIcons.expand, size: 14),
+              ),
               label: Text(open ? studioText('收起', 'Show less') : studioText('更多选项', 'More options')),
             ),
           ),

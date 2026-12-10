@@ -229,8 +229,16 @@ export function createCompanionUsage({ instanceId, now = Date.now, limits = {} }
         safe(() => {
           if (call.closed) return;
           call.closed = true;
-          if (!observed) closeReceipt(call.record, call.reason, error, cancelled);
-          else if (call.physical === 0) {
+          if (!observed) {
+            // The SIWC adapter can finish an empty or interrupted response with usage and no output.
+            if (!cancelled && call.provider === 'openai-siwc' && ['EMPTY_RESPONSE', 'SIWC_INCOMPLETE', 'STREAM_CLOSED', 'TRANSPORT'].includes(code(error))) {
+              const reported = error?.[Symbol.for('dsh-go.reportedResponseUsage')];
+              if (object(reported)) update(call.record, data => {
+                data.usage.runtime_normalized_usage.push(structuredClone(reported));
+              }, 'runtime_normalized_usage');
+            }
+            closeReceipt(call.record, call.reason, error, cancelled);
+          } else if (call.physical === 0) {
             const receipt = createReceipt(call, 'preflight', call.atMs);
             closeReceipt(receipt, undefined, error ?? call.reason?.failure, cancelled);
           }

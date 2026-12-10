@@ -8,6 +8,138 @@ import 'package:test/test.dart';
 import 'p2_script_test_support.dart';
 
 void main() {
+  test('message and selected swipe project the same physical state across selection and writes', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Physical swipe state');
+    final chat = await h.emptyChat(character);
+    final context = await h.context(chat, characterId: character);
+    await h.bridge.activateChat(context.id);
+    await h.bridge.createChatMessages(context.id, [
+      TavernScriptMessageDraft(role: TavernScriptRole.assistant, message: 'one'),
+    ]);
+    Future<TavernScriptMessage> read() async =>
+        (await h.bridge.getChatMessages(context.id, const TavernMessageRange(), includeSwipes: true)).messages.single;
+    final initial = await read();
+    expect(initial.hasData, isFalse);
+    expect(initial.swipes.single.hasData, isFalse);
+    await h.bridge.setChatMessages(context.id, [
+      TavernScriptMessagePatch(
+        ref: initial.ref,
+        fields: {
+          'swipes': ['one', 'two'],
+          'swipeId': 1,
+          'swipesData': [
+            {
+              'own': [1],
+            },
+            {
+              'own': [2],
+            },
+          ],
+        },
+      ),
+    ]);
+    final second = await read();
+    expect(second.swipeId, 1);
+    expect(second.ref, second.swipes.last.ref);
+    expect(second.data, {
+      'own': [2],
+    });
+    expect(second.swipes.first.data, {
+      'own': [1],
+    });
+    (second.swipes.last.data!['own']! as List).add(3);
+    expect(second.data, {
+      'own': [2],
+    });
+    await h.engine.selectSibling(chat, second.ref.nodeId, 0);
+    await h.bridge.setChatMessages(context.id, [
+      TavernScriptMessagePatch(
+        ref: initial.ref,
+        fields: {
+          'data': {'changed': true},
+        },
+      ),
+    ]);
+    final first = await read();
+    expect(first.swipeId, 0);
+    expect(first.ref, initial.ref);
+    expect(first.swipes.first.data, first.data);
+    expect(first.data, {'changed': true});
+    expect(first.swipes.last.data, {
+      'own': [2],
+    });
+    expect(second.swipes.first.data, {
+      'own': [1],
+    });
+    expect(initial.hasData, isFalse);
+    h.expectNoGeneration();
+  });
+
+  test('a rotated family retains its deleted swipe and its remembered descendant', () async {
+    final h = await ScriptFixture.open();
+    final b = await _branches(h, withFirstChild: true);
+    final deletion = await h.engine.deleteFrom(b.chat, b.s.nodeId);
+    final before = (await h.bridge.getChatMessages(b.context.id, const TavernMessageRange())).pathRevision;
+    for (final range in [(0, 0, 3), (1, 3, 3), (2, 2, 2)]) {
+      final noop = await h.bridge.rotateChatMessages(b.context.id, range.$1, range.$2, range.$3);
+      expect(noop.pathRevision, before);
+      expect(noop.indexChanges, isEmpty);
+    }
+    await h.bridge.rotateChatMessages(b.context.id, 0, 1, 3);
+    expect((await h.engine.path(b.chat)).map((node) => node.nodeId), [b.t.nodeId, b.y.nodeId, b.p.nodeId]);
+    expect(await h.engine.undoDeleteFrom(b.chat, deletion), isTrue);
+    final tree = await h.engine.tree(b.chat);
+    expect(tree.singleWhere((node) => node.nodeId == b.s.nodeId).parentId, isNull);
+    expect(tree.singleWhere((node) => node.nodeId == b.x!.nodeId).parentId, b.s.nodeId);
+    await h.bridge.selectSwipe(b.context.id, b.s, 0);
+    expect((await h.engine.path(b.chat)).map((node) => node.nodeId), [b.s.nodeId, b.x!.nodeId]);
+    expect(await _data(h, b.context.id, b.x!), {'owner': 'X'});
+    await h.reopen();
+    expect((await h.engine.path(b.chat)).map((node) => node.nodeId), [b.s.nodeId, b.x!.nodeId]);
+    h.expectNoGeneration();
+  });
+
+  test('a full script snapshot matches individual swipe reads across projection batches', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Swipe order');
+    final document = StChatDocument(
+      fileName: 'families.jsonl',
+      header: {'user_name': 'User', 'character_name': 'Swipe order', 'chat_metadata': {}},
+      messages: [
+        for (var i = 0; i < 65; i++)
+          {
+            'name': 'User',
+            'is_user': true,
+            'mes': 'right $i',
+            'swipes': ['left $i', 'right $i'],
+            'swipe_id': 1,
+            'variables': [
+              {'side': 'left'},
+              {'side': 'right'},
+            ],
+          },
+      ],
+    );
+    final chat = (await h.engine.importChats(character, [
+      TavernChatFile(fileName: document.fileName, bytes: document.encode()),
+    ])).chatIds.single;
+    final context = await h.context(chat, characterId: character);
+    final snapshot = await h.bridge.snapshot(context.id);
+    final individual = await h.bridge.getChatMessages(context.id, const TavernMessageRange(), includeSwipes: true);
+    expect(snapshot.messages, hasLength(65));
+    for (final (i, message) in snapshot.messages.indexed) {
+      final expected = individual.messages[i];
+      expect(message.ref, expected.ref);
+      expect(message.swipes.map((s) => s.ref), expected.swipes.map((s) => s.ref));
+      expect(message.swipes.map((s) => s.text), ['left $i', 'right $i']);
+      expect(message.swipes.map((s) => s.rawData), [
+        {'side': 'left'},
+        {'side': 'right'},
+      ]);
+    }
+  });
+
   test('message-only cache updates retain detached snapshots and send only changed rows', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Cached rows', description: 'Unchanged authority');
@@ -77,6 +209,27 @@ void main() {
     expect(stateOnly.messages.first.swipes.single.data, {'n': 7});
     expect(before.messages.first.data, {'n': 0});
     h.expectNoGeneration();
+  });
+
+  test('cache removal follows the old path and shifted upserts follow the new path', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Cache order');
+    final chat = await h.emptyChat(character);
+    final host = ScriptHost();
+    h.bridge.attachHost(host);
+    final context = await h.context(chat, characterId: character);
+    const options = TavernScriptWriteOptions(refresh: TavernScriptRefresh.none);
+    await h.bridge.createChatMessages(context.id, [
+      for (final body in ['a', 'b', 'c', 'd', 'e', 'f'])
+        TavernScriptMessageDraft(role: TavernScriptRole.user, message: body),
+    ], options: options);
+    final refs = (await h.bridge.snapshot(context.id)).messages.map((m) => m.ref).toList();
+    host.deliveries.clear();
+    await h.bridge.deleteChatMessages(context.id, [3, 1], options: options);
+    final delta = host.deliveries.singleWhere((d) => d.kind == TavernScriptDispatchKind.cache).delta!;
+    expect(delta.removedRefs, [refs[1], refs[3]]);
+    expect(delta.upsertMessages.map((m) => m.ref), [refs[2], refs[4], refs[5]]);
+    expect(delta.indexChanges, {1: refs[2], 2: refs[4], 3: refs[5], 4: null, 5: null});
   });
 
   test('script read projections preserve imported shapes and full write evidence', () async {
@@ -497,6 +650,93 @@ void main() {
     h.expectNoGeneration();
   });
 
+  test('scalar message patches keep each physical row and its own data', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Scalar patches');
+    final chat = await h.emptyChat(character);
+    final context = await h.context(chat, characterId: character);
+    final made = await h.bridge.createChatMessages(context.id, [
+      for (var i = 0; i < 20; i++) TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'before $i'),
+    ]);
+    final refs = [for (final row in made.upsertMessages) row.ref];
+    expect(refs, hasLength(20));
+    await h.bridge.setChatMessages(context.id, [
+      for (var i = 0; i < refs.length; i++)
+        TavernScriptMessagePatch(
+          ref: refs[i],
+          fields: {
+            'message': 'after $i',
+            'name': 'speaker $i',
+            'hidden': i.isOdd,
+            'data': {'n': i},
+          },
+        ),
+    ]);
+    final rows = (await h.bridge.getChatMessages(context.id, const TavernMessageRange(), includeSwipes: true)).messages;
+    expect(rows.map((row) => row.ref), refs);
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      expect([row.message, row.name, row.hidden], ['after $i', 'speaker $i', i.isOdd]);
+      expect(row.data, {'n': i});
+      expect(row.swipes.single.ref, refs[i]);
+      expect(row.swipes.single.data, row.data);
+    }
+    h.expectNoGeneration();
+  });
+
+  test('swipe columns follow planned siblings and reject stale column lengths atomically', () async {
+    final h = await ScriptFixture.open();
+    final branch = await _branches(h, withFirstChild: true);
+    final id = branch.context.id;
+    await h.bridge.setChatMessages(id, [
+      TavernScriptMessagePatch(
+        ref: branch.s,
+        fields: {
+          'swipesData': [
+            {'owner': 'left'},
+            {'owner': 'right'},
+          ],
+          'swipesInfo': [
+            {'marker': 'L'},
+            {'marker': 'R'},
+          ],
+        },
+      ),
+    ]);
+    await expectLater(
+      () => h.bridge.setChatMessages(id, [
+        TavernScriptMessagePatch(ref: branch.p, fields: {'message': 'must roll back'}),
+        TavernScriptMessagePatch(
+          ref: branch.t,
+          fields: {
+            'swipes': ['S', 'T', 'U'],
+          },
+        ),
+        TavernScriptMessagePatch(
+          ref: branch.s,
+          fields: {
+            'swipesData': [
+              {'owner': 'wrong-left'},
+              {'owner': 'wrong-right'},
+            ],
+          },
+        ),
+      ]),
+      throwsA(scriptError(TavernScriptErrorCode.invalidArgument)),
+    );
+    final rows = (await h.bridge.getChatMessages(id, const TavernMessageRange(), includeSwipes: true)).messages;
+    expect(rows.map((row) => row.ref), [branch.p, branch.t, branch.y]);
+    expect(rows.first.message, 'P');
+    final family = rows[1].swipes;
+    expect(family.map((swipe) => swipe.ref), [branch.s, branch.t]);
+    expect(family.map((swipe) => swipe.data), [
+      {'owner': 'left'},
+      {'owner': 'right'},
+    ]);
+    expect(family.map((swipe) => swipe.info['marker']), ['L', 'R']);
+    h.expectNoGeneration();
+  });
+
   test('batch inputs are captured once and stale or invalid identities never partially write', () async {
     final h = await ScriptFixture.open();
     final character = await h.card('Identity');
@@ -588,6 +828,46 @@ void main() {
     expect(await _data(h, fresh.id, branch.s), {'owner': 'S-edited'});
     expect(await _data(h, fresh.id, branch.x!), beforeX);
     expect(await _data(h, fresh.id, branch.y), beforeY);
+    h.expectNoGeneration();
+  });
+
+  test('a batch only needs an explicit swipe when its shrink would drop the target or selection', () async {
+    final h = await ScriptFixture.open();
+    final branch = await _branches(h, withFirstChild: true);
+    final context = branch.context.id;
+    await h.bridge.setChatMessages(context, [
+      TavernScriptMessagePatch(
+        ref: branch.t,
+        fields: {
+          'swipes': ['S', 'T', 'U'],
+        },
+      ),
+    ]);
+    await expectLater(
+      () => h.bridge.setChatMessages(context, [
+        TavernScriptMessagePatch(ref: branch.p, fields: {'message': 'must not commit'}),
+        TavernScriptMessagePatch(
+          ref: branch.s,
+          fields: {
+            'swipes': ['S'],
+          },
+        ),
+      ]),
+      throwsA(scriptError(TavernScriptErrorCode.invalidArgument)),
+    );
+    final shrunk = await h.bridge.setChatMessages(context, [
+      TavernScriptMessagePatch(
+        ref: branch.t,
+        fields: {
+          'swipes': ['S', 'T'],
+        },
+      ),
+    ]);
+    expect(shrunk.removedRefs, hasLength(1));
+    final rows = (await h.bridge.getChatMessages(context, const TavernMessageRange(), includeSwipes: true)).messages;
+    expect(rows.map((row) => row.message), ['P', 'T', 'Y']);
+    expect(rows[1].swipes.map((swipe) => swipe.ref), [branch.s, branch.t]);
+    expect(await _data(h, context, branch.x!), {'owner': 'X'});
     h.expectNoGeneration();
   });
 
@@ -854,6 +1134,50 @@ void main() {
     expect((await h.bridge.getVariables(fresh.id, scriptMessage)).value['dshgo'], {'count': 10});
     expect((await _data(h, fresh.id, original))['dshgo'], {'count': 5});
     h.expectNoGeneration();
+  });
+
+  test('retrying a failed insertion attaches every new parent before its children', () async {
+    final h = await ScriptFixture.open();
+    final character = await h.card('Insert order');
+    final chat = await h.emptyChat(character);
+    final context = await h.context(chat, characterId: character);
+    await h.bridge.createChatMessages(context.id, [
+      TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'tail'),
+    ]);
+    final before = await h.bridge.getChatMessages(context.id, const TavernMessageRange());
+    final drafts = [
+      for (var i = 0; i < 12; i++)
+        TavernScriptMessageDraft(role: TavernScriptRole.user, message: 'part-$i', data: {'i': i}),
+    ];
+    h.inspect(
+      (db) => db.execute("""
+      CREATE TRIGGER fail_new_chain BEFORE INSERT ON nodes
+      WHEN NEW.text = 'part-7'
+      BEGIN SELECT RAISE(ABORT, 'stop inside chain'); END
+    """),
+      writable: true,
+    );
+    try {
+      await expectLater(
+        () => h.bridge.createChatMessages(context.id, drafts, insertBefore: 0),
+        throwsA(scriptError(TavernScriptErrorCode.storage).having((e) => e.committed, 'committed', isFalse)),
+      );
+    } finally {
+      h.inspect((db) => db.execute('DROP TRIGGER fail_new_chain'), writable: true);
+    }
+    final kept = await h.bridge.getChatMessages(context.id, const TavernMessageRange());
+    expect(kept.pathRevision, before.pathRevision);
+    expect((await h.engine.tree(chat)).map((n) => n.nodeId), [before.messages.single.ref.nodeId]);
+
+    await h.bridge.createChatMessages(context.id, drafts, insertBefore: 0);
+    await h.reopen();
+    final rows = await h.engine.path(chat);
+    expect(rows.map((m) => m.text), [...drafts.map((d) => d.message), 'tail']);
+    expect(rows.last.nodeId, before.messages.single.ref.nodeId);
+    expect(rows.first.parentId, isNull);
+    for (var i = 1; i < rows.length; i++) {
+      expect(rows[i].parentId, rows[i - 1].nodeId);
+    }
   });
 
   test('a real SQLite failure rolls back the complete message batch and its revision', () async {

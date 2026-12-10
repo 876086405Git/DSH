@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:dsh_client/dsh_client.dart' show LocalizedText, ModelSelection, SessionSummary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'read_list_data.dart';
@@ -178,7 +178,7 @@ class ReadListCache {
     int bytes;
     try {
       data = project();
-      bytes = utf8.encode(jsonEncode(data.toJson())).length;
+      bytes = _encodedJsonBytes(data);
     } on FormatException {
       if (_remove(key)) _notify();
       return false;
@@ -236,6 +236,264 @@ class ReadListCache {
     _expiry?.cancel();
     unawaited(_changes.close());
   }
+}
+
+/// Computes the exact UTF-8 byte length of `jsonEncode(data.toJson())` without
+/// allocating temporary JSON maps, lists, strings, or byte buffers on the UI
+/// isolate.
+int _encodedJsonBytes(ReadListData data) => switch (data) {
+  CachedModels(:final value) => _modelsBytes(value.defaultSelection, value.routableProviders, value.groups),
+  CachedProviders(:final supported, :final rows) => _providersBytes(supported, rows),
+  CachedPlugins(:final rows) => _pluginsBytes(rows),
+  CachedSessions(:final workspaceVersion, :final scoped, :final workspaceLabel, :final sessions, :final bots) =>
+    _sessionsBytes(workspaceVersion, scoped, workspaceLabel, sessions, bots),
+};
+
+int _jsonStringBytes(String value) {
+  var bytes = 2;
+  final len = value.length;
+  for (var i = 0; i < len; i++) {
+    final unit = value.codeUnitAt(i);
+    if (unit < 0x20) {
+      bytes += (unit == 0x08 || unit == 0x09 || unit == 0x0a || unit == 0x0c || unit == 0x0d) ? 2 : 6;
+    } else if (unit < 0x80) {
+      bytes += (unit == 0x22 || unit == 0x5c) ? 2 : 1;
+    } else if (unit < 0x800) {
+      bytes += 2;
+    } else if (unit >= 0xd800 && unit <= 0xdbff) {
+      if (i + 1 < len) {
+        final next = value.codeUnitAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i++;
+          continue;
+        }
+      }
+      // Dart's jsonEncode escapes unpaired UTF-16 surrogates as \uXXXX (6 ASCII bytes).
+      bytes += 6;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      bytes += 6;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+int _jsonOptStringBytes(String? value) => value == null ? 4 : _jsonStringBytes(value);
+int _jsonBoolBytes(bool value) => value ? 4 : 5;
+
+int _jsonIntBytes(int value) {
+  if (value == 0) return 1;
+  var len = 0;
+  var n = value;
+  if (n < 0) {
+    if (n == -9223372036854775808) return 20;
+    len = 1;
+    n = -n;
+  }
+  while (n > 0) {
+    len++;
+    n ~/= 10;
+  }
+  return len;
+}
+
+int _modelSelectionBytes(ModelSelection? selection) {
+  if (selection == null) return 4;
+  // {"provider":...,"model":...} plus optional ,"reasoningEffort":...
+  var bytes = 2 + 11 + _jsonStringBytes(selection.provider) + 1 + 8 + _jsonStringBytes(selection.model);
+  if (selection.reasoningEffort case final effort?) {
+    bytes += 1 + 18 + _jsonStringBytes(effort);
+  }
+  return bytes;
+}
+
+int _modelsBytes(ModelSelection? selection, List<String> routes, List<dynamic> groups) {
+  // {"default":...,"routes":[...],"groups":[...]}
+  var bytes = 2 + 10 + _modelSelectionBytes(selection) + 1 + 9 + 2;
+  for (var i = 0; i < routes.length; i++) {
+    if (i > 0) bytes++;
+    bytes += _jsonStringBytes(routes[i]);
+  }
+  bytes += 1 + 9 + 2;
+  for (var i = 0; i < groups.length; i++) {
+    if (i > 0) bytes++;
+    final g = groups[i];
+    // {"id":...,"name":...,"models":[...]}
+    bytes += 2 + 5 + _jsonStringBytes(g.id as String) + 1 + 7 + _jsonStringBytes(g.name as String) + 1 + 9 + 2;
+    final models = g.models as List<dynamic>;
+    for (var j = 0; j < models.length; j++) {
+      if (j > 0) bytes++;
+      final m = models[j];
+      // {"provider":...,"id":...,"name":...,"description":...,"defaultEffort":...,"efforts":[...]}
+      bytes +=
+          2 +
+          11 +
+          _jsonStringBytes(m.provider as String) +
+          1 +
+          5 +
+          _jsonStringBytes(m.id as String) +
+          1 +
+          7 +
+          _jsonStringBytes(m.name as String) +
+          1 +
+          14 +
+          _jsonOptStringBytes(m.description as String?) +
+          1 +
+          16 +
+          _jsonOptStringBytes(m.defaultEffort as String?) +
+          1 +
+          10 +
+          2;
+      final efforts = m.efforts as List<dynamic>;
+      for (var k = 0; k < efforts.length; k++) {
+        if (k > 0) bytes++;
+        final e = efforts[k];
+        // {"id":...,"name":...,"description":...}
+        bytes +=
+            2 +
+            5 +
+            _jsonStringBytes(e.id as String) +
+            1 +
+            7 +
+            _jsonStringBytes(e.name as String) +
+            1 +
+            14 +
+            _jsonOptStringBytes(e.description as String?);
+      }
+    }
+  }
+  return bytes;
+}
+
+int _providersBytes(bool supported, List<CachedProvider> rows) {
+  // {"supported":...,"rows":[...]}
+  var bytes = 2 + 12 + _jsonBoolBytes(supported) + 1 + 7 + 2;
+  for (var i = 0; i < rows.length; i++) {
+    if (i > 0) bytes++;
+    final r = rows[i];
+    // {"id":...,"name":...,"api":...,"models":...,"health":...}
+    bytes +=
+        2 +
+        5 +
+        _jsonStringBytes(r.id) +
+        1 +
+        7 +
+        _jsonStringBytes(r.name) +
+        1 +
+        6 +
+        _jsonOptStringBytes(r.api?.name) +
+        1 +
+        9 +
+        _jsonIntBytes(r.models) +
+        1 +
+        9 +
+        _jsonStringBytes(r.health.name);
+  }
+  return bytes;
+}
+
+int _localizedTextBytes(LocalizedText? text) {
+  if (text == null) return 4;
+  final values = text.values;
+  if (values.length == 1 && values.containsKey('')) return _jsonStringBytes(values['']!);
+  var bytes = 2;
+  var first = true;
+  for (final entry in values.entries) {
+    if (!first) bytes++;
+    first = false;
+    bytes += _jsonStringBytes(entry.key) + 1 + _jsonStringBytes(entry.value);
+  }
+  return bytes;
+}
+
+int _pluginsBytes(List<CachedPlugin> rows) {
+  // {"rows":[...]}
+  var bytes = 2 + 7 + 2;
+  for (var i = 0; i < rows.length; i++) {
+    if (i > 0) bytes++;
+    final r = rows[i];
+    final b = r.bundle;
+    // {"name":...,"group":...,"version":...,"official":...,"enabled":...,"installed":...,"optional":...,"title":...,"summary":...,"description":...}
+    bytes +=
+        2 +
+        7 +
+        _jsonStringBytes(b.name) +
+        1 +
+        8 +
+        _jsonStringBytes(r.group.name) +
+        1 +
+        10 +
+        _jsonOptStringBytes(b.version) +
+        1 +
+        11 +
+        _jsonBoolBytes(b.official) +
+        1 +
+        10 +
+        _jsonBoolBytes(b.enabled) +
+        1 +
+        12 +
+        _jsonBoolBytes(b.installed) +
+        1 +
+        11 +
+        _jsonBoolBytes(b.optional) +
+        1 +
+        8 +
+        _localizedTextBytes(b.meta?.title) +
+        1 +
+        10 +
+        _localizedTextBytes(b.meta?.description) +
+        1 +
+        14 +
+        _jsonOptStringBytes(b.description);
+  }
+  return bytes;
+}
+
+int _sessionListBytes(List<SessionSummary> list) {
+  var bytes = 2;
+  for (var i = 0; i < list.length; i++) {
+    if (i > 0) bytes++;
+    final s = list[i];
+    // {"id":...,"title":...,"updated":...}
+    bytes +=
+        2 +
+        5 +
+        _jsonStringBytes(s.sessionId) +
+        1 +
+        8 +
+        _jsonOptStringBytes(s.title) +
+        1 +
+        10 +
+        _jsonIntBytes(s.updatedAt.millisecondsSinceEpoch);
+  }
+  return bytes;
+}
+
+int _sessionsBytes(
+  String? workspaceVersion,
+  bool scoped,
+  String? workspaceLabel,
+  List<SessionSummary> sessions,
+  List<SessionSummary> bots,
+) {
+  // {"workspaceVersion":...,"scoped":...,"workspaceLabel":...,"sessions":[...],"bots":[...]}
+  return 2 +
+      19 +
+      _jsonOptStringBytes(workspaceVersion) +
+      1 +
+      9 +
+      _jsonBoolBytes(scoped) +
+      1 +
+      17 +
+      _jsonOptStringBytes(workspaceLabel) +
+      1 +
+      11 +
+      _sessionListBytes(sessions) +
+      1 +
+      7 +
+      _sessionListBytes(bots);
 }
 
 final readListCacheProvider = Provider((ref) {

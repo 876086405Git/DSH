@@ -13,7 +13,7 @@
 // - Pictures in replies (`![alt](…)`) become their alt text: a viewer must
 //   not fetch anything, and local paths mean nothing elsewhere.
 
-import '../ui/chat/secret_mask.dart' show maskSecrets;
+import '../diagnostics/secret_mask.dart' show maskSecrets;
 
 /// How masked characters are drawn: `•` survives Markdown (a `*` run would
 /// turn into emphasis).

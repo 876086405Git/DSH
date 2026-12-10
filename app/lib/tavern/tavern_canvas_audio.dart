@@ -2,9 +2,11 @@
 // and 'ambient'): the lists and settings its scripts set, kept on this phone
 // per chat. The page plays; what is playing goes with the page.
 
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,19 +42,145 @@ Map<String, Object?> tavernAudioState(Object? json) {
 
 String _key(String chatId) => 'tavern.audio.$chatId';
 
-/// What [chatId]'s players were left at; nothing when never set, or unreadable.
-Future<Map<String, Object?>> tavernLoadAudio(String chatId) async {
+Map<String, Object?> _readSavedAudio(SharedPreferences prefs, String chatId) {
+  final raw = prefs.getString(_key(chatId));
+  return raw == null ? const {} : tavernAudioState(jsonDecode(raw));
+}
+
+Map<String, Object?> _readAudio(SharedPreferences prefs, String chatId) {
   try {
-    final raw = (await SharedPreferences.getInstance()).getString(_key(chatId));
-    return raw == null ? const {} : tavernAudioState(jsonDecode(raw));
+    return _readSavedAudio(prefs, chatId);
   } on Object {
     return const {};
   }
 }
 
-/// Keeps what [chatId]'s page says its players are now.
-Future<void> tavernSaveAudio(String chatId, Object? state) async {
-  await (await SharedPreferences.getInstance()).setString(_key(chatId), jsonEncode(tavernAudioState(state)));
+final _audioQueue = <String, Future<void>>{};
+
+Future<T> _withAudioQueue<T>(String chatId, Future<T> Function() run) async {
+  final previous = _audioQueue[chatId];
+  final done = Completer<void>();
+  _audioQueue[chatId] = done.future;
+  try {
+    if (previous != null) await previous;
+    return await run();
+  } finally {
+    if (identical(_audioQueue[chatId], done.future)) _audioQueue.remove(chatId);
+    done.complete();
+  }
+}
+
+// A page has already applied these edits to its player. Keep just the edits,
+// so the next confirmed write can rebase them on the latest stored chat.
+final _unsavedEdits = <String, List<Map>>{};
+
+/// What [chatId]'s players were left at; nothing when never set, or unreadable.
+Future<Map<String, Object?>> tavernLoadAudio(String chatId) async =>
+    await tavernReadAudioForRestore(chatId) ?? const {};
+
+Future<Map<String, Object?>?> tavernReadAudioForRestore(String chatId) async {
+  try {
+    return await _loadSavedAudio(chatId);
+  } on Object {
+    return null;
+  }
+}
+
+Future<Map<String, Object?>> _loadSavedAudio(String chatId) => _withAudioQueue(
+  chatId,
+  () async => _readSavedAudio(await SharedPreferences.getInstance(), chatId),
+);
+
+/// Each live page knows its own players. Apply what that page changed to
+/// the latest saved chat, preserving independent edits from other pages.
+Map<String, Object?> _applyAudioChange(Map<String, Object?> saved, Map change, String type) {
+  final stored = saved[type] as Map? ?? const {};
+  final cleaned =
+      tavernAudioState({
+            type: {'list': change['list'] ?? change['append'], 'settings': change['settings']},
+          })[type]
+          as Map;
+  var list = (stored['list'] as List?) ?? const [];
+  if (change['list'] is List) {
+    list = cleaned['list'] as List;
+  } else if (change['append'] is List) {
+    // The app's add button uses URL identity. A card's append also checks
+    // the title, including edits the other live page made meanwhile.
+    final urls = {for (final item in list) item['url']};
+    final titles = {for (final item in list) item['title']};
+    final merged = [...list];
+    for (final item in cleaned['list'] as List) {
+      if (urls.contains(item['url']) || (change['uniqueTitle'] == true && titles.contains(item['title']))) continue;
+      merged.add(item);
+      urls.add(item['url']);
+      titles.add(item['title']);
+    }
+    list = merged;
+  } else if (change['settings'] is! Map) {
+    return saved;
+  }
+  return {
+    ...saved,
+    type: {
+      'list': list,
+      'settings': {...?stored['settings'] as Map?, ...cleaned['settings'] as Map},
+    },
+  };
+}
+
+/// Saves page edits in arrival order per chat. Earlier pages and backups
+/// can still submit the full two-player state.
+Future<void> tavernSaveAudio(String chatId, Object? state) => _saveAudio(chatId, state, retainOnFailure: false);
+
+Future<void> _saveAudio(String chatId, Object? state, {required bool retainOnFailure}) {
+  return _withAudioQueue(chatId, () async {
+    final delta = state is Map && state.containsKey('channel') ? state : null;
+    if (delta != null && !tavernAudioChannels.contains(delta['channel'])) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final Map<String, Object?> saved;
+      if (delta == null) {
+        saved = tavernAudioState(state);
+      } else {
+        var current = _readAudio(prefs, chatId);
+        for (final edit in _unsavedEdits[chatId] ?? const <Map>[]) {
+          current = _applyAudioChange(current, edit, edit['channel'] as String);
+        }
+        saved = _applyAudioChange(current, delta, delta['channel'] as String);
+      }
+      await _writeAudio(prefs, chatId, saved);
+      _unsavedEdits.remove(chatId);
+    } on Object {
+      if (retainOnFailure && delta != null) (_unsavedEdits[chatId] ??= []).add(delta);
+      rethrow;
+    }
+  });
+}
+
+Future<void> _writeAudio(SharedPreferences prefs, String chatId, Map<String, Object?> saved) async {
+  final key = _key(chatId);
+  final prior = prefs.get(key);
+  final encoded = jsonEncode(saved);
+  if (prior == encoded) return;
+  try {
+    if (!await prefs.setString(key, encoded)) throw StateError('Audio preferences were not saved');
+  } on Object {
+    // Legacy SharedPreferences updates its cache before the platform replies.
+    // Restore this key before handing the next edit its input snapshot.
+    try {
+      await switch (prior) {
+        String v => prefs.setString(key, v),
+        bool v => prefs.setBool(key, v),
+        int v => prefs.setInt(key, v),
+        double v => prefs.setDouble(key, v),
+        List v when v.every((item) => item is String) => prefs.setStringList(key, v.cast<String>()),
+        _ => prefs.remove(key),
+      };
+    } on Object {
+      // The synchronous cache has the prior value even if storage stays unavailable.
+    }
+    rethrow;
+  }
 }
 
 /// One of a page's players as the page last said it was: the track it is on
@@ -62,6 +190,7 @@ class TavernAudioNow {
   const TavernAudioNow({
     this.title = '',
     this.playing = false,
+    this.hasCurrent = false,
     this.tracks = 0,
     this.enabled = true,
     this.mode = 'repeat_all',
@@ -74,6 +203,7 @@ class TavernAudioNow {
     return TavernAudioNow(
       title: json['title'] is String ? json['title'] as String : '',
       playing: json['playing'] == true,
+      hasCurrent: json['hasCurrent'] == true,
       tracks: json['tracks'] is num ? (json['tracks'] as num).toInt() : 0,
       enabled: settings['enabled'] != false,
       mode: tavernAudioModes.contains(settings['mode']) ? settings['mode'] as String : 'repeat_all',
@@ -85,26 +215,29 @@ class TavernAudioNow {
 
   final String title;
   final bool playing;
+  /// A current track, including one removed from the playlist.
+  final bool hasCurrent;
   final int tracks;
   final bool enabled;
   final String mode;
   final num volume;
 
   /// Anything for the player to see: a list, or a track on.
-  bool get any => tracks > 0 || title.isNotEmpty;
+  bool get any => hasCurrent || playing || tracks > 0 || title.isNotEmpty;
 
   @override
   bool operator ==(Object other) =>
       other is TavernAudioNow &&
       other.title == title &&
       other.playing == playing &&
+      other.hasCurrent == hasCurrent &&
       other.tracks == tracks &&
       other.enabled == enabled &&
       other.mode == mode &&
       other.volume == volume;
 
   @override
-  int get hashCode => Object.hash(title, playing, tracks, enabled, mode, volume);
+  int get hashCode => Object.hash(title, playing, hasCurrent, tracks, enabled, mode, volume);
 }
 
 /// [chatId]'s canvas players as its page says they are ('bgm', 'ambient'),
@@ -114,32 +247,112 @@ final tavernCanvasAudioProvider = NotifierProvider.family<TavernCanvasAudio, Map
   TavernCanvasAudio.new,
 );
 
+typedef TavernAudioCommandSender = Future<void> Function(Map<String, Object?> command);
+
 class TavernCanvasAudio extends Notifier<Map<String, TavernAudioNow>> {
   TavernCanvasAudio(this.chatId);
 
   final String chatId;
-  Future<void> Function(Map<String, Object?> command)? _send;
+  final _pages = <TavernAudioCommandSender, Map<String, TavernAudioNow>>{};
+  TavernAudioCommandSender? _send;
+  final _restore = <TavernAudioCommandSender, Future<void> Function(Map<String, Object?>)>{};
+  var _owner = 0, _revision = 0;
+  var _needsRestore = false;
+  Future<void>? _restoring;
+  final _waiting = <({Map<String, Object?> command, Completer<void> done})>[];
+
+  void _changeOwner() {
+    _owner++;
+    _restoring = null;
+    for (final entry in _waiting) {
+      entry.done.complete();
+    }
+    _waiting.clear();
+  }
 
   @override
   Map<String, TavernAudioNow> build() => const {};
 
-  /// The page that takes commands now ([send]), or none.
-  void attach(Future<void> Function(Map<String, Object?> command) send) => _send = send;
-
-  /// [send]'s page is gone: nothing playing to show, unless another took over.
-  void detach(Future<void> Function(Map<String, Object?> command) send) {
-    if (_send != send) return;
-    _send = null;
-    state = const {};
+  /// The last page opened takes commands until it leaves the chat.
+  void attach(TavernAudioCommandSender send, {Future<void> Function(Map<String, Object?>)? restore}) {
+    if (restore != null) _restore[send] = restore;
+    if (_send == send) return;
+    final last = _pages.remove(send) ?? (_send == null ? state : const <String, TavernAudioNow>{});
+    _pages[send] = last;
+    _send = send;
+    _changeOwner();
+    _needsRestore = false;
+    if (identical(last, state)) return;
+    // A page attaches in initState, while the widget tree is building.
+    scheduleMicrotask(() {
+      if (ref.mounted && _send == send) _publish(_pages[send]!);
+    });
   }
 
-  /// What the page says ({bgm: {title, playing, tracks, settings}, ambient: …}).
-  void report(Object? json) {
+  /// Return control and the last live report to the page exposed underneath.
+  void detach(TavernAudioCommandSender send) {
+    _pages.remove(send);
+    _restore.remove(send);
+    if (_send != send) return;
+    _send = _pages.keys.lastOrNull;
+    _publish(_pages[_send] ?? const {});
+    _changeOwner();
+    _needsRestore = _restore.containsKey(_send);
+    if (_needsRestore) unawaited(_restorePage());
+  }
+
+  /// The page's current players. Covered pages keep their own readout for
+  /// when they resume control. A disposed page has no readout to update.
+  void report(Object? json, {TavernAudioCommandSender? source}) {
+    if (source != null && !_pages.containsKey(source)) return;
     final next = {
       if (json is Map)
         for (final type in tavernAudioChannels) type: ?TavernAudioNow.fromJson(json[type]),
     };
+    final sender = source ?? _send;
+    if (sender != null) _pages[sender] = next;
+    if (sender == _send) _publish(next);
+  }
+
+  void _publish(Map<String, TavernAudioNow> next) {
     if (next.length != state.length || next.entries.any((e) => state[e.key] != e.value)) state = next;
+  }
+
+  /// Let a returning page read the result of earlier page saves.
+  Future<void> save(Object? value) {
+    _revision++;
+    return _saveAudio(chatId, value, retainOnFailure: true);
+  }
+
+  Future<void> _restorePage() {
+    final pending = _restoring;
+    if (pending != null) return pending;
+    final owner = _owner, restore = _restore[_send]!;
+    final operation =
+        () async {
+          while (owner == _owner) {
+            final revision = _revision;
+            final saved = await _loadSavedAudio(chatId);
+            if (owner != _owner) return;
+            if (revision != _revision) continue;
+            await restore(saved);
+            if (owner == _owner && revision == _revision) {
+              _needsRestore = false;
+              final waiting = _waiting.toList();
+              _waiting.clear();
+              for (final entry in waiting) {
+                entry.done.complete(_sendIfCurrent(owner, entry.command));
+              }
+              return;
+            }
+          }
+        }().catchError((Object error, StackTrace stack) {
+          if (owner == _owner) _report(error, stack, 'restoring the returning audio player');
+        });
+    _restoring = operation;
+    return operation.whenComplete(() {
+      if (identical(_restoring, operation)) _restoring = null;
+    });
   }
 
   /// Plays or pauses [type]'s player.
@@ -157,12 +370,33 @@ class TavernCanvasAudio extends Notifier<Map<String, TavernAudioNow>> {
   /// Changes [type]'s settings as a script would (kept with the chat).
   Future<void> settle(String type, Map<String, Object?> settings) => _command({'type': type, 'settings': settings});
 
-  Future<void> _command(Map<String, Object?> command) async {
+  Future<void> _command(Map<String, Object?> command) {
+    if (!_needsRestore) return _sendIfCurrent(_owner, command);
+    final done = Completer<void>();
+    _waiting.add((command: command, done: done));
+    unawaited(_restorePage());
+    return done.future;
+  }
+
+  Future<void> _sendIfCurrent(int owner, Map<String, Object?> command) async {
+    if (owner != _owner) return;
     try {
       await _send?.call(command);
-    } on Object {
-      // The page went: nothing to tell.
+    } on Object catch (error, stack) {
+      // A native error can arrive after delivery. Never replay a sent command.
+      if (owner == _owner) _report(error, stack, 'sending an audio command');
     }
+  }
+
+  void _report(Object error, StackTrace stack, String action) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'tavern canvas audio',
+        context: ErrorDescription(action),
+      ),
+    );
   }
 }
 

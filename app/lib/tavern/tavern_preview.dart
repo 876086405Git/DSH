@@ -1363,15 +1363,39 @@ class PreviewTavern implements Tavern, TavernPreview {
 
   @override
   Future<Map<String, Object?>> readSettings({String? chatId}) async {
-    final settings = <String, Object?>{};
+    final settings = <String, Object?>{if (_presets[_defaultPreset] case final selected?) 'preset': selected.raw};
     _mergeSettings(settings, _globalSettings);
     if (_chatSettings[chatId] case final chat?) _mergeSettings(settings, chat);
     return settings;
   }
 
   @override
-  Future<void> setSettings(Map<String, Object?> patch, {String? chatId}) async =>
-      _mergeSettings(chatId == null ? _globalSettings : _chatSettings.putIfAbsent(chatId, () => {}), patch);
+  Future<void> setSettings(Map<String, Object?> patch, {String? chatId}) {
+    final values = chatId == null ? _globalSettings : _chatSettings.putIfAbsent(chatId, () => {});
+    if (chatId == null && patch.containsKey('preset')) {
+      final captured = <String, Object?>{};
+      _mergeSettings(captured, patch);
+      return _presetWrites.run(() => _mergeSettings(values, captured));
+    }
+    return Future<void>.sync(() => _mergeSettings(values, patch));
+  }
+
+  @override
+  Future<void> updateDefaultPresetNumbers(Map<String, num> fields) =>
+      _presetWrites.updateNumbers(fields, (changes) async {
+        final selected = _presets[_defaultPreset];
+        final current = (await readSettings())['preset'];
+        final base = current is Map<String, Object?> && current.isNotEmpty ? current : ChatPreset.stDefault().raw;
+        final updated = {...base, ...changes};
+        if (selected != null) {
+          final saved = await importPreset(jsonEncode(updated), fileName: selected.name);
+          _defaultPreset = saved.preset.id;
+          _globalSettings.remove('preset');
+          _presetsChanged.add(null);
+        } else {
+          _mergeSettings(_globalSettings, {'preset': updated});
+        }
+      });
 
   /// No helper runs in the preview: directing is off, nothing pending, no
   /// runs or proposals.
@@ -1421,6 +1445,7 @@ class PreviewTavern implements Tavern, TavernPreview {
   final _presetsChanged = StreamController<void>.broadcast();
   var _presetCount = 0;
   String? _defaultPreset;
+  final _presetWrites = TavernPresetWriteQueue();
   final _chatPresets = <String, String?>{};
 
   List<TavernPresetSummary> _presetList() =>
@@ -1590,10 +1615,11 @@ class PreviewTavern implements Tavern, TavernPreview {
   }
 
   @override
-  Future<void> setDefaultPreset(String? presetId) async {
+  Future<void> setDefaultPreset(String? presetId) => _presetWrites.run(() {
     _defaultPreset = presetId;
+    _globalSettings.remove('preset');
     _presetsChanged.add(null);
-  }
+  });
 
   @override
   Future<void> bindPreset(String chatId, String? presetId) async {

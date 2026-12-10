@@ -8,7 +8,6 @@ import 'package:dsh_app/ui/bots/bot_chat_kit.dart' show BotReplyText;
 import 'package:dsh_app/ui/bots/bot_chat_page.dart';
 import 'package:dsh_app/ui/bots/bot_details_page.dart';
 import 'package:dsh_app/ui/bots/bots_page.dart';
-import 'package:dsh_app/ui/bots/drawer_row.dart';
 import 'package:dsh_app/ui/bots/new_bot_page.dart';
 import 'package:dsh_app/ui/bots/new_room_sheet.dart';
 import 'package:dsh_app/ui/bots/room_chat_page.dart';
@@ -339,26 +338,5 @@ void main() {
     await open(tester, const BotsPage(), transport: fake);
     expect(find.text('安装 DS Bot'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '安装'), findsOneWidget);
-  });
-
-  testWidgets('the drawer folds the team into one 「DS Bot」 row that opens the Bots home', (tester) async {
-    await open(tester, const Scaffold(body: Column(children: [DsBotDrawerRow()])));
-    expect(find.byKey(const ValueKey('dsbot-drawer-row')), findsOneWidget);
-    expect(find.textContaining('3 个 Bot'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('dsbot-drawer-row')));
-    await frames(tester, 4);
-    expect(find.byType(BotsPage), findsOneWidget);
-    expect(tester.widget<AppPage>(find.byType(AppPage)).title, 'DS Bot');
-  });
-
-  testWidgets('without DS Bot the drawer row draws nothing', (tester) async {
-    final fake = FakeDsBotTransport();
-    fake.handlers['hello'] = (_) => throw const DshHttpException(404, 'missing');
-    await open(
-      tester,
-      const Scaffold(body: Column(children: [DsBotDrawerRow()])),
-      transport: fake,
-    );
-    expect(find.byKey(const ValueKey('dsbot-drawer-row')), findsNothing);
   });
 }

@@ -80,7 +80,7 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                 val lines = recognized.lines.map { it.text }
                 if (lines.isEmpty() || lines.any { SafetyRules.isSecret(it) || ScreenMask.mask(it) != it } ||
                     ProtectedPages.isProtected(pkg, lines.take(8))) return blocked("protected")
-                text = lines.joinToString("\n").take(3000)
+                text = screenTextPrefix(lines.joinToString("\n"), 3000)
                 method = "ocr"
             } else {
                 text = formatted.text

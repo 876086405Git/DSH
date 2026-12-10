@@ -1,0 +1,18 @@
+{
+  "name": "dsh-whale-island-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline procedural 3D Whale Island diorama engine builder for dsh-Go",
+  "scripts": {
+    "pack": "node pack_kaykit.mjs",
+    "build": "node build.mjs",
+    "verify": "node verify_render.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

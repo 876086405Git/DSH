@@ -989,9 +989,10 @@ class FakeRemoteHost {
   }
 
   Future<void> goOffline() async {
-    await _ws?.close();
+    final ws = _ws;
     _ws = null;
     connections.clear();
+    await ws?.close();
     await Future<void>.delayed(const Duration(milliseconds: 50));
   }
 

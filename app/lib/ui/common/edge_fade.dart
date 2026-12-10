@@ -45,7 +45,7 @@ class _HorizontalEdgeFadeState extends State<HorizontalEdgeFade> {
     onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
     child: NotificationListener<ScrollNotification>(
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
-      child: _EdgeMask(start: _start, end: _end, child: widget.child),
+      child: EdgeFadeMask(start: _start, end: _end, child: widget.child),
     ),
   );
 }
@@ -66,37 +66,55 @@ class EdgeFadeScrollBehavior extends MaterialScrollBehavior {
   }
 }
 
-class _EdgeMask extends SingleChildRenderObjectWidget {
-  const _EdgeMask({required this.start, required this.end, super.child});
+/// Paint-only edge mask along [axis]. Allocates no [ShaderMaskLayer] when both
+/// [start] and [end] are 0.
+class EdgeFadeMask extends SingleChildRenderObjectWidget {
+  const EdgeFadeMask({
+    super.key,
+    required this.start,
+    required this.end,
+    this.axis = Axis.horizontal,
+    this.extent = 24.0,
+    super.child,
+  });
 
   final double start;
   final double end;
+  final Axis axis;
+  final double extent;
 
   @override
-  RenderHorizontalEdgeFade createRenderObject(BuildContext context) => RenderHorizontalEdgeFade(start, end);
+  RenderHorizontalEdgeFade createRenderObject(BuildContext context) =>
+      RenderHorizontalEdgeFade(start, end, axis, extent);
 
   @override
   void updateRenderObject(BuildContext context, RenderHorizontalEdgeFade renderObject) =>
-      renderObject.update(start, end);
+      renderObject.update(start, end, axis: axis, extent: extent);
 }
 
 class RenderHorizontalEdgeFade extends RenderProxyBox {
-  RenderHorizontalEdgeFade(this._start, this._end);
+  RenderHorizontalEdgeFade(this._start, this._end, [this._axis = Axis.horizontal, this._extent = 24.0]);
 
   double _start;
   double _end;
+  Axis _axis;
+  double _extent;
   double get start => _start;
   double get end => _end;
+  Axis get axis => _axis;
+  double get extent => _extent;
   final _mask = LayerHandle<ShaderMaskLayer>();
 
   @override
   bool get alwaysNeedsCompositing => _start > 0 || _end > 0;
 
-  void update(double start, double end) {
-    if (start == _start && end == _end) return;
+  void update(double start, double end, {Axis axis = Axis.horizontal, double extent = 24.0}) {
+    if (start == _start && end == _end && axis == _axis && extent == _extent) return;
     final composited = alwaysNeedsCompositing;
     _start = start;
     _end = end;
+    _axis = axis;
+    _extent = extent;
     if (composited != alwaysNeedsCompositing) markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
@@ -108,9 +126,13 @@ class RenderHorizontalEdgeFade extends RenderProxyBox {
       super.paint(context, offset);
       return;
     }
-    final edge = math.min(24 / size.width, 0.5);
+    final horizontal = _axis == Axis.horizontal;
+    final span = horizontal ? size.width : size.height;
+    final edge = span <= 0 ? 0.0 : math.min(_extent / span, 0.5);
     _mask.layer = (_mask.layer ?? ShaderMaskLayer())
       ..shader = LinearGradient(
+        begin: horizontal ? Alignment.centerLeft : Alignment.topCenter,
+        end: horizontal ? Alignment.centerRight : Alignment.bottomCenter,
         colors: [
           Colors.black.withValues(alpha: 1 - _start),
           Colors.black,

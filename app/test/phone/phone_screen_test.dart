@@ -2,6 +2,8 @@
 // (未就绪 / safe mode / remote host), permission rows with fixes, the test read,
 // a running task, the recent log and live status events.
 
+import 'dart:async';
+
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/compose_inbox.dart';
 import 'package:dsh_app/state/hosts_state.dart';
@@ -604,6 +606,60 @@ void main() {
     expect(h.native!.callsOf('resumeTask').single.arguments, {'taskId': 11});
   });
 
+  testWidgets('cleanup clicks wait for their own physical receipt across row rebuilds', (tester) async {
+    Map<String, Object?> rows(List<int> ids) => {
+      ...phoneStatus(a11y: true),
+      'taskProtocol': 1,
+      'tasks': [for (final id in ids) {'id': id, 'sessionId': 's$id', 'finishing': true, 'cleanupFailed': true}],
+    };
+    final pending = {11: Completer<bool>(), 12: Completer<bool>()};
+    final native = FakePhoneNative(status: rows([11, 12]))..onRetryCleanup = (id) => pending[id]!.future;
+    final generation = ValueNotifier<int>(0);
+    addTearDown(generation.dispose);
+    final h = await pumpPhone(
+      tester,
+      ValueListenableBuilder<int>(
+        valueListenable: generation,
+        builder: (_, n, _) => PhoneControlScreen(key: ValueKey(n)),
+      ),
+      native: native,
+    );
+    FixButton button(int id) => tester.widget<FixButton>(find.byKey(ValueKey('phone-resume-$id')));
+    List<Object?> calls() => h.native!.callsOf('retryTaskCleanup').map((call) => call.arguments).toList();
+
+    final first = button(11).onPressed!;
+    first();
+    first(); // Second tap can arrive before a frame disables the old button.
+    await tester.pump();
+    expect(calls(), [{'taskId': 11}]);
+    expect(button(11).onPressed, isNull);
+
+    native.push(rows([12, 11]));
+    await settlePhone(tester);
+    first();
+    expect(button(11).onPressed, isNull);
+    generation.value++;
+    await settlePhone(tester);
+    expect(button(11).onPressed, isNull);
+    first(); // The old route has now been disposed.
+    await tester.tap(find.byKey(const ValueKey('phone-resume-12')));
+    await tester.pump();
+    expect(calls(), [{'taskId': 11}, {'taskId': 12}]);
+    expect(button(12).onPressed, isNull);
+
+    pending[11]!.complete(false);
+    await settlePhone(tester);
+    expect(button(12).onPressed, isNull);
+    pending[11] = Completer<bool>();
+    await tester.tap(find.byKey(const ValueKey('phone-resume-11')));
+    await tester.pump();
+    expect(calls(), [{'taskId': 11}, {'taskId': 12}, {'taskId': 11}]);
+    pending[11]!.complete(true);
+    pending[12]!.complete(true);
+    await settlePhone(tester);
+    expect(h.native!.callsOf('resumeTask'), isEmpty);
+  });
+
   testWidgets('a newer stopped run cannot hide an older cleanup failure in its session', (tester) async {
     final h = await pumpPhone(
       tester,
@@ -626,6 +682,63 @@ void main() {
     await tester.pump();
     expect(h.native!.callsOf('retryTaskCleanup').single.arguments, {'taskId': 11});
     expect(h.native!.callsOf('resumeTask'), isEmpty);
+  });
+
+  testWidgets('parked cleanup retries use physical ids independently of session recovery', (tester) async {
+    final native = FakePhoneNative();
+    final common = {
+      ...phoneStatus(a11y: true),
+      'taskProtocol': 1,
+      'tasks': [
+        {'id': 11, 'sessionId': 'A', 'finishing': true, 'cleanupFailed': true},
+        {'id': 13, 'sessionId': 'A', 'stopped': true},
+      ],
+    };
+    final first = {'taskId': 11, 'sessionId': 'A', 'cleanupFailed': true, 'releasing': false};
+    final second = {'taskId': 12, 'sessionId': 'A', 'cleanupFailed': true, 'releasing': true};
+    native.status = {
+      ...common,
+      'parkedBackgroundDisplays': [
+        first, second, {'taskId': 14, 'sessionId': 'A', 'cleanupFailed': false, 'releasing': false},
+      ],
+    };
+    await pumpPhone(tester, const PhoneControlScreen(), native: native);
+    final parked = phoneOf(tester).status.parkedCleanupTasks;
+    expect(parked[11]!.backgroundSlot, isTrue);
+    expect(parked[12]!.backgroundSlot, isTrue);
+    Finder button(int id) => find.byKey(ValueKey('phone-resume-$id'));
+    expect(button(11), findsOneWidget); // Also present in the native run registry.
+    expect(button(12), findsOneWidget); // Its run has retired.
+    expect(button(13), findsOneWidget); // Another run can resume normally.
+    expect(button(14), findsNothing);
+    await tester.ensureVisible(button(12));
+    await tester.tap(button(12));
+    await tester.pump();
+    expect(native.callsOf('retryTaskCleanup'), isEmpty);
+    await tester.ensureVisible(button(11));
+    await tester.tap(button(11));
+    await settlePhone(tester);
+    expect(native.callsOf('retryTaskCleanup').single.arguments, {'taskId': 11});
+    native.push({...common, 'parkedBackgroundDisplays': [first, second]});
+    await settlePhone(tester);
+    expect(button(11), findsOneWidget);
+    expect(native.callsOf('retryTaskCleanup'), hasLength(1));
+    expect(native.callsOf('resumeTask'), isEmpty);
+    native.push({
+      ...common,
+      'tasks': [{'id': 13, 'sessionId': 'A', 'stopped': true}],
+      'parkedBackgroundDisplays': [{...second, 'releasing': false}],
+    });
+    await settlePhone(tester);
+    expect(button(11), findsNothing);
+    await tester.ensureVisible(button(12));
+    await tester.tap(button(12));
+    await settlePhone(tester);
+    expect(native.callsOf('retryTaskCleanup').last.arguments, {'taskId': 12});
+    await tester.ensureVisible(button(13));
+    await tester.tap(button(13));
+    await settlePhone(tester);
+    expect(native.callsOf('resumeTask').single.arguments, {'taskId': 13});
   });
 
   testWidgets('legacy cleanup failure is recoverable without adding modern sticky resume', (tester) async {

@@ -208,9 +208,9 @@ class PhoneTasks(
      * registry callers must release their admission lock before listeners/UI can run. */
     internal class Change internal constructor(val snapshot: Snapshot)
 
-    internal fun stopForOwner(owner: Owner, reason: String): Change? = synchronized(lock) {
+    internal fun stopForOwner(owner: Owner, reason: String, source: StopSource = StopSource.USER): Change? = synchronized(lock) {
         if (!currentLocked(owner)) return null
-        stopLocked(reason)
+        stopLocked(reason, source = source)
     }
 
     internal fun stopForSnapshot(expected: Snapshot, reason: String): Change? = synchronized(lock) {
@@ -322,6 +322,12 @@ class PhoneTasks(
 
     /** Opaque ownership: even stop → clearStop with the same id retires earlier questions. */
     class Owner internal constructor(val taskId: Long, internal val lifecycle: Long, internal val active: Boolean)
+
+    /** Close queued admissions before deciding whether this session has an owner to stop. */
+    internal fun closeAdmissions(): Owner? = synchronized(lock) {
+        admissionEpoch++
+        activeOwner()
+    }
 
     fun activeOwner(expectedTaskId: Long? = null): Owner? = synchronized(lock) {
         if (!active || idleLocked(clock()) || clock() < stoppedUntil ||

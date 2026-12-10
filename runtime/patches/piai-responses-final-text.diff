@@ -1,0 +1,105 @@
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
+@@ -368,8 +368,27 @@
+         return functionTool;
+     });
+ }
++// A few Responses endpoints return the full assistant message only in response.completed.
++function completedTextItem(response) {
++    const item = response.output.length === 1 ? response.output[0] : undefined;
++    if (item?.type !== "message" || item.role !== "assistant" || item.status !== "completed"
++        || typeof item.id !== "string" || !item.id.trim() || (item.phase != null && item.phase !== "final_answer")
++        || !Array.isArray(item.content) || item.content.length !== 1
++        || !Object.keys(item).every(key => ["type", "id", "role", "status", "phase", "content"].includes(key)))
++        return;
++    const part = item.content[0];
++    if (part?.type === "output_text" && typeof part.text === "string" && part.text.trim()
++        && (part.annotations == null || Array.isArray(part.annotations) && part.annotations.length === 0)
++        && (part.logprobs == null || Array.isArray(part.logprobs) && part.logprobs.length === 0)
++        && Object.keys(part).every(key => ["type", "text", "annotations", "logprobs"].includes(key))
++        && (response.output_text == null || response.output_text === part.text))
++        return item;
++}
+ export async function processResponsesStream(openaiStream, output, stream, model, options) {
+     let sawTerminalResponseEvent = false;
++    let snapshotOnly = model.api === "openai-responses";
++    let snapshotId, lastSequence;
++    let finalText;
+     const outputSlots = new Map();
+     // Tool calls whose output_item.done has not arrived yet.
+     const unfinishedToolCalls = new Set();
+@@ -463,6 +482,17 @@
+     const getOrCreateSlot = (outputIndex, item) => {
+         return outputSlots.get(outputIndex) ?? createSlot(outputIndex, item);
+     };
++    const finishTextItem = (outputIndex, item, slot) => {
++        slot.block.text = item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
++        slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
++        stream.push({
++            type: "text_end",
++            contentIndex: slot.contentIndex,
++            content: slot.block.text,
++            partial: output,
++        });
++        outputSlots.delete(outputIndex);
++    };
+     // Azure OpenAI can omit reasoning.encrypted_content from response.output_item.done
+     // and provide it only in response.completed.response.output. Backfill the
+     // persisted reasoning signature from the terminal response to keep store:false
+@@ -529,6 +559,24 @@
+     };
+     for await (const event of openaiStream) {
+         await options?.onProviderStreamEvent?.(event, model);
++        if (snapshotOnly) {
++            const response = event.response;
++            const completed = event.type === "response.completed";
++            const preamble = event.type === "response.created" || event.type === "response.in_progress";
++            snapshotOnly = !sawTerminalResponseEvent && (preamble || completed)
++                && response?.object === "response" && typeof response.id === "string" && response.id.trim() !== ""
++                && (snapshotId === undefined || snapshotId === response.id && event.type !== "response.created")
++                && (event.sequence_number == null || Number.isSafeInteger(event.sequence_number) && event.sequence_number >= 0
++                    && (lastSequence === undefined || event.sequence_number > lastSequence))
++                && response.status === (completed ? "completed" : "in_progress")
++                && response.error == null && response.incomplete_details == null && Array.isArray(response.output)
++                && (completed || response.output.length === 0 && (response.output_text == null || response.output_text === ""));
++            if (snapshotOnly) {
++                snapshotId = response.id;
++                if (event.sequence_number != null) lastSequence = event.sequence_number;
++                if (completed) finalText = completedTextItem(response);
++            }
++        }
+         if (event.type === "response.created") {
+             output.responseId = event.response.id;
+         }
+@@ -642,15 +690,7 @@
+                 outputSlots.delete(event.output_index);
+             }
+             else if (item.type === "message" && slot?.type === "text") {
+-                slot.block.text = item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
+-                slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
+-                stream.push({
+-                    type: "text_end",
+-                    contentIndex: slot.contentIndex,
+-                    content: slot.block.text,
+-                    partial: output,
+-                });
+-                outputSlots.delete(event.output_index);
++                finishTextItem(event.output_index, item, slot);
+             }
+             else if (item.type === "function_call" && slot?.type === "toolCall" && slot.input.kind === "json") {
+                 if (item.arguments)
+@@ -703,6 +743,14 @@
+     if (!sawTerminalResponseEvent) {
+         throw new Error("OpenAI Responses stream ended before a terminal response event");
+     }
++    // Commit only after the stream ends cleanly. An item, delta, or second terminal
++    // event leaves the normal streaming result authoritative.
++    if (snapshotOnly && finalText && output.content.length === 0) {
++        const slot = createSlot(0, finalText);
++        slot.block.text = finalText.content[0].text;
++        stream.push({ type: "text_delta", contentIndex: slot.contentIndex, delta: slot.block.text, partial: output });
++        finishTextItem(0, finalText, slot);
++    }
+     // The agent runs every tool call in the final message. Refuse to hand over calls whose
+     // output_item.done never arrived: their arguments may be cut off or mixed up, e.g. when a
+     // non-compliant server omits output_index.

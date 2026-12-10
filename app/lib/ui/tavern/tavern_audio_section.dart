@@ -49,7 +49,9 @@ class TavernAudioSection extends ConsumerWidget {
                 offset: Offset(Directionality.of(context) == TextDirection.rtl ? -12 : 12, 0),
                 child: Icon(now.playing ? AppIcons.mediaPause : AppIcons.mediaPlay),
               ),
-              onPressed: now.enabled && now.tracks > 0 ? () => unawaited(audio.toggle(type)) : null,
+              onPressed: now.enabled && (now.hasCurrent || now.playing || now.tracks > 0)
+                  ? () => unawaited(audio.toggle(type))
+                  : null,
             ),
           ),
           SettingsSegmentTile<String>(

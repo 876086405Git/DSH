@@ -34,11 +34,11 @@ DSH Go 自己的改法：
 - **文字草稿和可回放脚本分开**：不按操作数挡掉有可复用做法的短任务；`tap_xy` 在动作清单里只记成「点了屏幕上的某处」。回放仍要求完整动作证据。
 - **名字可读**：`phone-<英文短名>`，显示名与五节正文随 App 语言使用中文或英文；用户可以改显示名。
 - **编辑就是改原文**：五节各一个文本框，所见即所存；不再有「自由文字会替换成参数」这种摆设。
-- **不做**：Mika 的技能市场、导入、示教、App 知识、确定性路线回放（我们已有的回放骨架保留不动，这一期不接）。
+- **不做**：Mika 的技能市场、示教、App 知识、确定性路线回放（我们已有的回放骨架保留不动，这一期不接）。
 
 ## 2. 技能文件
 
-收下后的技能投影到引擎用户技能目录 `<DSH_HOME>/skills/phone-<name>/SKILL.md`。有本机手机工具的对话可通过技能列表和 `/名字` 使用它。
+收下的草稿和确认导入的技能都会投影到引擎用户技能目录 `<DSH_HOME>/skills/phone-<name>/SKILL.md`。有本机手机工具的对话可通过技能列表和 `/名字` 使用它。
 
 ```markdown
 ---
@@ -117,6 +117,8 @@ learned-from: "session-example/7"
 
 顶部一个开关：**从做过的事里学**（默认开）——「手机操控办成的事会起草成技能，你收下才会用」。
 
+**导入手机技能**：选择单个 UTF-8 Markdown 文件，预览通过原生校验及脱敏后的五节正文和适用应用，再确认存为试用。不会覆盖同名技能或草稿，不导入回放脚本或继承文件里的状态、来源及调用权限。
+
 分段：**我的技能 · 待确认 N**。
 
 - **我的技能**：每行是应用图标（圆角方块）+ 显示名 + 描述一行 + 状态小字（「常用 · 用了 12 次」「试用中 · 还没用它办成过事」「已停用」「已停用 · 最近不灵」），仅 `misses` 显示「最近不灵」。右侧开关是停用 / 恢复。点开进详情。
@@ -152,6 +154,8 @@ learned-from: "session-example/7"
 | `skills.setLearn` | `{on}` | `{learn}` |
 | `skills.accept` | `{draftId, edited?: Sections}` | `Skill` 或 `{error: 'changed'|'invalid'|'sensitive', detail}` |
 | `skills.discard` | `{draftId}` | `{}` |
+| `skills.previewImport` | `{markdown}` | `{name, display, description, whenToUse, apps, sections}`，不写入 |
+| `skills.importMarkdown` | `{markdown}` | `Skill`（试用、`written`）或 error（同名为 `duplicate`） |
 | `skills.save` | `{name, display?, description?, whenToUse?, sections?}` | `Skill` 或 error 同上 |
 | `skills.setEnabled` | `{name, on}` | `Skill` |
 | `skills.restore` | `{name, expectedVersion?}` | `Skill`（恢复上一版）。详情页传所见 `history.first` 的毫秒值；该技能已删除或首个归档版本改变时返回 `changed`。只传名字时仍恢复当前上一版。 |
@@ -174,6 +178,6 @@ Sections = {entry, steps, pitfalls, success, handoff}
 ## 8. 不在这一期
 
 - iOS、鸿蒙（手机操控在那边形态不同）。
-- 技能分享、导入、市场。
+- 技能分享、市场。
 - 确定性路线回放（`PhoneSkillReplay*` 骨架保留，不接）。
 - 伙伴小屋用手机技能（她的「帮你操作手机」走同一套手机工具，自然会拿到索引；不另做）。

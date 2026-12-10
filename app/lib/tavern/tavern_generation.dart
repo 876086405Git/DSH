@@ -1,6 +1,6 @@
 // 酒馆设置 › 生成: how much of the story goes to the model, how long a reply
 // may be, and how freely it writes. The engine's global preset numbers are
-// read and written through readSettings / setSettings; a chat can select its
+// read through readSettings and edited in the preset write queue; a chat can select its
 // own library preset (tavern_presets_page.dart).
 
 import 'package:dsh_tavern/dsh_tavern.dart';
@@ -43,10 +43,12 @@ class TavernGeneration {
   final int maxReply;
   final double temperature;
 
-  static TavernGeneration of(Map<String, Object?> preset) => TavernGeneration(
-    maxContext: (preset['openai_max_context'] as num?)?.toInt() ?? standard.maxContext,
-    maxReply: (preset['openai_max_tokens'] as num?)?.toInt() ?? standard.maxReply,
-    temperature: (preset['temperature'] as num?)?.toDouble() ?? standard.temperature,
+  static TavernGeneration of(Map<String, Object?> preset) => standard._with(preset);
+
+  TavernGeneration _with(Map<String, Object?> patch) => TavernGeneration(
+    maxContext: (patch['openai_max_context'] as num?)?.toInt() ?? maxContext,
+    maxReply: (patch['openai_max_tokens'] as num?)?.toInt() ?? maxReply,
+    temperature: (patch['temperature'] as num?)?.toDouble() ?? temperature,
   );
 }
 
@@ -55,15 +57,21 @@ class TavernGenerationController extends AsyncNotifier<TavernGeneration> {
   static const replyKey = 'openai_max_tokens';
   static const temperatureKey = 'temperature';
 
-  @override
-  Future<TavernGeneration> build() async => TavernGeneration.of(await _preset());
+  TavernGeneration _saved = TavernGeneration.standard;
+  Future<void> _displayTail = Future.value();
+  final _pending = <String, ({Object edit, num value})>{};
 
-  /// The default preset as the engine has it: ST's own when none is set.
-  Future<Map<String, Object?>> _preset() async {
-    final settings = await ref.read(tavernProvider).readSettings();
+  @override
+  Future<TavernGeneration> build() async {
+    final preset = await _preset(ref.read(tavernProvider));
+    return _saved = TavernGeneration.of(preset ?? ChatPreset.stDefault().raw);
+  }
+
+  Future<Map<String, Object?>?> _preset(Tavern engine) async {
+    final settings = await engine.readSettings();
     return switch (settings['preset']) {
       final Map<String, Object?> preset when preset.isNotEmpty => preset,
-      _ => ChatPreset.stDefault().raw,
+      _ => null,
     };
   }
 
@@ -71,12 +79,39 @@ class TavernGenerationController extends AsyncNotifier<TavernGeneration> {
   Future<void> setMaxReply(int tokens) => _set(replyKey, tokens);
   Future<void> setTemperature(double value) => _set(temperatureKey, value);
 
-  /// Writes the whole preset back with [key] changed: a preset the engine is
-  /// given is all of it, so one field alone would lose the prompts.
-  Future<void> _set(String key, Object value) async {
-    final preset = {...await _preset(), key: value};
-    state = AsyncData(TavernGeneration.of(preset));
-    await ref.read(tavernProvider).setSettings({'preset': preset});
+  Future<void> _set(String key, num value) {
+    final ready = future;
+    final owner = ref;
+    final engine = ref.read(tavernProvider);
+    final edit = Object();
+    _pending[key] = (edit: edit, value: value);
+    if (state.value case final shown?) state = AsyncData(shown._with({key: value}));
+
+    // Reserve this write immediately, including when an older receipt is held.
+    final write = Future<void>.sync(() => engine.updateDefaultPresetNumbers({key: value}));
+    write.ignore();
+    final display = _displayTail.then((_) async {
+      await ready.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+      try {
+        await write;
+        if (owner.mounted) _saved = _saved._with({key: value});
+      } finally {
+        if (owner.mounted) {
+          if (identical(_pending[key]?.edit, edit)) _pending.remove(key);
+          try {
+            final current = await _preset(engine);
+            if (owner.mounted) _saved = TavernGeneration.of(current ?? ChatPreset.stDefault().raw);
+          } catch (_) {
+            // A refresh does not change the original write's receipt.
+          }
+          if (owner.mounted) {
+            state = AsyncData(_saved._with({for (final e in _pending.entries) e.key: e.value.value}));
+          }
+        }
+      }
+    });
+    _displayTail = display.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return display;
   }
 }
 

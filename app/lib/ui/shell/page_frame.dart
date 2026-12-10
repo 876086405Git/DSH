@@ -345,6 +345,7 @@ class GlassIconButton extends StatelessWidget {
     this.tier = GlassTier.chrome,
     this.size = 44,
     this.iconSize = 22,
+    this.glyph,
     this.badge,
   });
 
@@ -359,6 +360,9 @@ class GlassIconButton extends StatelessWidget {
 
   /// The glyph in it; smaller buttons in a page's own chrome shrink it.
   final double iconSize;
+
+  /// Optional custom glyph (e.g. animated check mark) keeping [GlassIconButton] mounted.
+  final Widget? glyph;
 
   /// Small widget pinned to the top-right corner (e.g. a status dot).
   final Widget? badge;
@@ -375,7 +379,9 @@ class GlassIconButton extends StatelessWidget {
         grouped: grouped,
         onTap: onPressed,
         child: Center(
-          child: Icon(icon, size: iconSize, color: enabled ? scheme.onSurface : DshColors.of(context).textDisabled),
+          child:
+              glyph ??
+              Icon(icon, size: iconSize, color: enabled ? scheme.onSurface : DshColors.of(context).textDisabled),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:dsh_app/tavern/tavern_canvas_calls.dart';
 import 'package:dsh_app/tavern/tavern_interact.dart';
+import 'package:dsh_app/tavern/tavern_island_story.dart';
 import 'package:dsh_app/tavern/tavern_script_host.dart';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +47,24 @@ void main() {
     }
     return null;
   }
+
+  test('the island exposes the chat character only in a direct chat', () async {
+    final group = await tavern.createGroupChat([character], addGreetings: false);
+    final characterIds = <Object?>[];
+    for (final chatId in [chat, group]) {
+      final message = await tavern.sendOnly(chatId, '查看名册');
+      final context = await tavern.scripts.openContext(TavernScriptContextSpec(instanceId: 'islands', chatId: chatId));
+      try {
+        final story = TavernIslandStory.of(await tavern.scripts.snapshot(context.id));
+        final words = story.words[story.floors[message.nodeId]!.floor]!;
+        expect((words.name, words.role, words.message), (message.speaker, 'user', '查看名册'));
+        characterIds.add(story.characterId);
+      } finally {
+        await tavern.scripts.closeContext(context.id);
+      }
+    }
+    expect(characterIds, [character, null]);
+  });
 
   test("the engine's changes reach the page holding the context, in order, as JSON", () async {
     final pages = TavernScriptPages();
@@ -283,6 +302,70 @@ void main() {
     await pumpEventQueue();
     pages.drop('ctx');
     await expectLater(gone, unavailable);
+  });
+
+  test('early page answers and renderer loss settle all three operations before a late native result', () async {
+    for (final lost in [false, true]) {
+      final pages = TavernScriptPages();
+      final native = Completer<bool>();
+      pages.add('ctx', (_) => native.future, chatId: 'chat');
+      final lifecycle = pages.dispatch(
+        TavernScriptDispatch(kind: TavernScriptDispatchKind.lifecycle, eventId: 'event', contextId: 'ctx', seq: 1),
+        _Never(),
+      );
+      final filter = pages.invoke(
+        TavernScriptCallbackRequest(
+          requestId: 'filter',
+          ref: TavernScriptCallbackRef(contextId: 'ctx', instanceId: 'canvas', callbackId: 'k'),
+          kind: 'filter',
+        ),
+        _Never(),
+      );
+      final preset = pages.evaluateSPreset(
+        TavernSPresetEvaluationRequest(
+          requestId: 'preset',
+          chatId: 'chat',
+          generationId: 'g',
+          sessionId: 's',
+          stage: 'OutputPreprocessing',
+          source: '(x) => x',
+          arguments: const [1],
+        ),
+        _Never(),
+      );
+      final checks = [
+        expectLater(lifecycle, completion(isA<TavernScriptDispatchAck>().having(
+          (v) => v.issues.single.code, 'terminal issue', lost ? 'pageGone' : 'hookFailure',
+        ))),
+        expectLater(filter, lost
+            ? throwsA(isA<TavernScriptException>().having((e) => e.message, 'message', contains('before its filter answered')))
+            : completion(isA<TavernScriptCallbackResult>().having((v) => v.value, 'value', false))),
+        expectLater(preset, lost
+            ? throwsA(isA<TavernScriptException>().having((e) => e.message, 'message', contains('before it answered')))
+            : completion(isA<TavernSPresetEvaluationResult>().having((v) => v.value, 'value', 9))),
+      ];
+      if (lost) {
+        pages.drop('ctx');
+      } else {
+        pages.acknowledge('event', {
+          'status': 'failed',
+          'issues': [{'code': 'hookFailure', 'message': 'reported by the page'}],
+        });
+        pages.invoked('filter', {'status': 'completed', 'value': false});
+        pages.spresetAnswered({'requestId': 'preset', 'value': 9, 'arguments': [1]});
+      }
+      var settled = false;
+      final checked = Future.wait(checks).then((_) => settled = true);
+      await pumpEventQueue();
+      expect(settled, isTrue, reason: 'The page already settled this operation while native evaluation is pending.');
+      if (lost) {
+        native.completeError(StateError('late platform failure'));
+      } else {
+        native.complete(false);
+      }
+      await checked;
+      await pumpEventQueue();
+    }
   });
 
   test("an injection's filter goes as this page's context and instance; listed so, and taken out", () async {

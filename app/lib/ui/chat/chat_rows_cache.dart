@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 
@@ -83,12 +85,16 @@ class ChatRowsCache {
       return _rows;
     }
     if (previous.length != items.length) return null;
-    // The transcript reuses durable ChatItems across deltas and makes the
-    // streaming draft's items (no seq yet, at the end) anew when they change.
-    // Check every item: a matching last key alone cannot detect a history edit.
     var start = 0;
-    while (start < items.length && identical(previous[start], items[start])) {
-      start++;
+    if (previous is LiveChatItems && items is LiveChatItems && previous.sharesDurablePrefix(items)) {
+      start = previous.durableLength;
+    } else {
+      // The transcript reuses durable ChatItems across deltas and makes the
+      // streaming draft's items (no seq yet, at the end) anew when they change.
+      // Check every item: a matching last key alone cannot detect a history edit.
+      while (start < items.length && identical(previous[start], items[start])) {
+        start++;
+      }
     }
     if (start == items.length) {
       _unchangedPrefix = null;
@@ -111,6 +117,8 @@ class ChatRowsCache {
   }
 
   /// A streaming reply or a tool call whose arguments are still coming.
+  static bool isLiveDraft(ChatItem item) => _isDraft(item);
+
   static bool _isDraft(ChatItem item) => switch (item) {
     AssistantChatItem(:final seq, :final streaming) => seq == null && streaming,
     ToolChatItem(:final seq, :final status) =>
@@ -142,10 +150,10 @@ class ChatRowsCache {
       switch ((rows[at], after)) {
         case (final AssistantRow row, final AssistantChatItem after)
             when !row.showActions && row.footnote == null && _sameDraft(row.item, before):
-          return [...rows]..[at] = AssistantRow(after);
+          return _patchRow(rows, at, AssistantRow(after));
         case (final ToolCallRow row, final ToolChatItem after)
             when row.card == ToolCardPlacement.inline && _sameDraft(row.item, before):
-          return [...rows]..[at] = ToolCallRow(after);
+          return _patchRow(rows, at, ToolCallRow(after));
         default:
           return null;
       }
@@ -160,9 +168,59 @@ class ChatRowsCache {
         if (!_sameDraft(group.tools[j], before)) return null;
         if (i < _unchangedPrefix!) _unchangedPrefix = i;
         final tools = [...group.tools]..[j] = after;
-        return [...rows]..[i] = ToolGroupRow(tools, live: group.live);
+        return _patchRow(rows, i, ToolGroupRow(tools, live: group.live));
       }
     }
     return null;
   }
+
+  static List<ChatRow> _patchRow(List<ChatRow> rows, int index, ChatRow replacement) => switch (rows) {
+    final _SinglePatchedRows single when single._index == index => _SinglePatchedRows(single._base, index, replacement),
+    final _SinglePatchedRows single => _MultiPatchedRows(single._base, {single._index: single._row, index: replacement}),
+    final _MultiPatchedRows multi => _MultiPatchedRows(multi._base, {...multi._patches, index: replacement}),
+    _ => _SinglePatchedRows(rows, index, replacement),
+  };
+}
+
+/// Immutable O(1) single-slot overlay over a derived [List<ChatRow>], so
+/// streaming draft updates neither copy all historical rows nor mutate prior
+/// snapshots.
+final class _SinglePatchedRows extends ListBase<ChatRow> {
+  _SinglePatchedRows(this._base, this._index, this._row);
+
+  final List<ChatRow> _base;
+  final int _index;
+  final ChatRow _row;
+
+  @override
+  int get length => _base.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('read-only');
+
+  @override
+  ChatRow operator [](int index) => index == _index ? _row : _base[index];
+
+  @override
+  void operator []=(int index, ChatRow value) => throw UnsupportedError('read-only');
+}
+
+/// Immutable multi-slot overlay when two or more live draft rows update.
+final class _MultiPatchedRows extends ListBase<ChatRow> {
+  _MultiPatchedRows(this._base, this._patches);
+
+  final List<ChatRow> _base;
+  final Map<int, ChatRow> _patches;
+
+  @override
+  int get length => _base.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('read-only');
+
+  @override
+  ChatRow operator [](int index) => _patches[index] ?? _base[index];
+
+  @override
+  void operator []=(int index, ChatRow value) => throw UnsupportedError('read-only');
 }

@@ -20,8 +20,9 @@ import '../state/appearance_state.dart';
 import '../state/connection_state.dart';
 import '../state/drawer_view_state.dart';
 import '../state/hosts_state.dart';
+import '../state/sessions_state.dart';
 import '../state/settings_state.dart';
-import '../ui/theme/accent.dart';
+import '../themes/accent.dart';
 import 'ui_config_ignores.dart';
 import 'ui_config_model.dart';
 import 'ui_config_parser.dart';
@@ -80,7 +81,34 @@ UiConfigSource? defaultUiConfigSource(Ref ref, HostRef host) {
   if (ref.watch(activeHostProvider) != host) return null;
   final conn = ref.watch(activeConnectionProvider.select((c) => c.value));
   if (conn == null || conn.isLocal || conn.kind != host.kind || conn.hostId != host.id) return null;
-  return RemoteUiConfigSource(host: DshUiRemoteHost(conn.client), kicks: ref.watch(uiConfigKicksProvider));
+  return RemoteUiConfigSource(
+    host: DshUiRemoteHost(
+      conn.client,
+      knownSessions: () async {
+        // Reuse the active host's already-loaded or in-flight session list
+        // instead of downloading the full unpaginated session/list a second
+        // time over a remote link.
+        if (!ref.mounted || !ref.exists(sessionsProvider)) return null;
+        if (ref.read(activeHostProvider) != host) return null;
+        if (!identical(ref.read(activeConnectionProvider).value?.client, conn.client)) return null;
+        final loaded = ref.read(sessionsProvider);
+        if (loaded.isLoading) {
+          try {
+            await ref.read(sessionsProvider.future);
+          } catch (_) {
+            return null;
+          }
+          if (!ref.mounted || ref.read(activeHostProvider) != host) return null;
+          if (!identical(ref.read(activeConnectionProvider).value?.client, conn.client)) return null;
+        } else if (!loaded.hasValue) {
+          return null;
+        }
+        final all = ref.read(sessionsProvider.notifier).allSessions;
+        return all.isEmpty ? null : all;
+      },
+    ),
+    kicks: ref.watch(uiConfigKicksProvider),
+  );
 }
 
 // ── One host's file ─────────────────────────────────────────────────────────
@@ -175,6 +203,9 @@ class UiConfigController extends Notifier<UiConfigState> {
 
   @override
   UiConfigState build() {
+    // Keep the singleton local host warm across brief host switches while
+    // allowing remote host entries to auto-dispose once inactive.
+    if (host.isLocal) ref.keepAlive();
     final source = ref.read(uiConfigSourceBuilderProvider)(ref, host);
     _source = source;
     if (!_now.restored) unawaited(_restore());
@@ -280,7 +311,9 @@ class UiConfigController extends Notifier<UiConfigState> {
   }
 }
 
-final uiConfigProvider = NotifierProvider.family<UiConfigController, UiConfigState, HostRef>(UiConfigController.new);
+final uiConfigProvider = NotifierProvider.autoDispose.family<UiConfigController, UiConfigState, HostRef>(
+  UiConfigController.new,
+);
 
 // ── The active host's configuration ─────────────────────────────────────────
 
@@ -406,11 +439,4 @@ final uiSeatOverridesProvider = Provider<SeatOverrides>((ref) {
 /// Whether ui.json hides [UiHideItem] on the active host.
 final uiHiddenProvider = Provider.family<bool, UiHideItem>(
   (ref, item) => ref.watch(uiOverridesProvider.select((o) => o.hides(item))),
-);
-
-// ── Skill auto-install hook ─────────────────────────────────────────────────
-
-/// True while the on-device engine is running (the skill installer's cue).
-final uiLocalEngineRunningProvider = Provider<bool>(
-  (ref) => ref.watch(localRuntimeProvider.select((s) => s.status.phase == RuntimePhase.running)),
 );

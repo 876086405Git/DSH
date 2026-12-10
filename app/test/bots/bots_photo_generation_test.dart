@@ -139,4 +139,31 @@ void main() {
     expect(fake.endpoints.where((e) => e == 'avatar'), hasLength(1));
     expect(container.read(photo).value, isNotNull);
   });
+
+  test('transient decode failure is not pinned in the photo cache', () async {
+    final fake = FakeDsBotTransport()..helloOnFeed = false;
+    var attempts = 0;
+    fake.handlers['avatar'] = (_) {
+      attempts++;
+      return {'botId': 'b3', 'ref': 'abc123', 'image': attempts == 1 ? 'not-a-valid-data-url' : tinyPhoto};
+    };
+    final container = dsBotContainer(fake);
+    addTearDown(container.dispose);
+    container.listen(dsBotProvider, (_, _) {});
+    await settle(12);
+
+    final firstSub = container.listen(photo, (_, _) {});
+    await settle(8);
+    expect(attempts, 1);
+    expect(container.read(photo).value, isNull);
+    firstSub.close();
+    await settle(4);
+
+    // Auto-disposed failed read retries on next mount and succeeds instead of returning pinned null.
+    final secondSub = container.listen(photo, (_, _) {});
+    addTearDown(secondSub.close);
+    await settle(8);
+    expect(attempts, 2);
+    expect(container.read(photo).value, orderedEquals(decodeDataUrl(tinyPhoto)!));
+  });
 }

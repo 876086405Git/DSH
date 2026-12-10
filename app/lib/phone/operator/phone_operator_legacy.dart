@@ -22,6 +22,7 @@ class PhoneOperatorToolOutput {
     this.postScreenConfirmed = false,
     this.readRestricted = false,
     this.sensitiveWriteAcknowledged = false,
+    this.partialInputAcknowledgedOn,
     this.writeNotDispatched = false,
     this.screenBodyOffset,
     this.targetSensitive,
@@ -35,6 +36,7 @@ class PhoneOperatorToolOutput {
   final Map<Object?, Object?>? planResult;
   final bool userInterjected, postScreenConfirmed, readRestricted;
   final bool sensitiveWriteAcknowledged, writeNotDispatched;
+  final String? partialInputAcknowledgedOn;
   final bool? targetSensitive, expectMetAtDispatch;
   final List<String> userInterjections;
   String get directNotice => userInterjections.map((text) => '用户插话：「$text」').join('\n\n'); // l10n:keep native receipt

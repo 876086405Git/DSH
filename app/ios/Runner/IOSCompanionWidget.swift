@@ -13,13 +13,13 @@ final class IOSCompanionWidget {
         reply(FlutterError(code: "widget_arguments", message: "Invalid widget snapshot", details: nil)); return
       }
       var snapshot = CompanionSnapshotStore.load()
-      snapshot.update(values)
+      guard snapshot.update(values) else { reply(false); return }
       let status = CompanionSnapshotStore.save(snapshot)
       guard status == errSecSuccess else {
         reply(FlutterError(code: "widget_storage", message: "Widget snapshot could not be saved", details: status)); return
       }
       WidgetCenter.shared.reloadTimelines(ofKind: CompanionSnapshotStore.kind)
-      reply(nil)
+      reply(true)
     }
   }
 }

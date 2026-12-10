@@ -64,6 +64,30 @@ void main() {
   );
 
   test(
+    'script snapshots see committed body checkpoints without a tree revision change',
+    () => _withTimers((timers) async {
+      final scripts = h.engine.scripts;
+      final context = await scripts.openContext(TavernScriptContextSpec(instanceId: 'stream-book', chatId: h.chat));
+      final held = h.model.hold();
+      final running = h.engine.send(h.chat, 'question').toList();
+      await held.connected;
+      final before = await scripts.snapshot(context.id);
+      held.source.add(const ModelText('body checkpoint'));
+      await _settle();
+      timers.single.fire();
+      final after = await scripts.snapshot(context.id);
+      held.source.add(const ModelFinished('stop'));
+      await held.source.close();
+      await running;
+      expect(after.pathRevision, before.pathRevision);
+      expect(after.messages.last.ref, before.messages.last.ref);
+      expect(before.messages.last.message, isEmpty);
+      expect(after.messages.last.message, 'body checkpoint');
+      expect(after.messages.last.swipes.single.text, 'body checkpoint');
+    }),
+  );
+
+  test(
     'a short reply commits its full tail without waiting for a periodic tick',
     () => _withTimers((timers) async {
       h.model.reply([const ModelText('short'), const ModelText(' tail'), const ModelFinished('length')]);

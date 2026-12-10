@@ -61,6 +61,10 @@ class PerformancePrefs {
     this.blur,
     this.animations,
     this.fluid,
+    this.progressiveBlur,
+    this.textShimmer,
+    this.textScramble,
+    this.dynamicToolbar,
     this.refreshRate = RefreshRateMode.auto,
     this.frameCache = true,
     this.loaded = false,
@@ -72,6 +76,18 @@ class PerformancePrefs {
 
   /// 灵动动效(见 `AppMotion.fluid`)。
   final bool? fluid;
+
+  /// 渐进边缘模糊(见 `AppMotion.progressiveBlur`)。
+  final bool? progressiveBlur;
+
+  /// 思考与执行状态文字扫光(见 `AppMotion.textShimmer`)。
+  final bool? textShimmer;
+
+  /// 标题与状态切换字符解码出场(见 `AppMotion.textScramble`,默认关闭)。
+  final bool? textScramble;
+
+  /// 弹出与展开工具栏弹簧动效(见 `AppMotion.dynamicToolbar`)。
+  final bool? dynamicToolbar;
   final RefreshRateMode refreshRate;
 
   /// HarmonyOS's engine holds back one frame to smooth rate changes, at slightly more touch
@@ -79,11 +95,25 @@ class PerformancePrefs {
   final bool frameCache;
   final bool loaded;
 
+  /// Whether any per-effect override is active instead of following the profile.
+  bool get hasEffectOverrides =>
+      blur != null ||
+      animations != null ||
+      fluid != null ||
+      progressiveBlur != null ||
+      textShimmer != null ||
+      textScramble != null ||
+      dynamicToolbar != null;
+
   PerformancePrefs copyWith({
     PerformanceMode? mode,
     bool? blur,
     bool? animations,
     bool? fluid,
+    bool? progressiveBlur,
+    bool? textShimmer,
+    bool? textScramble,
+    bool? dynamicToolbar,
     RefreshRateMode? refreshRate,
     bool? frameCache,
     bool? loaded,
@@ -93,6 +123,10 @@ class PerformancePrefs {
     blur: resetEffects ? null : blur ?? this.blur,
     animations: resetEffects ? null : animations ?? this.animations,
     fluid: resetEffects ? null : fluid ?? this.fluid,
+    progressiveBlur: resetEffects ? null : progressiveBlur ?? this.progressiveBlur,
+    textShimmer: resetEffects ? null : textShimmer ?? this.textShimmer,
+    textScramble: resetEffects ? null : textScramble ?? this.textScramble,
+    dynamicToolbar: resetEffects ? null : dynamicToolbar ?? this.dynamicToolbar,
     refreshRate: refreshRate ?? this.refreshRate,
     frameCache: frameCache ?? this.frameCache,
     loaded: loaded ?? this.loaded,
@@ -105,6 +139,10 @@ class PerformanceDefaults {
     required this.blur,
     required this.reduceMotion,
     required this.fluidMotion,
+    this.progressiveBlur = false,
+    this.textShimmer = false,
+    this.textScramble = false,
+    this.dynamicToolbar = false,
     required this.petEnabled,
     required this.autoStartLocal,
     required this.recommendRemote,
@@ -118,12 +156,17 @@ class PerformanceDefaults {
           PerformanceMode.full => false,
           PerformanceMode.light => true,
         };
+    final blur = prefs.blur ?? !light;
     final reduceMotion = !(prefs.animations ?? !light);
     return PerformanceDefaults(
       lightweight: light,
-      blur: prefs.blur ?? !light,
+      blur: blur,
       reduceMotion: reduceMotion,
       fluidMotion: !reduceMotion && (prefs.fluid ?? !light),
+      progressiveBlur: blur && !reduceMotion && (prefs.progressiveBlur ?? !light),
+      textShimmer: !reduceMotion && (prefs.textShimmer ?? !light),
+      textScramble: !reduceMotion && (prefs.textScramble ?? false),
+      dynamicToolbar: !reduceMotion && (prefs.dynamicToolbar ?? !light),
       petEnabled: !light,
       autoStartLocal: !light,
       recommendRemote: light || snapshot.tier == DeviceTier.low,
@@ -136,6 +179,18 @@ class PerformanceDefaults {
 
   /// 灵动档:动效没关,且用户选了或当前档位默认开(低端机、发热时默认关)。
   final bool fluidMotion;
+
+  /// 渐进边缘模糊:模糊与动效都未关时按档位或覆盖生效。
+  final bool progressiveBlur;
+
+  /// 思考与执行状态文字扫光。
+  final bool textShimmer;
+
+  /// 标题与状态切换字符解码出场(默认关闭,保留原效果)。
+  final bool textScramble;
+
+  /// 弹出与展开工具栏弹簧过渡。
+  final bool dynamicToolbar;
   final bool petEnabled;
   final bool autoStartLocal;
   final bool recommendRemote;
@@ -148,6 +203,10 @@ class PerformanceDefaults {
     'blur': blur,
     'reduceMotion': reduceMotion,
     'fluidMotion': fluidMotion,
+    'progressiveBlur': progressiveBlur,
+    'textShimmer': textShimmer,
+    'textScramble': textScramble,
+    'dynamicToolbar': dynamicToolbar,
     'petEnabledDefault': petEnabled,
     'autoStartLocalDefault': autoStartLocal,
     'recommendRemote': recommendRemote,

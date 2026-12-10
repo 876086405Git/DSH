@@ -38,22 +38,47 @@ class CompanionNoticeRate {
 
   String _day(DateTime now) => now.toIso8601String().substring(0, 10);
 
+  // A stored deadline farther ahead than its entire interval proves the clock
+  // moved backwards. Persist the bound once so reopening does not restart it.
+  int _boundWaits(int at) {
+    final keyLimit = at + cooldown.inMilliseconds;
+    final futureKeys = _db.select('SELECT key,until_ms FROM notice_cooldown WHERE until_ms>?', [keyLimit]);
+    for (final row in futureKeys) {
+      _db.execute('UPDATE notice_cooldown SET until_ms=? WHERE key=? AND until_ms=?', [
+        keyLimit, row['key'], row['until_ms'],
+      ]);
+    }
+    final failure = _db.select('SELECT failures,until_ms FROM notice_backoff WHERE id=1');
+    if (failure.isEmpty) return 0;
+    final row = failure.single;
+    final until = row['until_ms'] as int;
+    final failures = row['failures'] as int;
+    final step = (failures - 1).clamp(0, _backoffMinutes.length - 1);
+    final limit = at + Duration(minutes: _backoffMinutes[step]).inMilliseconds;
+    if (until <= limit) return until;
+    _db.execute('UPDATE notice_backoff SET until_ms=? WHERE id=1 AND failures=? AND until_ms=?', [
+      limit, failures, until,
+    ]);
+    return limit;
+  }
+
   int availableAt(DateTime now) {
     final quota = _db.select('SELECT requests FROM notice_day WHERE day=?', [_day(now)]);
     final nextDay = quota.isNotEmpty && (quota.single['requests'] as int) >= dailyLimit
         ? DateTime(now.year, now.month, now.day + 1).millisecondsSinceEpoch
         : 0;
-    final failure = _db.select('SELECT until_ms FROM notice_backoff WHERE id=1');
-    final until = failure.isEmpty ? 0 : failure.single['until_ms'] as int;
+    final until = _boundWaits(now.millisecondsSinceEpoch);
     return nextDay > until ? nextDay : until;
   }
 
-  Map<String, int> cooldowns(DateTime now) => {
-    for (final row in _db.select('SELECT key,until_ms FROM notice_cooldown WHERE until_ms>?', [
-      now.millisecondsSinceEpoch,
-    ]))
-      row['key'] as String: row['until_ms'] as int,
-  };
+  Map<String, int> cooldowns(DateTime now) {
+    final at = now.millisecondsSinceEpoch;
+    _boundWaits(at);
+    return {
+      for (final row in _db.select('SELECT key,until_ms FROM notice_cooldown WHERE until_ms>?', [at]))
+        row['key'] as String: row['until_ms'] as int,
+    };
+  }
 
   /// Atomic even if a retiring visit and a newly attached visit briefly share a folder.
   bool reserve(DateTime now, Iterable<String> keys) {
@@ -61,15 +86,19 @@ class CompanionNoticeRate {
     _db.execute('BEGIN IMMEDIATE');
     try {
       if (availableAt(now) > at) {
-        _db.execute('ROLLBACK');
+        _db.execute('COMMIT');
         return false;
       }
       _db.execute('DELETE FROM notice_cooldown WHERE until_ms<=?', [at]);
+      final requested = <String>{};
       for (final key in keys) {
-        if (_db.select('SELECT 1 FROM notice_cooldown WHERE key=?', [key]).isNotEmpty) {
-          _db.execute('ROLLBACK');
+        if (!requested.add(key) || _db.select('SELECT 1 FROM notice_cooldown WHERE key=?', [key]).isNotEmpty) {
+          // Publish the clock correction without consuming a key or a daily slot.
+          _db.execute('COMMIT');
           return false;
         }
+      }
+      for (final key in requested) {
         _db.execute('INSERT INTO notice_cooldown VALUES (?,?)', [key, at + cooldown.inMilliseconds]);
       }
       final day = _day(now);

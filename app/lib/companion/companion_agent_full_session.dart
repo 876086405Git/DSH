@@ -33,16 +33,20 @@ extension on _CompanionAgentVisit {
     // The user turn and the live Host transcript can continue when local
     // routing preferences are unavailable. Only proven bound rows may replay.
     unawaited(bindings.screenOrigins.ready);
-    final firstScreenLines = retry == null && bindings.ofCharacter(host, role) == null
+    final savedBefore = bindings.ofCharacter(host, role);
+    final firstScreenLines = retry == null && savedBefore == null
         ? _unboundScreenLinesBefore(run)
         : const <MemoryRow>[];
     String? replaceId;
+    var adoptedLegacy = false;
     while (true) {
+      final archiveId = run.memory.store.archive['id']! as String;
+      final historyAfterSeq = run.memory.store.archive['history_after_seq']! as int;
       final binding = await bindings.ensureForCharacter(
         role,
-        memoryArchiveId: run.memory.store.archive['id']! as String,
+        memoryArchiveId: archiveId,
         memoryControlRevision: run.controlRevision,
-        memoryHistoryAfterSeq: run.memory.store.archive['history_after_seq']! as int,
+        memoryHistoryAfterSeq: historyAfterSeq,
         replaceSessionId: replaceId,
         requireSessionId: retry?.sessionId,
       );
@@ -71,6 +75,35 @@ extension on _CompanionAgentVisit {
             replaceId != null ||
             !current()) {
           rethrow;
+        }
+        // A pre-1.7.0 bound companion session has no persisted phone-ownership
+        // record yet. When the phone archive and control revision have not
+        // changed, adopt it in place instead of silently replacing its history.
+        if (!adoptedLegacy &&
+            savedBefore != null &&
+            savedBefore.sessionId == binding.sessionId &&
+            savedBefore.full &&
+            !savedBefore.inlinePersona &&
+            savedBefore.memoryArchiveId == archiveId &&
+            savedBefore.memoryControlRevision == run.controlRevision) {
+          adoptedLegacy = true;
+          try {
+            final rebound = await connection.client.rebindCompanionPhoneMemory(
+              sessionId: binding.sessionId,
+              archiveId: archiveId,
+              controlRevision: run.controlRevision,
+              historyAfterSeq: historyAfterSeq,
+              ifUnowned: true,
+            );
+            if (!current()) return;
+            if (rebound) {
+              run.modelCurrent = routeCurrent;
+              continue;
+            }
+          } on DshRemoteException catch (rebindError) {
+            if (rebindError.code != 'companion/memory-context-stale') rethrow;
+          }
+          if (!current()) return;
         }
         // A restarted bridge lost its verified phone-memory generation. The
         // failed preparation ran before prompt(), so this source is still new.
@@ -105,7 +138,7 @@ extension on _CompanionAgentVisit {
       screenLineScope = scope;
       screenLineTail = Future.value();
     }
-    bool bound() => current() && screenLinePlace.host == session;
+    bool bound() => current() && screenHostSession == session;
     final delivery = screenLineTail.then((_) async {
       if (!current()) return;
       final present = await received();
@@ -131,11 +164,17 @@ extension on _CompanionAgentVisit {
           present.add(id);
         } on Object catch (error) {
           debugPrint('Companion screen line $id was not delivered to $session: $error');
+          // The bridge rejected this record before admitting it. A later line
+          // can still reach the same session in front of the user's question.
+          if (error is DshRemoteException && error.code == 'companion/invalid-request' && error.details['status'] == 400) {
+            continue;
+          }
           return;
         }
       }
     });
-    screenLineTail = delivery;
+    // This caller observes its error. The next batch can retry after a transient read failure.
+    screenLineTail = delivery.catchError((Object _) {});
     // Wait for this captured batch before its user prompt. A new connection
     // may already have its own tail by the time this delivery completes.
     await delivery;
@@ -193,7 +232,10 @@ class _CompanionFullSession {
 
   void _rememberScreenReceipts(Iterable<SessionLogEvent> events) {
     for (final event in events.whereType<AssistantMessageEvent>()) {
-      if (event.message.id.startsWith('screen:')) _screenReceipts.add(event.message.id);
+      final message = event.message;
+      if (!message.id.startsWith('screen:')) continue;
+      if (message.parts case [TextPart(:final text)] when companionScreenLineWords(text).isEmpty) continue;
+      _screenReceipts.add(message.id);
     }
   }
 
@@ -285,13 +327,58 @@ class _CompanionFullSession {
       if (!ended.isCompleted) ended.complete();
     }
 
+    bool controlReady() {
+      try {
+        if (current()) return true;
+      } on SqliteException catch (error) {
+        if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) rethrow;
+        run.error = visit.agent._turnFailure(error);
+      }
+      finish();
+      return false;
+    }
+
+    var replyQueued = false;
+    void saveReply(String req, String text, {required bool confirmed}) {
+      if (replyQueued || text.trim().isEmpty || run.externalNoticeContent) return;
+      final source = 'reply:${run.source['id']}:$req';
+      final saidAt = DateTime.now();
+      final revision = run.controlRevision;
+      run.memory.finishChatWrite(() {
+        try {
+          visit.agent._save(run, source, text, saidAt: saidAt, expectedControlRevision: revision);
+        } on DshRemoteException catch (error) {
+          if (error.code == 'companion/conflict' && !run.memory.store.hasControlRevision(revision)) return;
+          rethrow;
+        }
+        run.unpresentedReplies[source] = (start: 0, end: text.length);
+        if (visit.active && identical(visit.run, run)) visit.changed();
+      }, journalReply: confirmed ? (_) => run.memory.store.deferConfirmedHostReply(
+          source: run.source, requestId: req, controlRevision: revision, text: text, saidAt: saidAt,
+        ) : null);
+      replyQueued = true;
+    }
+
+    var waitingForControl = false;
     void observeTurn(ChatState state) {
       final req = requestId;
       if (req == null || ended.isCompleted) return;
-      if (!current()) {
-        finish();
-        return;
+      if (!waitingForControl) {
+        try {
+          if (!controlReady()) return;
+        } on SqliteException {
+          // Keep the UI on its last checked control until the writer releases the archive.
+          waitingForControl = true;
+          run.memory.finishChatWrite(() {
+            if (ended.isCompleted || !controlReady()) return;
+            waitingForControl = false;
+            scheduleMicrotask(() {
+              if (!ended.isCompleted) observeTurn(visit.ref.read(provider));
+            });
+          });
+        }
       }
+      if (waitingForControl && (state.streamLost || run.modelCurrent?.call() != true)) return;
       if (state.streamLost) {
         run.error = const CompanionHostError(CompanionHostFailure.disconnected);
         finish();
@@ -300,37 +387,33 @@ class _CompanionFullSession {
       if (!state.controlReady) return;
       final failed = state.pending.where((p) => p.requestId == req && p.failed).firstOrNull;
       if (failed != null) {
-        run.error = const CompanionHostError(CompanionHostFailure.requestFailed);
-        finish();
+        if (!waitingForControl) {
+          run.error = const CompanionHostError(CompanionHostFailure.requestFailed);
+          finish();
+        }
         return;
       }
-      if (echoSeq == null) {
-        final echo = controller.events
-            .whereType<UserMessageEvent>()
-            .where(
-              (event) =>
-                  event.isHumanPrompt && !event.message.source.raw.containsKey('principal') && event.requestId == req,
-            )
-            .firstOrNull;
-        if (echo != null) {
-          echoSeq = echo.seq;
-          final plan = prepared;
-          if (plan != null && plan.requestId == req) {
-            visit.events = companionConsumeEvents(visit.events, plan.eventIds);
-            visit.lastClockAt = run.context?.sampledAt;
-          }
+      final inputSeq = echoSeq ?? controller.events.whereType<UserMessageEvent>().where(
+        (event) => event.isHumanPrompt && !event.message.source.raw.containsKey('principal') && event.requestId == req,
+      ).firstOrNull?.seq;
+      if (inputSeq == null) return;
+      if (!waitingForControl && echoSeq == null) {
+        echoSeq = inputSeq;
+        final plan = prepared;
+        if (plan != null && plan.requestId == req) {
+          visit.events = companionConsumeEvents(visit.events, plan.eventIds);
+          visit.lastClockAt = run.context?.sampledAt;
         }
       }
-      if (echoSeq == null) return;
       final trace = state.turns.reversed
-          .where((t) => t.startSeq <= echoSeq! && (t.endSeq == null || echoSeq! <= t.endSeq!))
+          .where((t) => t.startSeq <= inputSeq && (t.endSeq == null || inputSeq <= t.endSeq!))
           .firstOrNull;
-      if (trace == null) return;
-      run.hasSessionReply = true;
+      if (trace == null || (waitingForControl && trace.endReason?.kind != 'completed')) return;
+      if (!waitingForControl) run.hasSessionReply = true;
       // Interrupt may steer a still-running turn. A step already in flight
       // before our echo belongs to that earlier input, even if it commits late.
       if (previousSteps == null) {
-        final earlier = controller.events.where((e) => trace.startSeq <= e.seq && e.seq < echoSeq!);
+        final earlier = controller.events.where((e) => trace.startSeq <= e.seq && e.seq < inputSeq);
         previousSteps = {
           if (earlier.whereType<UserMessageEvent>().any((e) => e.isHumanPrompt))
             for (final event in earlier.whereType<StepStartedEvent>()) 'm${event.turn}.${event.step}',
@@ -340,8 +423,8 @@ class _CompanionFullSession {
       var ourInputIsLatest = true;
       for (final item in state.items.reversed) {
         if (item is UserChatItem) {
-          if (item.seq == echoSeq) break;
-          if (item.seq < echoSeq!) return;
+          if (item.seq == inputSeq) break;
+          if (item.seq < inputSeq) return;
           // A later person also spoke in this session. Their reply and
           // pending controls do not belong to this room input.
           ourInputIsLatest = false;
@@ -354,6 +437,11 @@ class _CompanionFullSession {
         }
       }
       final text = parts.reversed.join('\n');
+      if (waitingForControl) {
+        // A completed Host echo can be journaled now. The captured source and control are checked on write or replay.
+        saveReply(req, text, confirmed: true);
+        return;
+      }
       final waiting = ourInputIsLatest && trace.running && (state.openApproval != null || state.questions.isNotEmpty);
       final activity = switch ((ourInputIsLatest && trace.running, state.openApproval, trace.current)) {
         (false, _, _) => null,
@@ -366,7 +454,7 @@ class _CompanionFullSession {
       run.text = text;
       run.sessionActivity = activity;
       run.waitingForOwner = waiting;
-      if (trace.spans.any((s) => s.kind == TraceKind.tool && s.seq > echoSeq!)) run.toolDispatchStarted = true;
+      if (trace.spans.any((s) => s.kind == TraceKind.tool && s.seq > inputSeq)) run.toolDispatchStarted = true;
       if (trace.endSeq != null) {
         if (prepared?.requestId == req) {
           prepared = null;
@@ -379,13 +467,7 @@ class _CompanionFullSession {
           run.error = const CompanionHostError(CompanionHostFailure.interrupted);
         }
         finish();
-        if (text.trim().isNotEmpty &&
-            !run.externalNoticeContent &&
-            run.controlRevision == run.memory.store.archive['control_revision']) {
-          final source = 'reply:${run.source['id']}:$req';
-          visit.agent._save(run, source, text);
-          run.unpresentedReplies[source] = (start: 0, end: text.length);
-        }
+        saveReply(req, text, confirmed: trace.endReason?.kind == 'completed');
         visit.refreshHostUsage();
       }
       if (changed) visit.changed();
@@ -489,9 +571,11 @@ class _CompanionFullSession {
         },
       );
       if (!accepted && requestId != null && !controller.awaitingPromptOutcome(requestId!)) clearStop?.call();
-      if (!current()) return;
-      if (!accepted && prepareError != null) throw prepareError!;
-      if (!accepted) throw CompanionHostError(CompanionHostFailure.requestFailed, visit.ref.read(provider).error);
+      if (!accepted) {
+        if (!current()) return;
+        if (prepareError != null) throw prepareError!;
+        throw CompanionHostError(CompanionHostFailure.requestFailed, visit.ref.read(provider).error);
+      }
       observeTurn(visit.ref.read(provider));
       await ended.future;
     } finally {

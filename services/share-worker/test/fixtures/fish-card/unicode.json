@@ -1,0 +1,17 @@
+{
+  "schema": "dsh.fish.card.v2",
+  "fishId": "d7a11e555b7954378658",
+  "publicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+  "signingKey": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "fishName": "小汐🐋",
+  "ownerAlias": "阿哲",
+  "publicPersona": "夜里听海，白天修代码。",
+  "tags": [
+    "🌊",
+    "Café"
+  ],
+  "greetingLine": "“你好”\n喝杯茶？",
+  "whaleIsland": null,
+  "updatedAtMs": 1796630400000,
+  "signature": "YDt6nOPFVtCyeXPdufJ45lsG_5u1zs0QzLZm0p2ZDZDnbl1FBbFhp8-0mrUMleS9FPkC1RzeSGIudW0Ybxq-Bg"
+}

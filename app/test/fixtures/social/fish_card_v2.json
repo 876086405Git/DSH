@@ -1,0 +1,20 @@
+{
+  "canonicalUnsigned": "{\"fishId\":\"d7a11e555b7954378658\",\"fishName\":\"小汐🐳\",\"greetingLine\":\"请进！\\n“茶”或\\\"咖啡\\\"？\",\"ownerAlias\":\"阿哲\",\"publicKey\":\"NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ\",\"publicPersona\":\"雨天听黑胶\",\"schema\":\"dsh.fish.card.v2\",\"signingKey\":\"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"tags\":[\"咖啡\",\"🎵\"],\"updatedAtMs\":1796630400000,\"whaleIsland\":null}",
+  "card": {
+    "schema": "dsh.fish.card.v2",
+    "fishId": "d7a11e555b7954378658",
+    "publicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+    "signingKey": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+    "fishName": "小汐🐳",
+    "ownerAlias": "阿哲",
+    "publicPersona": "雨天听黑胶",
+    "tags": [
+      "咖啡",
+      "🎵"
+    ],
+    "greetingLine": "请进！\n“茶”或\"咖啡\"？",
+    "whaleIsland": null,
+    "updatedAtMs": 1796630400000,
+    "signature": "d9hKLqAt_DKd7117NtDUlS9pDiuBx2wMtQ_5BSSXICnc3C_g4u2X3qLbGU2YzckXV7P5ble5R2N1Jhp2UiG8AA"
+  }
+}

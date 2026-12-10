@@ -3,6 +3,7 @@
 // the composer, and the first-run / arriving / failure screens. All surfaces follow
 // the room's active CompanionAppearance theme (accent, brightness, backdrop).
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,8 @@ import '../../pets/pet_state.dart';
 import '../../state/companion_appearance_state.dart';
 import '../common/fade_in.dart';
 import '../common/pressable.dart';
+import '../common/text_scramble.dart';
+import '../common/text_shimmer.dart';
 import '../common/typing_indicator.dart';
 import '../pets/pet_sprite.dart';
 import '../theme/app_icons.dart';
@@ -31,14 +34,6 @@ const _barHeight = 44.0;
 // Over her stage (companion_page.dart): every glass here but the log's close
 // button sits in one BackdropGroup and shares one backdrop read between them
 // (`grouped: true`). They never overlap one another, so it looks the same.
-
-/// High-legibility glass behind her words, invitations, and the input: adapts to
-/// both dark and light room themes while staying readable over bright backdrops.
-GlassStyle companionDeepGlass(BuildContext context) => companionCardGlass(context);
-
-/// Legacy entry point kept for callers expecting the classic midnight-sea glass.
-DshSurfaces companionWaterSurfaces(DshSurfaces base) =>
-    companionRoomSurfaces(base, brightness: Brightness.dark, water: true);
 
 /// What she's doing, for the line under her name.
 enum CompanionActivity { idle, listening, thinking, speaking, sleeping, away, snacking, playing, resting }
@@ -136,10 +131,13 @@ Color companionActivityDot(BuildContext context, CompanionActivity activity) {
 /// Her name and what she's doing: a refined floating glass capsule with a subtle
 /// glowing status indicator and smooth vertical status transitions.
 class CompanionNamePlate extends StatelessWidget {
-  const CompanionNamePlate({super.key, required this.name, required this.activity, this.onTap});
+  const CompanionNamePlate({super.key, required this.name, required this.activity, this.status, this.onTap});
 
   final String name;
   final CompanionActivity activity;
+
+  /// Says more than [activity]'s word would (「去阿哲家串门了」).
+  final String? status;
   final VoidCallback? onTap;
 
   bool get _lively =>
@@ -151,9 +149,15 @@ class CompanionNamePlate extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final status = companionActivityLabel(context, activity);
+    final status = this.status ?? companionActivityLabel(context, activity);
     final dot = companionActivityDot(context, activity);
     final duration = AppMotion.of(context, AppMotion.standard);
+    final statusStyle = theme.textTheme.labelMedium?.copyWith(
+      color: _lively ? theme.colorScheme.onSurfaceVariant : colors.textTertiary,
+      fontWeight: _lively ? FontWeight.w500 : FontWeight.w400,
+    );
+    final thinking = activity == CompanionActivity.thinking;
+    final useScramble = AppMotion.textScramble(context);
 
     final plate = GlassSurface(
       tier: GlassTier.chrome,
@@ -196,27 +200,28 @@ class CompanionNamePlate extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              AnimatedSwitcher(
-                duration: duration,
-                switchInCurve: AppMotion.enter,
-                switchOutCurve: AppMotion.exit,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween(begin: const Offset(0, 0.22), end: Offset.zero).animate(animation),
-                    child: child,
+              if (useScramble)
+                _CompanionScrambleStatus(text: status, style: statusStyle, shimmer: thinking)
+              else
+                AnimatedSwitcher(
+                  duration: duration,
+                  switchInCurve: AppMotion.enter,
+                  switchOutCurve: AppMotion.exit,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween(begin: const Offset(0, 0.22), end: Offset.zero).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: TextShimmer(
+                    status,
+                    key: ValueKey(activity),
+                    maxLines: 1,
+                    style: statusStyle,
+                    active: thinking,
                   ),
                 ),
-                child: Text(
-                  status,
-                  key: ValueKey(activity),
-                  maxLines: 1,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: _lively ? theme.colorScheme.onSurfaceVariant : colors.textTertiary,
-                    fontWeight: _lively ? FontWeight.w500 : FontWeight.w400,
-                  ),
-                ),
-              ),
             ],
           ),
         ),
@@ -231,6 +236,63 @@ class CompanionNamePlate extends StatelessWidget {
       label: label,
       child: ExcludeSemantics(child: plate),
     );
+  }
+}
+
+/// 伙伴名牌开启字符解码（[AppMotion.textScramble]）时的状态词容器：
+/// 状态切换先做 0px 零抖动解码，进入思考态解码落定后再柔和接棒 [TextShimmer]，两者不叠播。
+class _CompanionScrambleStatus extends StatefulWidget {
+  const _CompanionScrambleStatus({required this.text, required this.style, required this.shimmer});
+
+  final String text;
+  final TextStyle? style;
+  final bool shimmer;
+
+  @override
+  State<_CompanionScrambleStatus> createState() => _CompanionScrambleStatusState();
+}
+
+class _CompanionScrambleStatusState extends State<_CompanionScrambleStatus> {
+  // TextScramble 默认 220ms / 35ms = 7 步 (245ms)，待解码完全落定后再接思考扫光。
+  static const _settleDelay = Duration(milliseconds: 260);
+
+  Timer? _timer;
+  bool _scrambling = false;
+  bool _pendingMountScramble = false;
+
+  @override
+  void didUpdateWidget(_CompanionScrambleStatus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text == widget.text) return;
+    _timer?.cancel();
+    _pendingMountScramble = true;
+    if (widget.shimmer) {
+      _scrambling = true;
+      _timer = Timer(_settleDelay, () {
+        if (!mounted) return;
+        setState(() {
+          _scrambling = false;
+          _pendingMountScramble = false;
+        });
+      });
+    } else {
+      _scrambling = false;
+      _timer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.shimmer && !_scrambling && AppMotion.textShimmer(context)) {
+      return TextShimmer(widget.text, maxLines: 1, style: widget.style, active: true);
+    }
+    return TextScramble(widget.text, maxLines: 1, style: widget.style, animateOnMount: _pendingMountScramble);
   }
 }
 
@@ -329,7 +391,7 @@ class CompanionSpeech extends StatelessWidget {
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final baseGlass = companionDeepGlass(context);
+    final baseGlass = companionCardGlass(context);
     final words = text;
 
     Widget? bubble;
@@ -671,7 +733,7 @@ class CompanionPill extends StatelessWidget {
     final tint = tone ?? scheme.primary;
     final pill = GlassSurface(
       tier: GlassTier.pill,
-      style: companionDeepGlass(context),
+      style: companionCardGlass(context),
       grouped: true,
       stadium: true,
       padding: EdgeInsets.fromLTRB(9, 7, onTap == null ? 14 : 11, 7),
@@ -802,7 +864,7 @@ class CompanionInvite extends StatelessWidget {
               explicitChildNodes: true,
               child: GlassSurface(
                 tier: GlassTier.card,
-                style: companionDeepGlass(context),
+                style: companionCardGlass(context),
                 grouped: true,
                 borderRadius: BorderRadius.circular(24),
                 child: Column(
@@ -1057,7 +1119,7 @@ class CompanionComposer extends StatelessWidget {
       key = _ComposerKey(key: const ValueKey('idle'), icon: AppIcons.send, label: l10n.companionSend, filled: false);
     }
 
-    final baseStyle = companionDeepGlass(context);
+    final baseStyle = companionCardGlass(context);
     final style = listening
         ? baseStyle.copyWith(
             hairline: colors.success.withValues(alpha: dark ? 0.56 : 0.44),
@@ -1309,7 +1371,7 @@ class CompanionWelcome extends StatelessWidget {
                     const SizedBox(height: 20),
                     GlassSurface(
                       tier: GlassTier.card,
-                      style: companionDeepGlass(context),
+                      style: companionCardGlass(context),
                       borderRadius: AppShape.radiusXl,
                       padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
                       child: Column(

@@ -180,6 +180,15 @@ int? _clockNumber(String? text) {
   return tens == null || units == null ? null : tens * 10 + units;
 }
 
+bool _relativeDateInAnotherZone(String? date, Object? zone, Object? phoneZone) =>
+    date != null && !date.startsWith(RegExp(r'\d')) && zone != phoneZone;
+
+bool companionReminderEditNeedsDate(String when, MemoryRow previous, String phoneZone) {
+  final parsed = _reminderTime(when)!;
+  if (parsed.date == null) return previous['local_date'] == null;
+  return _relativeDateInAnotherZone(parsed.date, parsed.zone ?? previous['zone_id'] ?? phoneZone, phoneZone);
+}
+
 String? _reminderDate(String? word, MemoryRow source) {
   if (word == null) {
     return null;
@@ -254,12 +263,9 @@ class CompanionReminders {
     if (missing != null) {
       return CompanionReminderSpec(text: text, localDate: date, localTime: time, zoneId: zone, waitReason: missing);
     }
-    // Relative words use the original phone's local date. A different named
-    // zone needs an explicit date; no offset-to-region guess is made.
-    if (parsed.date != null &&
-        !parsed.date!.startsWith(RegExp(r'\d')) &&
-        parsed.zone != null &&
-        zone != source['zone_id']) {
+    // Relative dates belong to the phone that captured the command. The target
+    // zone may be written in the command or inherited from the existing reminder.
+    if (_relativeDateInAnotherZone(parsed.date, zone, source['zone_id'])) {
       return CompanionReminderSpec(text: text, localTime: time, zoneId: zone, waitReason: 'date_missing');
     }
     if (previous != null &&

@@ -155,6 +155,37 @@ class PhoneSkillStateMirrorTest {
         assertEquals("archive obstacle bytes", File(preserved, "keep.txt").readText())
     }
 
+    @Test fun retryCanEditOnlyTheVersionConfirmedBeforeTheMirrorFailed() {
+        val original = install()
+        val draft = store().putDraft(document.copy(display = "Updated"), from, original.targetSnapshot())
+        val service = PhoneSkillService(PhoneSkillRuns(PhoneTaskTrace()), { true }, {}, { true }, { "" }, {})
+        val mirror = collide()
+        val request = mapOf("draftId" to draft.id, "edited" to draft.document.sections)
+        val error = service.ui("skills.accept", request, store())
+        assertEquals("io", error["error"])
+        val receipt = error["acceptedFingerprint"] as String
+        val changed = draft.document.sections + ("entry" to "Read the second chapter.")
+        val retry = mapOf("draftId" to draft.id, "edited" to changed, "acceptedFingerprint" to receipt)
+        val secondError = service.ui("skills.accept", retry, store())
+        assertEquals("io", secondError["error"])
+        val current = secondError["acceptedFingerprint"] as String
+        assertNotEquals(receipt, current)
+
+        mirror.delete()
+        mirror.parentFile.delete()
+        assertEquals(changed, store().get(document.name).document.sections)
+        val final = changed + ("entry" to "Read the third chapter.")
+        try {
+            service.ui("skills.accept", retry + ("edited" to final), store())
+            fail("An earlier receipt cannot change a later version")
+        } catch (error: PhoneSkillProblem) { assertEquals("changed", error.code) }
+        val last = retry + mapOf("edited" to final, "acceptedFingerprint" to current)
+        assertEquals(final, service.ui("skills.accept", last, store())["sections"])
+        val count = store().get(document.name).history.size
+        assertEquals(final, service.ui("skills.accept", last, store())["sections"])
+        assertEquals(count, store().get(document.name).history.size)
+    }
+
     @Test fun confirmedAcceptReceiptRetiresTheDraftAfterItsMirrorError() {
         val original = install()
         val draft = store().putDraft(document.copy(display = "Accepted update"), from, original.targetSnapshot())

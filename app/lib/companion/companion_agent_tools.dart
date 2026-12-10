@@ -83,9 +83,7 @@ class CompanionAgentMemoryTools {
   late final String? _characterId;
   late int _knownControlRevision;
   bool _closed = false;
-  bool _storageFull = false;
-
-  bool get storageFull => _storageFull;
+  final storageFullWrites = <({String tool, MemoryRow input})>[];
 
   bool get isCurrent =>
       !_closed &&
@@ -120,7 +118,7 @@ class CompanionAgentMemoryTools {
     if (sourceId == null) {
       memory.store.finishAgentMaintenance(turnId: turnId, complete: false);
     } else {
-      memory.store.closeAgentTurn(turnId);
+      memory.finishChatWrite(() => memory.store.closeAgentTurn(turnId));
     }
   }
 
@@ -217,7 +215,7 @@ class CompanionAgentMemoryTools {
     } on SqliteException catch (error) {
       if (_originKind == 'extract' && error.resultCode == SqlError.SQLITE_FULL &&
           call.name != 'recall' && call.name != 'related') {
-        _storageFull = true;
+        storageFullWrites.add((tool: call.name, input: call.input));
       }
       rethrow;
     } on DshRemoteException catch (error) {

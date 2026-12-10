@@ -91,18 +91,36 @@ final class RegexDisplayWarning {
   };
 }
 
+/// Effective inclusive depth bounds of a display rule. Unnumbered floors
+/// (hidden or system) bypass the bounds, as in the display engine.
+typedef RegexDepthLimit = ({num? min, num? max});
+
+extension RegexDepthLimitMatch on RegexDepthLimit {
+  bool allows(num? depth) => depth == null || ((min == null || depth >= min!) && (max == null || depth <= max!));
+}
+
 final class RegexDisplayResult {
   RegexDisplayResult({
     required this.text,
     Iterable<RegexDisplayWarning> warnings = const [],
     this.replacements = 0,
     this.cancelled = false,
+    this.depthLimits = const [],
   }) : warnings = List.unmodifiable(warnings);
 
   final String text;
   final List<RegexDisplayWarning> warnings;
   final int replacements;
   final bool cancelled;
+  final List<RegexDepthLimit> depthLimits;
+}
+
+/// A UTF-16 code unit accounts for one to three UTF-8 bytes. Scan only when
+/// the bounds straddle [limit] and the exact count could change admission.
+bool regexExceedsUtf8Limit(String text, int limit) {
+  if (text.length > limit) return true;
+  if (text.length <= limit ~/ 3) return false;
+  return regexUtf8Length(text, stopAfter: limit) > limit;
 }
 
 /// Counts without allocating an encoded copy and without changing the text.

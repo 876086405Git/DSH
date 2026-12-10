@@ -1085,6 +1085,34 @@ abstract final class Spots {
     keywords: (l) => l.searchKwFluidMotion,
     condition: SpotCondition.animationsOn,
   );
+  static final progressiveBlur = SettingSpot(
+    'progressive-blur',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceProgressiveBlur,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
+  static final textShimmer = SettingSpot(
+    'text-shimmer',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceTextShimmer,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
+  static final textScramble = SettingSpot(
+    'text-scramble',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceTextScramble,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
+  static final dynamicToolbar = SettingSpot(
+    'dynamic-toolbar',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceDynamicToolbar,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
 
   // 通知.
   static final notifyEnabled = SettingSpot(
@@ -1183,6 +1211,27 @@ abstract final class Spots {
     title: (l) => l.workspaceRecoveryEnable,
     altTitle: (l) => l.workspaceRecoveryDisable,
     keywords: (l) => l.searchKwWorkspaceRecovery,
+  );
+  static final workspaceShare = SettingSpot(
+    'saf-workspace-share',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingWorkspaceTitle,
+    keywords: (l) => l.searchKwWorkspaceShare,
+    androidOnly: true,
+  );
+  static final rootMaintenance = SettingSpot(
+    'saf-root-maintenance',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingRootMaintenanceTitle,
+    keywords: (l) => l.searchKwRootMaintenance,
+    androidOnly: true,
+  );
+  static final openDocumentsUi = SettingSpot(
+    'saf-open-documents-ui',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingOpenFilesTitle,
+    keywords: (l) => l.searchKwOpenDocumentsUi,
+    androidOnly: true,
   );
   static final engineReset = SettingSpot(
     'engine-reset',
@@ -1340,6 +1389,10 @@ final _rows = <SettingSpot>[
   Spots.blur,
   Spots.animations,
   Spots.fluidMotion,
+  Spots.progressiveBlur,
+  Spots.textShimmer,
+  Spots.textScramble,
+  Spots.dynamicToolbar,
   Spots.notifyEnabled,
   Spots.notifyDone,
   Spots.notifyFailed,
@@ -1354,6 +1407,9 @@ final _rows = <SettingSpot>[
   Spots.autoSafe,
   Spots.safeMode,
   Spots.workspaceRecovery,
+  Spots.workspaceShare,
+  Spots.rootMaintenance,
+  Spots.openDocumentsUi,
   Spots.engineReset,
   Spots.engineUninstall,
   Spots.addSshHost,

@@ -14,8 +14,8 @@ export function createUsage(now = Date.now) {
   let days = new Map();
 
   function day() {
+    if (performance.now() >= lease) return;
     const at = now();
-    if (at >= lease) return;
     const key = dayAt(at);
     for (const date of days.keys()) if (date < dayAt(at - 7 * 86400000)) days.delete(date);
     if (!days.has(key)) days.set(key, { counts: vector(13), values: vector(10), plugins: vector(16) });
@@ -71,7 +71,7 @@ export function createUsage(now = Date.now) {
   }
 
   function beginPlugin() {
-    if (now() >= lease) return () => {};
+    if (performance.now() >= lease) return () => {};
     const owner = epoch;
     const wall = performance.now();
     let settled = false;
@@ -96,7 +96,7 @@ export function createUsage(now = Date.now) {
       epoch = randomUUID();
       days.clear();
     } else {
-      lease = now() + LEASE;
+      lease = performance.now() + LEASE;
       day();
     }
     return { v: 1, epoch, days: Object.fromEntries(days) };

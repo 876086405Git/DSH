@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import worker from '../src/index';
 import { ALPHABET, ID_LENGTH, TIERS, newId, objectKey, parseTtl, tierOfId } from '../src/ids';
@@ -78,6 +78,14 @@ describe('clientKey', () => {
     expect(key('2001:0db8:0001:0002:ffff:ffff:ffff:ffff')).toBe('2001:db8:1:2::/64');
     expect(key('2001:db8::1')).toBe('2001:db8:0:0::/64');
     expect(clientKey(new Request(ORIGIN))).toBe('unknown');
+  });
+
+  it('counts an embedded IPv4 suffix as two IPv6 groups', () => {
+    expect(key('::1:2:3:4:192.0.2.1')).toBe('0:0:1:2::/64');
+    expect(key('2001:db8::1:2:3:192.0.2.1')).toBe(key('2001:db8:0:1:2:3:c000:201'));
+    expect(key('2001:db8::2:2:3:192.0.2.1')).toBe('2001:db8:0:2::/64');
+    expect(key('::ffff:192.0.2.1')).toBe('0:0:0:0::/64');
+    expect(key('2001:db8:1:2:3:4:192.0.2.1')).toBe('2001:db8:1:2::/64');
   });
 });
 
@@ -321,6 +329,25 @@ describe('delete', () => {
     expect((await worker.fetch(get(`/api/v1/c/${a.id}`), ctx.env)).status).toBe(404);
     expect((await worker.fetch(del(a.id, { Authorization: `Bearer ${a.deleteToken}` }), ctx.env)).status).toBe(404);
     expect((await worker.fetch(get(`/api/v1/c/${b.id}`), ctx.env)).status).toBe(200);
+  });
+
+  it.each(['bearer', 'bEaReR'])('accepts %s authorization scheme without changing the delete token', async scheme => {
+    const ctx = makeEnv();
+    const random = vi.spyOn(crypto, 'getRandomValues').mockImplementationOnce(array => {
+      (array as Uint8Array).fill(0);
+      return array;
+    });
+    const link = await uploadOne(ctx).finally(() => random.mockRestore());
+    expect(link.deleteToken[0]).toBe('A');
+    const wrongToken = 'a' + link.deleteToken.slice(1);
+    const wrong = await worker.fetch(del(link.id, { Authorization: `Bearer ${wrongToken}` }), ctx.env);
+    expect(wrong.status).toBe(403);
+    expect(ctx.bucket.objects.has(objectKey(link.id)!)).toBe(true);
+
+    const headers = { Authorization: `${scheme} ${link.deleteToken}` };
+    expect((await worker.fetch(del(link.id, headers), ctx.env)).status).toBe(204);
+    expect((await worker.fetch(get(`/api/v1/c/${link.id}`), ctx.env)).status).toBe(404);
+    expect((await worker.fetch(del(link.id, headers), ctx.env)).status).toBe(404);
   });
 
   it('lets the admin key remove any link', async () => {

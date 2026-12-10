@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { loadInternals } from './load-internals.mjs';
 
-const attachment = await loadInternals('@deepseek-ai/dsh-attachment-local', ['publishImmutableAlias', 'publishStagedObject']);
+const attachment = await loadInternals('@deepseek-ai/dsh-attachment-local', ['publishImmutableAlias', 'publishStagedObject', 'saveFileStreamVerbatim']);
 const session = await loadInternals('@deepseek-ai/dsh-session-persistence-jsonl', ['publishCurrentExclusive', 'JsonlSessionPersistence', 'SessionWriteLease']);
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 let directory;
@@ -41,6 +42,74 @@ test('Linux staged attachments retain hard-link identity after stage removal', a
   assert.equal((await stat(target)).ino, before.ino);
   await assert.rejects(stat(source), { code: 'ENOENT' });
 });
+
+// Inject the device's denied ancestor open in the real patched upload path.
+// This is deterministic even when the Linux test runner has root DAC privileges.
+for (const mode of ['openharmony', 'unmatched-home', 'linux']) {
+  test(`${mode} attachment upload respects only its own durable boundary`, async t => {
+    const outside = join(directory, 'system-parent');
+    const boundary = join(outside, 'root');
+    const durableHome = join(boundary, '.dsh');
+    const home = mode === 'unmatched-home' ? join(outside, 'root-other', '.dsh') : durableHome;
+    const attachmentRoot = join(home, 'attachments', 'v1');
+    await mkdir(home, { recursive: true });
+    const key = Symbol.for('dsh.go.ohos.publication');
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      Object.defineProperty(process, 'platform', platform);
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+    if (mode !== 'linux') Object.defineProperty(process, 'platform', { value: 'openharmony' });
+    // This seam represents the preload authority; publication-startup.py checks
+    // the actual preload's admission, exact matching and environment snapshot.
+    globalThis[key] = {
+      protocolVersion: 1,
+      attachmentHomeBoundary: path => path === durableHome ? boundary : undefined,
+      publish: fs.link,
+    };
+    const outsideError = Object.assign(new Error('system ancestor cannot be opened'), { code: 'EACCES' });
+    const insideError = Object.assign(new Error('private root sync failed'), { code: 'EIO' });
+    const opened = [], synced = [];
+    const realOpen = fs.open;
+    let failPrivateSync = true;
+    t.mock.method(fs, 'open', async (path, ...args) => {
+      opened.push(path);
+      if (path === outside) throw outsideError;
+      const handle = await realOpen(path, ...args);
+      if (path === boundary) {
+        const realSync = handle.sync.bind(handle);
+        handle.sync = async () => {
+          if (mode === 'openharmony' && failPrivateSync) throw insideError;
+          await realSync();
+          synced.push(path);
+        };
+      }
+      return handle;
+    });
+    syncBuiltinESMExports();
+    const content = Buffer.from('first attachment content');
+    const save = () => attachment.saveFileStreamVerbatim(attachmentRoot, { data: [content], name: 'sample.txt' });
+    await assert.rejects(save(), error => error.code === 'ATTACHMENT_WRITE_FAILED'
+      && error.cause === (mode === 'openharmony' ? insideError : outsideError));
+    await assert.rejects(stat(join(home, 'attachments')), { code: 'ENOENT' });
+    if (mode !== 'openharmony') {
+      assert.equal(opened.at(-1), outside);
+      return;
+    }
+    // A genuine sandbox I/O error must not mark the directory as durable or
+    // acknowledge a reference; a later successful barrier can retry the save.
+    failPrivateSync = false;
+    const ref = await save();
+    assert.equal(ref.attachmentId, 'sha256:' + hash(content));
+    assert.deepEqual(await readFile(join(attachmentRoot, 'files', hash(content).slice(0, 2), hash(content), ref.name)), content);
+    assert.deepEqual(synced, [boundary]);
+    assert(!opened.includes(outside));
+  });
+}
 
 // Off OpenHarmony a refused link takes the common chain's rename under the
 // migration lease (jsonl-migration-link-fallback.diff); it is never a copy.

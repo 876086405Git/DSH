@@ -32,6 +32,22 @@ const _channel = MethodChannel('dsh/companion_voice');
 
 void main() {
   group('companionSpeakable', () {
+    test('the room retains only the spoken stop when its selector arrives in the first frame', () {
+      final (first, cut) = companionSpeakable('发出。\uFE00', 0, final_: false);
+      expect((first, cut), ('发出。', 3));
+      expect(companionSpeakable('发出。', cut, final_: false), ('', 3));
+      expect(companionSpeakable('发出。\uFE00', cut, final_: true), ('', 3));
+      expect(companionSpeakable('发出。\u{E0100}', 0, final_: false), ('发出。', 3));
+      expect(companionSpeakable('发出。下一句。', cut, final_: false), ('下一句。', 7));
+    });
+
+    test('accented stops retain a stable spoken prefix when a selector is withdrawn', () {
+      for (final tail in ['\u0301\uFE00', '\uFE00\u0301']) {
+        expect(companionSpeakable('发出。$tail', 0, final_: false), ('发出。', 3));
+        expect(companionSpeakable('发出。\u0301', 3, final_: false), ('', 3));
+      }
+    });
+
     test('whole sentences while streaming, the rest once finished', () {
       expect(companionSpeakable('你好', 0, final_: false), ('', 0));
       expect(companionSpeakable('你好。今天', 0, final_: false), ('你好。', 3));
@@ -40,12 +56,31 @@ void main() {
       expect(companionSpeakable('你好。', 3, final_: true), ('', 3));
     });
 
+    test('a late selector leaves the spoken stop and its cursor alone until another sentence', () {
+      final (first, from) = companionSpeakable('发出。', 0, final_: false);
+      expect(first, '发出。');
+      expect(companionSpeakable('发出。\uFE00', from, final_: false), ('', from));
+      const continued = '发出。\uFE00等';
+      final (correction, to) = companionSpeakable(continued, from, final_: false);
+      expect((correction, to), ('', from));
+      expect(companionSpeakable('$continued一', to, final_: false), ('', to));
+      expect(companionSpeakable('$continued一下。', to, final_: false), ('等一下。', 8));
+    });
+
     test('a retry that took words back starts over from where it now ends', () {
       expect(companionSpeakable('好。', 10, final_: false), ('', 2));
     });
   });
 
   group('CompanionPhoneLines', () {
+    test('an intact final sentence outranks a previously observed tail after a prefix rewrite', () {
+      final lines = CompanionPhoneLines();
+      for (final words in ['南。东。', '南。东。后', '西。东。东后']) {
+        lines.read(words, steps: 1, running: true);
+      }
+      expect(lines.read('西。东。东后再', steps: 1, running: true), (line: '东后再', say: ''));
+    });
+
     test('her line before a step is said as the step starts, even without a full stop', () {
       final lines = CompanionPhoneLines();
       // Streaming her first line: nothing whole to say yet.
@@ -60,6 +95,47 @@ void main() {
       expect(lines.read('我先打开计算器哦\n好，点 7。\n算好了，是 7', steps: 3, running: false), (line: '算好了，是 7', say: '算好了，是 7'));
     });
 
+    for (final lateSelector in [false, true]) {
+      test('streaming past a decorated sentence end speaks it once (late selector: $lateSelector)', () {
+        final lines = CompanionPhoneLines();
+        String say(String words) => lines.read(words, steps: 0, running: true).say;
+        if (lateSelector) {
+          expect(say('发出。'), '发出。');
+        }
+        const complete = '发出。\uFE00';
+        expect(say(complete), lateSelector ? '' : '发出。');
+        expect(say('$complete等'), isEmpty);
+        expect(say('$complete等一'), isEmpty);
+        expect(say('$complete等一下。'), '等一下。');
+      });
+    }
+
+    test('a late decoration of a completed step does not open a punctuation-only bubble', () {
+      final lines = CompanionPhoneLines();
+      lines.read('等一下。', steps: 1, running: true);
+      expect(lines.read('等一下。\uFE00', steps: 1, running: true), (line: '', say: ''));
+      expect(lines.read('等一下。\uFE00等', steps: 1, running: true), (line: '等', say: ''));
+      expect(lines.read('等一下。\uFE00等一下。', steps: 1, running: true), (line: '等一下。', say: '等一下。'));
+    });
+
+    test('removing a decoration from a spoken stop does not speak that stop again', () {
+      final lines = CompanionPhoneLines();
+      lines.read('等一下。\uFE00', steps: 1, running: true);
+      expect(lines.read('等一下。', steps: 1, running: true), (line: '', say: ''));
+      expect(lines.read('等一下。', steps: 1, running: false), (line: '', say: ''));
+      expect(lines.read('等一下。下一句。', steps: 1, running: true), (line: '下一句。', say: '下一句。'));
+    });
+
+    for (final (whole, shorter) in [('👍🏽。', '👍'), ('e\u0301。', 'e'), ('👩‍🚀到了。', '👩')]) {
+      test('a completed rollback speaks the changed character only once ($shorter)', () {
+        final lines = CompanionPhoneLines();
+        lines.read(whole, steps: 1, running: true);
+        expect(lines.read(shorter, steps: 1, running: true), (line: shorter, say: ''));
+        expect(lines.read(shorter, steps: 1, running: false).say, shorter);
+        expect(lines.read(shorter, steps: 1, running: false).say, isEmpty);
+      });
+    }
+
     test('a retried round that took words back is not said again', () {
       final lines = CompanionPhoneLines();
       lines.read('好，点 7。', steps: 1, running: true);
@@ -73,6 +149,213 @@ void main() {
       // Past the rewrite, her line since the step goes on as before.
       expect(lines.read('西。好', steps: 1, running: true), (line: '好', say: ''));
     });
+
+    for (final (before, after) in [
+      ('🇨🇳', '🇨🇦'), ('👍🏽', '👍🏻'), ('e\u0301', 'e\u0302'),
+      ('👩‍🚀', '👩‍🔬'), ('👍🏽', '👍'), ('👍', '👍🏽'),
+    ]) {
+      test('a corrected visible character is shown and spoken in full ($before to $after)', () {
+        final lines = CompanionPhoneLines();
+        final original = '刚才看到了$before。';
+        expect(lines.read(original, steps: 1, running: true), (line: original, say: original));
+        final corrected = lines.read('刚才看到了$after。', steps: 1, running: true);
+        expect(corrected, (line: '$after。', say: '$after。'));
+        final next = lines.read('刚才看到了$after。还有。', steps: 2, running: true);
+        expect(next, (line: '还有。', say: '还有。'));
+      });
+    }
+
+    for (final (before, corrected) in [('🇲🇽。', '甲乙丙丁。'), ('甲乙丙丁。', '🇲🇽。'), ('灯塔。', '灯塔边。')]) {
+      test('the next bubble starts after a rewritten step ($before to $corrected)', () {
+        final lines = CompanionPhoneLines();
+        lines.read(before, steps: 1, running: true);
+        lines.read(corrected, steps: 1, running: true);
+        expect(lines.read('$corrected还', steps: 1, running: true), (line: '还', say: ''));
+        expect(lines.read('$corrected还有。', steps: 2, running: true), (line: '还有。', say: '还有。'));
+      });
+    }
+
+    for (final (before, revised) in [
+      ('东。', '西！'),
+      ('东。', '西海边！'),
+      ('东方码头。', '西！'),
+      ('风起。东。', '海边！西！'),
+      ('东。', '西，'),
+      ('东。', '西岸'),
+      ('东。风。', '西岸风！'),
+      ('东方来。', '西！来！'),
+    ]) {
+      test('a corrected step ends before the appended sentence ($before to $revised)', () {
+        final lines = CompanionPhoneLines();
+        expect(lines.read(before, steps: 1, running: true), (line: before, say: before));
+        final joined = '$revised先吃饭。';
+        expect(lines.read(joined, steps: 1, running: true), (line: joined, say: joined));
+        expect(lines.read('$joined再', steps: 1, running: true), (line: '先吃饭。再', say: ''));
+        expect(lines.read('$joined再聊。', steps: 2, running: true), (line: '先吃饭。再聊。', say: '再聊。'));
+      });
+    }
+
+    for (final (before, revised) in [('👍', '👍🏽'), ('👍🏽', '👍'), ('e', 'e\u0301')]) {
+      test('a changed final grapheme owns none of the appended sentence ($before to $revised)', () {
+        final lines = CompanionPhoneLines();
+        lines.read('听$before', steps: 1, running: true);
+        expect(lines.read('听$revised先吃饭。', steps: 1, running: true),
+            (line: '$revised先吃饭。', say: '$revised先吃饭。'));
+        expect(lines.read('听$revised先吃饭。再', steps: 1, running: true), (line: '先吃饭。再', say: ''));
+      });
+    }
+
+    test('a shared opening does not assign the appended sentence to the previous step', () {
+      final lines = CompanionPhoneLines();
+      lines.read('东。', steps: 1, running: true);
+      expect(lines.read('东北先吃饭。', steps: 1, running: true), (line: '北先吃饭。', say: '北先吃饭。'));
+      expect(lines.read('东北先吃饭。再', steps: 1, running: true), (line: '先吃饭。再', say: ''));
+    });
+
+    test('new text before the known tail still belongs to the current step', () {
+      final lines = CompanionPhoneLines();
+      lines.read('东。', steps: 1, running: true);
+      lines.read('东。后', steps: 1, running: true);
+      expect(lines.read('西。前后', steps: 1, running: true), (line: '西。前后', say: '西。'));
+      expect(lines.read('西。前后。', steps: 2, running: true), (line: '前后。', say: '前后。'));
+    });
+
+    test('text inside a new sentence cannot stand in for the previous completed sentence', () {
+      final lines = CompanionPhoneLines();
+      lines.read('东。', steps: 1, running: true);
+      lines.read('西！往东。', steps: 1, running: true);
+      expect(lines.read('西！往东。再', steps: 1, running: true), (line: '往东。再', say: ''));
+    });
+
+    test('a retained ending moves an unpunctuated corrected step', () {
+      final lines = CompanionPhoneLines();
+      lines.read('去老家', steps: 1, running: true);
+      lines.read('去到新家', steps: 1, running: true);
+      expect(lines.read('去到新家呀', steps: 1, running: true), (line: '呀', say: ''));
+    });
+
+    test('a shortened unpunctuated step keeps the cut proved by its surviving ending', () {
+      final lines = CompanionPhoneLines();
+      lines.read('去老外家', steps: 1, running: true);
+      lines.read('去新家', steps: 1, running: true);
+      expect(lines.read('去新家呀', steps: 1, running: true).line, '呀');
+    });
+
+    for (final tail in ['', '后']) {
+      test('adding a prefix keeps both previously completed sentences (observed tail: "$tail")', () {
+        final lines = CompanionPhoneLines();
+        lines.read('南。北。', steps: 1, running: true);
+        if (tail.isNotEmpty) lines.read('南。北。$tail', steps: 1, running: true);
+        lines.read('东南。北。$tail', steps: 1, running: true);
+        expect(lines.read('东南。北。后。', steps: 2, running: true), (line: '后。', say: '后。'));
+      });
+    }
+
+    test('appending a repeated old ending keeps the previously matched step', () {
+      final lines = CompanionPhoneLines();
+      lines.read('南。北。', steps: 1, running: true);
+      lines.read('大海。北。后', steps: 1, running: true);
+      expect(lines.read('大海。北。后。北。', steps: 1, running: true),
+          (line: '后。北。', say: '后。北。'));
+    });
+
+    test('the following sentence cannot move the revised stop back to the old offset', () {
+      final lines = CompanionPhoneLines();
+      lines.read('甲乙丙丁。', steps: 1, running: true);
+      lines.read('走！', steps: 1, running: true);
+      expect(lines.read('走！再去。', steps: 1, running: true), (line: '再去。', say: '再去。'));
+    });
+
+    test('a retained old sentence can settle a cut while its correction is still arriving', () {
+      final lines = CompanionPhoneLines();
+      lines.read('南。北。', steps: 1, running: true);
+      lines.read('大海。', steps: 1, running: true);
+      lines.read('大海。北。后', steps: 1, running: true);
+      expect(lines.read('大海。北。后。', steps: 1, running: true), (line: '后。', say: '后。'));
+    });
+
+    for (final (original, editedTail) in [('甲乙丙丁。', '去哪。'), ('南。北。', '北。')]) {
+      test('editing the following sentence leaves the confirmed cut in place ($editedTail)', () {
+        final lines = CompanionPhoneLines();
+        lines.read(original, steps: 1, running: true);
+        lines.read('走！', steps: 1, running: true);
+        lines.read('走！等', steps: 1, running: true);
+        expect(lines.read('走！$editedTail', steps: 1, running: true), (line: editedTail, say: editedTail));
+        expect(lines.read('走！$editedTail再', steps: 1, running: true), (line: '$editedTail再', say: ''));
+        lines.read('听。', steps: 1, running: true);
+        expect(lines.read('听。明天。', steps: 1, running: true), (line: '明天。', say: '明天。'));
+      });
+    }
+
+    test('a late selector completes the observed stop before the next bubble', () {
+      final lines = CompanionPhoneLines();
+      lines.read('甲乙丙丁。', steps: 1, running: true);
+      lines.read('走！', steps: 1, running: true);
+      expect(lines.read('走！\uFE00再去。', steps: 1, running: true),
+          (line: '再去。', say: '再去。'));
+    });
+
+    test('a repeated ending does not move the step boundary to its first occurrence', () {
+      final lines = CompanionPhoneLines();
+      lines.read('甲乙丙', steps: 1, running: true);
+      lines.read('丙乙丙丙', steps: 1, running: true);
+      expect(lines.read('丙乙丙丙。', steps: 2, running: true), (line: '丙。', say: '丙乙丙丙。'));
+    });
+
+    for (final tail in ['', '后']) {
+      test('restoring a temporarily withdrawn prefix shows the returning words once (tail: "$tail")', () {
+        final lines = CompanionPhoneLines();
+        lines.read('甲乙丙丁。', steps: 1, running: true);
+        lines.read('甲乙', steps: 1, running: true);
+        expect(lines.read('甲乙丙丁。$tail', steps: 1, running: true), (line: '丙丁。$tail', say: '丙丁。'));
+        expect(lines.read('甲乙丙丁。$tail再', steps: 1, running: true), (line: '$tail再', say: ''));
+      });
+    }
+
+    test('an interior replacement stop leaves an identifiable current tail intact', () {
+      final lines = CompanionPhoneLines();
+      lines.read('甲乙丙。', steps: 1, running: true);
+      lines.read('甲乙丙。后', steps: 1, running: true);
+      lines.read('甲！乙丙后', steps: 1, running: true);
+      expect(lines.read('甲！乙丙后再', steps: 1, running: true).line, '后再');
+    });
+
+    test('a retained run before the known tail can lose its original last character', () {
+      final lines = CompanionPhoneLines();
+      lines.read('甲乙丙丁。', steps: 1, running: true);
+      lines.read('甲乙丙丁。剩余说明', steps: 1, running: true);
+      lines.read('甲！乙丙剩余说明', steps: 1, running: true);
+      expect(lines.read('甲！乙丙剩余说明再', steps: 1, running: true).line, '剩余说明再');
+    });
+
+    test('a later stop without a completed-step match does not consume the next sentence', () {
+      final lines = CompanionPhoneLines();
+      lines.read('先打开。', steps: 1, running: true);
+      lines.read('打开吧，等它启动。接着', steps: 1, running: true);
+      expect(lines.read('打开吧，等它启动。接着操作。', steps: 1, running: false).line, '等它启动。接着操作。');
+    });
+
+    for (final partial in ['', '请启动，等它加载。接着']) {
+      test('chunking the following sentence leaves it in the bubble ($partial)', () {
+        final lines = CompanionPhoneLines();
+        lines.read('请点开。', steps: 1, running: true);
+        if (partial.isNotEmpty) lines.read(partial, steps: 1, running: true);
+        const finalWords = '请启动，等它加载。接着操作。';
+        lines.read(finalWords, steps: 1, running: true);
+        expect(lines.read('$finalWords再', steps: 1, running: true).line, '等它加载。接着操作。再');
+      });
+    }
+
+    for (final partial in ['', '西海', '西海边！', '西海边！先']) {
+      test('chunking a replacement step leaves the same following sentence ($partial)', () {
+        final lines = CompanionPhoneLines();
+        lines.read('东。', steps: 1, running: true);
+        if (partial.isNotEmpty) lines.read(partial, steps: 1, running: true);
+        const finalWords = '西海边！先吃饭。';
+        lines.read(finalWords, steps: 1, running: true);
+        expect(lines.read('$finalWords再', steps: 1, running: true).line, '先吃饭。再');
+      });
+    }
 
     test('a rewrite inside an emoji is said and shown again from the whole emoji', () {
       final lines = CompanionPhoneLines();

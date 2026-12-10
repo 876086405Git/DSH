@@ -171,7 +171,10 @@ class LocalWorkshopPackages implements WorkshopPackages {
     switch (installed.receipt.kind) {
       case 'pet': await pets.remove(installed.localId, expectedWorkshop: installed.receipt);
       case 'companion' when installed.localId.startsWith(_shelvedCompanion):
-        await companion.removeShelved(installed.localId.substring(_shelvedCompanion.length));
+        await companion.removeShelved(
+          installed.localId.substring(_shelvedCompanion.length),
+          expectedWorkshop: installed.receipt,
+        );
       case 'companion': await companion.remove(expectedWorkshop: installed.receipt);
       case 'theme':
         final themeLib = themes;

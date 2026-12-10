@@ -13,21 +13,24 @@
 // delivery's (adoptResources). Synchronous getters read that; anything else
 // asks the engine, reading the version it then writes with.
 
+import 'tavern_display_format.dart';
+
 /// The page's script for these interfaces; [mvu] says whether the card uses
 /// MVU (its scripts import MagVarUpdate, or it says so in its extensions).
-String tavernCanvasHelpersJs({required bool mvu}) => 'var mvuWanted=$mvu;$_js';
+String tavernCanvasHelpersJs({required bool mvu}) => 'var mvuWanted=$mvu;$tavernDisplayFormatJs$_js';
 
 const _js = r'''
-  var res={},ctx=null,storedPresets={},presetsLoading=null;
+  var res={},ctx=null,storedPresets={},presetsLoading=null,preloadedPresets=new WeakSet();
   function adoptResources(r,context){
     if(context)ctx=context;
     if(!r||!Object.keys(r).length)return;
     var before=(res.presetLibrary||{}).version,was=res.preset;
-    res=r;
-    presetDelivered(was,r.preset);
     if(card&&r.characterData&&r.characterData.data)card=r.characterData.data;
-    if(r.regex)regexes=regexBuckets(r.regex);
+    res=r;
+    if(r.regex)regexes=regexBuckets(r.regex,r.preset);
     if((r.presetLibrary||{}).version!==before)storedPresets={};
+    // Listeners can read these resources synchronously inside either event.
+    presetDelivered(was,r.preset);
   }
   function chatIdNow(){return ctx&&ctx.chatId||SillyTavern.getCurrentChatId()||null;}
   function share(name,f){dsh.scripts[name]=f;if(!window[name])window[name]=f;if(shared.indexOf(name)<0)shared.push(name);}
@@ -35,18 +38,39 @@ const _js = r'''
 
   // initializeGlobal / waitGlobalInitialized: what one script shares with
   // the others (MVU shares Mvu so), on this page and in every script's frame.
-  var globals={},globalWaiters={};
+  var globals={},globalWaiters=new Map();
   function initializeGlobal(name,value){
     name=String(name);globals[name]=value;window[name]=value;
     if(shared.indexOf(name)<0)shared.push(name);
-    [].forEach.call(document.querySelectorAll('iframe[data-script]'),function(f){try{f.contentWindow[name]=value;}catch(e){}});
-    var waiting=globalWaiters[name]||[];delete globalWaiters[name];
-    waiting.forEach(function(ok){ok(value);});
+    [].forEach.call(document.querySelectorAll('iframe[data-script],iframe[data-dsh-message]:not([sandbox])'),function(f){try{f.contentWindow[name]=value;}catch(e){}});
+    var waiting=globalWaiters.get(name);globalWaiters.delete(name);
+    if(waiting)waiting.forEach(function(done){done(value);});
+  }
+  function globalWaitScope(){return {closed:false,stops:null};}
+  function closeGlobalWaits(scope){
+    if(!scope||scope.closed)return;
+    scope.closed=true;
+    if(scope.stops){scope.stops.forEach(function(stop){stop();});scope.stops=null;}
+  }
+  function waitForGlobal(name,scope){
+    name=String(name);
+    if(scope&&scope.closed)return Promise.reject(refused('noContext','The frame is closed'));
+    if(Object.prototype.hasOwnProperty.call(globals,name))return Promise.resolve(globals[name]);
+    var waiting=globalWaiters.get(name);
+    if(!waiting){waiting=new Set();globalWaiters.set(name,waiting);}
+    return new Promise(function(ok,no){
+      function done(value){if(scope)scope.stops.delete(stop);ok(value);}
+      function stop(){
+        waiting.delete(done);if(!waiting.size)globalWaiters.delete(name);
+        no(refused('noContext','The frame is closed'));
+      }
+      waiting.add(done);if(scope)(scope.stops||(scope.stops=new Set())).add(stop);
+    });
   }
   function waitGlobalInitialized(name){
-    name=String(name);
     if(Object.prototype.hasOwnProperty.call(globals,name))return Promise.resolve(globals[name]);
-    return new Promise(function(ok){(globalWaiters[name]||(globalWaiters[name]=[])).push(ok);});
+    var script=callerScript();
+    return waitForGlobal(name,activeFront&&activeFront._dshGlobalScope||script&&script.globalScope);
   }
   share('initializeGlobal',initializeGlobal);share('waitGlobalInitialized',waitGlobalInitialized);
   // The bundled zod and YAML, as 酒馆助手 gives them: on every script's frame,
@@ -58,7 +82,7 @@ const _js = r'''
   // them as MVU's own does. A card's import of MagVarUpdate is this.
   var MVU_EVENTS={VARIABLE_INITIALIZED:'mag_variable_initialized',VARIABLE_UPDATE_STARTED:'mag_variable_update_started',
     COMMAND_PARSED:'mag_command_parsed',VARIABLE_UPDATE_ENDED:'mag_variable_update_ended'};
-  var mvuImport=/import\s*(?:[\w*{}\s,]+from\s*)?(['"])[^'"\n]*MagVarUpdate[^'"\n]*\1\s*;?/g;
+  var mvuImport=/import\s*(?:[\w*{}\s,]+from\s*)?(['"])[^'"\n]*MagVarUpdate[^'"\n]*\1/g;
   function withoutMvuImport(code){return mvuWanted?String(code).replace(mvuImport,'/* MagVarUpdate: built in */'):code;}
   function isMvuSrc(src){return mvuWanted&&/MagVarUpdate/i.test(String(src||''));}
   function reportIssues(list){if(list&&list.length)post({type:'issues',issues:list});}
@@ -117,119 +141,18 @@ const _js = r'''
   // page's copy. {{get_message_variable::path}} and
   // {{format_message_variable::path}} read the message the caller is in (or
   // the latest); a path that is not there leaves the macro as written.
-  function dig(v,path){
-    if(!path)return undefined;
-    for(var i=0;i<path.length;i++){
-      if(v===null||typeof v!=='object'||!Object.prototype.hasOwnProperty.call(v,path[i]))return undefined;
-      v=v[path[i]];
-    }
-    return v;
-  }
-  function macroPath(p){
-    var out=[],ok=true;
-    String(p).trim().split('.').forEach(function(seg){
-      var m=/^([^\[\]]*)((?:\[\d+\])*)$/.exec(seg);
-      if(!m||(m[1]===''&&!m[2])){ok=false;return;}
-      if(m[1]!=='')out.push(m[1]);
-      m[2].replace(/\[(\d+)\]/g,function(all,n){out.push(+n);return all;});
-    });
-    return ok&&out.length?out:null;
+  function displayRules(){return (res.regex||{}).rules||[];}
+  function displayMessage(id){return msgs[id];}
+  function lastDisplayRole(role){
+    for(var i=msgs.length-1;i>=0;i--)if(!msgs[i].hidden&&msgs[i].role===role)return i;
+    return -1;
   }
   function messageVariables(){
     var id;try{id=getCurrentMessageId();}catch(e){id=msgs.length-1;}
     var m=msgs[id];return m&&m.data&&typeof m.data==='object'?m.data:{};
   }
-  function noDollar(v){
-    if(Array.isArray(v))return v.map(noDollar);
-    if(v&&typeof v==='object'){var o={};for(var k in v)if(k.charAt(0)!=='$')o[k]=noDollar(v[k]);return o;}
-    return v;
-  }
-  function yamlScalar(v){
-    if(v===null||v===undefined)return 'null';
-    if(typeof v==='number'||typeof v==='boolean')return String(v);
-    var s=String(v);
-    if(s===''||/^\s|\s$|^[-?:,\[\]{}#&*!|>'"%@`]|: | #|\n|^(true|false|null|yes|no|on|off|~)$|^[-+.]?\d/i.test(s))return JSON.stringify(s);
-    return s;
-  }
-  function yamlValue(v){
-    if(Array.isArray(v))return v.length?null:'[]';
-    if(v&&typeof v==='object')return Object.keys(v).length?null:'{}';
-    return yamlScalar(v);
-  }
-  function yamlLines(v,pad){
-    var lines=[],list=Array.isArray(v);
-    function put(head,x){
-      var flat=yamlValue(x);
-      if(flat!==null){lines.push(head+(list?'':' ')+flat);return;}
-      if(list&&!Array.isArray(x)){
-        var sub=yamlLines(x,pad+'  ');sub[0]=head+sub[0].slice(pad.length+2);
-        lines.push.apply(lines,sub);
-      }else{lines.push(head.replace(/ $/,''));lines.push.apply(lines,yamlLines(x,pad+'  '));}
-    }
-    if(list)v.forEach(function(x){put(pad+'- ',x);});
-    else Object.keys(v).forEach(function(k){put(pad+(/^[^\s\-?:,\[\]{}#&*!|>'"%@`][^:#\n]*$/.test(k)&&!/\s$/.test(k)?k:JSON.stringify(k))+':',v[k]);});
-    return lines;
-  }
-  function toYaml(v){var flat=yamlValue(v);return (flat!==null?flat:yamlLines(v,'').join('\n')).replace(/\s+$/,'');}
-  function substitudeMacros(text){
-    var chat=getVariables({type:'chat'}),global=null;
-    return String(text).replace(/\{\{([^{}]*)\}\}/g,function(all,inner){
-      var at=inner.indexOf('::'),name=(at<0?inner:inner.slice(0,at)).trim().toLowerCase(),arg=at<0?'':inner.slice(at+2);
-      if(name==='user')return getCurrentPersonaName()||'';
-      if(name==='char')return getCurrentCharacterName()||'';
-      if(name==='lastmessageid')return String(msgs.length-1);
-      if(name==='getvar'){var c=chat[arg.trim()];return c===undefined?'':typeof c==='object'?JSON.stringify(c):String(c);}
-      if(name==='getglobalvar'){
-        if(!global)global=getVariables({type:'global'});
-        var g=global[arg.trim()];return g===undefined?'':typeof g==='object'?JSON.stringify(g):String(g);
-      }
-      if(name==='get_message_variable'||name==='format_message_variable'){
-        var v=dig(messageVariables(),macroPath(arg));
-        if(v===undefined)return all;
-        if(name==='format_message_variable')return toYaml(noDollar(v));
-        if(typeof v==='string')return v;
-        return v===null?'null':JSON.stringify(v);
-      }
-      return all;
-    });
-  }
   share('substitudeMacros',substitudeMacros);
-
-  // formatAsTavernRegexedString(text, source, destination, {depth}): the
-  // regexes in play for this chat, as the engine last told this page, the
-  // way ST runs them for display or for the prompt.
-  var placements={user_input:1,ai_output:2,slash_command:3,world_info:5,reasoning:6};
-  function regexFrom(s){
-    var m=/^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(String(s));
-    try{return m?new RegExp(m[1],m[2]):new RegExp(String(s));}catch(e){return null;}
-  }
-  function trimmed(s,trims){
-    [].concat(trims||[]).forEach(function(t){if(t)s=s.split(substitudeMacros(t)).join('');});
-    return s;
-  }
-  function formatAsTavernRegexedString(text,source,destination,o){
-    var place=placements[source],depth=o&&typeof o.depth==='number'?o.depth:null,out=String(text);
-    if(!place)throw new TypeError('source is one of '+Object.keys(placements).join(', '));
-    if(destination!=='display'&&destination!=='prompt')throw new TypeError('destination is display or prompt');
-    ((res.regex||{}).rules||[]).forEach(function(rule){
-      var x=rule.raw||{},pl=[].concat(x.placement||[]),legacy=pl.indexOf(0)>=0;
-      if(!rule.effective||(!legacy&&pl.indexOf(place)<0))return;
-      if(!legacy&&(destination==='display'?!x.markdownOnly:!x.promptOnly))return;
-      if(depth!==null&&((typeof x.minDepth==='number'&&x.minDepth>=-1&&depth<x.minDepth)||
-        (typeof x.maxDepth==='number'&&x.maxDepth>=0&&depth>x.maxDepth)))return;
-      var find=regexFrom(x.substituteRegex?substitudeMacros(x.findRegex||''):x.findRegex||'');
-      if(!find)return;
-      var replace=String(x.replaceString||'').replace(/\{\{match\}\}/gi,'$0');
-      out=out.replace(find,function(){
-        var args=[].slice.call(arguments),groups=typeof args[args.length-1]==='object'?args[args.length-1]:{};
-        return substitudeMacros(replace.replace(/\$(\d+)|\$<([^>]+)>/g,function(all,n,name){
-          var m=n!==undefined?args[+n]:(groups||{})[name];
-          return m?trimmed(String(m),x.trimStrings):'';
-        }));
-      });
-    });
-    return out;
-  }
+  share('formatAsDisplayedMessage',formatAsDisplayedMessage);
   share('formatAsTavernRegexedString',formatAsTavernRegexedString);
 
   // getTavernRegexes' copy: the engine's regexes for this context by source,
@@ -246,8 +169,9 @@ const _js = r'''
     if(rule.source!=='preset')out.scope=rule.source;
     return out;
   }
-  function regexBuckets(view){
-    var b={global:[],preset:[],character:[],chat:[]};
+  function regexBuckets(view,preset){
+    // The preset revision belongs to this list, including while a change listener runs.
+    var b={global:[],preset:[],character:[],chat:[],presetVersion:(preset&&preset.version)||null};
     (view.rules||[]).forEach(function(r){if(b[r.source])b[r.source].push(helperRegex(r));});
     return b;
   }
@@ -275,8 +199,9 @@ const _js = r'''
     if(type==='preset')return {kind:'preset',preset:{kind:'current'}};
     throw new TypeError('type is global, character or preset');
   }
-  function writeRegexes(target,list){
+  function writeRegexes(target,list,expectedVersion){
     return call('readTavernRegexesForWrite',{target:target}).then(function(s){
+      if(expectedVersion!==undefined&&s.version!==expectedVersion)throw refused('revisionConflict','The preset changed while its regexes were being updated.');
       var byId={};s.items.forEach(function(i){if(i.raw&&i.raw.id!=null)byId[i.raw.id]=i;});
       return call('replaceTavernRegexes',{target:target,expectedVersion:s.version,items:list.map(function(h){
         var old=byId[h.id];return {engineId:old?old.engineId:undefined,raw:rawRegex(h,old&&old.raw)};
@@ -295,78 +220,101 @@ const _js = r'''
       var inline={};both[1].items.forEach(function(i){if(i.raw&&i.raw.id!=null)inline[i.raw.id]=i;});
       var library=list.filter(function(h){return inLibrary[h.id];});
       var rest=list.filter(function(h){return !inLibrary[h.id];});
-      return call('replaceTavernRegexes',{target:{kind:'globalLibrary'},expectedVersion:both[0].version,items:library.map(function(h){
+      var libraryItems=library.map(function(h){
         var old=inLibrary[h.id];return {engineId:old.engineId,raw:rawRegex(h,old.raw)};
-      })}).then(function(){
-        return call('replaceTavernRegexes',{target:{kind:'globalInline'},expectedVersion:both[1].version,items:rest.map(function(h){
-          var old=inline[h.id];return {raw:rawRegex(h,old&&old.raw)};
-        })});
+      });
+      var inlineItems=rest.map(function(h){
+        var old=inline[h.id];return {raw:rawRegex(h,old&&old.raw)};
+      });
+      return call('replaceTavernRegexes',{target:{kind:'globalLibrary'},expectedVersion:both[0].version,items:libraryItems}).then(function(saved){
+        return call('replaceTavernRegexes',{target:{kind:'globalInline'},expectedVersion:both[1].version,items:inlineItems}).catch(function(e){
+          if(saved.version!==both[0].version)e.committed=true;
+          throw e;
+        });
       });
     }).then(function(){});
   });}
   function updateTavernRegexesWith(updater,o){return attempt(function(){
     var type=(o&&(o.type||o.scope))||'global';
-    var now=getTavernRegexes({type:type});
-    return Promise.resolve(updater(now)).then(function(n){n=n===undefined?now:n;return replaceTavernRegexes(n,o).then(function(){return n;});});
+    var now=getTavernRegexes({type:type}),version=type==='preset'&&regexes.presetVersion;
+    return Promise.resolve(updater(now)).then(function(n){
+      n=n===undefined?now:n;
+      var write=type==='preset'?writeRegexes(regexTarget(type),[].concat(n||[]),version):replaceTavernRegexes(n,{type:type});
+      return write.then(function(){return n;});
+    });
   });}
   share('replaceTavernRegexes',watched(replaceTavernRegexes));share('updateTavernRegexesWith',watched(updateTavernRegexesWith));
 
   // A script's buttons (the app shows them over the composer): kept on its
   // owner, by its key; a press is the event getButtonEvent names.
-  // buttonWrites: a script's writes still out; listMoved: the list changed
-  // under one, so a refused write falls back to the list, not to before.
-  // buttonGen: bumped when a script's frame is taken down, so a write from
-  // before then settles against nothing of its successor's.
-  var buttons={},buttonWrites={},listMoved={},buttonGen={};
-  function buttonScript(id){
+  var buttonLists=Object.create(null);
+  function buttonList(id){
     var s=id==null?callerScript():scriptById(String(id));
     if(!s)throw new Error('Buttons are a script\'s own: called from one, or by its script_id');
-    if(!buttons[s.key])buttons[s.key]=clone(s.buttonList||[]);
-    return s;
+    var current=scriptCatalog[s.key];
+    if(!current||current.content!==s.content)throw refused('noContext','The button owner is no longer active.');
+    s=current;
+    if(!buttonLists[s.key]){
+      var saved=clone(s.buttonList||[]);
+      buttonLists[s.key]={key:s.key,saved:saved,shown:saved,pending:null};
+    }
+    return buttonLists[s.key];
   }
-  function tellButtons(key){
-    post({type:'buttons',key:key,names:buttons[key].filter(function(b){return b.visible;}).map(function(b){return b.name;})});
+  function showButtons(owner,list){
+    if(owner.shown===list)return;
+    owner.shown=list;
+    post({type:'buttons',key:owner.key,names:list.filter(function(b){return b.visible;}).map(function(b){return b.name;})});
   }
   function asButtons(list){
     return [].concat(list||[]).map(function(b){return typeof b==='string'?{name:b,visible:true}:{name:String(b.name),visible:b.visible!==false};});
   }
-  function getScriptButtons(id){return clone(buttons[buttonScript(id).key]);}
-  function setButtons(s,list){
-    var before=buttons[s.key],mine=buttons[s.key]=list;tellButtons(s.key);
-    buttonWrites[s.key]=(buttonWrites[s.key]||0)+1;
-    var gen=buttonGen[s.key]||0;
-    function settled(){if((buttonGen[s.key]||0)!==gen||--buttonWrites[s.key])return false;var moved=listMoved[s.key];delete listMoved[s.key];return moved;}
-    return call('replaceScriptButtons',{asScript:s.key,buttons:list}).then(function(r){
-      settled();
-      if(buttons[s.key]===mine){buttons[s.key]=r.buttons;tellButtons(s.key);}
-    },function(e){
-      var moved=settled(),f=frames[s.key];
-      // Not kept: the ones that were back, or the list's if it moved since.
-      if(buttons[s.key]===mine){buttons[s.key]=moved&&f?clone(f.buttonList||[]):before;tellButtons(s.key);}
-      throw e;
-    });
+  function getScriptButtons(id){return clone(buttonList(id).shown);}
+  function setButtons(owner,list){
+    if(buttonLists[owner.key]!==owner)return Promise.reject(refused('noContext','The button owner is no longer active.'));
+    var write={list:list,older:owner.pending,newer:null};
+    if(owner.pending)owner.pending.newer=write;
+    owner.pending=write;showButtons(owner,list);
+    function settle(accepted){
+      if(buttonLists[owner.key]!==owner||!write.list)return;
+      var older=write.older,newer=write.newer;
+      if(accepted){
+        owner.saved=accepted;
+        // This accepted edit supersedes every older overlay. Drop their
+        // links and values now, even if an older bridge answer never comes.
+        while(older){
+          var previous=older.older;
+          older.list=older.older=older.newer=null;
+          older=previous;
+        }
+      }else if(older){
+        older.newer=newer;
+      }
+      if(newer)newer.older=older;else owner.pending=older;
+      write.list=write.older=write.newer=null;
+      showButtons(owner,owner.pending?owner.pending.list:owner.saved);
+    }
+    return call('replaceScriptButtons',{asScript:owner.key,buttons:list}).then(function(r){
+      settle(r.buttons);
+    },function(e){settle(null);throw e;});
   }
-  // The list's buttons for a script changed (another page, the library):
-  // taken as they now are, and told to the composer, unless a write of its
-  // own is still out (its answer decides).
   function listButtons(key,list){
-    if(!buttons[key])return;
-    if(buttonWrites[key]){listMoved[key]=true;return;}
-    buttons[key]=clone(list||[]);tellButtons(key);
+    var owner=buttonLists[key];if(!owner)return;
+    owner.saved=clone(list||[]);
+    if(!owner.pending)showButtons(owner,owner.saved);
   }
   function replaceScriptButtons(a,b){return attempt(function(){
-    var s=b===undefined?buttonScript():buttonScript(a);return setButtons(s,asButtons(b===undefined?a:b));
+    var owner=b===undefined?buttonList():buttonList(a);return setButtons(owner,asButtons(b===undefined?a:b));
   });}
   function appendInexistentScriptButtons(a,b){return attempt(function(){
-    var s=b===undefined?buttonScript():buttonScript(a),now=buttons[s.key].slice(),have={};
+    var owner=b===undefined?buttonList():buttonList(a),now=owner.shown.slice(),have={};
     now.forEach(function(x){have[x.name]=true;});
     asButtons(b===undefined?a:b).forEach(function(x){if(!have[x.name]){have[x.name]=true;now.push(x);}});
-    return setButtons(s,now);
+    return setButtons(owner,now);
   });}
   function updateScriptButtonsWith(updater,id){return attempt(function(){
-    var s=buttonScript(id),now=clone(buttons[s.key]);
+    var owner=buttonList(id),now=clone(owner.shown);
     return Promise.resolve(updater(now)).then(function(n){
-      var list=asButtons(n===undefined?now:n);return setButtons(s,list).then(function(){return clone(buttons[s.key]);});
+      var list=asButtons(n===undefined?now:n);return setButtons(owner,list).then(function(){return clone(owner.shown);});
     });
   });}
   share('getScriptButtons',getScriptButtons);share('replaceScriptButtons',watched(replaceScriptButtons));
@@ -495,7 +443,8 @@ const _js = r'''
     return call('resolveBook',{nameOrHandle:String(name)}).then(function(ref){return call('readBook',{ref:ref});});
   }
   function writeBook(snap,flats){
-    var book=clone(snap.book),raws={};
+    // Entries are rebuilt below. Keep the other fields from the detached read snapshot.
+    var book={...snap.book},raws={};
     entriesOf(snap.book).forEach(function(x){raws[x.flat.uid]=x.raw;});
     if(Array.isArray(book.entries))book.entries=flats.map(function(f){return toCardEntry(raws[f.uid],f);});
     else{book.entries={};flats.forEach(function(f){book.entries[String(f.uid)]=Object.assign({},raws[f.uid]||{},f);});}
@@ -528,7 +477,7 @@ const _js = r'''
     for(var i=0;i<l.length;i++)if(l[i].scope===scope&&(scope==='global'||l[i].targetId===targetId))return l[i];
     return null;
   }
-  function names(refs){return [].concat(refs||[]).map(bookNameOf).filter(function(n){return n!=null;});}
+  function boundBookNames(refs){return [].concat(refs||[]).map(bookNameOf).filter(function(n){return n!=null;});}
   function charTarget(name){
     if(cardId&&isCurrent(name==null?'current':name))return cardId;
     throw refused('notFound','Not this chat\'s character: '+name);
@@ -538,10 +487,10 @@ const _js = r'''
     if(id&&(name==null||name==='current'||name===id))return id;
     throw refused('notFound','Not this chat: '+name);
   }
-  function getGlobalWorldbookNames(){var b=bindingsOf('global');return b?names(b.additional):[];}
+  function getGlobalWorldbookNames(){var b=bindingsOf('global');return b?boundBookNames(b.additional):[];}
   function getCharWorldbookNames(name){
     var b=bindingsOf('character',charTarget(name));
-    return {primary:b&&b.primary?bookNameOf(b.primary):null,additional:b?names(b.additional):[]};
+    return {primary:b&&b.primary?bookNameOf(b.primary):null,additional:b?boundBookNames(b.additional):[]};
   }
   function getChatWorldbookName(name){var b=bindingsOf('chat',chatTarget(name));return b&&b.primary?bookNameOf(b.primary):null;}
   function refOf(name){return name==null?Promise.resolve(null):call('resolveBook',{nameOrHandle:String(name)});}
@@ -738,13 +687,21 @@ const _js = r'''
   function inUse(name){return name==null||name==='in_use';}
   function preloadPresets(){
     if(presetsLoading)return presetsLoading;
-    var token=(res.presetLibrary||{}).version;
-    presetsLoading=Promise.all(((res.presetLibrary||{}).presets||[]).map(function(p){
+    var library=res.presetLibrary||{},token=library.version;
+    // Only a read confirmed against this library can skip the next fetch.
+    // A write reply can arrive after a newer library was already loaded.
+    var missing=(library.presets||[]).filter(function(p){
+      return token==null||!preloadedPresets.has(storedPresets[p.id]);
+    });
+    if(!missing.length)return;
+    presetsLoading=Promise.all(missing.map(function(p){
       return call('readPreset',{ref:{kind:'stored',presetId:p.id}}).then(function(s){return s;},function(){return null;});
     })).then(function(list){
       presetsLoading=null;
       if((res.presetLibrary||{}).version!==token)return;
-      list.forEach(function(s){if(s)storedPresets[s.ref.presetId]=s;});
+      list.forEach(function(s){if(s){
+        storedPresets[s.ref.presetId]=s;preloadedPresets.add(s);
+      }});
     });
     return presetsLoading;
   }
@@ -823,9 +780,19 @@ const _js = r'''
     });
   });}
   function updateCharacterWith(name,updater){return attempt(function(){
-    return getCharacter(name).then(function(c){
-      return Promise.resolve(updater(c)).then(function(n){n=n===undefined?c:n;return replaceCharacter(name,n).then(function(){return n;});});
-    });
+    function update(){
+      var version=(res.characterData||{}).version;
+      return getCharacter(name).then(function(c){
+        if(!version)throw refused('revisionConflict','The character version is unavailable.');
+        return Promise.resolve(updater(c)).then(function(n){
+          if((res.characterData||{}).version!==version)throw refused('revisionConflict','The character changed while it was being edited.');
+          n=n===undefined?c:n;
+          return replaceCharacter(name,n).then(function(){return n;});
+        });
+      });
+    }
+    // The card embedded in the opening document has no write version yet.
+    return card&&!res.characterData?dsh.scripts.ready().then(update):update();
   });}
   share('replaceCharacter',watched(replaceCharacter));share('updateCharacterWith',watched(updateCharacterWith));
 ''';

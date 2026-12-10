@@ -43,6 +43,49 @@ void main() {
     expect(database.select('PRAGMA foreign_key_check'), isEmpty);
   });
 
+  test('tool context distinguishes empty selection from a nonvisible selected leaf', () async {
+    final h = await _StoreHarness.open();
+    final other = h.store.createChat(characterId: 'other');
+    expect(h.store.contextAnchor(other).selectedLeaf, isNull);
+    expect(h.store.contextAnchor(h.chat).selectedLeaf!.toJson(), h.store.sourceToken(h.chat, h.root).toJson());
+
+    void pointAt(String chat, String id) {
+      h.database.execute('UPDATE chats SET current_leaf_id = ? WHERE id = ?', [id, chat]);
+    }
+
+    pointAt(other, h.root);
+    expect(() => h.store.contextAnchor(other), throwsFormatException);
+    h.store.softDeleteFrom(h.chat, h.root);
+    pointAt(h.chat, h.root);
+    expect(() => h.store.contextAnchor(h.chat), throwsFormatException);
+    expect(() => h.store.contextAnchor('missing'), throwsStateError);
+  });
+
+  test('tool anchors resolve legacy selected values using their decoded text', () async {
+    final h = await _StoreHarness.open();
+    void addNode(Object id) {
+      h.database.execute(
+        "INSERT INTO nodes (id, chat_id, depth, role, speaker, text, at) VALUES (?, ?, 1, 'user', 'u', 'body', 1)",
+        [id, h.chat],
+      );
+    }
+
+    void selectBlob(Uint8List id) {
+      addNode(id);
+      h.database.execute('UPDATE chats SET current_leaf_id = ? WHERE id = ?', [id, h.chat]);
+    }
+
+    const id = '\uFEFFlegacy';
+    selectBlob(utf8.encode(id));
+    expect(h.database.select('PRAGMA foreign_key_check'), isEmpty);
+    expect(() => h.store.contextAnchor(h.chat), throwsFormatException);
+    addNode(id);
+    expect(h.store.contextAnchor(h.chat).selectedLeaf!.toJson(), h.store.sourceToken(h.chat, id).toJson());
+
+    selectBlob(Uint8List.fromList([0xff, 0xfe]));
+    expect(() => h.store.contextAnchor(h.chat), throwsFormatException);
+  });
+
   test('hooks writes advance the old expectation atomically and a later native body ABA is rejected', () async {
     final h = await _StoreHarness.open();
     final owner = h.begin();

@@ -305,6 +305,48 @@ void main() {
     expect(remote.userHome, '/home/remote');
   });
 
+  test('DshUiRemoteHost reuses knownSessions without session/list, and falls back if retried with same id', () async {
+    final carrier = _Carrier();
+    carrier.handlers['session/list'] = (_) => {
+      'items': [
+        {'sessionId': 'fallback', 'updatedAt': 7000},
+      ],
+    };
+    final client = DshClient.withCarrier(carrier);
+    addTearDown(client.close);
+    final cached = [
+      SessionSummary(
+        sessionId: 'old',
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(1000, isUtc: true),
+        running: false,
+        blank: false,
+        agentAvailable: false,
+      ),
+      SessionSummary(
+        sessionId: 'sub',
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(9000, isUtc: true),
+        running: false,
+        blank: false,
+        agentAvailable: false,
+        origin: 'subagent',
+      ),
+      SessionSummary(
+        sessionId: 'cached-new',
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(5000, isUtc: true),
+        running: false,
+        blank: false,
+        agentAvailable: false,
+      ),
+    ];
+    final remote = DshUiRemoteHost(client, knownSessions: () => cached);
+    expect(await remote.recentSessionId(), 'cached-new');
+    expect(carrier.calls.where((c) => c == 'session/list'), isEmpty);
+
+    // Asking again while knownSessions still has the same rejected id falls back to live session/list.
+    expect(await remote.recentSessionId(), 'fallback');
+    expect(carrier.calls.where((c) => c == 'session/list'), hasLength(1));
+  });
+
   test('a refusal is denied', () async {
     host.write(customPath, '{"version": 1}');
     host.refuse = DshRemoteException('workspace-file/outside-workspace', 'outside');

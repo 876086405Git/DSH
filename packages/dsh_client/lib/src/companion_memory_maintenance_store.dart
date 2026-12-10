@@ -1,5 +1,20 @@
 part of 'companion_memory_store.dart';
 
+// A write after this receipt and before the attempted retry can replace a card
+// or a topic control. A write after the failure cannot undo a completed retry.
+const _unreplacedAgentCall = '''
+  NOT EXISTS (
+    SELECT 1 FROM memory_agent_calls later
+    WHERE later.state='applied' AND later.before_control_revision!=later.after_control_revision
+      AND later.after_control_revision>c.after_control_revision AND later.after_control_revision<=:through
+      AND (later.target_id=c.target_id OR EXISTS (
+        SELECT value FROM json_each(later.changed_cards) INTERSECT SELECT value FROM json_each(c.changed_cards)
+      ))
+  )
+''';
+
+typedef _ExtractionWritePosition = ({String shownCards, String omittedTargets, int controlRevision, String? topicMode});
+
 // The query already fixes phone conversation, character and immediate order.
 // Capture the host session name in source IDs; a later extraction route proves none of
 // it. Use the same 30-minute recent-event window, measured between the sources.
@@ -42,13 +57,13 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   bool screenMessageAnswered(String id) {
     final screen = _db.select('''
       SELECT * FROM memory_messages WHERE id=? AND role='assistant' AND scope='real'
-        AND substr(id,1,7)='screen:' AND first_seq>?
+        AND substr(id,1,7)='screen:' AND first_seq>? AND companion_screen_has_text(text)
     ''', [id, archive['history_after_seq']]);
     if (screen.isEmpty) return false;
     final row = screen.single;
     final next = _db.select('''
-      SELECT * FROM memory_messages WHERE session_id=? AND character_id IS ? AND scope='real'
-        AND first_seq>? ORDER BY first_seq ASC LIMIT 1
+      SELECT m.* FROM memory_messages m WHERE m.session_id=? AND m.character_id IS ? AND m.scope='real'
+        AND m.first_seq>? AND $_conversationText ORDER BY m.first_seq ASC LIMIT 1
     ''', [row['session_id'], row['character_id'], row['first_seq']]);
     return next.isNotEmpty && next.single['role'] == 'user' &&
         _sameScreenReplyContext(Map<String, Object?>.from(next.single), Map<String, Object?>.from(row)) &&
@@ -66,6 +81,20 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   }) {
     if (!const ['extract', 'organize'].contains(kind) || (offsetMinutes != null && offsetMinutes.abs() > 1440)) {
       throw ArgumentError('Invalid maintenance opportunity');
+    }
+    final pendingEarlier = _pendingEarlierPhoneScreens?.call() ?? const <String>{};
+    final probe = _originalRecoveryFailure != null
+        ? _TranscriptProbe.pending : _probeTranscriptOriginal(pendingEarlierScreenIds: pendingEarlier);
+    // Maintenance also settles confirmed usage while a screen still belongs
+    // to its display callback. Probe the journal without waiting for a writer.
+    _pollingRecoveryJournal = true;
+    try {
+      if (_maintenanceRecoveryLocked) _retryMaintenanceUsage();
+      _retryDeferredScreenUsage(recoverOriginals: probe.needsReplay, observedOriginal: probe == _TranscriptProbe.pending,
+          pendingEarlierScreenIds: pendingEarlier);
+      if (_originalRecoveryFailure != null) return null;
+    } finally {
+      _pollingRecoveryJournal = false;
     }
     MemoryRow context(
       List<MemoryRow> sources,
@@ -154,17 +183,29 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     return _transaction(() {
       final at = _checkedNow();
       final meta = archive;
+      if (kind == 'organize') {
+        final retry = _resumeInterruptedOrganize(meta, at, estimateTokens, estimateContextTokens);
+        if (retry != null) return retry;
+      }
       final String id;
       final String? localDay;
       final String? zoneId;
       final sources = <MemoryRow>[];
       final examinedSources = <String, Map<String, int>>{};
+      final contextOwners = <String, String>{};
       if (batch != null) {
         if (!isBatchCurrent(batch)) return null;
         id = batch.id;
         localDay = null;
         zoneId = null;
         sources.addAll(batch.sources);
+        final queued = {for (final source in batch.sources) source['id']};
+        void acceptContext(Iterable<MemoryRow> rows, String owner) {
+          for (final row in rows) {
+            final id = row['id'] as String;
+            if (!queued.contains(id)) contextOwners.putIfAbsent(id, () => owner);
+          }
+        }
         if (screenMemoryEnabled) {
           // Start with the last selected user so one episode is priced whole,
           // not accepted as a shorter prefix before a later reply exceeds it.
@@ -178,15 +219,14 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           for (final user in users) {
             if (examined.contains(user['id'])) continue;
             final episode = _screenConversation(user, meta['history_after_seq'] as int, adjacentRows);
-            examined.addAll(
-              episode.where((source) => source['role'] == 'user').map((source) => source['id']! as String),
-            );
             if (episode.isEmpty) continue;
             final candidate = {
               for (final source in [...sources, ...episode]) source['id']: source,
             }.values.toList()
               ..sort((a, b) => (a['first_seq'] as int).compareTo(b['first_seq'] as int));
             if (size(candidate, const []) <= memoryBatchInputTokens) {
+              examined.addAll(episode.where((source) => source['role'] == 'user').map((source) => source['id'] as String));
+              acceptContext(episode, user['id'] as String);
               sources
                 ..clear()
                 ..addAll(candidate);
@@ -203,7 +243,8 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
             JOIN memory_messages m ON m.id=p.assistant_source_id JOIN memory_events e ON e.seq=m.event_seq
             WHERE p.character_id=? AND m.character_id=? AND m.session_id=?
               AND m.scope='real' AND m.role='assistant' AND m.first_seq>? AND m.first_seq<?
-              AND p.presented_at_ms<=? ORDER BY m.first_seq DESC LIMIT 1
+              AND $_conversationText AND (p.answer_from_seq<=? OR (p.answer_from_seq IS NULL AND p.presented_at_ms<=?))
+              ORDER BY m.first_seq DESC LIMIT 1
           ''',
             [
               user['character_id'],
@@ -211,13 +252,16 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
               user['session_id'],
               meta['history_after_seq'],
               user['first_seq'],
+              user['first_seq'],
               user['said_at_utc'],
             ],
           );
           if (prior.isEmpty || sources.any((source) => source['id'] == prior.single['id'])) continue;
-          final candidate = [...sources, Map<String, Object?>.from(prior.single)]
+          final presented = Map<String, Object?>.from(prior.single);
+          final candidate = [...sources, presented]
             ..sort((a, b) => (a['first_seq'] as int).compareTo(b['first_seq'] as int));
           if (size(candidate, const []) <= memoryBatchInputTokens) {
+            acceptContext([presented], user['id'] as String);
             sources
               ..clear()
               ..addAll(candidate);
@@ -259,7 +303,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         for (final row in _db.select(
           '''
           SELECT m.*,e.reason AS extraction_reason FROM memory_messages m
-          JOIN memory_events e ON e.seq=m.event_seq WHERE m.scope='real' AND m.first_seq>?
+          JOIN memory_events e ON e.seq=m.event_seq WHERE m.scope='real' AND m.first_seq>? AND $_conversationText
             AND m.said_at_utc+m.offset_minutes*60000>=?
             AND m.said_at_utc+m.offset_minutes*60000<? ORDER BY m.first_seq DESC
         ''',
@@ -444,6 +488,12 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
           at,
         ],
       );
+      if (kind == 'organize') {
+        _db.execute('INSERT INTO memory_organize_quota_wait(claim_id) VALUES(?)', [id]);
+      }
+      if (contextOwners.isNotEmpty) {
+        _db.execute('INSERT INTO memory_agent_extraction_context(claim_id,owners) VALUES(?,?)', [id, _canonicalJson(contextOwners)]);
+      }
       return _agentClaimView(_agentClaim(id));
     });
   }
@@ -463,7 +513,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         SELECT m.*,e.reason AS extraction_reason FROM memory_messages m
         JOIN memory_events e ON e.seq=m.event_seq
         WHERE m.session_id=? AND m.character_id=? AND m.scope='real' AND m.first_seq>?
-          AND m.first_seq${after ? '>' : '<'}? ORDER BY m.first_seq ${after ? 'ASC' : 'DESC'} LIMIT 1
+          AND m.first_seq${after ? '>' : '<'}? AND $_conversationText ORDER BY m.first_seq ${after ? 'ASC' : 'DESC'} LIMIT 1
         ''',
         [user['session_id'], user['character_id'], cutoff, source['first_seq']],
       );
@@ -477,6 +527,23 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
 
     bool available(MemoryRow source) =>
         source['extraction_reason'] != 'history_cutoff' && source['extraction_reason'] != 'screen_memory_disabled';
+
+    // Every reachable episode starts at the latest screen line before this
+    // user. Check its immediate reply before walking an ordinary conversation.
+    final screen = _db.select('''
+      SELECT m.id,m.first_seq,m.said_at_utc,e.reason AS extraction_reason FROM memory_messages m
+      JOIN memory_events e ON e.seq=m.event_seq
+      WHERE m.session_id=? AND m.character_id=? AND m.scope='real' AND m.role='assistant'
+        AND m.first_seq>? AND m.first_seq<? AND substr(m.id,1,7)='screen:' AND companion_screen_has_text(m.text)
+      ORDER BY m.first_seq DESC LIMIT 1
+    ''', [user['session_id'], user['character_id'], cutoff, user['first_seq']]).firstOrNull;
+    if (screen == null || !available(screen) || _screenSourceHost(screen['id']! as String, 'screen:') != host) {
+      return const [];
+    }
+    final first = adjacent(screen, after: true);
+    if (first == null || first['role'] != 'user' || !available(first) || !_sameScreenReplyContext(first, screen)) {
+      return const [];
+    }
 
     final reversed = <MemoryRow>[user];
     final replies = <MemoryRow>[];
@@ -645,6 +712,9 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     ''',
           [id, kind, claimId, characterId, claim['archive_id'], claim['memory_revision'], claim['control_revision']],
         );
+        if (kind == 'organize') {
+          _db.execute("INSERT INTO memory_organize_write_outcomes VALUES(?,'idle')", [id]);
+        }
         return _agentMaintenanceView(_agentTurn(id));
       });
 
@@ -658,6 +728,125 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       return false;
     } on DshRemoteException {
       return false;
+    }
+  }
+
+  /// A returned maintenance response still owns its accounting after its sources change.
+  /// Its durable request-to-turn link stays available after cold-open claim recovery.
+  void deferAgentMaintenanceUsage({
+    required String archiveId,
+    required String turnId,
+    required String requestId,
+    required String provider,
+    required String model,
+    required Map<String, Object?> usage,
+    int? observedSentAtMs,
+    bool notSent = false,
+  }) {
+    _writeScreenReceipt((journal) {
+      final table = notSent ? 'maintenance_unsent_receipts' : 'maintenance_receipts';
+      journal.execute('''CREATE TABLE IF NOT EXISTS $table (
+        archive_id TEXT NOT NULL, turn_id TEXT NOT NULL, request_id TEXT NOT NULL,
+        provider TEXT NOT NULL, model TEXT NOT NULL, raw_usage TEXT NOT NULL,
+        observed_sent_at_ms INTEGER, checksum TEXT NOT NULL, PRIMARY KEY(archive_id,request_id))''');
+      final receipt = [archiveId, turnId, requestId, provider, model, jsonEncode(usage), observedSentAtMs];
+      journal.execute('INSERT OR IGNORE INTO $table VALUES(?,?,?,?,?,?,?,?)', [
+        ...receipt,
+        _screenUsageChecksum([...receipt, if (notSent) false]),
+      ]);
+    }, retryAfterIsolation: true);
+  }
+
+  void _retryMaintenanceUsage() {
+    _maintenanceRecoveryLocked = false;
+    _withScreenUsageJournal(create: false, onFailure: (error) {
+      if (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED) {
+        _maintenanceRecoveryLocked = true;
+      }
+    }, (journal) {
+      _retryMaintenanceReceiptTable(journal, 'maintenance_receipts', notSent: false);
+      _retryMaintenanceReceiptTable(journal, 'maintenance_unsent_receipts', notSent: true);
+    });
+  }
+
+  void _retryMaintenanceReceiptTable(Database journal, String table, {required bool notSent}) {
+    if (journal.select("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table]).isEmpty) return;
+    final archiveId = archive['id'];
+    for (final saved in _usageReceiptsForArchive(journal, table, archiveId)) {
+      final receipt = _journalUsage(table, saved);
+      if (receipt == null) continue;
+      final usage = receipt.usage, terminal = usage['terminal'] as String;
+      _transaction(() {
+        final rows = _db.select(
+          '''
+          SELECT r.* FROM memory_requests r
+          JOIN memory_agent_maintenance_requests a ON a.request_id=r.id
+          JOIN memory_agent_turns t ON t.id=a.turn_id AND t.claim_id=a.claim_id
+          WHERE r.id=? AND a.turn_id=? AND r.batch_id=a.claim_id AND t.archive_id=?
+            AND r.category=t.origin_kind AND r.category IN ('extract','organize') AND r.provider=? AND r.model=?
+        ''',
+          [saved['request_id'], saved['turn_id'], archiveId, saved['provider'], saved['model']],
+        );
+        if (rows.isEmpty) return;
+        final row = rows.single;
+        if (row['state'] == 'released' || (row['sent_at_ms'] == null && row['uncertain_at_ms'] == null)) return;
+        if (row['raw_usage'] != null && row['raw_usage'] != saved['raw_usage']) return;
+        final oldTerminal = row['terminal'];
+        final interrupted = row['state'] == 'interrupted' &&
+            (oldTerminal == 'interrupted' || oldTerminal == 'dispatch_unknown');
+        if (oldTerminal != null && oldTerminal != terminal && !interrupted) return;
+        final sentAt = row['sent_at_ms'] ?? saved['observed_sent_at_ms'];
+        final released = notSent && sentAt == null;
+        final turn = row['category'] == 'organize' ? _agentTurn(saved['turn_id'] as String) : null;
+        final unexamined = released || (terminal == 'http_error' && usage['http_status'] == 429) ||
+            (terminal == 'provider_error' && usage['http_status'] == 200 &&
+             const {'rate_limit_error', 'overloaded_error'}.contains(usage['initial_provider_rejection']));
+        final mayReopen = !unexamined || turn == null || turn['closed'] == 0 ||
+            !_screenScopeRequiresMarker(turn) || _ownsPendingScreenScope(turn['id'] as String);
+        if (released) {
+          _recordUnsentUsage(row, usage);
+          // A first reader may already have retired the claim while the
+          // journal was busy. Other sent children still own their daily slot.
+          if (mayReopen) {
+            _db.execute('''UPDATE memory_agent_maintenance_claims SET state='not_sent' WHERE id=? AND state='interrupted'
+            AND changed_cards='[]' AND NOT EXISTS(SELECT 1 FROM memory_requests WHERE batch_id=?
+              AND category IN ('extract','organize') AND state!='released'
+              AND (sent_at_ms IS NOT NULL OR uncertain_at_ms IS NOT NULL))''', [row['batch_id'], row['batch_id']]);
+          }
+        } else {
+          _recordUsage(row, usage);
+        }
+        if (sentAt != null && (oldTerminal == null || interrupted)) {
+          _db.execute("UPDATE memory_requests SET sent_at_ms=?,state='finished',terminal=? WHERE id=?", [
+            sentAt,
+            terminal,
+            row['id'],
+          ]);
+        }
+        if (turn != null && (unexamined || sentAt != null || terminal != 'preflight_error')) {
+          final turnId = turn['id'] as String;
+          _settlePendingCardReview(turnId, unexamined: unexamined);
+          if ((!unexamined || !_agentMaintenanceEffectPossible(turn)) && _ownsPendingScreenScope(turnId)) {
+            _db.execute('DELETE FROM memory_agent_pending_screen_scopes WHERE turn_id=?', [turnId]);
+          }
+        }
+        if (turn != null && unexamined && mayReopen) {
+          final role = turn['character_id'] as String?;
+          if (turn['closed'] != 0 && !_agentMaintenanceEffectPossible(turn)) {
+            // A cold reader may already have retired this scope before the
+            // side journal became readable. Preserve the charged daily claim.
+            final claim = _agentClaim(turn['claim_id'] as String);
+            final completed = _agentIds(claim['completed_scopes'] as String);
+            if (completed.remove(role ?? '')) {
+              _db.execute("UPDATE memory_agent_maintenance_claims SET completed_scopes=?,"
+                  "state=CASE WHEN ? IS NULL AND state='finished' THEN 'interrupted' ELSE state END WHERE id=?",
+                  [jsonEncode(completed), role, claim['id']]);
+            }
+          }
+        }
+      });
+      _deleteReplayedReceipt(journal, false, (table: table, id: saved['request_id'] as String,
+        hostRequest: null, checksum: saved['checksum'] as String));
     }
   }
 
@@ -704,24 +893,434 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
   /// A failed local write may be retried only when replaying its pending
   /// sources cannot repeat an earlier committed change, even after reopening.
   bool extractionAlreadyChangedMemory(String turnId) => _db.select('''
+    SELECT 1 FROM memory_agent_turns current JOIN memory_agent_calls call ON call.turn_id=current.id
+    WHERE current.id=? AND current.origin_kind='extract' AND call.state='applied'
+      AND (call.before_control_revision!=call.after_control_revision OR call.changed_cards!='[]')
+    UNION ALL
     SELECT 1 FROM memory_agent_turns current
     JOIN memory_agent_maintenance_claims active ON active.id=current.claim_id
     JOIN json_each(active.event_sequences) event
-    JOIN memory_messages source ON source.id=event.key AND source.character_id IS current.character_id
-    JOIN memory_agent_turns prior ON prior.origin_kind='extract' AND prior.archive_id=current.archive_id
-      AND prior.character_id IS current.character_id
-    JOIN memory_agent_maintenance_claims previous ON previous.id=prior.claim_id
-    JOIN json_each(previous.event_sequences) old ON old.key=event.key AND old.value=event.value
-    JOIN memory_agent_calls call ON call.turn_id=prior.id
-    WHERE current.id=? AND call.state='applied'
-      AND (call.before_control_revision!=call.after_control_revision OR call.changed_cards!='[]')
+    JOIN memory_events e ON e.seq=event.value AND e.message_id=event.key AND e.state='pending'
+    JOIN memory_agent_turns prior ON prior.id=e.applied_extraction_turn
+      AND prior.archive_id=current.archive_id AND prior.character_id IS current.character_id
+    WHERE current.id=? AND current.origin_kind='extract'
     LIMIT 1
-  ''', [turnId]).isNotEmpty;
+  ''', [turnId, turnId]).isNotEmpty || _previousExtractionInvitations(turnId).isNotEmpty;
 
-  void finishAgentMaintenance({required String turnId, required bool complete}) => _transaction(() {
+  // Earlier v23 receipts still identify the actual invitation. Consult them
+  // on a full-store retry, even if that opportunity has since been closed.
+  Set<String> _previousExtractionInvitations(String turnId) => {
+    for (final row in _db.select('''
+    SELECT m.id FROM memory_agent_turns active
+    JOIN memory_agent_maintenance_claims current ON current.id=active.claim_id
+    JOIN json_each(current.event_sequences) event
+    CROSS JOIN memory_events e ON e.seq=event.value AND e.message_id=event.key AND e.state='pending'
+    JOIN memory_messages m ON m.id=e.message_id AND m.event_seq=e.seq AND m.character_id IS active.character_id
+    JOIN memory_followups f ON f.message_id=m.id AND f.source_rev=m.source_rev AND f.agent_origin=1
+    JOIN memory_agent_calls c ON c.target_id=f.id AND c.state='applied' AND c.tool_name='ask_later'
+    JOIN memory_agent_turns t ON t.id=c.turn_id AND t.origin_kind='extract'
+      AND t.archive_id=active.archive_id AND t.character_id IS active.character_id
+    JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
+    WHERE active.id=? AND active.origin_kind='extract' AND e.applied_extraction_turn IS NULL
+      AND EXISTS (SELECT 1 FROM json_each(p.event_sequences) old WHERE old.key=m.id AND old.value=e.seq)
+    ''', [turnId])) row['id']! as String,
+  };
+
+  void _recordExtractionWrites(Row turn, String eventSequences, Set<String> cards, [MemoryRow? invitationSource]) {
+    final events = _agentRevisions(eventSequences);
+    for (final source in [..._agentProofSources(cards), ?invitationSource]) {
+      if (source['character_id'] == turn['character_id'] && events[source['id']] == source['event_seq']) {
+        _db.execute("UPDATE memory_events SET applied_extraction_turn=? WHERE seq=? AND state='pending'", [
+          turn['id'], source['event_seq'],
+        ]);
+      }
+    }
+  }
+
+  // A v22 receipt names changed cards but does not preserve their old proof.
+  // Recover only revisions still present, including the referenced parents.
+  void _backfillExtractionWrites() {
+    for (final turn in _db.select('''
+      SELECT t.*,p.event_sequences FROM memory_agent_turns t
+      JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
+      WHERE t.origin_kind='extract' AND t.changed_cards!='[]'
+        AND t.archive_id=(SELECT id FROM memory_archive WHERE singleton=1)
+        AND EXISTS (
+          SELECT 1 FROM json_each(p.event_sequences) old
+          JOIN memory_events e ON e.seq=old.value AND e.message_id=old.key WHERE e.state='pending'
+        )
+    ''')) {
+      final shown = _agentRevisions(turn['shown_cards'] as String);
+      final unchanged = <String>{
+        for (final card in _db.select('SELECT id,row_rev FROM memory_cards WHERE id IN (SELECT value FROM json_each(?))',
+            [turn['changed_cards']]))
+          if (shown[card['id']] == card['row_rev'] && _memoryReferencesCurrent(card['id'] as String))
+            card['id'] as String,
+      };
+      _recordExtractionWrites(turn, turn['event_sequences'] as String, unchanged);
+    }
+  }
+
+  // A grouped edit can use several source messages and referenced cards.
+  // Resolve all of them before deciding which original can be released.
+  ({Set<String> sources, Set<String> references})? _fullWriteProofs(String tool, MemoryRow input, Set<String> scope) {
+    if (tool == 'quiet') return (sources: <String>{}, references: <String>{});
+    if (tool == 'ask_later') {
+      final id = input['source'];
+      return id is String && scope.contains(id) ? (sources: {id}, references: <String>{}) : null;
+    }
+    if (!const ['remember', 'person', 'impression', 'revise'].contains(tool)) return null;
+    final changes = input['changes'];
+    final writes = changes is List && (tool == 'revise' || input['card'] != null) ? changes : [input];
+    if (writes.isEmpty) return null;
+    final proofs = <String>{}, references = <String>{};
+    for (final write in writes) {
+      if (write is! Map || write['forget'] == true) return null;
+      final refs = write['references'];
+      if (refs != null) {
+        if (refs is! List || refs.any((id) => id is! String)) return null;
+        references.addAll(refs.cast<String>());
+      }
+      final ids = write['sources'] ?? (write['source'] == null ? const [] : [write['source']]);
+      if (ids is! List || !ids.every(scope.contains)) return null;
+      if (ids.isEmpty && (refs is! List || refs.isEmpty)) return null;
+      proofs.addAll(ids.cast<String>());
+    }
+    return (sources: proofs, references: references);
+  }
+
+  // Completed screen lines and presentation messages enter the claim through
+  // a pending user reply. Only the queued originals can cause a future retry.
+  Set<String> _fullWriteOwners(Row claim, Set<String> proofs, Map<String, int> events, List<MemoryRow> sources) {
+    final originals = {for (final source in sources) if (events.containsKey(source['id'])) source['id'] as String};
+    if (proofs.isEmpty) return originals;
+    final owners = proofs.intersection(originals);
+    final context = proofs.difference(owners);
+    if (context.isEmpty) return owners;
+    final row = _db.select('SELECT owners FROM memory_agent_extraction_context WHERE claim_id=?', [claim['id']]);
+    // Older claims have no acceptance record. Keep their scoped queue available.
+    if (row.isEmpty) return originals;
+    final accepted = jsonDecode(row.single['owners'] as String) as Map;
+    for (final id in context) {
+      final owner = accepted[id];
+      if (owner is! String || !originals.contains(owner)) return originals;
+      owners.add(owner);
+    }
+    return owners;
+  }
+
+  _ExtractionWritePosition _extractionWritePosition(Row turn, String tool, MemoryRow input) {
+    final id = input['topic'] ?? input['card'];
+    final topic = tool == 'quiet' && id is String ? _db.select('''
+      SELECT mode FROM memory_topics WHERE id=COALESCE(?, (SELECT topic_id FROM memory_cards WHERE id=?))
+    ''', [input['topic'] == null ? null : id, id]).firstOrNull : null;
+    // Read an omitted target only as internal settlement evidence. This does
+    // not grant it, reveal it to the model, or let it serve as a reference.
+    final shown = turn['shown_cards'] as String;
+    final missing = <String>{};
+    if (tool == 'revise' || input['card'] != null) {
+      final granted = _agentRevisions(shown);
+      final changes = input['changes'];
+      for (final entry in changes is List ? changes.whereType<Map<Object?, Object?>>() : [input]) {
+        final target = entry['card'];
+        if (target is String && !granted.containsKey(target)) missing.add(target);
+      }
+    }
+    final omitted = missing.isEmpty ? '{}' : jsonEncode({
+      for (final row in _db.select('SELECT id,row_rev FROM memory_cards WHERE id IN (SELECT value FROM json_each(?))',
+          [jsonEncode(missing.toList())])) row['id'] as String: row['row_rev'] as int,
+    });
+    return (shownCards: shown, omittedTargets: omitted, controlRevision: turn['control_revision'] as int,
+        topicMode: topic?['mode'] as String?);
+  }
+
+  // A previous claim must have seen the same revisions of *all* named proofs,
+  // including optional context, while owning the same queued originals.
+  bool _priorExtractionCall(Row turn, String tool, String digest, Map<String, int> revisions,
+      ({Set<String> sources, Set<String> references}) proofs, Map<String, int> events, Set<String> owners,
+      {required bool sameTurn, required bool editsCard, required _ExtractionWritePosition at,
+      Object? expectedMode, void Function()? onOwnerChanged}) {
+    if (owners.isEmpty) return false;
+    final shown = _agentRevisions(at.shownCards);
+    if (!proofs.references.every(shown.containsKey)) return false;
+    final originals = jsonEncode({for (final id in owners) id: events[id]});
+    final receipts = _db.select('''
+      SELECT c.turn_id,c.after_control_revision,c.changed_cards,t.shown_cards
+      FROM memory_agent_calls c JOIN memory_agent_turns t ON t.id=c.turn_id
+      JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
+      LEFT JOIN memory_agent_extraction_references snap ON snap.turn_id=c.turn_id AND snap.call_id=c.call_id
+      WHERE c.state='applied' AND (c.changed_cards!='[]' OR (c.tool_name='quiet' AND c.before_control_revision!=c.after_control_revision))
+        AND c.tool_name=?1 AND c.input_sha256=?2
+        AND t.origin_kind='extract' AND (t.closed=1 OR t.id=?3) AND t.archive_id=?4 AND t.character_id IS ?5
+        AND NOT EXISTS (SELECT key,value FROM json_each(?6) EXCEPT SELECT key,value FROM json_each(p.source_revisions))
+        AND EXISTS (SELECT key,value FROM json_each(?7) INTERSECT SELECT key,value FROM json_each(p.event_sequences))
+        AND (?8=1 OR NOT EXISTS (SELECT key,value FROM json_each(?7) EXCEPT SELECT key,value FROM json_each(p.event_sequences)))
+        AND (?9='{}' OR (snap.revisions IS NOT NULL AND NOT EXISTS (
+          SELECT key,value FROM json_each(?9) EXCEPT SELECT key,value FROM json_each(snap.revisions)
+        )) OR (snap.revisions IS NULL AND c.tool_name IN ('remember','person','impression') AND NOT EXISTS (
+          SELECT key,value FROM json_each(?9) EXCEPT
+          SELECT r.parent_card_id,r.parent_row_rev FROM memory_cards original
+          JOIN memory_card_references r ON r.card_id=original.id
+          WHERE original.id=c.target_id AND original.row_rev=1
+        )))
+        AND (?10=0 OR $_unreplacedAgentCall)
+      ORDER BY c.after_control_revision DESC LIMIT 1
+    ''', [tool, digest, sameTurn ? turn['id'] : null, turn['archive_id'], turn['character_id'],
+      jsonEncode({for (final id in proofs.sources) id: revisions[id]}), originals,
+      proofs.sources.isEmpty && tool != 'quiet' ? 1 : 0,
+      jsonEncode({for (final id in proofs.references) id: shown[id]}), editsCard ? 1 : 0, at.controlRevision]);
+    if (receipts.isEmpty) return false;
+    final receipt = receipts.single;
+    if (!editsCard || (receipt['after_control_revision'] as int) >= at.controlRevision) return true;
+    // A closed turn retains the grants produced by its own writes. Later Agent
+    // writes were checked above. A different grant on a reopened attempt can
+    // therefore include an owner's intervening edit. Topic mode can change
+    // without revising a card, so compare the mode at the attempted write.
+    final previous = _agentRevisions(receipt['shown_cards'] as String);
+    final omitted = _agentRevisions(at.omittedTargets);
+    final replaced = tool == 'quiet'
+        ? at.topicMode != expectedMode
+        : receipt['turn_id'] != turn['id'] &&
+            _agentIds(receipt['changed_cards'] as String).any((id) => (shown[id] ?? omitted[id]) != previous[id]);
+    if (replaced) onOwnerChanged?.call();
+    return !replaced;
+  }
+
+  Set<String> _fullWriteSources(Row turn, Row claim, Map<String, int> events,
+      List<({String tool, MemoryRow input})> failures, List<MemoryRow> sources) {
+    if (failures.isEmpty) return const {};
+    final scope = {for (final source in sources) source['id']! as String};
+    final revisions = _agentRevisions(claim['source_revisions'] as String);
+    final failed = <String>{};
+    for (final call in failures) {
+      final digest = sha256.convert(utf8.encode(_canonicalJson(call.input))).toString();
+      // A single input can fail against different grants during the same turn.
+      final attempts = _fullExtractionWrites[turn['id']]?[(call.tool, digest)] ?? {_extractionWritePosition(turn, call.tool, call.input)};
+      final proofs = _fullWriteProofs(call.tool, call.input, scope);
+      if (proofs == null) {
+        if (attempts.every((at) => _db.select('''
+          SELECT 1 FROM memory_agent_calls c WHERE c.turn_id=? AND c.tool_name=? AND c.input_sha256=?
+            AND c.state='applied' AND $_unreplacedAgentCall LIMIT 1
+        ''', [turn['id'], call.tool, digest, at.controlRevision]).isNotEmpty)) {
+          continue;
+        }
+        return scope;
+      }
+      final owners = _fullWriteOwners(claim, proofs.sources, events, sources);
+      if (call.tool != 'ask_later') {
+        if (attempts.every((at) => _priorExtractionCall(turn, call.tool, digest, revisions, proofs, events, owners,
+            sameTurn: true, editsCard: call.tool == 'revise' || call.tool == 'quiet' || call.input['card'] != null,
+            at: at, expectedMode: call.input['mode']))) {
+          continue;
+        }
+      }
+      if (call.tool == 'ask_later') {
+        final id = call.input['source'];
+        final card = call.input['card'], when = call.input['whenMs'];
+        if (id is String && proofs.sources.contains(id) && card is String && when is int) {
+          final source = sources.firstWhere((row) => row['id'] == id);
+          if (_appliedExtractionInvitation(turn, source, card, when) != null) continue;
+        }
+      }
+      failed.addAll(owners.isEmpty ? scope : owners);
+    }
+    return failed;
+  }
+
+  bool _pendingOrganizeWrite(String turnId, String callId) => _db.select("""
+      SELECT 1 FROM memory_organize_write_outcomes r JOIN memory_agent_turns t ON t.id=r.turn_id
+      WHERE r.turn_id=?1 AND t.closed=0 AND NOT EXISTS(
+        SELECT 1 FROM memory_agent_calls c WHERE c.turn_id=?1 AND c.call_id=?2
+          AND c.state!='pending' AND COALESCE(c.code,'') NOT IN ('storage_full','storage_full_retry'))
+    """, [turnId, callId]).isNotEmpty;
+
+  /// A rolled-back tool has no normal receipt. Keep its original identity and
+  /// input digest, without copying source or diary text into another queue.
+  void _recordFullOrganizeWrite(String turnId, String callId, String tool, MemoryRow input) {
+    if (_repairingOrganizeTurn != turnId) _unrecordedOrganizeWrites.clear();
+    _repairingOrganizeTurn = turnId;
+    try {
+      _transaction(() {
+        final turn = _agentTurn(turnId);
+        _agentCheckCurrent(turn);
+        final (call, _) = _agentCall(turn, callId, tool, input);
+        if (call['state'] != 'pending' && call['code'] != 'storage_full' && call['code'] != 'storage_full_retry') return;
+        final revision = archive['control_revision'] as int;
+        _finishAgentCall(turnId, callId, state: 'ignored', before: revision, after: revision, code: 'storage_full');
+      });
+    } on SqliteException catch (error) {
+      if (error.resultCode != SqlError.SQLITE_FULL) rethrow;
+      final digest = sha256.convert(utf8.encode(_canonicalJson(input))).toString();
+      _unrecordedOrganizeWrites.add((tool, digest));
+      // The caller still sees any failure other than FULL from the phase
+      // update. The live turn can settle the original write after contention.
+      try {
+        _db.execute("UPDATE memory_organize_write_outcomes SET phase='full' WHERE turn_id=?", [turnId]);
+      } on SqliteException catch (markError) {
+        if (markError.resultCode != SqlError.SQLITE_FULL) rethrow;
+      }
+    }
+  }
+
+  void _finishFullOrganizeWrite(String turnId, String tool, String digest) {
+    _db.execute("UPDATE memory_agent_calls SET code='storage_full_recovered' WHERE turn_id=? "
+        "AND tool_name=? AND input_sha256=? AND code IN ('storage_full','storage_full_retry')", [turnId, tool, digest]);
+  }
+
+  void _discardOrganizeRepair(String turnId) {
+    _db.execute('DELETE FROM memory_organize_repair WHERE turn_id=?', [turnId]);
+    _db.execute('DELETE FROM memory_agent_organize_references WHERE turn_id=?', [turnId]);
+  }
+
+  bool hasFullOrganizeWrite(String turnId) =>
+      (_repairingOrganizeTurn == turnId && _unrecordedOrganizeWrites.isNotEmpty) || _db.select(
+    "SELECT 1 FROM memory_agent_calls WHERE turn_id=?1 AND code='storage_full' "
+    "UNION ALL SELECT 1 FROM memory_organize_write_outcomes WHERE turn_id=?1 AND phase='full' LIMIT 1", [turnId],
+  ).isNotEmpty;
+
+  // A new opportunity can revisit this original date and budget. An ordinary
+  // completed or uncertain run never becomes a new planner after reopening.
+  MemoryRow? _resumeInterruptedOrganize(
+    MemoryRow current, int at, int Function(String) estimate, int Function(MemoryRow)? estimateContext,
+  ) {
+    // A prior diary can spend today's allowance while finishing its original day.
+    // Use the reservation's observed blocker. Older writers only left dated receipts.
+    // Selecting the old capture again still passes the normal reservation check.
+    final rows = _db.select('''
+      SELECT p.id AS claim_id,t.id AS turn_id,c.reason FROM (
+        SELECT turn_id,'full' AS reason FROM memory_agent_calls WHERE code='storage_full'
+        UNION SELECT turn_id,'full' FROM memory_organize_write_outcomes WHERE phase='full'
+        UNION SELECT a.turn_id,'rejection' FROM memory_requests r
+          JOIN memory_agent_maintenance_requests a ON a.request_id=r.id
+          JOIN memory_agent_turns shared ON shared.id=a.turn_id
+          WHERE r.category='organize' AND r.terminal IN ('http_error','provider_error','dispatch_unknown')
+            AND shared.character_id IS NULL AND CASE WHEN json_valid(r.raw_usage) THEN ($_initialOrganizeRejection) END
+        UNION SELECT t.id,'quota' FROM memory_agent_maintenance_claims q
+          JOIN memory_agent_turns t ON t.claim_id=q.id AND t.character_id IS NULL
+          LEFT JOIN memory_organize_quota_wait w ON w.claim_id=q.id
+          WHERE q.kind='organize' AND q.state='not_sent' AND q.archive_id=?1
+            AND NOT EXISTS(SELECT 1 FROM memory_agent_maintenance_claims claimed
+              WHERE claimed.kind='organize' AND claimed.state!='not_sent' AND claimed.local_day=q.local_day)
+            AND (EXISTS(SELECT 1 FROM memory_requests blocker WHERE blocker.id=w.request_id
+                  AND blocker.terminal IS NOT NULL AND blocker.state!='released')
+              OR (w.claim_id IS NULL AND NOT EXISTS(SELECT 1 FROM memory_agent_maintenance_requests own WHERE own.claim_id=q.id)
+                AND EXISTS(SELECT 1 FROM memory_requests r
+                  JOIN memory_agent_maintenance_claims older ON older.id=r.batch_id
+                  WHERE r.category='organize' AND r.terminal IS NOT NULL AND r.state!='released'
+                    AND COALESCE(r.sent_at_ms,r.uncertain_at_ms)>q.created_at_ms-86400000
+                    AND COALESCE(r.sent_at_ms,r.uncertain_at_ms)<=q.created_at_ms
+                    AND older.archive_id=q.archive_id AND older.local_day<q.local_day)))
+      ) c JOIN memory_agent_turns t ON t.id=c.turn_id
+      JOIN memory_agent_maintenance_claims p ON p.id=t.claim_id
+      WHERE p.kind='organize' AND p.state=CASE WHEN c.reason='quota' THEN 'not_sent' ELSE 'interrupted' END
+        AND t.closed=1 AND p.archive_id=?1 AND t.control_revision=p.control_revision
+        AND (c.reason!='full' OR NOT EXISTS(SELECT 1 FROM json_each(p.source_revisions) src
+          LEFT JOIN memory_messages m ON m.id=src.key AND m.source_rev=src.value
+          WHERE m.id IS NULL OR m.scope!='real' OR m.first_seq<=?2))
+        AND NOT EXISTS(SELECT 1 FROM memory_agent_maintenance_requests a
+          JOIN memory_requests r ON r.id=a.request_id
+          LEFT JOIN memory_organize_clock o ON o.receipt='request:'||r.id
+            AND o.recorded_ms=COALESCE(r.sent_at_ms,r.uncertain_at_ms) AND o.recorded_ms>?3
+          WHERE a.claim_id=p.id AND r.state!='released' AND
+            COALESCE(o.observed_ms,r.sent_at_ms,r.uncertain_at_ms,r.reserved_at_ms)>?4)
+      ORDER BY p.created_at_ms,t.rowid,(c.reason='full') DESC
+    ''', [current['id'], current['history_after_seq'], at, at - Duration.millisecondsPerDay]);
+    for (final row in rows) {
+      final claim = _agentClaim(row['claim_id'] as String);
+      final turn = _agentTurn(row['turn_id'] as String);
+      final role = turn['character_id'] as String?;
+      final full = row['reason'] == 'full';
+      if (!full && _agentMaintenanceEffectPossible(turn)) continue;
+      // Only the scope the worker would start next. A scope pruned from the
+      // claim (screen memory turned off) or already finished stays closed.
+      final completed = _agentIds(claim['completed_scopes'] as String);
+      final unfinished = [
+        for (final scope in (jsonDecode(claim['scope_characters'] as String) as List).cast<String?>())
+          if (!completed.contains(scope ?? '')) scope,
+      ];
+      if (!unfinished.contains(role)) {
+        final turnId = turn['id'] as String;
+        _discardOrganizeRepair(turnId);
+        _db.execute("UPDATE memory_agent_calls SET code='storage_full_retired' WHERE turn_id=? AND code='storage_full'", [turnId]);
+        continue;
+      }
+      if (unfinished.first != role) continue;
+      final day = claim['local_day'] as String;
+      final zone = claim['zone_id'] as String;
+      final sources = _agentMaintenanceSources(claim, role);
+      // Retry a rejected shared diary on its captured date when that scope
+      // still has sources, including ordinary conversation.
+      if (row['reason'] == 'quota') {
+        // A private child may retain material that the shared context cannot use.
+        final privateWork = unfinished.whereType<String>();
+        if (sources.isEmpty && !privateWork.any((child) => _agentMaintenanceSources(claim, child).isNotEmpty)) {
+          continue;
+        }
+      } else if (!full && sources.isEmpty) {
+        continue;
+      }
+      final scopes = jsonDecode(claim['scope_card_revisions'] as String) as Map<String, dynamic>;
+      final grants = (scopes[role ?? ''] as Map<String, dynamic>).cast<String, int>();
+      final savedTickets = jsonDecode(claim['scope_presentations'] as String) as Map<String, dynamic>;
+      final selected = <MemoryRow>[];
+      final tickets = <MemoryRow>[];
+      bool fits(List<MemoryRow> cards, List<MemoryRow> displays) =>
+          _agentContextTokens(_agentContext(role, day, zone, sources, cards, displays), estimate, estimateContext) <=
+          memoryBatchInputTokens;
+      if (!fits(selected, tickets)) continue;
+      for (final card in _memoryDomainCards(role)) {
+        if (grants[card['id']] == card['row_rev'] && isMemoryContextEligible(card, nowMs: at) &&
+            _memoryReferencesCurrent(card['id'] as String) && fits([...selected, card], tickets)) {
+          selected.add(card);
+        }
+      }
+      for (final ticket in _agentMaintenancePresentations(claim, role).reversed) {
+        if (fits(selected, [ticket, ...tickets])) tickets.insert(0, ticket);
+      }
+      scopes[role ?? ''] = {for (final card in selected) card['id'] as String: card['row_rev']};
+      savedTickets[role ?? ''] = [for (final ticket in tickets) ticket['id']];
+      _db.execute("UPDATE memory_agent_maintenance_claims SET state='claimed', control_revision=?, memory_revision=?, "
+          'scope_card_revisions=?,scope_presentations=? WHERE id=?', [current['control_revision'],
+            current['memory_revision'], _canonicalJson(scopes), _canonicalJson(savedTickets), claim['id']]);
+      // Only a resumed diary can spend the next diary's daily opportunity.
+      // A first request dated in the future keeps its ordinary clock cooldown.
+      _db.execute('INSERT OR IGNORE INTO memory_organize_resumed_claims VALUES(?)', [claim['id']]);
+      final turnId = row['turn_id'] as String;
+      _db.execute("UPDATE memory_agent_turns SET closed=0,control_revision=?,memory_revision=?,shown_cards='{}' WHERE id=?",
+          [current['control_revision'], current['memory_revision'], turnId]);
+      if (full) {
+        _db.execute("INSERT INTO memory_organize_write_outcomes VALUES(?,'idle') "
+            "ON CONFLICT(turn_id) DO UPDATE SET phase='redo' WHERE phase='full'", [turnId]);
+        _db.execute("UPDATE memory_agent_calls SET code='storage_full_retry' WHERE turn_id=? AND code='storage_full'", [turnId]);
+        _unrecordedOrganizeWrites.clear();
+        _repairingOrganizeTurn = turnId;
+      }
+      return _agentClaimView(_agentClaim(row['claim_id'] as String));
+    }
+    return null;
+  }
+
+  bool finishAgentMaintenance({
+    required String turnId,
+    required bool complete,
+    List<({String tool, MemoryRow input})> storageFullWrites = const [],
+  }) {
+    final settled = _transaction(() => _settleAgentMaintenance(
+      turnId, complete, [
+        ...storageFullWrites,
+        for (final (tool, input) in _overriddenExtractionWrites[turnId] ?? const <(String, String)>{})
+          (tool: tool, input: jsonDecode(input) as MemoryRow),
+      ],
+    ));
+    _overriddenExtractionWrites.remove(turnId);
+    _fullExtractionWrites.remove(turnId);
+    return settled;
+  }
+
+  bool _settleAgentMaintenance(String turnId, bool complete, List<({String tool, MemoryRow input})> storageFullWrites) {
     final turn = _agentTurn(turnId);
     if (turn['origin_kind'] == 'chat') throw _conflict;
-    if (turn['closed'] != 0) return;
+    if (turn['closed'] != 0) return false;
     if (_db
         .select(
           '''
@@ -739,11 +1338,18 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
         complete &&
         current &&
         _db.select("SELECT 1 FROM memory_agent_calls WHERE turn_id=? AND state='pending' LIMIT 1", [turnId]).isEmpty;
+    var waitingForSpace = false;
     if (successful && claim['kind'] == 'extract') {
       final events = _agentRevisions(claim['event_sequences'] as String);
-      for (final source in _agentMaintenanceSources(claim, turn['character_id'] as String?)) {
+      final sources = _agentMaintenanceSources(claim, turn['character_id'] as String?);
+      final failed = _fullWriteSources(turn, claim, events, storageFullWrites, sources);
+      for (final source in sources) {
         final seq = events[source['id']];
         if (seq == null) continue;
+        if (failed.contains(source['id'])) {
+          waitingForSpace = true;
+          continue;
+        }
         _db.execute(
           "UPDATE memory_events SET state='done',reason=NULL,batch_id=NULL "
           "WHERE seq=? AND message_id=? AND source_rev=? AND state='pending'",
@@ -752,9 +1358,24 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       }
       _advanceCursor();
     }
-    final examined = successful || _agentMaintenanceEffectPossible(turn);
-    if (turn['origin_kind'] == 'organize' && examined) {
-      _markAgentOrganizeExamined(turn);
+    if (turn['origin_kind'] == 'organize' && _repairingOrganizeTurn == turnId) {
+      // A completed fresh assessment can choose different words or no write.
+      // Another actual FULL, or interruption, keeps the old opportunity open.
+      final reviewed = successful && !hasFullOrganizeWrite(turnId);
+      if (!reviewed) {
+        // Space can return after both post-rollback receipts failed. This
+        // owner still knows which write was not recovered at settlement.
+        _db.execute("UPDATE memory_organize_write_outcomes SET phase='full' WHERE turn_id=? "
+            "AND (phase='redo' OR (phase='idle' AND ?))", [turnId, _unrecordedOrganizeWrites.isNotEmpty]);
+      }
+      _db.execute("UPDATE memory_agent_calls SET code=? WHERE turn_id=? AND code='storage_full_retry'",
+          [reviewed ? 'storage_full_reviewed' : 'storage_full', turnId]);
+    }
+    final deferred = turn['origin_kind'] == 'organize' && hasFullOrganizeWrite(turnId);
+    final examined = !deferred && (successful || _agentMaintenanceEffectPossible(turn));
+    if (turn['origin_kind'] == 'organize' && !deferred) {
+      _discardOrganizeRepair(turnId);
+      if (examined) _markAgentOrganizeExamined(turn, successful: successful);
     }
     _db.execute('UPDATE memory_agent_turns SET closed=1 WHERE id=?', [turnId]);
     final completed = {
@@ -788,24 +1409,57 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       claim['id'],
     ]);
     if ((notSent || !current || finished) && claim['kind'] == 'extract') _dropBatch(claim['id'] as String);
-  });
+    return successful && !waitingForSpace && !deferred;
+  }
 
   // A confirmed unsent Host preflight keeps its uncertainty timestamp for audit.
   // Its released reservation cannot establish that this scope was examined.
-  bool _agentMaintenanceEffectPossible(Row turn) =>
+  // A returned HTTP 429 or an initial busy frame also leaves it unexamined.
+  // The sent request still counts toward its original daily budget and cooldown.
+  // The same preflight payload may accompany either an unknown or a proven
+  // negative dispatch verdict. Keep tentative ownership until that verdict arrives.
+  static const _pendingHostPreflight = r'''r.sent_at_ms IS NULL AND CASE WHEN json_valid(r.raw_usage)
+    THEN json_extract(r.raw_usage,'$.terminal') IS 'preflight_error' ELSE 0 END''';
+
+  static const _initialOrganizeRejection = r'''
+    (json_extract(r.raw_usage,'$.terminal') IS 'http_error' AND json_extract(r.raw_usage,'$.http_status') IS 429)
+    OR (json_extract(r.raw_usage,'$.terminal') IS 'provider_error' AND json_extract(r.raw_usage,'$.http_status') IS 200
+      AND COALESCE(json_extract(r.raw_usage,'$.initial_provider_rejection') IN ('rate_limit_error','overloaded_error'),0))
+  ''';
+
+  bool _agentMaintenanceEffectPossible(Row turn, {bool includeMissingUsage = true}) =>
       _agentIds(turn['changed_cards'] as String).isNotEmpty ||
       _db
           .select(
             '''
         SELECT 1 FROM memory_agent_maintenance_requests a JOIN memory_requests r ON r.id=a.request_id
-        WHERE a.turn_id=? AND r.state!='released' AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL) LIMIT 1
+        WHERE a.turn_id=?1 AND r.state!='released' AND (r.sent_at_ms IS NOT NULL OR r.uncertain_at_ms IS NOT NULL)
+          AND (?2 OR ((r.raw_usage IS NOT NULL OR r.terminal NOT IN ('interrupted','dispatch_unknown'))
+            AND NOT ($_pendingHostPreflight)))
+          AND CASE WHEN json_valid(r.raw_usage) THEN
+            NOT ($_initialOrganizeRejection)
+            ELSE 1 END LIMIT 1
       ''',
-            [turn['id']],
+            [turn['id'], includeMissingUsage ? 1 : 0],
           )
           .isNotEmpty;
 
   void _removeAgentScreenSources(Row claim, String? activeRole) {
     final completed = _agentIds(claim['completed_scopes'] as String);
+    final retained = completed.toSet();
+    // A scope closed with a pending physical receipt can later turn out to
+    // have received only a 429. Opting out retires its captured screen sources
+    // even when the receipt journal cannot yet be read.
+    for (final turn in _db.select('''SELECT t.* FROM memory_agent_turns t WHERE t.claim_id=?
+      AND t.origin_kind='organize' AND EXISTS(
+        SELECT 1 FROM memory_agent_maintenance_requests a JOIN memory_requests r ON r.id=a.request_id
+        WHERE a.turn_id=t.id AND r.state!='released' AND (r.raw_usage IS NULL OR ($_pendingHostPreflight))
+          AND (r.terminal IS NULL OR r.terminal IN ('interrupted','dispatch_unknown')))
+      ''', [claim['id']])) {
+      if (!_agentMaintenanceEffectPossible(turn, includeMissingUsage: false)) {
+        retained.remove(turn['character_id'] as String? ?? '');
+      }
+    }
     final screenIds = {
       for (final row in _db.select(
         '''
@@ -816,7 +1470,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       ))
         // A completed role's identity is also its proof against older unserved
         // parents. Shared completion does not complete another private role.
-        if (!completed.contains(row['character_id'] as String? ?? '')) row['id'],
+        if (!retained.contains(row['character_id'] as String? ?? '')) row['id'],
     };
     final sources = _agentRevisions(claim['source_revisions'] as String)
       ..removeWhere((id, _) => screenIds.contains(id));
@@ -853,14 +1507,91 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     ]);
   }
 
-  void _markAgentOrganizeExamined(Row turn) {
+  void _markUnconfirmedCardReview(String id, int revision, String turnId) {
+    final rows = _db.select('''SELECT c.maintenance_row_rev AS checked, p.previous_rev FROM memory_cards c
+      LEFT JOIN memory_agent_pending_card_reviews p ON p.card_id=c.id AND p.row_rev=c.row_rev
+      WHERE c.id=? AND c.row_rev=? LIMIT 1''', [id, revision]);
+    if (rows.isEmpty) return;
+    final checked = rows.single['checked'] as int;
+    final previous = rows.single['previous_rev'] as int? ?? checked;
+    if (previous == revision) return; // This revision already had an independent review.
+    if (checked != revision) {
+      _db.execute('UPDATE memory_cards SET maintenance_row_rev=row_rev WHERE id=? AND row_rev=?', [id, revision]);
+    }
+    _db.execute('INSERT OR IGNORE INTO memory_agent_pending_card_reviews VALUES(?,?,?,?)',
+        [turnId, id, revision, previous]);
+  }
+
+  void _settlePendingCardReview(String turnId, {required bool unexamined}) {
+    if (_db.select("SELECT 1 FROM sqlite_master WHERE name='memory_agent_pending_card_reviews'").isEmpty) return;
+    final marks = _db.select('SELECT * FROM memory_agent_pending_card_reviews WHERE turn_id=?', [turnId]);
+    if (marks.isEmpty) return;
+    if (!unexamined) {
+      // A single confirmed examination of this revision is enough.
+      _db.execute('''DELETE FROM memory_agent_pending_card_reviews WHERE card_id IN
+        (SELECT card_id FROM memory_agent_pending_card_reviews WHERE turn_id=?)''', [turnId]);
+      return;
+    }
+    if (_agentMaintenanceEffectPossible(_agentTurn(turnId))) return;
+    _db.execute('DELETE FROM memory_agent_pending_card_reviews WHERE turn_id=?', [turnId]);
+    for (final mark in marks) {
+      _db.execute('''UPDATE memory_cards SET maintenance_row_rev=?1 WHERE id=?2 AND row_rev=?3
+        AND maintenance_row_rev=?3 AND NOT EXISTS(
+          SELECT 1 FROM memory_agent_pending_card_reviews WHERE card_id=?2)''',
+        [mark['previous_rev'], mark['card_id'], mark['row_rev']]);
+    }
+  }
+
+  // Earlier readers only wrote a pending marker for a screen line with this
+  // exact role. A missing marker has no meaning for their other shared lines.
+  bool _screenScopeRequiresMarker(Row turn) => _db.select('''
+    SELECT 1 FROM memory_agent_maintenance_claims p JOIN json_each(p.source_revisions) captured
+      JOIN memory_messages m ON m.id=captured.key
+    WHERE p.id=? AND m.role='assistant' AND m.character_id IS ? AND substr(m.id,1,7)='screen:' LIMIT 1
+  ''', [turn['claim_id'], turn['character_id']]).isNotEmpty;
+
+  bool _ownsPendingScreenScope(String turnId) =>
+      _db.select("SELECT 1 FROM sqlite_master WHERE name='memory_agent_pending_screen_scopes'").isNotEmpty &&
+      _db.select('SELECT 1 FROM memory_agent_pending_screen_scopes WHERE turn_id=?', [turnId]).isNotEmpty;
+
+  void _rememberPendingScreenScope(Row turn) {
+    // Older v24 readers rewrite these columns on opt-out, even if a completed
+    // role makes the resulting JSON identical. A later receipt cannot reinstate it.
+    _db.execute('''CREATE TABLE IF NOT EXISTS memory_agent_pending_screen_scopes(
+      turn_id TEXT PRIMARY KEY REFERENCES memory_agent_turns(id) ON DELETE CASCADE,
+      claim_id TEXT NOT NULL REFERENCES memory_agent_maintenance_claims(id) ON DELETE CASCADE);
+      CREATE INDEX IF NOT EXISTS memory_agent_pending_screen_claim ON memory_agent_pending_screen_scopes(claim_id);
+      CREATE TRIGGER IF NOT EXISTS memory_agent_retire_pending_screen_scope
+        AFTER UPDATE OF source_revisions,event_sequences ON memory_agent_maintenance_claims
+        BEGIN DELETE FROM memory_agent_pending_screen_scopes WHERE claim_id=NEW.id; END''');
+    _db.execute('INSERT OR IGNORE INTO memory_agent_pending_screen_scopes VALUES(?,?)', [turn['id'], turn['claim_id']]);
+  }
+
+  void _markAgentOrganizeExamined(Row turn, {bool successful = false}) {
     // Only this actually served scope, never the parent's unserved roles.
-    // A later external edit remains unexamined even if the old request ends.
-    for (final card in _agentRevisions(turn['shown_cards'] as String).entries) {
-      _db.execute('UPDATE memory_cards SET maintenance_row_rev=row_rev WHERE id=? AND row_rev=?', [
-        card.key,
-        card.value,
-      ]);
+    final cards = _agentRevisions(turn['shown_cards'] as String);
+    final provisional = !successful && !_agentMaintenanceEffectPossible(turn, includeMissingUsage: false);
+    if (provisional && _screenScopeRequiresMarker(turn)) _rememberPendingScreenScope(turn);
+    if (provisional && cards.isNotEmpty) {
+      _db.execute('''CREATE TABLE IF NOT EXISTS memory_agent_pending_card_reviews(
+        turn_id TEXT NOT NULL REFERENCES memory_agent_turns(id) ON DELETE CASCADE,
+        card_id TEXT NOT NULL REFERENCES memory_cards(id) ON DELETE CASCADE,
+        row_rev INTEGER NOT NULL, previous_rev INTEGER NOT NULL, PRIMARY KEY(turn_id,card_id));
+        CREATE INDEX IF NOT EXISTS memory_agent_pending_card_review_id ON memory_agent_pending_card_reviews(card_id);
+        CREATE TRIGGER IF NOT EXISTS memory_agent_replace_pending_card_review
+          AFTER UPDATE OF maintenance_row_rev ON memory_cards
+          BEGIN DELETE FROM memory_agent_pending_card_reviews WHERE card_id=NEW.id; END;
+        CREATE TRIGGER IF NOT EXISTS memory_agent_drop_stale_card_review
+          AFTER UPDATE OF row_rev ON memory_cards WHEN NEW.row_rev!=OLD.row_rev
+          BEGIN DELETE FROM memory_agent_pending_card_reviews WHERE card_id=NEW.id; END''');
+    }
+    for (final card in cards.entries) {
+      if (provisional) {
+        _markUnconfirmedCardReview(card.key, card.value, turn['id'] as String);
+      } else {
+        _db.execute('UPDATE memory_cards SET maintenance_row_rev=row_rev WHERE id=? AND row_rev=?',
+            [card.key, card.value]);
+      }
     }
     final claim = _agentClaim(turn['claim_id'] as String);
     final completed = {..._agentIds(claim['completed_scopes'] as String), turn['character_id'] as String? ?? ''};
@@ -872,8 +1603,13 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
 
   void _retireAgentMaintenanceOnOpen() {
     for (final turn in _db.select("SELECT * FROM memory_agent_turns WHERE origin_kind!='chat' AND closed=0")) {
-      if (turn['origin_kind'] == 'organize' && _agentMaintenanceEffectPossible(turn)) {
-        _markAgentOrganizeExamined(turn);
+      if (turn['origin_kind'] != 'organize') continue;
+      final turnId = turn['id'] as String;
+      _db.execute("UPDATE memory_organize_write_outcomes SET phase='full' WHERE turn_id=? AND phase='redo'", [turnId]);
+      _db.execute("UPDATE memory_agent_calls SET code='storage_full' WHERE turn_id=? AND code='storage_full_retry'", [turnId]);
+      if (!hasFullOrganizeWrite(turnId)) {
+        _discardOrganizeRepair(turnId);
+        if (_agentMaintenanceEffectPossible(turn)) _markAgentOrganizeExamined(turn);
       }
     }
     for (final claim in _db.select("SELECT * FROM memory_agent_maintenance_claims WHERE state='claimed'")) {
@@ -946,7 +1682,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     for (final entry in captured.entries) {
       final rows = _db.select('SELECT m.*,e.reason AS extraction_reason FROM memory_messages m '
           'JOIN memory_events e ON e.seq=m.event_seq '
-          'WHERE m.id=? AND m.source_rev=? AND m.scope=? '
+          'WHERE m.id=? AND m.source_rev=? AND m.scope=? AND $_conversationText '
           'AND (m.first_seq>? OR (?=1 AND e.state=\'pending\'))', [
         entry.key,
         entry.value,
@@ -980,10 +1716,12 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
     final users = sources.where((row) => row['role'] == 'user').toList();
     if (users.isEmpty) return const [];
     final latest = users.map((row) => row['said_at_utc'] as int).reduce(math.max);
+    final latestSeq = users.map((row) => row['first_seq'] as int).reduce(math.max);
     final result = <MemoryRow>[];
     for (final ticket in _db.select(
-      'SELECT * FROM memory_affinity_presentations WHERE character_id=? AND presented_at_ms<=? ORDER BY presented_at_ms,id',
-      [characterId, latest],
+      'SELECT * FROM memory_affinity_presentations WHERE character_id=? '
+      'AND (answer_from_seq<=? OR (answer_from_seq IS NULL AND presented_at_ms<=?)) ORDER BY presented_at_ms,id',
+      [characterId, latestSeq, latest],
     )) {
       if (ticket['assistant_source_id'] != null) {
         if (sourceIds.contains(ticket['assistant_source_id'])) result.add(Map<String, Object?>.from(ticket));
@@ -1024,7 +1762,7 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
                 ? (source['role'] == 'user' || isCompanionScreenMemorySource(source)) &&
                       (kind == 'organize' ? _agentSourceOnDay(source, localDay!) : source['character_id'] == null)
                 : source['character_id'] == characterId))
-          _memorySourceView(source),
+          if (_memorySourceView(source) case final view when !_hasEmptyExcludedQuotes(view)) view,
     ];
   }
 
@@ -1032,9 +1770,12 @@ extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
       source['scope'] == 'real' &&
       _memoryLocalDay(source['said_at_utc'] as int, source['offset_minutes'] as int) == localDay;
 
-  void _advanceAgentMaintenanceCommit(Row turn, Set<String> changed) {
+  void _advanceAgentMaintenanceCommit(Row turn, Set<String> changed, MemoryRow? invitationSource) {
     if (turn['origin_kind'] == 'chat') return;
     final claim = _agentClaim(turn['claim_id'] as String);
+    if (turn['origin_kind'] == 'extract' && changed.isNotEmpty) {
+      _recordExtractionWrites(turn, claim['event_sequences'] as String, changed, invitationSource);
+    }
     final ids = {..._agentIds(claim['changed_cards'] as String), ...changed};
     final revisions = _agentRevisions(claim['card_revisions'] as String);
     final scopes = (jsonDecode(claim['scope_card_revisions'] as String) as Map<String, dynamic>).map(

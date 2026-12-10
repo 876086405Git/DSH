@@ -6,6 +6,32 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('regex report freshness follows each owned document, including a restored match', () {
+    final values = <int>[1, 2];
+    final raw = <String, Object?>{'nested': values};
+    final report = TavernImportReport(
+      kind: TavernImportKind.regex,
+      checkedAt: DateTime.utc(2026),
+      verdict: TavernImportVerdict.usable,
+      counts: const {},
+      findings: const [],
+      fingerprint: importFingerprint(TavernImportKind.regex, raw),
+      stale: true,
+    );
+    TavernRegexScript record() =>
+        TavernRegexScript(id: 'rule', sourceText: '', raw: raw, importedAt: report.checkedAt, importReport: report);
+
+    final first = record();
+    values.add(3);
+    expect(first.importReport!.toJson(), report.withStale(false).toJson());
+    final edited = record();
+    expect(edited.importReport!.toJson(), report.toJson());
+    (edited.raw['nested'] as List).clear();
+    values.removeLast();
+    expect(edited.importReport!.stale, isTrue);
+    expect(record().importReport!.toJson(), first.importReport!.toJson());
+  });
+
   test('report collections are detached and immutable, with complete JSON roundtrip', () {
     final counts = <String, int>{'regexScripts': 2};
     final findings = <TavernImportFinding>[

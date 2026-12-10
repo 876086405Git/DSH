@@ -50,6 +50,7 @@ class CompanionAlwaysOnPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Act
                 when (call.method) {
                     "ready" -> {
                         ready = true
+                        syncPowerReceiver()
                         startIfAvailable()
                         result.success(status())
                         Handler(Looper.getMainLooper()).post { flush() }
@@ -65,11 +66,13 @@ class CompanionAlwaysOnPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Act
                         CompanionAlwaysOnState.set(context, enabled)
                         failure = null
                         if (enabled) {
+                            syncPowerReceiver()
                             enableWithNotification(result)
                         } else {
                             pending.clear()
                             CompanionConversationNotification.clear(context)
                             context.stopService(Intent(context, CompanionAlwaysOnService::class.java))
+                            syncPowerReceiver()
                             finishNotificationRequest()
                             result.success(status())
                             statusChanged()
@@ -101,17 +104,25 @@ class CompanionAlwaysOnPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Act
                 result.error("companion_resident_failed", error.message, null)
             }
         }
-        // All four actions are system broadcasts; no exported flag or new
-        // permission/manifest receiver is needed. The returned sticky Intent
-        // supplies the initial low-battery state when the API exposes it.
-        val sticky = context.registerReceiver(powerReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-            addAction(Intent.ACTION_BATTERY_LOW)
-            addAction(Intent.ACTION_BATTERY_OKAY)
-            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-        })
-        powerReceiverRegistered = true
-        readPower(sticky)
+        syncPowerReceiver()
+    }
+
+    /** Only register power broadcasts while always-on is active, and never subscribe to noisy ACTION_BATTERY_CHANGED ticks. */
+    private fun syncPowerReceiver() {
+        val want = CompanionAlwaysOnState.read(context).enabled || CompanionAlwaysOnService.running
+        if (want && !powerReceiverRegistered) {
+            val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            context.registerReceiver(powerReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_LOW)
+                addAction(Intent.ACTION_BATTERY_OKAY)
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            })
+            powerReceiverRegistered = true
+            readPower(sticky)
+        } else if (!want && powerReceiverRegistered) {
+            runCatching { context.unregisterReceiver(powerReceiver) }
+            powerReceiverRegistered = false
+        }
     }
 
     /** Only the explicit switch may ask. Restoring a lease never opens a prompt. */
@@ -156,6 +167,8 @@ class CompanionAlwaysOnPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Act
         catch (error: Exception) {
             if (disableOnFailure) CompanionAlwaysOnState.set(context, false)
             failure = error.javaClass.simpleName
+        } finally {
+            syncPowerReceiver()
         }
     }
 
@@ -213,7 +226,7 @@ class CompanionAlwaysOnPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Act
     }
 
     private fun status(): Map<String, Any?> {
-        readPower(null)
+        readPower(if (powerReceiverRegistered) null else context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
         val state = CompanionAlwaysOnState.read(context)
         return mapOf("enabled" to state.enabled, "epoch" to state.epoch,
             "running" to CompanionAlwaysOnService.running,
@@ -260,7 +273,10 @@ class CompanionAlwaysOnPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Act
         }
 
         internal fun statusChanged() {
-            current?.let { if (it.ready) it.channel.invokeMethod("status", it.status()) }
+            current?.let {
+                it.syncPowerReceiver()
+                if (it.ready) it.channel.invokeMethod("status", it.status())
+            }
         }
     }
 }

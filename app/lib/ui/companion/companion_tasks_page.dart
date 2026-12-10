@@ -136,6 +136,9 @@ String companionMapLine(L10n l10n, MemoryRow task, {required String? executorId}
 }
 
 String companionReminderFailure(L10n l10n, Object error) {
+  if (error is DshRemoteException && error.code == 'task.reminder_date_missing') {
+    return l10n.companionReminderDateMissing;
+  }
   if (error is PlatformException && error.code == 'reminder_executor_changed') {
     return l10n.companionReminderNotHere;
   }
@@ -651,6 +654,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
     CompanionReminderCommand command,
     String raw, {
     int? selectedOffsetSeconds,
+    void Function()? askForDate,
   }) async {
     if (_busy || !_owns(task)) {
       return false;
@@ -662,9 +666,13 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
       final observed = await reminders.clock();
       final taskId = task['task_id']! as String;
       final old = _retry;
-      final source = old != null && old.taskId == taskId && old.raw == raw
-          ? old.source
-          : memory.store.submitMessage(
+      final draft = old != null && old.taskId == taskId && old.raw == raw ? old.source : null;
+      if (askForDate != null &&
+          companionReminderEditNeedsDate(command.when!, task, draft?['zone_id'] as String? ?? observed.zoneId)) {
+        askForDate();
+        return false;
+      }
+      final source = draft ?? memory.store.submitMessage(
               id: companionMemoryId(),
               sessionId: task['source_session_id']! as String,
               text: raw,
@@ -758,9 +766,13 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
                       final ok = await _apply(task, (
                         operation: 'amend',
                         text: text,
-                        when: expression,
+                        when: parsed.when,
                         target: null,
-                      ), raw);
+                      ), raw, askForDate: () {
+                        if (dialog.mounted) {
+                          update(() => problem = dialog.l10n.companionReminderDateMissing);
+                        }
+                      });
                       if (!dialog.mounted) {
                         return;
                       }

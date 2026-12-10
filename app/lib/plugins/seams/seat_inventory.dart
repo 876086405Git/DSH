@@ -5,8 +5,7 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../ui/engine_settings/engine_settings_page.dart' show isPluginForm;
-import '../../ui/engine_settings/schema_form.dart' show schemaSections;
+import '../../state/engine_settings/schema_sections.dart' show isPluginForm, schemaSections;
 import '../native/native_model.dart' show NativePanel;
 import 'seat_models.dart';
 import 'slot_catalog.dart';

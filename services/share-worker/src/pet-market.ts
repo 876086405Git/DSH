@@ -1,5 +1,5 @@
 import type { Env } from './env';
-import { COMMON, matchesEtag, parseHttpDate, parseRange, serveObject, validators, type Ctx } from './files';
+import { COMMON, matchesEtag, matchesIfRange, parseHttpDate, parseRange, serveObject, validators, type Ctx } from './files';
 import { marketSource } from './market';
 import {
   type Catalog, type CatalogKind, type PetEntry, type AdapterEntry, INDEX_CAP,
@@ -149,7 +149,10 @@ function adapterResponse(request: Request, value: StoredJson): Response {
     : date !== null && Math.floor(value.uploaded.getTime() / 1000) * 1000 <= date;
   if (match) return new Response(null, { status: 304, headers: h });
   const head = request.method === 'HEAD', size = value.bytes.length;
-  const range = head ? null : parseRange(request.headers.get('Range'));
+  let range = head ? null : parseRange(request.headers.get('Range'));
+  const ifRange = range ? request.headers.get('If-Range') : null;
+  // The content-addressed URL was checked against these exact bytes.
+  if (ifRange !== null && !matchesIfRange(ifRange, value.etag, h.get('Last-Modified'), true)) range = null;
   if (range) {
     const start = 'suffix' in range ? Math.max(0, size - range.suffix) : range.offset ?? 0;
     const end = 'suffix' in range || range.length === undefined ? size - 1 : Math.min(size - 1, start + range.length - 1);
@@ -174,7 +177,7 @@ export async function petMarket(request: Request, env: Env, ctx: Ctx): Promise<R
   const path = new URL(request.url).pathname, head = request.method === 'HEAD';
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
     ...headers, 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-    'Access-Control-Allow-Headers': 'If-None-Match, If-Modified-Since, Range', 'Access-Control-Max-Age': '300',
+    'Access-Control-Allow-Headers': 'If-None-Match, If-Modified-Since, Range, If-Range', 'Access-Control-Max-Age': '300',
   } });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, HEAD, OPTIONS' } });
   const kind: CatalogKind = path.startsWith('/market/pets') ? 'pets' : 'adapters';

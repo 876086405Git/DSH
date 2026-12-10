@@ -1113,13 +1113,18 @@ String? _clip(String? text, int max) {
   return '${text.substring(0, max)}…';
 }
 
+final _trailingZeros = RegExp(r'\.?0+$');
+final _whitespace = RegExp(r'\s+');
+final _dshUiOpenFence = RegExp(r'^(\s{0,3})(`{3,}|~{3,})\s*dsh-ui\s*$');
+final _anyOpenFence = RegExp(r'^\s{0,3}(`{3,}|~{3,})');
+
 /// 模型写的数字显示成文字：整数不带 .0，一万以上加千分位，小数最多两位。
 String formatDshUiValue(double value) {
   if (value == value.roundToDouble() && value.abs() < 1e15) {
     final whole = value.round();
     return whole.abs() >= 10000 ? _group(whole.toString()) : '$whole';
   }
-  final fixed = value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  final fixed = value.toStringAsFixed(2).replaceFirst(_trailingZeros, '');
   return value.abs() >= 10000 ? _group(fixed) : fixed;
 }
 
@@ -1251,7 +1256,7 @@ String dshUiSummaryOf(String source) => switch (parseDshUi(source)) {
 };
 
 String _summaryClip(String text) {
-  final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final flat = text.replaceAll(_whitespace, ' ').trim();
   return flat.length <= _summaryPart ? flat : flat.substring(0, _summaryPart);
 }
 
@@ -1298,7 +1303,7 @@ String formatDshUiNumber(double value) {
   if (abs >= 1e15) return value.toStringAsExponential(1);
   final digits = abs >= 100 ? 0 : (abs >= 10 ? 1 : 2);
   var fixed = value.toStringAsFixed(digits);
-  if (digits > 0) fixed = fixed.replaceFirst(RegExp(r'\.?0+$'), '');
+  if (digits > 0) fixed = fixed.replaceFirst(_trailingZeros, '');
   if (fixed == '-0') fixed = '0';
   return _group(fixed);
 }
@@ -1340,14 +1345,12 @@ String dshUiPlainText(String markdown) {
   final lines = repaired.split('\n');
   final out = <String>[];
   var i = 0;
-  final open = RegExp(r'^(\s{0,3})(`{3,}|~{3,})\s*dsh-ui\s*$');
-  final anyOpen = RegExp(r'^\s{0,3}(`{3,}|~{3,})');
   while (i < lines.length) {
     final line = lines[i];
-    final match = open.firstMatch(line);
+    final match = _dshUiOpenFence.firstMatch(line);
     if (match == null) {
       // 别的围栏：整块原样保留，里面的 dsh-ui 字样不当作开头。
-      final other = anyOpen.firstMatch(line);
+      final other = _anyOpenFence.firstMatch(line);
       out.add(line);
       i++;
       if (other != null) {
@@ -1429,10 +1432,7 @@ String fenceBareDshUiViews(String markdown) {
 }
 
 /// 这一行开了一个围栏时返回围栏标记(``` 或 ~~~),否则 null。
-String? _openingFence(String line) {
-  final match = RegExp(r'^\s{0,3}(`{3,}|~{3,})').firstMatch(line);
-  return match?.group(1);
-}
+String? _openingFence(String line) => _anyOpenFence.firstMatch(line)?.group(1);
 
 /// 没有可选标注,最多扫这么多:再长也不会是视图。
 const _bareViewScanLimit = 64 * 1024;

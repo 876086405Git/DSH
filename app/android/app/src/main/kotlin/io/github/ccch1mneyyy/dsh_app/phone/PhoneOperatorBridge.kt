@@ -219,6 +219,8 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                     plan.outcome == PlanOutcome.SENSITIVE && plan.stoppedAt == 1 && step.step == 1 &&
                     step.action == call.action && step.action in setOf("open", "key", "tap", "type", "scroll") ->
                     "已执行，效果未核实，勿重试 · sensitive" // l10n:keep agent tool result
+                call.action == "type" && result.partialInputRoute(plan) == (call.arguments["screen"] ?: "main") ->
+                    "输入操作已获系统确认；页面尚不完整" // l10n:keep
                 plan.outcome == PlanOutcome.DONE && confirmedScreen == null -> "已收到回执，后屏未确认" // l10n:keep
                 else -> plan.outcome.wire
             }
@@ -226,7 +228,10 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             if (restricted) return
             step?.output?.takeIf { it.isNotEmpty() }?.let(collections::add)
             confirmedScreen?.let(::rememberScreen)
-            if (userInterjected(result.text, plan)) runNotice = result.text
+            if (userInterjected(result.text, plan)) {
+                // A stopped TYPE envelope can include the raw driver receipt alongside the user's own notice.
+                runNotice = if (call.action == "type" && plan.isStoppedInput()) result.directNotice() else result.text
+            }
         }
 
         // Only public native screen text can enter the handoff. A delta needs its preceding full frame.
@@ -517,6 +522,21 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             val error = result["isError"] as? Boolean ?: return null
             return ToolOutput(text, error)
         }
+        private fun PhonePlanResult.isStoppedInput(): Boolean =
+            outcome == PlanOutcome.STOPPED && stoppedAt == 1 && steps.singleOrNull()?.let { it.step == 1 && it.action == "type" } == true
+
+        private val inputScreenRoute = Regex("""^屏幕 ([sb])\d+(?: · |·)""") // l10n:keep native heading
+
+        private fun ToolOutput.partialInputRoute(plan: PhonePlanResult): String? {
+            val route = partialInputAcknowledgedOn ?: return null
+            val row = plan.steps.singleOrNull() ?: return null
+            if (!isError || readRestricted(PhoneToolCatalog.RUN) || plan.sourceReadDenied ||
+                !plan.isStoppedInput() || !row.completed || row.skipped || row.stoppedBeforeDispatch) return null
+            val screen = plan.screen ?: return null
+            if (inputScreenRoute.find(screen)?.groupValues?.get(1) != route.prefix.toString()) return null
+            return route.name.lowercase()
+        }
+
         // Core may retain the selector's pre-action screen when a dispatched action returns no frame.
         // packageAfter is populated only after a current frame passes the interpreter's checks.
         private fun PhonePlanResult.confirmedPostScreen(): String? {
@@ -554,7 +574,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             "isError" to value.isError).apply {
             val name = toolName(tool)
             if (value.nativeInterjections.isNotEmpty() && (name == PhoneToolCatalog.APPS || name == PhoneToolCatalog.OPEN ||
-                name == PhoneToolCatalog.RUN && value.nativePlanResult?.sourceReadDenied == true)) {
+                name == PhoneToolCatalog.RUN && value.nativePlanResult?.let { it.sourceReadDenied || it.isStoppedInput() } == true)) {
                 put("userInterjections", value.nativeInterjections)
             }
             if (name == PhoneToolCatalog.OPEN && !value.isError) {
@@ -570,6 +590,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                 if (plan != null) {
                     put("planResult", plan.toJson())
                     put("postScreenConfirmed", plan.confirmedPostScreen() != null)
+                    value.partialInputRoute(plan)?.let { put("partialInputAcknowledgedOn", it) }
                     val step = plan.steps.singleOrNull()
                     if (step?.stoppedBeforeDispatch == true) put("writeNotDispatched", true)
                     if (value.sensitiveWriteAcknowledged && value.isError && !plan.sourceReadDenied &&
@@ -591,7 +612,8 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                         step.expectMetAtDispatch?.let { put("expectMetAtDispatch", it) }
                     }
                 }
-                if (userInterjected(value.text, plan) || plan?.sourceReadDenied == true && value.nativeInterjections.isNotEmpty()) {
+                if (userInterjected(value.text, plan) || value.nativeInterjections.isNotEmpty() &&
+                    plan?.let { it.sourceReadDenied || it.isStoppedInput() } == true) {
                     put("userInterjected", true)
                 }
             }

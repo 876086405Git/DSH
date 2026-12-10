@@ -22,6 +22,7 @@ class PhoneCorePromptOwnerTest {
     private val tasks = PhoneTasks()
     private var confirm: () -> Decision = { Decision.ALLOW_ONCE }
     private var handoff: () -> HandoffResult = { HandoffResult.CONTINUE }
+    private var cardTakeover: HandoffTakeover? = null
     private val handoffCauses = mutableListOf<HandoffCause?>()
     private var handoffNote: String? = null
     private var handoffPrompt: String? = null
@@ -66,6 +67,10 @@ class PhoneCorePromptOwnerTest {
             override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?): HandoffResult {
                 handoffCauses += cause
                 return handoff(reason, timeoutMs)
+            }
+            override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner, takeover: HandoffTakeover?): HandoffResult {
+                cardTakeover = takeover
+                return handoff(reason, timeoutMs, cause)
             }
             override fun status(text: String?) { statuses += text }
             override fun status(text: String?, ifCurrent: (() -> Unit) -> Boolean) {
@@ -723,6 +728,40 @@ class PhoneCorePromptOwnerTest {
         assertFalse(result.text, result.isError)
         assertTrue(result.text.contains(checkNotNull(handoffNote)))
         assertEquals(1, main.reads)
+    }
+
+    @Test fun earlierBackgroundCardCannotJoinTheNextHandoffOfTheSameTask() {
+        assertFalse(core.call(PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+        var moves = 0
+        fun click(card: HandoffTakeover) = core.duringHandoff(card.owner, card) { moves++; true }
+        lateinit var first: HandoffTakeover
+        handoff = {
+            first = checkNotNull(cardTakeover)
+            HandoffResult.DISMISSED
+        }
+        assertTrue(handoffCall().isError)
+        handoff = {
+            assertFalse(click(first))
+            assertEquals(0, moves)
+            assertTrue(click(checkNotNull(cardTakeover)))
+            HandoffResult.CONTINUE
+        }
+        assertFalse(handoffCall().isError)
+        assertEquals(1, moves)
+        handoff = {
+            assertNull(cardTakeover) // Continue returned the task to the main screen.
+            HandoffResult.CONTINUE
+        }
+        assertFalse(handoffCall().isError)
+    }
+
+    @Test fun stoppedBackgroundHandoffCannotMoveEvenWhenItsCardIsRetained() {
+        assertFalse(core.call(PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+        handoff = { HandoffResult.STOP }
+        handoffCall()
+        val closed = checkNotNull(cardTakeover)
+        assertTrue(tasks.isStopped())
+        assertFalse(core.duringHandoff(closed.owner, closed) { error("stopped card moved") })
     }
 
     @Test fun localTakeoverDuringAnOpenCardSharesTheWaitAndReadsMainAfterTransfer() {

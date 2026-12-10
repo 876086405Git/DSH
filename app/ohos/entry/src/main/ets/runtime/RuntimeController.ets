@@ -729,7 +729,8 @@ export class RuntimeController {
       const dshHome = this.paths.dshHome;
       const workspace = this.paths.workspace;
       const cache = this.context.cacheDir + '/dsh-runtime';
-      await this.storage.ensureDirectory(dshHome);
+      // The attachment store stops its own directory sync at HOME once Node starts.
+      await this.storage.ensureDirectory(dshHome, true);
       await this.storage.ensureDirectory(this.paths.agentsHome);
       await this.storage.ensureDirectory(this.paths.outputs);
       await this.storage.ensureDirectory(this.paths.linuxDirectory);

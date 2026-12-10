@@ -1,0 +1,237 @@
+# Builds an unsigned OpenHarmony sideload HAP on public GitHub-hosted runners
+# (macOS for Dart AOT via ohos-compile.yml, Linux for ArkTS + native packaging).
+#
+# Output: dsh-go-ohos-<sha>-unsigned-nopack.hap (no licensed companion pack;
+# release maintainers inject whale-girl.zip locally before publishing).
+name: OHOS HAP (public)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full 40-char commit SHA on main (empty = current ref HEAD)
+        required: false
+        type: string
+        default: ''
+      aot_run_id:
+        description: Optional ohos-compile.yml run ID to reuse existing ohos-aot-<sha> artifact
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ohos-hap-${{ inputs.source_sha || github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Official Huawei OpenHarmony 7.0-Release (API 26) Linux/Windows public SDK archive.
+  OHOS_SDK_SHA256: 130a438cbcddd46a2a5b09ee9925339cddf4cca99223329b860f96a5c72f338f
+  # Official Node 24.22.1 source archive (headers for CMake N-API gate).
+  NODE_SRC_VERSION: '24.22.1'
+  NODE_SRC_SHA256: 4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231
+  # Verified public v1.7.0 unsigned HAP supplying prebuilt arm64-v8a OHOS native libs.
+  NATIVE_BOOTSTRAP_TAG: v1.7.0
+  NATIVE_BOOTSTRAP_ASSET: dsh-go-1.7.0-ohos-unsigned.hap
+  NATIVE_BOOTSTRAP_SHA256: 7bd2a5d29d195532e909d75538d337011c49fe59cfbdbf06417964076648bc03
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - name: Resolve and validate target SHA
+        id: sha
+        env:
+          INPUT_SHA: ${{ inputs.source_sha }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          sha="${INPUT_SHA:-$DEFAULT_SHA}"
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "source_sha must be a full 40-char lowercase commit SHA: $sha" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  compile:
+    needs: resolve
+    if: ${{ inputs.aot_run_id == '' }}
+    uses: ./.github/workflows/ohos-compile.yml
+    with:
+      source_sha: ${{ needs.resolve.outputs.sha }}
+
+  package:
+    needs: [resolve, compile]
+    if: ${{ always() && needs.resolve.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Read pinned Node version
+        id: runtime
+        run: |
+          python3 -I -c 'import json; print("node=" + json.load(open("runtime/ohos/package/composition.json"))["nodeVersion"])' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          package-manager-cache: false
+
+      - name: Restore OpenHarmony API 26 Linux SDK cache
+        id: sdk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/dsh-ohos-sdk-api26
+          key: ohos-sdk-api26-${{ env.OHOS_SDK_SHA256 }}
+
+      - name: Download and verify OpenHarmony API 26 Linux SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/ohos-sdk.XXXXXXXX")"
+          archive="$work/ohos-sdk-windows_linux-public.tar.gz"
+          mirror="https://github.com/openharmony-rs/ohos-sdk/releases/download/v7.0"
+          upstream="https://repo.huaweicloud.com/openharmony/os/7.0-Release/ohos-sdk-windows_linux-public.tar.gz"
+          if curl -fsSL -o "$work/part.aa" "$mirror/ohos-sdk-windows_linux-public.tar.gz.aa" \
+            && curl -fsSL -o "$work/part.ab" "$mirror/ohos-sdk-windows_linux-public.tar.gz.ab"; then
+            cat "$work/part.aa" "$work/part.ab" > "$archive"
+            rm -f "$work/part.aa" "$work/part.ab"
+          else
+            curl -fsSL -o "$archive" "$upstream"
+          fi
+          echo "${OHOS_SDK_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "$work/extracted"
+          tar -xf "$archive" -C "$work/extracted"
+          rm -f "$archive"
+          linux_dir="$(find "$work/extracted" -maxdepth 3 -type d -name linux | head -n 1)"
+          test -n "$linux_dir"
+          dest="$HOME/.cache/dsh-ohos-sdk-api26"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          for part in ets js native toolchains; do
+            zip_file="$(find "$linux_dir" -maxdepth 1 -name "${part}-linux-*.zip" | head -n 1)"
+            test -f "$zip_file"
+            unzip -q "$zip_file" -d "$dest"
+            test -f "$dest/$part/oh-uni-package.json"
+          done
+          rm -rf "$work"
+
+      - name: Restore Node headers and OHOS native libs cache
+        id: deps-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/dsh-ohos-node-headers
+            ~/.cache/dsh-ohos-native-libs
+          key: ohos-deps-${{ env.NODE_SRC_SHA256 }}-${{ env.NATIVE_BOOTSTRAP_SHA256 }}
+
+      - name: Prepare Node headers and prebuilt OHOS native libs
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/ohos-deps.XXXXXXXX")"
+          # 1. Node 24.22.1 src headers
+          node_tar="$work/node-v${NODE_SRC_VERSION}.tar.xz"
+          curl -fsSL -o "$node_tar" "https://nodejs.org/dist/v${NODE_SRC_VERSION}/node-v${NODE_SRC_VERSION}.tar.xz"
+          echo "${NODE_SRC_SHA256}  ${node_tar}" | sha256sum -c -
+          mkdir -p "$work/node"
+          tar -xf "$node_tar" -C "$work/node" "node-v${NODE_SRC_VERSION}/src"
+          rm -rf "$HOME/.cache/dsh-ohos-node-headers"
+          mv "$work/node/node-v${NODE_SRC_VERSION}/src" "$HOME/.cache/dsh-ohos-node-headers"
+          test -f "$HOME/.cache/dsh-ohos-node-headers/node_api.h"
+
+          # 2. Verified prebuilt OHOS arm64-v8a native libs from public bootstrap release
+          gh release download "${NATIVE_BOOTSTRAP_TAG}" \
+            --repo "${{ github.repository }}" \
+            --pattern "${NATIVE_BOOTSTRAP_ASSET}" \
+            --dir "$work"
+          echo "${NATIVE_BOOTSTRAP_SHA256}  ${work}/${NATIVE_BOOTSTRAP_ASSET}" | sha256sum -c -
+          native_dest="$HOME/.cache/dsh-ohos-native-libs"
+          rm -rf "$native_dest"
+          mkdir -p "$native_dest"
+          python3 -I - "${work}/${NATIVE_BOOTSTRAP_ASSET}" "$native_dest" <<'PY'
+          import pathlib, sys, zipfile
+          hap, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          wanted = (
+              "libnode.so",
+              "libdsh_flock.so",
+              "libdsh_require_builtin.so",
+              "libsqlite3.so",
+              "libdsh_image_codec.so",
+          )
+          with zipfile.ZipFile(hap) as z:
+              for name in wanted:
+                  data = z.read(f"libs/arm64-v8a/{name}")
+                  (out / name).write_bytes(data)
+                  print(f"extracted {name}: {len(data)} bytes")
+          PY
+          rm -rf "$work"
+
+      - name: Download ohos-aot from compile job
+        if: ${{ inputs.aot_run_id == '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ohos-aot-${{ needs.resolve.outputs.sha }}
+          path: ${{ runner.temp }}/ohos-aot
+
+      - name: Download ohos-aot from existing ohos-compile run
+        if: ${{ inputs.aot_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AOT_RUN_ID: ${{ inputs.aot_run_id }}
+          TARGET_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/ohos-aot"
+          gh run download "$AOT_RUN_ID" \
+            --repo "${{ github.repository }}" \
+            -n "ohos-aot-${TARGET_SHA}" \
+            -D "${RUNNER_TEMP}/ohos-aot"
+
+      - name: Package and audit unsigned HAP (without companion pack)
+        id: build
+        env:
+          AOT_PATH: ${{ runner.temp }}/ohos-aot
+          TARGET_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          export OHOS_SDK="$HOME/.cache/dsh-ohos-sdk-api26"
+          export DSH_OHOS_NATIVE_LIBS="$HOME/.cache/dsh-ohos-native-libs"
+          export DSH_NODE_HEADERS="$HOME/.cache/dsh-ohos-node-headers"
+          hap="${RUNNER_TEMP}/dsh-go-ohos-${TARGET_SHA}-unsigned-nopack.hap"
+          offline_bin="$(mktemp -d "${RUNNER_TEMP}/dsh-go-offline.XXXXXXXX")"
+          printf '#!/bin/sh\nexit 127\n' > "$offline_bin/ohpm"
+          chmod +x "$offline_bin/ohpm"
+          env -u ohpmBin PATH="$offline_bin:$PATH" bash tooling/ohos/ci/package-hap.sh "$AOT_PATH" "$hap"
+          ls -lh "$hap"
+          sha256sum "$hap"
+          echo "hap=$hap" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dsh-go-ohos-${{ needs.resolve.outputs.sha }}-unsigned-nopack-hap
+          path: ${{ steps.build.outputs.hap }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

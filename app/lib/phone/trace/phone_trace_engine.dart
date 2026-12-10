@@ -52,7 +52,7 @@ List<PhoneEngineAttempt>? phoneEngineAttempts(PhoneTrace trace, Iterable<Session
   if (turn == null || !_hasCompleteCalls(trace)) {
     return null;
   }
-  final events = history.toList()..sort((a, b) => a.seq.compareTo(b.seq));
+  final events = history.toList();
   final starts = events.whereType<TurnStartedEvent>().where((event) => event.turn == turn).toList();
   final ends = events.whereType<TurnEndedEvent>().where((event) => event.turn == turn).toList();
   if (starts.length != 1 || ends.length != 1 || ends.single.seq <= starts.single.seq) return null;
@@ -61,6 +61,7 @@ List<PhoneEngineAttempt>? phoneEngineAttempts(PhoneTrace trace, Iterable<Session
   // A missing event could hold another attempt. Duplicates also invalidate the
   // association; overlapping pages must not repeat the same reported usage.
   if (run.length != end.seq - start.seq + 1) return null;
+  run.sort((a, b) => a.seq.compareTo(b.seq));
   for (var index = 0; index < run.length; index++) {
     if (run[index].seq != start.seq + index) return null;
   }

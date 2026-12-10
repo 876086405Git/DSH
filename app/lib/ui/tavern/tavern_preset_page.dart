@@ -224,7 +224,7 @@ class TavernPresetPage extends ConsumerWidget {
             SettingsTile(
               key: const ValueKey('tavern-preset-prefill-text'),
               title: l10n.tavernPrefillText,
-              subtitle: prefillText.trim().isEmpty ? l10n.tavernPrefillTextEmpty : _line(prefillText),
+              subtitle: _line(prefillText, l10n.tavernPrefillTextEmpty),
               onTap: () => unawaited(editPrefill()),
             ),
             SettingsSegmentTile<bool>(
@@ -255,7 +255,7 @@ class TavernPresetPage extends ConsumerWidget {
                     title: prompt.name,
                     subtitle: [
                       if (prompt.inChat) l10n.tavernPromptPlace(prompt.depth),
-                      content.trim().isEmpty ? l10n.tavernPresetPromptEmpty : _line(content),
+                      _line(content, l10n.tavernPresetPromptEmpty),
                     ].join(' · '),
                     onTap: () => unawaited(showTavernPromptSheet(context, preset.name, presetId, prompt)),
                     trailing: Switch(
@@ -320,14 +320,23 @@ class TavernPresetPage extends ConsumerWidget {
   }
 }
 
-/// [text] as one short line: its first line, cut at about 40 characters.
-String _line(String text) {
-  // The first line found, not every line split out: a preset's prompts can
-  // run to many kilobytes each, and the page lists them all.
-  final start = text.trimLeft();
-  final end = start.indexOf('\n');
-  final first = (end < 0 ? start : start.substring(0, end)).trim();
-  return first.length > 40 ? '${first.substring(0, 40)}…' : first;
+/// The first nonblank line, trimmed to 40 visible characters.
+String _line(String text, String empty) {
+  final preview = StringBuffer();
+  var count = 0;
+  for (final character in text.characters) {
+    final value = count == 0 ? character.trimLeft() : character;
+    if (value.isEmpty) continue;
+    if (value.contains('\n')) break;
+    if (count < 40) {
+      preview.write(value);
+      count++;
+    } else if (value.trim().isNotEmpty) {
+      // Spaces before the line break do not warrant an ellipsis.
+      return '$preview…';
+    }
+  }
+  return count == 0 ? empty : preview.toString().trimRight();
 }
 
 /// One prompt as ST's prompt manager edits it (docs/design/roleplay-ui.md
@@ -427,7 +436,7 @@ class _PromptSheetState extends ConsumerState<_PromptSheet> {
                 SettingsTile(
                   key: const ValueKey('tavern-prompt-content'),
                   title: l10n.tavernPromptContent,
-                  subtitle: _content.trim().isEmpty ? l10n.tavernPresetPromptEmpty : _line(_content),
+                  subtitle: _line(_content, l10n.tavernPresetPromptEmpty),
                   onTap: () => unawaited(_editContent()),
                 ),
                 SettingsSegmentTile<String>(
@@ -534,10 +543,7 @@ class _PresetOrderSheet extends ConsumerStatefulWidget {
 class _PresetOrderSheetState extends ConsumerState<_PresetOrderSheet> {
   late final List<TavernPresetPrompt> _rows = [...widget.prompts];
 
-  /// Saves run one after another, each with the whole order as it then was.
-  Future<void> _saving = Future.value();
-
-  void _move(int from, int to) {
+  Future<void> _move(int from, int to) async {
     setState(() {
       final moved = _rows.removeAt(from);
       _rows.insert(to.clamp(0, _rows.length), moved);
@@ -546,13 +552,12 @@ class _PresetOrderSheetState extends ConsumerState<_PresetOrderSheet> {
     final tavern = ref.read(tavernProvider);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final failed = context.l10n.commonSaveFailed;
-    _saving = _saving.then((_) async {
-      try {
-        await tavern.setPresetOrder(widget.presetId, ids);
-      } on Object {
-        messenger?.showBriefNotice(failed);
-      }
-    });
+    // The engine orders writes across all sheets. Submit this drop while it is current.
+    try {
+      await tavern.setPresetOrder(widget.presetId, ids);
+    } on Object {
+      messenger?.showBriefNotice(failed);
+    }
   }
 
   @override

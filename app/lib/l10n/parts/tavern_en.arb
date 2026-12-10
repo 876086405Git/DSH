@@ -68,9 +68,9 @@
   "tavernDeleteFrom": "Delete this and everything after",
   "tavernPrevious": "Previous reply",
   "tavernNext": "Next reply",
-  "tavernErrorNoKey": "Add a DeepSeek API key in Settings first",
-  "tavernKeyMissing": "No DeepSeek API key yet",
-  "tavernKeyMissingAction": "Add key",
+  "tavernErrorNoKey": "Set up a model in Tavern settings first: a DeepSeek API key, or a channel of your own",
+  "tavernKeyMissing": "No model yet: add a DeepSeek key, or a channel",
+  "tavernKeyMissingAction": "Set up",
   "tavernErrorBadKey": "The API key was refused; check it in Settings",
   "tavernErrorBusy": "The model is busy; try again in a moment",
   "tavernErrorNetwork": "Can't connect; check the network and retry",
@@ -1236,7 +1236,7 @@
       }
     }
   },
-  "tavernComposerNoKey": "Add a key to begin",
+  "tavernComposerNoKey": "Set up a model to begin",
   "tavernWriteOwn": "Write your own character",
   "tavernWriteOwnSubtitle": "Start from a blank card",
   "tavernNewCharacterName": "New character",
@@ -1936,6 +1936,16 @@
   },
   "tavernChannelDeleteMessage": "Its key is deleted too. If it's in use, DeepSeek takes over.",
   "tavernChannelCopyFromApp": "Copy from the app's channels",
+  "tavernSetupDeepSeek": "Add a DeepSeek API key",
+  "tavernSetupChannelNote": "A third-party, relay or local model",
+  "tavernChannelFromApp": "The tavern now uses “{name}” from the app",
+  "@tavernChannelFromApp": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "tavernModelName": "Model name",
   "tavernNumberCustom": "Custom",
   "tavernNumberType": "Enter a number",

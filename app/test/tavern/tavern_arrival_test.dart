@@ -14,7 +14,7 @@ import '../support/test_fonts.dart';
 
 const _transcript = ValueKey('tavern-transcript');
 
-Future<void> _open(WidgetTester tester, PreviewTavern tavern) async {
+Future<String> _open(WidgetTester tester, PreviewTavern tavern) async {
   SharedPreferences.setMockInitialValues({});
   final chat = (await tester.runAsync(() => tavern.createChat('sample-innkeeper')))!;
   tester.view.physicalSize = const Size(390, 844) * 2;
@@ -33,6 +33,7 @@ Future<void> _open(WidgetTester tester, PreviewTavern tavern) async {
     ),
   );
   await tester.pumpAndSettle();
+  return chat;
 }
 
 /// The fades of the transcript's rows that arrived.
@@ -88,6 +89,26 @@ void main() {
     final swapped = _fades(tester).where((f) => f.opacity.value < 1).single;
     expect(swapped.child, isA<RepaintBoundary>());
     expect(find.descendant(of: find.byWidget(swapped), matching: find.textContaining('地下室')), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('removing an earlier row leaves the tail still and the next line can arrive', (tester) async {
+    final tavern = PreviewTavern();
+    final chat = await _open(tester, tavern);
+    final first = (await tester.runAsync(() => tavern.sendOnly(chat, 'first')))!;
+    await tester.runAsync(() => tavern.sendOnly(chat, 'tail'));
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() => tavern.deleteMessage(chat, first.nodeId));
+    await tester.pump();
+    expect(find.text('first'), findsNothing);
+    expect(find.text('tail'), findsOneWidget);
+    expect(_fades(tester).where((fade) => fade.opacity.value < 1), isEmpty);
+
+    await tester.runAsync(() => tavern.sendOnly(chat, 'next'));
+    await tester.pump();
+    final incoming = _fades(tester).where((fade) => fade.opacity.value < 1).single;
+    expect(find.descendant(of: find.byWidget(incoming), matching: find.text('next')), findsOneWidget);
     await tester.pumpAndSettle();
   });
 

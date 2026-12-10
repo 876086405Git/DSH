@@ -1,7 +1,7 @@
 // A hosted conversation link as the app keeps it.
 
 import '../l10n/l10n.dart';
-import '../links/app_links.dart' show appLinkScheme;
+import '../links/link_router.dart' show appLinkScheme;
 import 'hosted_config.dart';
 import 'hosted_crypto.dart';
 

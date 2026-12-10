@@ -91,6 +91,7 @@ class PrivilegedCallsTest {
             assertEquals("reply", actual.get(5, TimeUnit.SECONDS))
             calls.retire()
             assertFalse(calls.alive())
+            assertFalse(calls.destroyConfirmed)
         } finally {
             release.countDown()
             executor.shutdownNow()
@@ -99,8 +100,11 @@ class PrivilegedCallsTest {
 
     @Test fun successfulTerminalReplyPublishesRetirementToTheSameSnapshot() {
         val calls = PrivilegedCalls(3)
+        assertEquals("busy", calls.execute(global = true, terminal = { it == "closed" }) { "busy" })
+        assertFalse(calls.destroyConfirmed)
         assertEquals("closed", calls.execute(global = true, terminal = { it == "closed" }) { "closed" })
         assertFalse(calls.alive())
+        assertTrue(calls.destroyConfirmed)
         assertNull(calls.tryPreview { "must not run" })
     }
 

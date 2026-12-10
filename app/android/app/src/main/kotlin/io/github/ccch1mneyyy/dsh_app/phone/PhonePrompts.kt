@@ -101,15 +101,18 @@ class PhonePrompts(
         handoffFor(tasks, null, reason, timeoutMs, cause, tasks.activeOwner())
 
     override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner): HandoffResult =
-        handoffFor(tasks, null, reason, timeoutMs, cause, owner)
+        handoff(reason, timeoutMs, cause, owner, null)
+
+    override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner, takeover: HandoffTakeover?): HandoffResult =
+        handoffFor(tasks, null, reason, timeoutMs, cause, owner, takeover = takeover)
 
     private fun handoffFor(task: PhoneTasks, sessionId: String?, reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner?,
-                           enabled: () -> Boolean = this.enabled): HandoffResult {
+                           enabled: () -> Boolean = this.enabled, takeover: HandoffTakeover? = null): HandoffResult {
         if (Looper.myLooper() == Looper.getMainLooper()) return HandoffResult.UNAVAILABLE
         val taskOwner = owner ?: return HandoffResult.UNAVAILABLE
         if (!task.isCurrent(taskOwner)) return HandoffResult.UNAVAILABLE
         val ticket = arbiter.begin(null, task, PromptContent(PromptKind.HANDOFF, labelled(sessionId, reason).take(4096), cause = cause, sessionId = sessionId,
-                takeOverTaskId = PhoneControl.peek()?.takeOverCandidate(taskOwner)),
+                takeover = PhoneControl.peek()?.takeOverCandidate(takeover)),
             timeoutMs.coerceIn(1, 600_000), { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return HandoffResult.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -134,7 +137,10 @@ class PhonePrompts(
         override fun handoff(reason: String, timeoutMs: Long): HandoffResult =
             handoffFor(task, sessionId, reason, timeoutMs, null, task.activeOwner(), enabled)
         override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner): HandoffResult =
-            handoffFor(task, sessionId, reason, timeoutMs, cause, owner, enabled)
+            handoff(reason, timeoutMs, cause, owner, null)
+
+        override fun handoff(reason: String, timeoutMs: Long, cause: HandoffCause?, owner: PhoneTasks.Owner, takeover: HandoffTakeover?): HandoffResult =
+            handoffFor(task, sessionId, reason, timeoutMs, cause, owner, enabled, takeover)
         override fun status(text: String?) = status(text, displaySelection.currentGuard(task))
         override fun status(text: String?, ifCurrent: (() -> Unit) -> Boolean) =
             publishStatus(text, displaySelection.scoped(task, ifCurrent))

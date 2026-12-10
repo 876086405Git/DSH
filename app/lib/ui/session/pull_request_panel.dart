@@ -440,7 +440,12 @@ class _PullChecksState extends State<_PullChecks> {
         if (rest > 0)
           ListPageRow(
             key: const ValueKey('pull-request-checks-more'),
-            icon: _all ? AppIcons.collapse : AppIcons.expand,
+            leading: AnimatedRotation(
+              turns: _all ? 0.5 : 0,
+              duration: AppMotion.of(context, AppMotion.collapse),
+              curve: AppMotion.collapseCurve,
+              child: Icon(AppIcons.expand, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
             title: _all ? l10n.pullRequestChecksHideRest : l10n.pullRequestChecksShowRest(rest),
             chevron: false,
             onTap: () => setState(() => _all = !_all),

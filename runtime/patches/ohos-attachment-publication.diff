@@ -47,7 +47,12 @@
  //#region lib/types/compression-limiter.js
  /** Instance-owned concurrency bound for native image transformations. */
  /**
-@@ -486,7 +526,8 @@
+@@ -413 +453,3 @@ async function ensureDurableHome(path) {
+-		await ensureDurableDirectory(home, boundary);
++		const ohosBoundary = process.platform === "openharmony"
++			? globalThis[Symbol.for("dsh.go.ohos.publication")]?.attachmentHomeBoundary?.(home) : void 0;
++		await ensureDurableDirectory(home, ohosBoundary ?? boundary);
+@@ -486,7 +528,8 @@
  	try {
  		await ensureDurableDirectory(parent, await ensureDurableHome(dirname(dirname(resolve(root)))));
  		try {
@@ -57,7 +62,7 @@
  		} catch (error) {
  			if (error?.code === "EACCES" || error?.code === "EPERM") {
  				const staged = await stageImmutableObject(root, (async function* () {
-@@ -560,7 +601,8 @@
+@@ -560,7 +603,8 @@
  	try {
  		await ensureDurableDirectory(parent, staged.boundary);
  		try {

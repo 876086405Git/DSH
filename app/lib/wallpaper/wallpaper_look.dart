@@ -14,11 +14,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../ui/theme/accent.dart';
-import '../ui/theme/oklch.dart';
-import '../ui/theme/palette.dart';
-import '../ui/theme/semantic_colors.dart';
-import '../ui/theme/surfaces.dart';
+import '../themes/accent.dart';
+import '../themes/oklch.dart';
+import '../themes/palette.dart';
+import '../themes/semantic_colors.dart';
+import '../themes/surfaces.dart';
 
 /// The contrast every text colour keeps on the wallpaper (WCAG AA is 4.5).
 const double wallpaperContrast = 4.6;

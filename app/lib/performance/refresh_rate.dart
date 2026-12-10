@@ -9,22 +9,19 @@ import 'performance_policy.dart';
 
 /// Tells the platform when the app wants the screen's fastest refresh rate.
 ///
-/// [RefreshRateMode.auto]: while Flutter is producing frames (animations, scrolling,
-/// streaming output) the window asks for the fastest mode at its resolution; after
-/// [idleAfter] without a frame it drops the preference and the system decides again.
+/// [RefreshRateMode.auto]: while Flutter is producing frames at animation cadence
+/// (scrolling, springs, streaming output) the window asks for the fastest mode at its
+/// resolution; after [idleAfter] without motion frames it drops the preference and the
+/// system decides again. Blinking cursors (500 ms) and slow idle sprites (20 fps / 50 ms)
+/// do not start or hold up 120 Hz.
 /// [RefreshRateMode.max] keeps it pinned; [RefreshRateMode.system] never declares one.
 ///
 /// Some ROMs (HyperOS, OriginOS, ColorOS) cap third-party apps at 60 Hz unless the app
 /// asks, and once it does they show the per-app refresh-rate switch as an in-app setting
 /// — so the app has to offer the choice itself, including handing the decision back.
 ///
-/// HarmonyOS has no such switch, but its Flutter engine votes its own rate: 120 under a
-/// finger, 60 from 3 s after, and only scrolls and routes vote in between, so springs, sheets
-/// and streaming output run at what that leaves. There active asks the engine for 120, which
-/// is a real cost rather than a preference, so it follows motion and not any frame: several
-/// frames in a row at animation cadence. A blinking cursor, two frames a second, doesn't
-/// start it or hold it up. The price is about [motionFrames] frames at the old rate at the
-/// start of a motion that no finger began.
+/// HarmonyOS has no such switch, and its native side times out without periodic renewal
+/// ([renewEvery]), so motion frames renew there while Android only sends edges.
 class RefreshRateService {
   RefreshRateService._();
 
@@ -38,15 +35,16 @@ class RefreshRateService {
   @visibleForTesting
   static String operatingSystem = Platform.operatingSystem;
 
-  /// How long after the last frame the preference is released.
+  /// How long after the last motion frame the preference is released.
   static const idleAfter = Duration(milliseconds: 700);
 
-  /// HarmonyOS: frames this close together are animating. 20 fps, so a panel the system
-  /// has lowered to 30 Hz still counts, and a cursor's half-second blink never does.
-  static const motionGap = Duration(milliseconds: 50);
+  /// Frames this close together are animating: ~22 fps (45 ms), so a 24 Hz/30 Hz
+  /// LTPO panel (~41.7 ms / ~33.3 ms + jitter) still counts, while a 20 fps (50 ms)
+  /// idle sprite and a half-second cursor blink never pin 120 Hz.
+  static const motionGap = Duration(milliseconds: 45);
 
-  /// HarmonyOS: this many such gaps in a row are motion.
-  static const motionFrames = 3;
+  /// This many consecutive gaps at [motionGap] or faster count as motion.
+  static const motionFrames = 2;
 
   /// HarmonyOS: how often motion says so again. The native side stops by itself without it,
   /// so a UI thread that stops answering can't leave 120 running.
@@ -81,7 +79,8 @@ class RefreshRateService {
 
   static bool get _testing => Platform.environment.containsKey('FLUTTER_TEST');
 
-  static bool get _motionOnly => operatingSystem == 'ohos';
+  /// HarmonyOS native voting requires periodic renewals while motion continues.
+  static bool get _renews => operatingSystem == 'ohos';
 
   /// iOS paces frames itself (ProMotion); nothing to ask for.
   static bool get _systemDecides => operatingSystem == 'ios';
@@ -92,25 +91,20 @@ class RefreshRateService {
     _mode = mode;
     _idle?.cancel();
     _idle = null;
-    if (mode != RefreshRateMode.auto) _active = false;
+    if (mode != RefreshRateMode.auto) {
+      _active = false;
+      _motionRun = 0;
+    }
     _sendMode();
   }
 
   void _onFrame(Duration timeStamp) {
     if (_mode != RefreshRateMode.auto) return;
-    if (_motionOnly) return _onMotionFrame(timeStamp);
-    _hold(timeStamp);
-    if (_active) return;
-    _active = true;
-    _sendActive(true);
-  }
-
-  void _onMotionFrame(Duration timeStamp) {
     _motionRun = timeStamp - _lastFrame <= motionGap ? _motionRun + 1 : 0;
     _lastFrame = timeStamp;
     if (_motionRun < motionFrames) return;
     _hold(timeStamp);
-    if (_active && timeStamp - _renewedAt < renewEvery) return;
+    if (_active && (!_renews || timeStamp - _renewedAt < renewEvery)) return;
     _active = true;
     _renewedAt = timeStamp;
     _sendActive(true);

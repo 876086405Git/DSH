@@ -39,6 +39,21 @@ class BackgroundPreviewDeliveryTest {
         assertNull(state.accept("protected", 42, 0, 0, null))
     }
 
+    @Test fun clearingEventsCarryNoPixelsOrGeometryEvenWhenTheReplyIncludesThem() {
+        for (cleared in listOf("protected", "unavailable", "waiting", "off")) {
+            val delivery = BackgroundPreviewDelivery()
+            delivery.reset(7)
+            delivery.accept("frame", 10, 1, 1, byteArrayOf(1))
+            val event = delivery.accept(cleared, 11, 1, 1, byteArrayOf(9))!!
+            assertEquals(cleared, event["state"])
+            assertNull(event["imageBytes"])
+            assertEquals(0, event["width"])
+            assertEquals(0, event["height"])
+            assertSame(event, delivery.initial(7))
+            assertEquals(11L, delivery.afterSequence)
+        }
+    }
+
     @Test fun taskSwitchClearsPixelsAndGivesOldConsumerAnOffEvent() {
         val state = BackgroundPreviewDelivery(); state.reset(7)
         val old = state.accept("frame", 999, 1, 1, byteArrayOf(1))!!

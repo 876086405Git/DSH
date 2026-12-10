@@ -16,6 +16,7 @@ import '../../runtime/runtime_state.dart';
 import '../../state/onboarding_state.dart';
 import '../common/app_sheet.dart';
 import '../common/progress_halo.dart';
+import '../common/sliding_number.dart';
 import '../engine/engine_status.dart' show humanizeRuntimeError;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -164,7 +165,8 @@ String? installMetaLine(L10n l10n, RuntimeProgressEvent? progress, Duration? eta
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
 
-/// The percentage inside a progress halo: display figures with a smaller `%`.
+/// The percentage inside a progress halo: display figures that roll as it
+/// climbs, with a smaller `%`.
 class SetupPercent extends StatelessWidget {
   const SetupPercent({super.key, required this.value, this.size = 40});
 
@@ -182,14 +184,93 @@ class SetupPercent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(
-            '${(value * 100).floor()}',
-            style: AppType.tabular(AppType.display(size: size, color: theme.colorScheme.onSurface)),
+          SlidingNumber(
+            // 0.29 × 100 is 28.999…: that is 29.
+            (value * 100 + 1e-6).floor(),
+            style: AppType.display(size: size, color: theme.colorScheme.onSurface),
           ),
           const SizedBox(width: 2),
           Text('%', style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
       ),
+    );
+  }
+}
+
+/// The middle of a setup halo: the percentage as the ring draws it ([value],
+/// from [ProgressHalo.builder]); once [done] and the ring is full it stays at
+/// 100 for [hold], while its digits land, then gives way to [check]. Already
+/// done when it comes up, or under reduced motion: the check at once.
+class SetupFigure extends StatefulWidget {
+  const SetupFigure({super.key, required this.value, required this.done, required this.check, this.size = 40});
+
+  final double value;
+  final bool done;
+  final Widget check;
+
+  /// The figures' size ([SetupPercent.size]).
+  final double size;
+
+  static const hold = Duration(milliseconds: 400);
+
+  @override
+  State<SetupFigure> createState() => _SetupFigureState();
+}
+
+class _SetupFigureState extends State<SetupFigure> {
+  late bool _landed = widget.done;
+  Timer? _hold;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _settle();
+  }
+
+  @override
+  void didUpdateWidget(SetupFigure oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _settle();
+  }
+
+  void _settle() {
+    if (!widget.done) {
+      _hold?.cancel();
+      _hold = null;
+      _landed = false;
+      return;
+    }
+    if (_landed || widget.value < 1) return;
+    // Reduced motion, even mid-hold: the check now, no timer left behind.
+    if (AppMotion.reduced(context)) {
+      _hold?.cancel();
+      _hold = null;
+      _landed = true;
+      return;
+    }
+    _hold ??= Timer(SetupFigure.hold, () {
+      if (mounted) setState(() => _landed = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _hold?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: AppMotion.of(context, AppMotion.emphasized),
+      switchInCurve: AppMotion.enter,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(animation), child: child),
+      ),
+      child: _landed
+          ? KeyedSubtree(key: const ValueKey('check'), child: widget.check)
+          : SetupPercent(key: const ValueKey('pct'), value: widget.value, size: widget.size),
     );
   }
 }
@@ -497,17 +578,22 @@ class _SetupStatusSheet extends ConsumerWidget {
                 size: 112,
                 strokeWidth: 4,
                 color: failed ? colors.danger : null,
-                child: AnimatedSwitcher(
+                builder: (context, shown, _) => AnimatedSwitcher(
                   duration: AppMotion.of(context, AppMotion.emphasized),
                   child: switch (runtime) {
-                    SetupRuntime.ready => Icon(AppIcons.done, key: const ValueKey('done'), size: 36, color: scheme.primary),
                     SetupRuntime.failed => Icon(
                       AppIcons.attention,
                       key: const ValueKey('failed'),
                       size: 34,
                       color: colors.danger,
                     ),
-                    _ when fraction != null => SetupPercent(key: const ValueKey('pct'), value: fraction, size: 30),
+                    _ when ready || fraction != null => SetupFigure(
+                      key: const ValueKey('figure'),
+                      value: shown,
+                      done: ready,
+                      size: 30,
+                      check: Icon(AppIcons.done, size: 36, color: scheme.primary),
+                    ),
                     _ => const SizedBox.shrink(key: ValueKey('waiting')),
                   },
                 ),

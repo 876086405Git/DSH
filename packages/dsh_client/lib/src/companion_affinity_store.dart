@@ -28,12 +28,13 @@ extension CompanionAffinityStore on CompanionMemoryStore {
     required int startedAtMs,
     required int elapsedMs,
     required int offsetMinutes,
+    bool finalCheckpoint = false,
   }) {
     _checkAffinityFact(segmentId, startedAtMs, offsetMinutes);
     if (elapsedMs < 0 || elapsedMs > 8640000000000000 - startedAtMs) {
       throw ArgumentError.value(elapsedMs, 'elapsedMs');
     }
-    _transaction(() {
+    void save() {
       _checkMemoryCharacter(characterId);
       final rows = _db.select('SELECT * FROM memory_affinity_presence WHERE character_id=? AND segment_id=?', [
         characterId,
@@ -69,6 +70,66 @@ extension CompanionAffinityStore on CompanionMemoryStore {
         characterId,
         segmentId,
       ]);
+    }
+
+    try {
+      _transaction(save);
+    } on SqliteException catch (error) {
+      if (finalCheckpoint && (error.resultCode == SqlError.SQLITE_BUSY || error.resultCode == SqlError.SQLITE_LOCKED)) {
+        try {
+          _withPresenceJournal(create: true, (journal) {
+            _journalFinalPresence(journal, characterId, segmentId, startedAtMs, elapsedMs, offsetMinutes);
+          });
+        } on SqliteException {
+          // The live owner still holds the measured interval for another attempt.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  void _withPresenceJournal(void Function(Database) action, {bool create = false}) {
+    if (_mainFile.isEmpty) return;
+    final path = '$_mainFile.presence.sqlite';
+    if (!create && !File(path).existsSync()) return;
+    final journal = sqlite3.open(path, mode: create ? OpenMode.readWriteCreate : OpenMode.readWrite);
+    try {
+      journal.execute('''CREATE TABLE IF NOT EXISTS checkpoints (
+        archive TEXT NOT NULL, character TEXT NOT NULL, segment TEXT NOT NULL,
+        start INTEGER NOT NULL, elapsed INTEGER NOT NULL, offset INTEGER NOT NULL,
+        PRIMARY KEY(archive,character,segment))''');
+      action(journal);
+    } finally {
+      journal.close();
+    }
+  }
+
+  void _restoreFinalPresence() {
+    _withPresenceJournal((journal) {
+      // The first restored measurement sets this character's policy start day.
+      // Within one local date, the first physical start supplies the day's offset.
+      // Shifting by one whole day keeps integer division correct just before the Unix epoch.
+      for (final row in journal.select(
+        'SELECT * FROM checkpoints WHERE archive=?1 '
+        'ORDER BY character,(start + offset * 60000 + ?2) / ?2,start,segment',
+        [_presenceArchiveId, Duration.millisecondsPerDay],
+      )) {
+        final role = row['character'] as String;
+        if (companionCharacter(role) != null) {
+          recordCompanionPresence(
+            characterId: role,
+            segmentId: row['segment'] as String,
+            startedAtMs: row['start'] as int,
+            elapsedMs: row['elapsed'] as int,
+            offsetMinutes: row['offset'] as int,
+          );
+        }
+        // The main commit comes first. A replay after interruption adds only the same cumulative checkpoint.
+        journal.execute(
+          'DELETE FROM checkpoints WHERE archive=? AND character=? AND segment=? AND start=? AND offset=? AND elapsed=?',
+          [_presenceArchiveId, role, row['segment'], row['start'], row['offset'], row['elapsed']],
+        );
+      }
     });
   }
 
@@ -111,16 +172,17 @@ extension CompanionAffinityStore on CompanionMemoryStore {
       throw ArgumentError.value(kind, 'kind');
     }
     _checkMemoryCharacter(characterId);
+    Row? source;
     if (sourceId != null) {
-      final sources = _db.select('SELECT * FROM memory_messages WHERE id=?', [sourceId]);
-      if (sources.isEmpty ||
-          sources.single['character_id'] != characterId ||
-          sources.single['role'] != 'user' ||
-          sources.single['scope'] != 'real') {
+      source = _db.select('SELECT * FROM memory_messages WHERE id=?', [sourceId]).firstOrNull;
+      if (source == null ||
+          source['character_id'] != characterId ||
+          source['role'] != 'user' ||
+          source['scope'] != 'real') {
         throw _conflict;
       }
       if ((kind == 'chat' || semantic) &&
-          (sources.single['said_at_utc'] != atMs || sources.single['offset_minutes'] != offsetMinutes)) {
+          (source['said_at_utc'] != atMs || source['offset_minutes'] != offsetMinutes)) {
         throw _conflict;
       }
     }
@@ -129,7 +191,7 @@ extension CompanionAffinityStore on CompanionMemoryStore {
       if (tickets.isEmpty ||
           tickets.single['character_id'] != characterId ||
           tickets.single['kind'] != (kind == 'answered_question' ? 'question' : 'followup') ||
-          !_presentationPrecedesAnswer(tickets.single, sourceId!, atMs)) {
+          !_presentationPrecedesAnswer(tickets.single, source!)) {
         throw _conflict;
       }
     }
@@ -182,15 +244,20 @@ extension CompanionAffinityStore on CompanionMemoryStore {
     _addAffinityDay(characterId, atMs, offsetMinutes, column, 1);
   }
 
-  bool _presentationPrecedesAnswer(MemoryRow ticket, String answerId, int atMs) {
-    if ((ticket['presented_at_ms'] as int) > atMs) return false;
+  bool _presentationPrecedesAnswer(MemoryRow ticket, MemoryRow answer) {
+    final fromSeq = ticket['answer_from_seq'] as int?;
+    if (fromSeq != null) return (answer['first_seq'] as int) >= fromSeq;
+    // Older tickets and followup receipts have only their observed wall time.
+    if ((ticket['presented_at_ms'] as int) > (answer['said_at_utc'] as int)) return false;
     final questionId = ticket['assistant_source_id'];
     if (questionId == null) return true;
     // A clock correction can put the opening remark at or after the shown question's wall time.
-    return _db.select('''
+    return _db
+        .select(
+          '''
       SELECT 1 FROM memory_messages question, memory_messages answer
       WHERE question.id=? AND answer.id=? AND question.first_seq>answer.first_seq
-    ''', [questionId, answerId]).isEmpty;
+    ''', [questionId, answer['id']]).isEmpty;
   }
 
   MemoryRow? companionAffinity({required String characterId}) {
@@ -214,11 +281,11 @@ extension CompanionAffinityStore on CompanionMemoryStore {
     if (kind == 'question' || kind == 'assistant') {
       if (assistantSourceId == null || opportunityId != null) throw ArgumentError('Invalid assistant presentation');
       final source = _db.select('SELECT * FROM memory_messages WHERE id=?', [assistantSourceId]);
+      // The source was saved before this frame, even if the wall clock moved back in between.
       if (source.isEmpty ||
           source.single['character_id'] != characterId ||
           source.single['role'] != 'assistant' ||
-          source.single['scope'] != 'real' ||
-          (source.single['said_at_utc'] as int) > presentedAtMs) {
+          source.single['scope'] != 'real') {
         throw _conflict;
       }
     } else if (kind == 'followup') {
@@ -254,10 +321,14 @@ extension CompanionAffinityStore on CompanionMemoryStore {
     }
     _db.execute(
       '''
-      INSERT INTO memory_affinity_presentations(id,character_id,kind,assistant_source_id,opportunity_id,presented_at_ms)
-      VALUES(?,?,?,?,?,?)
+      INSERT INTO memory_affinity_presentations(id,character_id,kind,assistant_source_id,opportunity_id,presented_at_ms,answer_from_seq)
+      VALUES(?,?,?,?,?,?,?)
     ''',
-      [presentationId, characterId, kind, assistantSourceId, opportunityId, presentedAtMs],
+      [
+        presentationId, characterId, kind, assistantSourceId, opportunityId, presentedAtMs,
+        // A later edit keeps its original first_seq. Repeating this frame keeps the same boundary.
+        assistantSourceId == null ? null : archive['next_seq'],
+      ],
     );
   });
 
@@ -294,10 +365,11 @@ extension CompanionAffinityStore on CompanionMemoryStore {
       );
       final current = _db.select('SELECT * FROM memory_affinity WHERE character_id=?', [characterId]).single;
       final delta = newSeed - oldSeed;
-      final score0 = math.min(1000000, (current['score_milli'] as int) + delta);
-      final peak = math.min(1000000, math.max((current['peak_milli'] as int) + delta, math.max(score0, newSeed)));
-      final tier = math.max(current['tier'] as int, _affinityTier(peak));
-      final score = math.max(score0, _affinityFloors[tier]);
+      final (score, peak, tier) = _affinityWithSeed(
+        (current['score_milli'] as int, current['peak_milli'] as int, current['tier'] as int),
+        delta,
+        newSeed,
+      );
       if (binding.isEmpty) {
         _db.execute('INSERT INTO memory_affinity_legacy(singleton,character_id,legacy_seed_milli) VALUES(1,?,?)', [
           characterId,
@@ -331,78 +403,41 @@ extension CompanionAffinityStore on CompanionMemoryStore {
     _checkAffinityFact('settlement', nowMs, offsetMinutes);
     final today = _memoryDayDate(_memoryLocalDay(nowMs, offsetMinutes));
     final through = today.subtract(const Duration(days: 1));
-    return _transaction(() {
-      final result = <MemoryRow>[];
-      for (final original in _db.select('SELECT * FROM memory_affinity ORDER BY character_id')) {
-        final characterId = original['character_id'] as String;
-        final settled = original['settled_through_day'] as String?;
-        final first = settled == null
-            ? _memoryDayDate(original['policy_started_day'] as String)
-            : _memoryDayDate(settled).add(const Duration(days: 1));
-        if (first.isAfter(through)) continue;
-        final days = {
-          for (final day in _db.select('SELECT * FROM memory_affinity_days WHERE character_id=?', [characterId]))
-            day['local_day'] as String: day,
-        };
-        var score = original['score_milli'] as int;
-        var peak = original['peak_milli'] as int;
-        var tier = original['tier'] as int;
-        final firstMet = original['first_met_ms'] as int?;
-        for (var day = first; !day.isAfter(through); day = day.add(const Duration(days: 1))) {
-          final key = day.toIso8601String().split('T').first;
-          final facts = days[key];
-          if (facts != null) {
-            final dailyOffset = facts['offset_minutes'] as int;
-            final endMs = day.add(const Duration(days: 1)).millisecondsSinceEpoch - dailyOffset * 60000;
-            final knownDays = firstMet == null ? 0 : 1 + math.max(0, (endMs - 1 - firstMet) ~/ 86400000);
-            var activeDays = 0;
-            for (var previous = 0; previous < 14; previous++) {
-              if (days.containsKey(day.subtract(Duration(days: previous)).toIso8601String().split('T').first)) {
-                activeDays++;
-              }
-            }
-            final base =
-                math.min(1000, knownDays * 1000 ~/ 30) +
-                math.min(3000, (facts['companionship_ms'] as int) * 3000 ~/ 3600000) +
-                math.min(8, facts['chat_turns'] as int) * 375 +
-                activeDays * 2000 ~/ 14;
-            final bonus = math.min(
-              1000,
-              (math.min(2, facts['pet_count'] as int) +
-                          math.min(2, facts['snack_count'] as int) +
-                          math.min(2, facts['play_count'] as int)) *
-                      100 +
-                  ((facts['confide_count'] as int) > 0 ? 200 : 0) +
-                  ((facts['answer_count'] as int) > 0 ? 200 : 0) +
-                  ((facts['followup_count'] as int) > 0 ? 200 : 0),
-            );
-            final recovering = base + math.min(base, math.max(0, peak - score) ~/ 2);
-            score = math.min(1000000, score + math.min(10000, (recovering + bonus).toInt()));
-            peak = math.max(peak, score);
-            tier = math.max(tier, _affinityTier(score));
-          } else {
-            var last = _memoryDayDate(original['policy_started_day'] as String).subtract(const Duration(days: 1));
-            for (final active in days.keys) {
-              final actual = _memoryDayDate(active);
-              if (actual.isBefore(day) && actual.isAfter(last)) last = actual;
-            }
-            if (day.difference(last).inDays >= 4) score = math.max(_affinityFloors[tier], score - 2000);
+    return _withAffinitySettlement(
+      through,
+      (epoch) => _transaction(() {
+        if (epoch != null) _db.execute(_affinitySettlementReceipts);
+        final result = <MemoryRow>[];
+        for (final original in _db.select('SELECT * FROM memory_affinity ORDER BY character_id')) {
+          final characterId = original['character_id'] as String;
+          final settled = original['settled_through_day'] as String?;
+          final first = settled == null
+              ? _memoryDayDate(original['policy_started_day'] as String)
+              : _memoryDayDate(settled).add(const Duration(days: 1));
+          if (first.isAfter(through)) continue;
+          if (epoch != null) {
+            _db.execute('INSERT INTO memory_affinity_settling VALUES(?,?)', [characterId, epoch]);
           }
-        }
-        _db.execute(
-          '''
+          final days = {
+            for (final day in _db.select('SELECT * FROM memory_affinity_days WHERE character_id=?', [characterId]))
+              day['local_day'] as String: day,
+          };
+          final (score, peak, tier) = _scoreAffinityDays(original, days, first, through);
+          _db.execute(
+            '''
           UPDATE memory_affinity SET score_milli=?,peak_milli=?,tier=?,floor_milli=?,
             settled_through_day=?,row_rev=row_rev+1 WHERE character_id=?
         ''',
-          [score, peak, tier, _affinityFloors[tier], through.toIso8601String().split('T').first, characterId],
-        );
-        result.add({
-          ..._db.select('SELECT * FROM memory_affinity WHERE character_id=?', [characterId]).single,
-          'previous_tier': original['tier'],
-        });
-      }
-      return result;
-    });
+            [score, peak, tier, _affinityFloors[tier], through.toIso8601String().split('T').first, characterId],
+          );
+          result.add({
+            ..._db.select('SELECT * FROM memory_affinity WHERE character_id=?', [characterId]).single,
+            'previous_tier': original['tier'],
+          });
+        }
+        return result;
+      }),
+    );
   }
 
   void _checkAffinityFact(String eventId, int atMs, int offsetMinutes) {
@@ -503,3 +538,59 @@ CREATE TABLE memory_affinity_legacy_sources (
   observed_at_ms INTEGER NOT NULL, offset_minutes INTEGER NOT NULL
 );
 ''';
+
+(int, int, int) _affinityWithSeed((int, int, int) current, int delta, int seed) {
+  final sum = math.min(1000000, current.$1 + delta);
+  final peak = math.min(1000000, math.max(current.$2 + delta, math.max(sum, seed)));
+  final tier = math.max(current.$3, _affinityTier(peak));
+  return (math.max(sum, _affinityFloors[tier]), peak, tier);
+}
+
+(int, int, int) _scoreAffinityDays(MemoryRow original, Map<String, MemoryRow> days, DateTime first, DateTime through) {
+  var score = original['score_milli'] as int;
+  var peak = original['peak_milli'] as int;
+  var tier = original['tier'] as int;
+  final firstMet = original['first_met_ms'] as int?;
+  for (var day = first; !day.isAfter(through); day = day.add(const Duration(days: 1))) {
+    final key = day.toIso8601String().split('T').first;
+    final facts = days[key];
+    if (facts != null) {
+      final dailyOffset = facts['offset_minutes'] as int;
+      final endMs = day.add(const Duration(days: 1)).millisecondsSinceEpoch - dailyOffset * 60000;
+      final knownDays = firstMet == null ? 0 : 1 + math.max(0, (endMs - 1 - firstMet) ~/ 86400000);
+      var activeDays = 0;
+      for (var previous = 0; previous < 14; previous++) {
+        if (days.containsKey(day.subtract(Duration(days: previous)).toIso8601String().split('T').first)) {
+          activeDays++;
+        }
+      }
+      final base =
+          math.min(1000, knownDays * 1000 ~/ 30) +
+          math.min(3000, (facts['companionship_ms'] as int) * 3000 ~/ 3600000) +
+          math.min(8, facts['chat_turns'] as int) * 375 +
+          activeDays * 2000 ~/ 14;
+      final bonus = math.min(
+        1000,
+        (math.min(2, facts['pet_count'] as int) +
+                    math.min(2, facts['snack_count'] as int) +
+                    math.min(2, facts['play_count'] as int)) *
+                100 +
+            ((facts['confide_count'] as int) > 0 ? 200 : 0) +
+            ((facts['answer_count'] as int) > 0 ? 200 : 0) +
+            ((facts['followup_count'] as int) > 0 ? 200 : 0),
+      );
+      final recovering = base + math.min(base, math.max(0, peak - score) ~/ 2);
+      score = math.min(1000000, score + math.min(10000, (recovering + bonus).toInt()));
+      peak = math.max(peak, score);
+      tier = math.max(tier, _affinityTier(score));
+    } else {
+      var last = _memoryDayDate(original['policy_started_day'] as String).subtract(const Duration(days: 1));
+      for (final active in days.keys) {
+        final actual = _memoryDayDate(active);
+        if (actual.isBefore(day) && actual.isAfter(last)) last = actual;
+      }
+      if (day.difference(last).inDays >= 4) score = math.max(_affinityFloors[tier], score - 2000);
+    }
+  }
+  return (score, peak, tier);
+}

@@ -46,7 +46,17 @@ class LegacyMacroEngine {
     String? characterOverride,
     bool prepareCharacterFieldsOnDemand = false,
   }) {
+    if (text.isEmpty) return '';
     try {
+      if (!text.contains('{{') && !text.contains('<')) {
+        return _expandPlainText(
+          text,
+          context,
+          replaceCharacterCard: replaceCharacterCard ?? context.replaceCharacterCard,
+          characterOverride: characterOverride,
+          prepareCharacterFieldsOnDemand: prepareCharacterFieldsOnDemand,
+        );
+      }
       return _LegacyEvaluation(
         this,
         context,
@@ -60,6 +70,80 @@ class LegacyMacroEngine {
     } on _MacroDependencyFailure catch (failure) {
       Error.throwWithStackTrace(failure.error, failure.stack);
     }
+  }
+
+  /// Fast path for non-empty text containing neither `{{` nor `<`.
+  /// Preserves all eager character-field side effects (in exact ST order) and
+  /// `onChatIdHash` observation without constructing regex passes.
+  String _expandPlainText(
+    String text,
+    MacroContext context, {
+    required bool replaceCharacterCard,
+    required String? characterOverride,
+    required bool prepareCharacterFieldsOnDemand,
+  }) {
+    if (replaceCharacterCard && !prepareCharacterFieldsOnDemand) {
+      final card = context.card;
+      if (card.isNotEmpty ||
+          context.persona.isNotEmpty ||
+          _truthy(context.systemPromptOverride) ||
+          _truthy(context.mesExamplesOverride) ||
+          _truthy(context.scenarioOverride)) {
+        void base(Object? value) {
+          if (value == null) return;
+          if (value is! String) throw ArgumentError.value(value, 'card field', 'Expected a string');
+          final trimmed = trimJsWhitespace(value);
+          if (trimmed.isEmpty) return;
+          if (!trimmed.contains('{{') && !trimmed.contains('<')) {
+            _notifyChatIdHash(context);
+            return;
+          }
+          _LegacyEvaluation(
+            this,
+            context,
+            trimmed,
+            const {},
+            replaceCharacterCard: false,
+            characterOverride: characterOverride,
+            inheritOriginal: false,
+            prepareCharacterFieldsOnDemand: prepareCharacterFieldsOnDemand,
+          ).evaluate(trimmed);
+        }
+
+        void overridden(String key, String? override) {
+          final value = _truthy(override) ? override : card[key];
+          base(_truthy(value) ? value : '');
+        }
+
+        if (context.preferCharacterPrompt) overridden('system_prompt', context.systemPromptOverride);
+        overridden('mes_example', context.mesExamplesOverride);
+        base(card['description']);
+        base(card['personality']);
+        base(context.persona);
+        overridden('scenario', context.scenarioOverride);
+        if (context.preferCharacterJailbreak) base(card['post_history_instructions']);
+        final extensions = card['extensions'];
+        final depth = extensions is Map<String, Object?> ? extensions['depth_prompt'] : null;
+        base(depth is Map<String, Object?> ? depth['prompt'] : null);
+        base(card['creator_notes']);
+        base(card['first_mes']);
+        final alternatives = card['alternate_greetings'];
+        if (alternatives is List<Object?>) {
+          for (final greeting in alternatives) {
+            base(greeting);
+          }
+        }
+      }
+    }
+    _notifyChatIdHash(context);
+    return text;
+  }
+
+  static void _notifyChatIdHash(MacroContext context) {
+    final onHash = context.onChatIdHash;
+    if (onHash == null) return;
+    final hash = _truthy(context.chatIdHash) ? context.chatIdHash : MacroEngine.stringHash(context.chatId);
+    onHash(hash);
   }
 }
 
@@ -442,16 +526,24 @@ class _LegacyEvaluation {
     if (value is! String) throw ArgumentError.value(value, 'card field', 'Expected a string');
     final text = trimJsWhitespace(value);
     if (text.isEmpty) return '';
-    var result = _LegacyEvaluation(
-      engine,
-      context,
-      text,
-      const {},
-      replaceCharacterCard: false,
-      characterOverride: characterOverride,
-      inheritOriginal: false,
-      prepareCharacterFieldsOnDemand: prepareCharacterFieldsOnDemand,
-    ).evaluate(text);
+    var result = (!text.contains('{{') && !text.contains('<'))
+        ? engine._expandPlainText(
+            text,
+            context,
+            replaceCharacterCard: false,
+            characterOverride: characterOverride,
+            prepareCharacterFieldsOnDemand: prepareCharacterFieldsOnDemand,
+          )
+        : _LegacyEvaluation(
+            engine,
+            context,
+            text,
+            const {},
+            replaceCharacterCard: false,
+            characterOverride: characterOverride,
+            inheritOriginal: false,
+            prepareCharacterFieldsOnDemand: prepareCharacterFieldsOnDemand,
+          ).evaluate(text);
     if (context.collapseNewlines) result = result.replaceAll(_macroNewlines, '\n');
     return result.replaceAll('\r', '');
   }

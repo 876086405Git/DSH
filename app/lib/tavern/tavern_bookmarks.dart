@@ -2,7 +2,6 @@
 // want to find again, kept on this phone per chat. Going to one switches to
 // its branch and scrolls there (tavern_jump.dart).
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_tavern/dsh_tavern.dart';
@@ -67,29 +66,39 @@ class TavernBookmarks extends Notifier<List<TavernBookmark>> {
   TavernBookmarks(this.chatId);
 
   final String chatId;
-  var _changed = false;
+  Future<void>? _loading;
 
   String get _key => 'tavern.bookmarks.$chatId';
 
   @override
   List<TavernBookmark> build() {
-    unawaited(_load());
+    _loading = _load(ref);
     return const [];
   }
 
-  Future<void> _load() async {
+  Future<void> _load(Ref owner) async {
     try {
       final stored = (await SharedPreferences.getInstance()).getString(_key);
-      if (stored == null || _changed || !ref.mounted) return;
+      if (stored == null || !owner.mounted) return;
       final list = jsonDecode(stored);
       state = [for (final item in list is List ? list : const []) ?TavernBookmark.fromJson(item)];
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (owner.mounted) _loading = null;
+    }
   }
 
   bool has(String nodeId) => state.any((b) => b.nodeId == nodeId);
 
   /// Marks [m], or takes its mark off; true when it is now marked.
+  /// A cold edit whose provider was disposed before loading is dropped.
   Future<bool> toggle(TavernMessage m) async {
+    final loading = _loading;
+    if (loading != null) {
+      final owner = ref;
+      await loading;
+      if (!owner.mounted) return false;
+    }
     final marked = !has(m.nodeId);
     await _set([
       if (marked) TavernBookmark.of(m),
@@ -99,13 +108,20 @@ class TavernBookmarks extends Notifier<List<TavernBookmark>> {
     return marked;
   }
 
-  Future<void> remove(String nodeId) => _set([
-    for (final b in state)
-      if (b.nodeId != nodeId) b,
-  ]);
+  Future<void> remove(String nodeId) async {
+    final loading = _loading;
+    if (loading != null) {
+      final owner = ref;
+      await loading;
+      if (!owner.mounted) return;
+    }
+    await _set([
+      for (final b in state)
+        if (b.nodeId != nodeId) b,
+    ]);
+  }
 
   Future<void> _set(List<TavernBookmark> marks) async {
-    _changed = true;
     state = marks;
     try {
       final prefs = await SharedPreferences.getInstance();

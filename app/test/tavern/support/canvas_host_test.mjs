@@ -78,6 +78,14 @@ function page({ loadedPresetId = 'p1', refuse = false, working = false, slow = 0
         this.target = target;
         this.options = options;
       }
+      change(type, name, target = this.target, oldValue = null) {
+        const options = this.options;
+        if (type === 'attributes') {
+          if (!(options.attributes ?? !!options.attributeFilter)) return;
+          if (options.attributeFilter && !options.attributeFilter.includes(name)) return;
+        } else if (!options[type]) return;
+        this.fn([{ type, attributeName: name, target, oldValue: options.attributeOldValue ? oldValue : null }]);
+      }
     },
   };
   w.window = w;
@@ -237,6 +245,178 @@ test('a working copy in use: written there, as generation reads it, not to the l
   assert.equal(calls[0][1].expectedVersion, 'v1');
 });
 
+for (const working of [false, true]) {
+  test(`editing the new ${working ? 'working' : 'stored'} preset replaces the old pending save`, async () => {
+    const { w, calls } = page({ working });
+    w.SillyTavern.chatCompletionSettings.temperature = 0.8;
+    w.SillyTavern.saveSettingsDebounced();
+
+    // Both panels edited before the first 300 ms timer fired.
+    const current = { ref: { kind: 'current' }, raw: preset(), version: 'b1', source: { loadedPresetId: 'p2', working } };
+    w.res.preset = current;
+    w.SillyTavern.chatCompletionSettings.temperature = 0.9;
+    w.SillyTavern.saveSettingsDebounced();
+    await wait(400);
+
+    assert.deepEqual(calls.map(([method]) => method), working ? ['replacePreset'] : ['readPreset', 'replacePreset']);
+    const [, write] = calls.at(-1);
+    assert.deepEqual(write.ref, working ? { kind: 'current' } : { kind: 'stored', presetId: 'p2' });
+    assert.equal(write.expectedVersion, working ? 'b1' : 's1');
+    assert.equal(write.raw.temperature, 0.9);
+    // A subsequent delivery should be visible once this edit settles.
+    w.res.preset = { ...current, version: 'b2', raw: { ...preset(), temperature: 0.3 } };
+    assert.equal(w.SillyTavern.chatCompletionSettings.temperature, 0.3);
+  });
+}
+
+for (const refusePrevious of [false, true]) {
+  test(`saving another field after returning to a preset whose old write ${refusePrevious ? 'fails' : 'succeeds'}`, async () => {
+    const { w, calls } = page();
+    const st = w.SillyTavern;
+    const first = w.res.preset;
+    const call = w.call;
+    let hold = true;
+    let release;
+    let arrived;
+    const writing = new Promise((resolve) => { arrived = resolve; });
+    w.call = (method, params) => {
+      if (method !== 'replacePreset' || !hold) return call(method, params);
+      hold = false;
+      return new Promise((resolve, reject) => {
+        release = () => {
+          if (refusePrevious) {
+            calls.push([method, params]);
+            reject(new Error('changed meanwhile'));
+          } else {
+            resolve(call(method, params));
+          }
+        };
+        arrived();
+      });
+    };
+
+    const oldCopy = st.chatCompletionSettings;
+    oldCopy.temperature = 0.8;
+    st.saveSettingsDebounced();
+    await writing;
+    w.res.preset = { ...first, source: { loadedPresetId: 'p2' }, version: 'b1' };
+    st.chatCompletionSettings.temperature = 0.9;
+    st.saveSettingsDebounced();
+    // Returning to A creates a fresh copy while its library write still waits.
+    w.res.preset = { ...first, version: 'a2' };
+    const reopened = st.chatCompletionSettings;
+    assert.notEqual(reopened, oldCopy);
+    assert.equal(reopened.temperature, 1);
+    extra(reopened).enabled = false;
+    st.saveSettingsDebounced();
+    release();
+    // The updated current resource can arrive before the old write's reply.
+    w.res.preset = { ...first, raw: { ...preset(), temperature: refusePrevious ? 1 : 0.8 }, version: 'a3' };
+    await wait(400);
+
+    const writes = calls.filter(([method]) => method === 'replacePreset').map(([, params]) => params);
+    assert.deepEqual(writes.map((write) => [write.ref.presetId, write.expectedVersion]), [['p1', 's1'], ['p1', refusePrevious ? 's1' : 's2']]);
+    assert.equal(writes[1].raw.temperature, refusePrevious ? 1 : 0.8);
+    assert.equal(extra(writes[1].raw).enabled, false);
+  });
+}
+
+test('an old working-preset reply keeps the newer current version for a reopened edit', async () => {
+  const { w, calls } = page({ working: true });
+  const st = w.SillyTavern;
+  const first = w.res.preset;
+  let current = first;
+  let release;
+  let arrived;
+  const written = new Promise((resolve) => { arrived = resolve; });
+  w.call = async (method, params) => {
+    assert.equal(method, 'replacePreset');
+    calls.push([method, params]);
+    if (params.expectedVersion !== current.version) throw new Error('changed meanwhile');
+    const result = { ...first, raw: params.raw, version: calls.length === 1 ? 'a2' : 'a4' };
+    current = result;
+    if (calls.length === 1) {
+      await new Promise((resolve) => { release = resolve; arrived(); });
+    }
+    return result;
+  };
+
+  st.chatCompletionSettings.temperature = 0.8;
+  st.saveSettingsDebounced();
+  await written;
+  w.res.preset = { ...first, source: { loadedPresetId: 'p2', working: true }, version: 'b1' };
+  st.chatCompletionSettings.temperature = 0.9;
+  st.saveSettingsDebounced();
+  w.res.preset = current;
+  extra(st.chatCompletionSettings).enabled = false;
+  st.saveSettingsDebounced();
+
+  current = { ...current, raw: { ...current.raw, top_p: 0.6 }, version: 'a3' };
+  w.res.preset = current;
+  release();
+  await wait(400);
+
+  assert.deepEqual(calls.map(([, params]) => params.expectedVersion), ['v1', 'a3']);
+  assert.equal(current.raw.temperature, 0.8);
+  assert.equal(current.raw.top_p, 0.6);
+  assert.equal(extra(current.raw).enabled, false);
+});
+
+for (const working of [false, true]) {
+  test(`removing an optional setting persists on the ${working ? 'working' : 'stored'} preset`, async () => {
+    const { w, calls } = page({ working });
+    delete w.SillyTavern.chatCompletionSettings.temperature;
+    w.SillyTavern.saveSettingsDebounced();
+    await wait(400);
+
+    const writes = calls.filter(([method]) => method === 'replacePreset');
+    assert.equal(writes.length, 1);
+    assert.equal(Object.hasOwn(writes[0][1].raw, 'temperature'), false);
+    assert.equal(writes[0][1].expectedVersion, working ? 'v1' : 's1');
+    assert.deepEqual(writes[0][1].raw.prompts, preset().prompts);
+  });
+}
+
+test('a top-level removal and edit preserve fields introduced since the panel was opened', async () => {
+  const { w, calls } = page();
+  w.res.preset.raw.top_p = 0.91;
+  const settings = w.SillyTavern.chatCompletionSettings;
+  const call = w.call;
+  w.call = async (method, params) => {
+    const result = await call(method, params);
+    if (method === 'readPreset') return { ...result, raw: { ...result.raw, top_p: 0.91, seed: 22 } };
+    return result;
+  };
+  delete settings.top_p;
+  settings.temperature = 0.6;
+  w.SillyTavern.saveSettingsDebounced();
+  await wait(400);
+
+  const writes = calls.filter(([method]) => method === 'replacePreset');
+  assert.equal(writes.length, 1);
+  const raw = writes[0][1].raw;
+  assert.equal(Object.hasOwn(raw, 'top_p'), false);
+  assert.equal(raw.temperature, 0.6);
+  assert.equal(raw.seed, 22);
+});
+
+test('restoring the original value while its removal is in flight sends the second edit', async () => {
+  const { w, calls } = page({ slow: 500 });
+  const settings = w.SillyTavern.chatCompletionSettings;
+  delete settings.temperature;
+  w.SillyTavern.saveSettingsDebounced();
+  await wait(350);
+  settings.temperature = 1;
+  w.SillyTavern.saveSettingsDebounced();
+  await wait(1100);
+
+  const writes = calls.filter(([method]) => method === 'replacePreset');
+  assert.equal(writes.length, 2);
+  assert.equal(Object.hasOwn(writes[0][1].raw, 'temperature'), false);
+  assert.equal(writes[1][1].raw.temperature, 1);
+  assert.equal(writes[1][1].expectedVersion, 's2');
+});
+
 test('an edit due while a write is out: written after it, against what it wrote', async () => {
   // The first write is out from 300 ms to 900; the second edit is due at 650.
   const { w, calls } = page({ slow: 600 });
@@ -325,6 +505,7 @@ function dom(w) {
   w.document = {
     createElement(tag) {
       const el = { tag, style: { setProperty: (k, v, p) => (el.css = [k, v, p]) }, found: [] };
+      el.contains = (node) => el.found.includes(node);
       el.querySelectorAll = () => el.found;
       el.querySelector = (sel) => el.found.find((x) => sel === `[data-dsh-press="${x.dataset.dshPress}"]`) || null;
       made.push(el);
@@ -362,14 +543,14 @@ test('ST places for buttons: made once, out of sight; what lands there told to t
   for (const id of ['send_form', 'qr--bar', 'qr--buttons', 'extensionsMenu']) assert.match(host.innerHTML, new RegExp(id));
   assert.equal(observers.length, 1);
   assert.equal(observers[0].target, host);
-  assert.deepEqual({ ...observers[0].options }, { childList: true, subtree: true, characterData: true });
+  assert.equal(observers[0].options.subtree, true);
 
   const menu = button('  猫神\n  剧场 ');
   const icon = button('', { title: '设置' });
   const bare = button('');
   const nested = button('里面', { inside: true });
   host.found = [menu, icon, bare, nested];
-  observers[0].fn();
+  observers[0].change('childList');
   assert.deepEqual(posts, [
     {
       type: 'hostButtons',
@@ -380,14 +561,130 @@ test('ST places for buttons: made once, out of sight; what lands there told to t
     },
   ]);
   // The same again: not told twice; ids stay with their buttons.
-  observers[0].fn();
+  observers[0].change('childList');
   assert.equal(posts.length, 1);
   host.found = [icon];
-  observers[0].fn();
+  observers[0].change('childList');
   assert.deepEqual(posts[1].buttons, [{ id: '2', label: '设置' }]);
 
   w.press('2');
   w.press('9');
   assert.equal(icon.clicks, 1);
   assert.equal(menu.clicks, 0);
+});
+
+test('the composer follows an icon label and keeps its click target', () => {
+  const { w, posts, observers } = page();
+  const made = dom(w);
+  w.hostAnchors();
+  const host = made[0];
+  const icon = button('');
+  host.found = [icon];
+  const observer = observers[0];
+  observer.change('childList');
+  assert.deepEqual(posts, []);
+
+  let name = '打开设置';
+  icon.getAttribute = key => key === 'aria-label' ? name : null;
+  observer.change('attributes', 'aria-label');
+  const first = posts.at(-1)?.buttons ?? [];
+  assert.deepEqual(first.map(b => b.label), ['打开设置']);
+  const id = first[0].id;
+  icon.title = '偏好';
+  observer.change('attributes', 'title');
+  assert.deepEqual(posts.at(-1).buttons, [{ id, label: '偏好' }]);
+  name = '关闭设置';
+  observer.change('attributes', 'aria-label');
+  assert.equal(posts.length, 2);
+  icon.title = '';
+  observer.change('attributes', 'title');
+  assert.deepEqual(posts.at(-1).buttons, [{ id, label: '关闭设置' }]);
+  w.press(id);
+  assert.equal(icon.clicks, 1);
+
+  let queries = 0;
+  host.querySelectorAll = () => { queries++; return host.found; };
+  for (const key of ['style', 'aria-expanded', 'data-dsh-press']) observer.change('attributes', key);
+  assert.equal(queries, 0);
+});
+
+test('a menu item can gain and lose its button role after it is attached', () => {
+  const { w, posts, observers } = page();
+  const made = dom(w);
+  w.hostAnchors();
+  const item = button('背包');
+  let classes = '';
+  item.getAttribute = name => name === 'class' ? classes : null;
+  let lastId;
+  for (const key of ['role', 'class', 'onclick']) {
+    made[0].found = [item];
+    classes = key === 'class' ? 'menu_button' : '';
+    observers[0].change('attributes', key, item, '');
+    const buttons = posts.at(-1)?.buttons ?? [];
+    assert.deepEqual(buttons.map(b => b.label), ['背包']);
+    if (lastId) assert.equal(buttons[0].id, lastId);
+    lastId = buttons[0].id;
+    made[0].found = [];
+    const oldClasses = classes;
+    classes = '';
+    observers[0].change('attributes', key, item, oldClasses);
+    assert.deepEqual(posts.at(-1).buttons, []);
+  }
+});
+
+test('toggling selection on a menu item does not rescan the composer menu', () => {
+  const { w, posts, observers } = page();
+  const made = dom(w);
+  w.hostAnchors();
+  const host = made[0];
+  const item = button('外观');
+  let classes = 'menu_button';
+  item.getAttribute = name => name === 'class' ? classes : null;
+  host.found = [item];
+  observers[0].change('childList');
+  let scans = 0;
+  host.querySelectorAll = () => { scans++; return host.found; };
+  for (const next of ['menu_button active', 'active qr--button', 'qr--button']) {
+    const previous = classes;
+    classes = next;
+    observers[0].change('attributes', 'class', item, previous);
+  }
+  assert.equal(scans, 0);
+  assert.equal(posts.length, 1);
+});
+
+test('a copied menu button has its own action while the original keeps its tray ID', () => {
+  const { w, posts, observers } = page();
+  const made = dom(w);
+  w.hostAnchors();
+  const host = made[0];
+  const changed = () => observers[0].fn([{ type: 'childList', target: host }]);
+  const original = button('名单');
+  host.found = [original];
+  changed();
+  const originalId = posts.at(-1).buttons[0].id;
+
+  // cloneNode(true) copies attributes, including a host-written data attribute.
+  const copy = button('名单');
+  Object.assign(copy.dataset, original.dataset);
+  host.found = [copy, original];
+  w.press(originalId); // The new DOM order precedes the observer notification.
+  assert.deepEqual([original.clicks, copy.clicks], [1, 0]);
+
+  changed();
+  const [copyEntry, originalEntry] = posts.at(-1).buttons;
+  assert.equal(originalEntry.id, originalId);
+  assert.notEqual(copyEntry.id, originalId);
+  w.press(copyEntry.id);
+  assert.deepEqual([original.clicks, copy.clicks], [1, 1]);
+
+  host.found = [copy];
+  w.press(originalId);
+  changed();
+  assert.deepEqual(posts.at(-1).buttons, [copyEntry]);
+  assert.deepEqual([original.clicks, copy.clicks], [1, 1]);
+
+  host.found = [original, copy];
+  changed();
+  assert.deepEqual(posts.at(-1).buttons, [originalEntry, copyEntry]);
 });

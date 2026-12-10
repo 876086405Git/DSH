@@ -39,13 +39,18 @@ final tavernCardBookProvider = FutureProvider.autoDispose
           for (final (i, e) in (book['entries'] as List).indexed)
             if (e is Map<String, Object?>) (index: i, entry: e),
       ];
-      // Stable: equal orders keep the book's own order.
-      final sorted = [...entries]..sort((a, b) => _order(b.entry).compareTo(_order(a.entry)));
+      entries.sort(tavernCompareBookEntries);
       final name = book is Map && book['name'] is String && (book['name'] as String).isNotEmpty
           ? book['name'] as String
           : null;
-      return (name: name, entries: sorted);
+      return (name: name, entries: entries);
     });
+
+/// Higher insertion orders come first; ties keep their place in the source book.
+int tavernCompareBookEntries(TavernBookEntry a, TavernBookEntry b) {
+  final byOrder = _order(b.entry).compareTo(_order(a.entry));
+  return byOrder == 0 ? a.index.compareTo(b.index) : byOrder;
+}
 
 num _order(Map<String, Object?> e) => switch (e['insertion_order']) {
   final num n => n,

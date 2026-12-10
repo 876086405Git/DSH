@@ -217,12 +217,13 @@ class _Hit extends StatelessWidget {
                   key: const ValueKey('tavern-chat-search-go'),
                   onPressed: () async {
                     final container = ProviderScope.containerOf(context, listen: false);
-                    final page = Navigator.of(context);
+                    final page = ModalRoute.of(context);
                     Navigator.of(sheet).pop();
-                    await container.read(tavernProvider).selectSibling(chatId, message.nodeId, message.siblingIndex);
+                    await container.read(tavernProvider).selectSibling(chatId, message.nodeId);
+                    if (page == null || !page.isCurrent) return;
                     Feel.tick();
                     container.read(tavernJumpProvider(chatId).notifier).go(message.nodeId);
-                    if (page.mounted) page.pop();
+                    page.navigator!.pop();
                   },
                   child: Text(l10n.tavernSearchGoTo),
                 ),

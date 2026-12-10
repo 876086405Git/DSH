@@ -67,9 +67,20 @@ static DshImageStatus inspect(const uint8_t *data, size_t size,
   DshImageContainerFacts c;
   DshImageScanStatus status = dsh_image_scan_container(data, size, &c);
   facts_init(out);
-  if (status != DSH_IMAGE_SCAN_OK)
-    return fail(error, status == DSH_IMAGE_SCAN_UNSUPPORTED ? DSH_IMAGE_UNAVAILABLE : DSH_IMAGE_INVALID,
-                "container-scan", 0);
+  // The scanner runs before any SDK call: these are stages, not SDK statuses.
+  switch (status) {
+    case DSH_IMAGE_SCAN_OK: break;
+    case DSH_IMAGE_SCAN_UNRECOGNIZED:
+      return fail(error, DSH_IMAGE_INVALID, "container-scan-unrecognized", 0);
+    case DSH_IMAGE_SCAN_TRUNCATED:
+      return fail(error, DSH_IMAGE_INVALID, "container-scan-truncated", 0);
+    case DSH_IMAGE_SCAN_INVALID:
+      return fail(error, DSH_IMAGE_INVALID, "container-scan-invalid", 0);
+    case DSH_IMAGE_SCAN_UNSUPPORTED:
+      return fail(error, DSH_IMAGE_UNAVAILABLE, "container-scan-unsupported", 0);
+    default:
+      return fail(error, DSH_IMAGE_INTERNAL, "container-scan-status", 0);
+  }
   container_facts(&c, out);
   return DSH_IMAGE_OK;
 }

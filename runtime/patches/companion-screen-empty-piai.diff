@@ -1,0 +1,195 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1488,6 +1488,100 @@
+ 		}
+ 	}
+ }
++// SDKs can infer an empty stop at EOF or discard unsupported output blocks.
++// Only an explicit, content-free provider completion can pace a later look.
++function observeEmptyStop(event, evidence, api) {
++	if (!evidence.clean) return;
++	if (api === "anthropic-messages") {
++		// A message_start has only the initial content. Blocks arrive before
++		// the end_turn delta, and message_stop confirms the entire message.
++		const only = (value, keys) => value != null && typeof value === "object" && !Array.isArray(value)
++			&& Object.entries(value).every(([key, field]) => field == null || keys.includes(key));
++		switch (event?.type) {
++			case "ping":
++				evidence.clean = only(event, ["type"]);
++				return;
++			case "message_start": {
++				const message = event.message;
++				evidence.clean = !evidence.phase && only(event, ["type", "message"])
++					&& only(message, ["type", "id", "model", "role", "content", "usage", "stop_reason", "stop_sequence"])
++					&& message.type === "message" && message.role === "assistant" && typeof message.id === "string" && message.id.trim() !== ""
++					&& typeof message.model === "string" && message.model.trim() !== "" && Array.isArray(message.content)
++					&& message.content.length === 0 && message.stop_reason == null && message.stop_sequence == null;
++				evidence.phase = "started";
++				return;
++			}
++			case "message_delta":
++				evidence.clean = evidence.phase === "started" && only(event, ["type", "delta", "usage"])
++					&& only(event.delta, ["stop_reason", "stop_sequence"]) && event.delta.stop_reason === "end_turn" && event.delta.stop_sequence == null;
++				evidence.phase = "ending";
++				return;
++			case "message_stop":
++				evidence.clean = evidence.phase === "ending" && !evidence.stop && only(event, ["type"]);
++				if (evidence.clean) evidence.stop = "end_turn";
++				return;
++			default:
++				evidence.clean = false;
++				return;
++		}
++	}
++	if (api === "google-generative-ai") {
++		// STOP describes a candidate, including candidates carrying media. Check
++		// the parts from every chunk before treating the entire reply as empty.
++		const id = event?.responseId;
++		if (!event || event.promptFeedback != null || id != null && (typeof id !== "string" || id.trim() === "" ||
++			evidence.id !== undefined && evidence.id !== id)) {
++			evidence.clean = false;
++			return;
++		}
++		if (id != null) evidence.id = id;
++		const candidates = event.candidates;
++		if ((candidates == null || Array.isArray(candidates) && candidates.length === 0) && event.usageMetadata != null) return;
++		const candidate = Array.isArray(candidates) && candidates.length === 1 ? candidates[0] : undefined;
++		const content = candidate?.content;
++		const probabilities = candidate?.logprobsResult;
++		evidence.clean = !evidence.stop && (candidate?.index == null || candidate.index === 0)
++			&& (content?.role == null || content.role === "model") && Array.isArray(content?.parts) && content.parts.length === 0
++			&& Object.keys(content).every(key => key === "role" || key === "parts")
++			&& (candidate.finishReason == null || candidate.finishReason === "STOP")
++			&& (candidate.safetyRatings == null || Array.isArray(candidate.safetyRatings) && candidate.safetyRatings.every(rating => rating?.blocked !== true))
++			&& candidate.groundingMetadata == null && candidate.citationMetadata == null
++			&& candidate.avgLogprobs == null
++			&& (probabilities == null || typeof probabilities === "object" && !Array.isArray(probabilities)
++				&& Object.entries(probabilities).every(([field, values]) => (field === "chosenCandidates" || field === "topCandidates")
++					&& Array.isArray(values) && values.length === 0));
++		if (evidence.clean && candidate.finishReason === "STOP") evidence.stop = "STOP";
++		return;
++	}
++	if (api === "openai-responses") {
++		// A completed snapshot carries all output, even when no text delta arrived.
++		const response = event?.response;
++		const type = event?.type;
++		const completed = type === "response.completed";
++		evidence.clean = !evidence.stop && (completed || type === "response.created" || type === "response.in_progress")
++			&& response?.object === "response" && typeof response.id === "string" && response.id.trim() !== ""
++			&& (evidence.id === undefined || evidence.id === response.id && type !== "response.created")
++			&& response.status === (completed ? "completed" : "in_progress") && response.error == null && response.incomplete_details == null
++			&& Array.isArray(response.output) && response.output.length === 0 && (response.output_text == null || response.output_text === "")
++			&& (event.sequence_number == null || Number.isSafeInteger(event.sequence_number)
++				&& (evidence.sequence === undefined || event.sequence_number > evidence.sequence));
++		if (evidence.clean) {
++			evidence.id = response.id;
++			if (event.sequence_number != null) evidence.sequence = event.sequence_number;
++			if (completed) evidence.stop = "completed";
++		}
++		return;
++	}
++	const choices = event?.choices;
++	if (Array.isArray(choices) && choices.length === 0 && event.usage != null && event.error == null) return;
++	const choice = Array.isArray(choices) && choices.length === 1 ? choices[0] : null;
++	const delta = choice?.delta;
++	evidence.clean = event?.error == null && choice?.index === 0 && delta != null && typeof delta === "object" && !Array.isArray(delta)
++		&& (choice.finish_reason == null || choice.finish_reason === "stop")
++		&& Object.entries(choice).every(([key, value]) => value == null || ["index", "delta", "finish_reason"].includes(key))
++		&& Object.entries(delta).every(([key, value]) => value == null || key === "role" && value === "assistant" || key === "content" && value === "");
++	if (evidence.clean && choice.finish_reason === "stop") evidence.stop = "stop";
++}
+ function mapUsage(usage, evidence) {
+ 	const { hasNormalizedInput, ...reported } = evidence;
+ 	if (hasNormalizedInput) {
+@@ -1598,7 +1692,7 @@
+ *   `MALFORMED_RESPONSE` when completed tool arguments are invalid. Length-limited
+ *   output retains its terminal reason so the assembler can discard incomplete calls.
+ */
+-async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, usageEvidence) {
++async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, usageEvidence, empty) {
+ 	const toolIds = /* @__PURE__ */ new Map();
+ 	let argumentsError;
+ 	for await (const event of events) switch (event.type) {
+@@ -1699,9 +1793,13 @@
+ 				usage: mapUsage(event.message.usage, usageEvidence)
+ 			};
+ 			if (argumentsError !== void 0 && event.message.stopReason !== "length") throw new LlmError(argumentsError, "MALFORMED_RESPONSE");
++			const reason = mapStopReason(event.message, contextWindow);
++			if (empty.clean && empty.stop && reason.failure?.code === EMPTY_RESPONSE_CODE && event.message.rawStopReason === empty.stop) {
++				reason.failure[Symbol.for("dsh-go.emptyResponseCompleted")] = true;
++			}
+ 			yield {
+ 				type: "finish",
+-				reason: mapStopReason(event.message, contextWindow),
++				reason,
+ 				replayState: toPiReplayState(event.message, requestedModel)
+ 			};
+ 			return;
+@@ -2172,8 +2270,23 @@
+ 					} else if (message.role === "toolResult" && message.toolName === "") message.toolName = "unknown";
+ 				}
+ 				const usageEvidence = {};
++				const empty = { clean: model.api === "openai-completions" || model.api === "openai-responses" || model.api === "anthropic-messages" || model.api === "google-generative-ai", stop: null };
++				const observe = event => {
++					observedPiUsage(event, usageEvidence);
++					observeEmptyStop(event, empty, model.api);
++				};
++				if (model.api === "anthropic-messages") observe[Symbol.for("dsh-go.unverifiedAnthropicFrame")] = (title, data) => {
++					if (!empty.clean) return;
++					if (title === "ping") {
++						try {
++							const ping = JSON.parse(data);
++							if (ping?.type === "ping" && Object.keys(ping).length === 1) return;
++						} catch {}
++					}
++					empty.clean = false;
++				};
+ 				const iterator = toStreamChunks(snapshot.models.streamSimple(model, context, {
+-					onProviderStreamEvent: event => observedPiUsage(event, usageEvidence),
++					onProviderStreamEvent: observe,
+ 					...auxiliary === void 0 ? {} : { fetch: (input, init) => companionScreenFetch(auxiliary, input, init) },
+ 					...profileOptions(profile, reasoning, apiKey),
+ 					...options.temperature === void 0 ? {} : { temperature: options.temperature },
+@@ -2181,7 +2294,7 @@
+ 					...options.sessionId === void 0 ? {} : { sessionId: String(options.sessionId) },
+ 					signal: watchdog.signal,
+ 					headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders)
+-				}), model.contextWindow, options.signal, model.id, usageEvidence)[Symbol.asyncIterator]();
++				}), model.contextWindow, options.signal, model.id, usageEvidence, empty)[Symbol.asyncIterator]();
+ 				let exhausted = false;
+ 				try {
+ 					while (true) {
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
+@@ -344,7 +344,7 @@
+         reader.releaseLock();
+     }
+ }
+-async function* iterateAnthropicEvents(response, signal) {
++async function* iterateAnthropicEvents(response, signal, unverifiedFrame) {
+     if (!response.body) {
+         throw new Error("Attempted to iterate over an Anthropic response with no body");
+     }
+@@ -355,10 +355,13 @@
+             throw new Error(sse.data);
+         }
+         if (!ANTHROPIC_MESSAGE_EVENTS.has(sse.event ?? "")) {
++            // A skipped frame can invalidate an empty-response receipt even though it produces no model event.
++            unverifiedFrame?.(sse.event, sse.data);
+             continue;
+         }
+         try {
+             const event = parseJsonWithRepair(sse.data);
++            if (event.type !== sse.event) unverifiedFrame?.();
+             if (event.type === "message_start") {
+                 sawMessageStart = true;
+             }
+@@ -479,7 +482,7 @@
+                 const open = openBlocks.get(anthropicIndex);
+                 return open === undefined ? undefined : { ...open, block: output.content[open.contentIndex] };
+             };
+-            for await (const event of iterateAnthropicEvents(response, options?.signal)) {
++            for await (const event of iterateAnthropicEvents(response, options?.signal, options?.onProviderStreamEvent?.[Symbol.for("dsh-go.unverifiedAnthropicFrame")])) {
+                 await options?.onProviderStreamEvent?.(event, model);
+                 if (event.type === "message_start") {
+                     output.responseId = event.message.id;

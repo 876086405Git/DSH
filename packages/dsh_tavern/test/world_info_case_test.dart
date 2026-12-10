@@ -67,6 +67,25 @@ void main() {
     // This checks only the new conversion helper, not UTF-8/file persistence.
     final unpaired = String.fromCharCodes([0xd800, 0x41, 0x03a3, 0xdc00]);
     expect(lowercaseWorldInfoPlain(unpaired).codeUnits, [0xd800, 0x61, 0x03c2, 0xdc00]);
+
+    // Final_Sigma context across long Case_Ignorable chains, late special chars,
+    // and adjacent paired/unpaired surrogate combinations [H, H, L, L].
+    final longPrefix = 'HELLO WORLD ' * 40;
+    expect(
+      lowercaseWorldInfoPlain('${longPrefix}A\u0345\u0345\u03a3\u0345\u0345!'),
+      '${longPrefix.toLowerCase()}a\u0345\u0345\u03c2\u0345\u0345!',
+    );
+    expect(
+      lowercaseWorldInfoPlain('${longPrefix}A\u0345\u0345\u03a3\u0345\u0345B'),
+      '${longPrefix.toLowerCase()}a\u0345\u0345\u03c3\u0345\u0345b',
+    );
+    // [H1, H2, L1, L2] followed by Sigma: L2 is an unpaired surrogate boundary,
+    // so Sigma is NOT preceded by a cased character -> medial sigma U+03C3.
+    final hhllBeforeSigma = String.fromCharCodes([0xd801, 0xd801, 0xdc00, 0xdc00, 0x03a3]);
+    expect(lowercaseWorldInfoPlain(hhllBeforeSigma).codeUnits, [0xd801, 0xd801, 0xdc28, 0xdc00, 0x03c3]);
+    // [H1, H2, L1] (valid Deseret uppercase U+10400) followed by Sigma -> final sigma U+03C2.
+    final hhlBeforeSigma = String.fromCharCodes([0xd801, 0xd801, 0xdc00, 0x03a3]);
+    expect(lowercaseWorldInfoPlain(hhlBeforeSigma).codeUnits, [0xd801, 0xd801, 0xdc28, 0x03c2]);
   });
 }
 

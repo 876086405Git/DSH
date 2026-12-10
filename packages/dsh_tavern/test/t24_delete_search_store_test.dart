@@ -24,6 +24,31 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  for (final soft in [true, false]) {
+    test('a deleted swipe selects its next visible sibling, then its predecessor (soft: $soft)', () {
+      void remove(String id) {
+        if (soft) {
+          store.softDeleteFrom(chat, id);
+        } else {
+          store.deleteFrom(chat, id);
+        }
+      }
+
+      // Exercise both null parents (root swipes) and swipes below a message.
+      for (final parent in [null, _add(store, chat, null, 'parent')]) {
+        final before = _add(store, chat, parent, 'before');
+        final active = _add(store, chat, parent, 'active');
+        final pending = _add(store, chat, parent, 'pending', makeCurrent: false);
+        final next = _add(store, chat, parent, 'next', makeCurrent: false);
+        store.softDeleteFrom(chat, pending);
+        remove(active);
+        expect(store.chat(chat).currentLeafId, next);
+        remove(next);
+        expect(store.chat(chat).currentLeafId, before);
+      }
+    });
+  }
+
   test('soft deletion hides the entire subtree and undo preserves its identity state and original data', () {
     final root = _add(store, chat, null, 'root');
     final a = _add(store, chat, root, 'lostword A', state: {'n': 1});
@@ -336,6 +361,34 @@ void main() {
     store = ChatStore.fromDatabase(database);
     expect(store.allNodes(chat).map((node) => node.message.nodeId), [root]);
     _integrity(database);
+  });
+
+  test('search results preserve message fields and physical swipe position', () {
+    final parent = _add(store, chat, null, 'opening');
+    _add(store, chat, parent, 'earlier');
+    final target = store.append(
+      chat,
+      parentId: parent,
+      role: TavernRole.character,
+      speaker: '\uFEFFGuide',
+      speakerCharacterId: '\uFEFFactor',
+      text: '\uFEFFneedle',
+      reasoning: '\uFEFFthought',
+      hidden: true,
+      usage: const TavernUsage(completionTokens: 17),
+    );
+    for (final result in [store.searchChat(chat, 'needle'), store.search('needle', chatId: chat)]) {
+      final hit = result.single;
+      expect(hit.nodeId, target.nodeId);
+      expect(hit.parentId, parent);
+      expect(hit.text, target.text);
+      expect(hit.reasoning, target.reasoning);
+      expect(hit.speaker, target.speaker);
+      expect(hit.speakerCharacterId, target.speakerCharacterId);
+      expect(hit.hidden, isTrue);
+      expect(hit.usage?.completionTokens, 17);
+      expect((hit.siblingIndex, hit.siblingCount), (1, 2));
+    }
   });
 
   test('chat search treats Chinese punctuation and wildcard characters as literal text', () {

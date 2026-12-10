@@ -227,6 +227,53 @@ class TavernScriptMessage {
   TavernJsonObject get extra => _scriptObject(_extra);
 }
 
+/// An island can index all swipes before it knows which ones it will display.
+extension TavernScriptSwipeData on TavernScriptSwipe {
+  TavernJsonObject? deferredData() => runtimeType == TavernScriptSwipe ? _deferredData(hasData, _rawData) : data;
+}
+
+/// A detached copy with the same contents as [TavernScriptMessage.data],
+/// copied on first access. Custom message implementations keep their getter.
+extension TavernScriptMessageData on TavernScriptMessage {
+  TavernJsonObject? deferredData() => runtimeType == TavernScriptMessage ? _deferredData(hasData, _rawData) : data;
+}
+
+TavernJsonObject? _deferredData(bool present, Object? raw) {
+  if (!present) return <String, Object?>{};
+  if (raw is! TavernJsonObject) return null;
+  return raw.isEmpty ? <String, Object?>{} : _DeferredData(raw);
+}
+
+final class _DeferredData extends MapBase<String, Object?> {
+  _DeferredData(this._data);
+  TavernJsonObject _data;
+  bool _detached = false;
+
+  TavernJsonObject get _owned {
+    if (!_detached) {
+      _data = _scriptObject(_data);
+      _detached = true;
+    }
+    return _data;
+  }
+
+  @override
+  Iterable<String> get keys => _owned.keys;
+  @override
+  Object? operator [](Object? key) => _owned[key];
+  @override
+  void operator []=(String key, Object? value) {
+    _owned[key] = value;
+  }
+
+  @override
+  void forEach(void Function(String, Object?) action) => _owned.forEach(action);
+  @override
+  Object? remove(Object? key) => _owned.remove(key);
+  @override
+  void clear() => _owned.clear();
+}
+
 class TavernScriptMessagePage {
   TavernScriptMessagePage({
     required this.pathRevision,
@@ -437,6 +484,14 @@ class TavernScriptSnapshot {
   final TavernJsonObject _resourceRefs;
   final TavernScriptCapabilities capabilities;
   TavernJsonObject get resourceRefs => _scriptObject(_resourceRefs);
+
+  /// A deferred copy of one resource. Clients need not retain the full
+  /// message path or clone unrelated resources to read it later.
+  Object? Function() resourceReader(String key) {
+    final value = _resourceRefs[key];
+    return () => _scriptCopy(value);
+  }
+
 }
 
 class TavernScriptDelta {

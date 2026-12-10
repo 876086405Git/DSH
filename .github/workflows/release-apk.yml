@@ -23,6 +23,11 @@ on:
         required: false
         default: false
         type: boolean
+      include_debug:
+        description: Also build the debug APK for the beta channel
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -33,6 +38,10 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
+  # Self-hosted Linux runners share one host and clean checkouts between jobs:
+  # disable Gradle VFS watching (avoids "Already watching path" daemon crashes),
+  # skip the background daemon, and bound workers so parallel CI does not OOM.
+  GRADLE_OPTS: -Xmx2560m -XX:MaxMetaspaceSize=768m -XX:ReservedCodeCacheSize=256m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
 
 jobs:
   apk:
@@ -96,11 +105,20 @@ jobs:
           umask 022
           echo "Signed with key alias $KEY_ALIAS"
 
-      # build-apk.sh packs the patched engine, so it has to exist first. The
-      # download cache survives between runs; the patches themselves are in the
-      # repo, where checkout would wipe runtime/out anyway.
+      # build-apk.sh packs the patched engine, so it has to exist first. On the
+      # local runner keep runtime/.cache on host disk instead of uploading 100 MB
+      # over a slow link to GitHub's cache service.
+      - name: Use local runtime download cache on the self-hosted runner
+        if: ${{ startsWith(runner.name, 'dshgo-arch') }}
+        run: |
+          keep="$HOME/.cache/dsh-ci/$RUNNER_NAME/runtime-downloads"
+          mkdir -p "$keep"
+          rm -rf runtime/.cache
+          ln -s "$keep" runtime/.cache
+
       - name: Restore the runtime download cache
         id: runtime-cache
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: runtime/.cache
@@ -111,7 +129,7 @@ jobs:
         run: bash runtime/build-runtime.sh arm64-v8a
 
       - name: Save the runtime download cache
-        if: always()
+        if: ${{ always() && !startsWith(runner.name, 'dshgo-arch') }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: runtime/.cache
@@ -120,12 +138,13 @@ jobs:
       - name: Build the signed arm64 APK
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
-        run: tooling/build-apk.sh --build-name "$VERSION_NAME"
+        run: tooling/build-apk.sh --keep-daemon --build-name "$VERSION_NAME"
 
       # Android generates a fresh debug key when none exists, and a beta build
       # signed with that one would not install over an earlier beta build. Use
       # the project's debug key; keep whatever the runner already has.
       - name: Materialize the debug key
+        if: inputs.include_debug
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -142,6 +161,7 @@ jobs:
           fi
 
       - name: Build the debug APK for the beta channel
+        if: inputs.include_debug
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: tooling/build-apk.sh --debug --no-star --build-name "$VERSION_NAME"
@@ -150,14 +170,19 @@ jobs:
         id: assets
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
+          INCLUDE_DEBUG: ${{ inputs.include_debug }}
         run: |
           set -euo pipefail
           out=app/build/app/outputs/flutter-apk
+          rm -f "$out"/dsh-go-*.apk "$out/SHA256SUMS"
           release_apk="dsh-go-$VERSION_NAME-arm64.apk"
-          debug_apk="dsh-go-$VERSION_NAME-arm64-debug.apk"
           mv "$out/app-arm64-release.apk" "$out/$release_apk"
-          mv "$out/app-arm64-debug.apk" "$out/$debug_apk"
-          sha256sum "$out/$release_apk" "$out/$debug_apk" > "$out/SHA256SUMS"
+          debug_apk=""
+          if [ "$INCLUDE_DEBUG" = "true" ]; then
+            debug_apk="dsh-go-$VERSION_NAME-arm64-debug.apk"
+            mv "$out/app-arm64-debug.apk" "$out/$debug_apk"
+          fi
+          (cd "$out" && sha256sum "$release_apk" ${debug_apk:+"$debug_apk"} > SHA256SUMS)
           {
             echo "release=$release_apk"
             echo "debug=$debug_apk"
@@ -174,8 +199,7 @@ jobs:
         with:
           name: apk-${{ steps.version.outputs.name }}
           path: |
-            ${{ steps.assets.outputs.out }}/${{ steps.assets.outputs.release }}
-            ${{ steps.assets.outputs.out }}/${{ steps.assets.outputs.debug }}
+            ${{ steps.assets.outputs.out }}/dsh-go-*.apk
             ${{ steps.assets.outputs.out }}/SHA256SUMS
           retention-days: 14
 
@@ -189,6 +213,9 @@ jobs:
           DEBUG_APK: ${{ steps.assets.outputs.debug }}
         run: |
           set -euo pipefail
+          assets=("$OUT/$RELEASE_APK")
+          [ -n "$DEBUG_APK" ] && assets+=("$OUT/$DEBUG_APK")
+          assets+=("$OUT/SHA256SUMS")
           gh release upload "v$VERSION_NAME" \
-            "$OUT/$RELEASE_APK" "$OUT/$DEBUG_APK" "$OUT/SHA256SUMS" \
+            "${assets[@]}" \
             --clobber --repo "$GITHUB_REPOSITORY"

@@ -187,6 +187,13 @@ A draft appears in the chat the task ran in (a card above the composer) and unde
 
 A trial skill becomes active after its procedure is used successfully in one of its apps. Three misses in the latest five scored uses suspend it. Stopping it yourself, declining a confirmation, or taking over and letting it continue does not count as a miss. The five most recent results can also include unscored uses, such as network, model or quota failures. These do not contribute to suspension. Re-enabling a suspended skill starts a fresh scoring window. Switching off learning stops automatic drafts from phone tasks.
 
+## Import phone skills (Android)
+
+<!-- nav: commonSettings,hubSettingsPhoneControl,phoneSkillsTitle -->
+Go to `Settings › Phone control › Phone skills`, tap **Import a phone skill**, and choose a single UTF-8 `.md` file, such as `SKILL.md`. Use the phone skill format: a lowercase English name starting with `phone-`, a display name, a description, when to use the skill, app package names, and five sections: Entry, Steps, Pitfalls, Success criteria, and When to hand off. The Chinese section headings are also supported, as are `whenToUse` in the header and `前提` and `流程` in the body.
+
+Check the applicable apps and the redacted procedure before confirming. The skill then appears in **My skills** as a trial. Import never overwrites an existing skill or draft with the same name, starts a task, installs a replay script, or changes phone control confirmations. Automatic learning can stay off.
+
 ## Action log and more settings
 
 Expand **More settings**. **Recent actions** logs every step, without screen contents. Tap **All actions** to see them. The log lasts until the app closes.

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:dsh_remote/src/protocol/control.dart';
 import 'package:dsh_remote/src/protocol/messages.dart';
 import 'package:dsh_remote/src/server/server_api.dart';
+import 'package:dsh_remote/src/util/bytes.dart';
 import 'package:test/test.dart';
 
 List<Map<String, Object?>> _cases(String path) {
@@ -284,6 +285,85 @@ void main() {
       expect(
         controlSocketUrl(normalizeServerUrl('https://dsh.r2049.cn')).toString(),
         'wss://dsh.r2049.cn/ws/v1/connect',
+      );
+    });
+  });
+
+  group('bytes & wire fast paths', () {
+    test('utf8ByteLength matches utf8.encode length across ASCII, BMP, surrogate pairs and unpaired surrogates', () {
+      final samples = <String>[
+        '',
+        'ascii-0123456789',
+        '\u0000\u007f',
+        '\u0080\u00e9\u07ff',
+        '\u0800\u4e2d\uffff',
+        '\u{10000}\u{1f680}\u{10ffff}',
+        String.fromCharCodes([0xd800]),
+        String.fromCharCodes([0xdc00]),
+        String.fromCharCodes([0xd800, 0x61]),
+        String.fromCharCodes([0xd800, 0xd800, 0xdc00]),
+        String.fromCharCodes([0xdbff, 0xdfff, 0xdc00, 0xd800]),
+        String.fromCharCodes([0xd801, 0xd801, 0xdc00, 0xdc00]),
+      ];
+      for (final s in samples) {
+        expect(utf8ByteLength(s), utf8.encode(s).length, reason: s.codeUnits.toString());
+      }
+    });
+
+    test('isCanonicalBase64Url and isCanonicalStandardBase64 reject non-canonical forms', () {
+      for (final len in [0, 1, 2, 3, 4, 5, 31, 32, 33, 4096]) {
+        final raw = Uint8List.fromList(List<int>.generate(len, (i) => (i * 37) & 0xff));
+        final std = base64Encode(raw);
+        expect(isCanonicalStandardBase64(std, raw.length), isTrue, reason: 'std len=$len');
+        expect(isCanonicalStandardBase64(std, raw.length + 1), isFalse);
+        if (len > 0) {
+          expect(isCanonicalBase64Url(toBase64Url(raw)), isTrue, reason: 'url len=$len');
+        }
+      }
+      expect(isCanonicalBase64Url(''), isFalse);
+      expect(isCanonicalBase64Url('A'), isFalse);
+      expect(isCanonicalBase64Url('AR'), isFalse); // non-zero trailing 4 bits
+      expect(isCanonicalBase64Url('AAF'), isFalse); // non-zero trailing 2 bits
+      expect(isCanonicalBase64Url('AQ=='), isFalse); // padded
+      expect(isCanonicalBase64Url('a+b/'), isFalse); // std alphabet
+
+      for (final bad in ['YQ', 'YR==', 'YWF=', '____', '----', '====', 'A===', 'YQ=A', 'YQ==YQ==', 'YQ= ', 'YQ==\n']) {
+        expect(isCanonicalStandardBase64(bad), isFalse, reason: bad);
+      }
+    });
+
+    test('decodeWireJson handles escaped quotes, consecutive backslashes and escaped duplicate keys', () {
+      final ok = decodeWireJson(r'{"a":"hello \"quoted\" \\","b":[1,{"k":"v\\"},{"k":"v2"}]}') as Map;
+      expect(ok['a'], 'hello "quoted" \\');
+      expect(() => decodeWireJson(r'{"a":"x\"y","a":2}'), throwsFormatException);
+      expect(() => decodeWireJson(r'{"a":"x\\","a":2}'), throwsFormatException);
+      expect(() => decodeWireJson(r'{"\u0069d":1,"id":2}'), throwsFormatException);
+      expect(() => decodeWireJson(r'{"a\\":1,"a\\":2}'), throwsFormatException);
+      expect(decodeWireJson('"top-level string"'), 'top-level string');
+    });
+
+    test('encodeControlFrame and encodeRelayDataFrame strip unknown payload fields and preserve error codes', () {
+      final relay = ControlFrame(
+        'relay',
+        {'connectionId': 'c1', 'targetDeviceId': 'h1', 'counter': 1, 'ciphertext': 'AQ', 'extra': 'strip-me'},
+        id: 'id-1',
+        timestamp: 1000,
+      );
+      final encodedControl = encodeControlFrame(relay);
+      expect(encodedControl, isNot(contains('strip-me')));
+      final encodedData = encodeRelayDataFrame(relay);
+      expect(encodedData, encodedControl);
+      expect(
+        () => encodeControlFrame(ControlFrame('ping', {'nonce': 'n'}, id: '', timestamp: 1000)),
+        throwsA(isA<ProtocolError>().having((e) => e.code, 'code', 'INVALID_MESSAGE')),
+      );
+      expect(
+        () => encodeRelayDataFrame(ControlFrame('relay', {'connectionId': 'c1', 'targetDeviceId': 'h1', 'counter': 0, 'ciphertext': 'AQ'}, id: 'id-1', timestamp: 0)),
+        throwsA(isA<ProtocolError>().having((e) => e.code, 'code', 'INVALID_MESSAGE')),
+      );
+      expect(
+        () => encodeControlFrame(relay, const ControlFrameLimits(maxRelayFrameBytes: 10)),
+        throwsA(isA<ProtocolError>().having((e) => e.code, 'code', 'FRAME_TOO_LARGE')),
       );
     });
   });

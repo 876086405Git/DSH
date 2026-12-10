@@ -247,9 +247,9 @@ Future<TavernBackupInfo> restoreTavernBackup(
       }
       Error.throwWithStackTrace(error, stack);
     }
-    // A committed new root stays usable if deleting the old directory fails.
-    // The committed journal remains available for another cleanup attempt.
-    await _recover(destination);
+    // Both renames and the committed journal are already published. Cleanup
+    // failures leave that journal for the next open.
+    await _finishCleanup(journalFile, work);
     return info;
   } finally {
     if (!journalPublished && work != null) {
@@ -513,7 +513,8 @@ String _archivePath(ArchiveFile entry) {
 }
 
 Future<void> _extractFile(ArchiveFile entry, File destination, int expectedSize) async {
-  final output = _ExactFileOutput(OutputFileStream(destination.path), expectedSize);
+  final bufferSize = expectedSize.clamp(1, OutputFileStream.kDefaultBufferSize);
+  final output = _ExactFileOutput(OutputFileStream(destination.path, bufferSize: bufferSize), expectedSize);
   try {
     entry.writeContent(output);
     if (output.length != expectedSize) {
@@ -784,7 +785,8 @@ Future<List<_PersonaAvatar>> _capturePersonaAvatars(
   }
   final Object? value;
   try {
-    value = jsonDecode(await File('${payload.path}/personas/index.json').readAsString());
+    final bytes = await File('${payload.path}/personas/index.json').readAsBytes();
+    value = jsonDecode(utf8.decode(bytes));
   } on FormatException {
     // A backup preserves opaque source bytes; the restore loader owns validity.
     return const [];

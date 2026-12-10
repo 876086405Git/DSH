@@ -402,19 +402,20 @@ final _asciiWord = RegExp(r'[a-z0-9_]');
 
 bool _searchable(String word) => _word.hasMatch(word) && (!_han.hasMatch(word) || word.runes.length >= 2);
 
-bool _containsTerm(String text, String term) {
-  var start = 0;
+int _indexOfTerm(String text, String term, int start) {
   while (start <= text.length - term.length) {
     final at = text.indexOf(term, start);
-    if (at < 0) return false;
+    if (at < 0) return -1;
     final end = at + term.length;
     final left = !_asciiWord.hasMatch(term[0]) || at == 0 || !_asciiWord.hasMatch(text[at - 1]);
     final right = !_asciiWord.hasMatch(term[term.length - 1]) || end == text.length || !_asciiWord.hasMatch(text[end]);
-    if (left && right) return true;
+    if (left && right) return at;
     start = at + 1;
   }
-  return false;
+  return -1;
 }
+
+bool _containsTerm(String text, String term) => _indexOfTerm(text, term, 0) >= 0;
 
 List<String> _keywords(MemoryRow card) =>
     (card['keywords']! as List<Object?>).cast<String>().map(normalizeMemoryText).where(_searchable).toSet().toList();
@@ -591,7 +592,18 @@ bool _matchesControlAnchors(List<String> words, String target) {
   if (remainder.isEmpty) return false;
   final keywords = [...words]..sort((a, b) => b.length.compareTo(a.length));
   for (final keyword in keywords) {
-    if (_containsTerm(remainder, keyword)) remainder = remainder.replaceAll(keyword, ' ').trim();
+    var at = _indexOfTerm(remainder, keyword, 0);
+    if (at < 0) continue;
+    final unmatched = StringBuffer();
+    var start = 0;
+    do {
+      unmatched.write(remainder.substring(start, at));
+      unmatched.write(' ');
+      start = at + keyword.length;
+      at = _indexOfTerm(remainder, keyword, start);
+    } while (at >= 0);
+    unmatched.write(remainder.substring(start));
+    remainder = unmatched.toString().trim();
   }
   return remainder.isEmpty;
 }

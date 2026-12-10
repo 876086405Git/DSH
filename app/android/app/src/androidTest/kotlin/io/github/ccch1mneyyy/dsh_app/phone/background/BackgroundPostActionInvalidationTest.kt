@@ -225,6 +225,7 @@ class BackgroundPostActionInvalidationTest : AndroidTestCase() {
         val f = Fixture(withText = true)
         try {
             val first = f.driver.observe(false, false)
+            assertTrue(f.driver.commitReturnedObservation(first.id))
             // The list is collected from A, but the first page read now shows B, which may not be read.
             f.replyPackage = "other.app"; f.replyUid = 10200
             val asked = mutableListOf<String?>()

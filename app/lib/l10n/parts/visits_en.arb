@@ -1,0 +1,48 @@
+{
+  "visitCalendarTitle": "Days you came by",
+  "visitStreakLabel": "In a row",
+  "visitDaysUnit": "{count, plural, =1{day} other{days}}",
+  "@visitDaysUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "visitThisMonth": "This month",
+  "visitInAll": "In all",
+  "visitMonthPrevious": "Previous month",
+  "visitMonthNext": "Next month",
+  "visitDayCame": "{date}, came by",
+  "@visitDayCame": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "visitMilestoneFirst": "Your first bubble — welcome to the sea",
+  "visitMilestone3": "Three days in a row — the whale remembers you",
+  "visitMilestone7": "A whole week — a familiar face by the sea",
+  "visitMilestone14": "Two weeks straight — even the waves know you",
+  "visitMilestone30": "Thirty days — a month of bubbles",
+  "visitMilestone100": "A hundred days — part of this sea is yours",
+  "visitMilestone365": "A whole year — thank you for every day",
+  "visitTopLine": "{count, plural, =1{{count} day here} other{{count} days here}}",
+  "@visitTopLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "visitStarsLine": "{stars} stars on GitHub",
+  "@visitStarsLine": {
+    "placeholders": {
+      "stars": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  }
+}

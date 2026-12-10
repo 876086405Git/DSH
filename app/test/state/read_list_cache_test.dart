@@ -284,4 +284,96 @@ void main() {
       reason: 'identity hashing also has a cumulative string bound',
     );
   });
+
+  test('zero-allocation byte accounting matches utf8(jsonEncode(toJson)) across all ReadListData subtypes', () {
+    const tricky = '中文 "quote" \\slash\n\r\t\b\f\x00\x1f😀';
+    final cases = <ReadListData>[
+      CachedModels(
+        ModelCatalog(
+          defaultSelection: const ModelSelection(provider: 'p"1', model: 'm\\2', reasoningEffort: 'high'),
+          routableProviders: const ['p"1', 'p2'],
+          groups: [
+            ProviderGroup('p"1', tricky, [
+              const ModelInfo(
+                provider: 'p"1',
+                id: 'm\\2',
+                name: tricky,
+                description: 'desc\t😀',
+                efforts: [ReasoningEffort('high', '高', 'think\nfast')],
+                defaultEffort: 'high',
+              ),
+              const ModelInfo(provider: 'p"1', id: 'm3', name: 'plain'),
+            ]),
+          ],
+          failures: const [],
+        ),
+      ),
+      CachedProviders(
+        const ProvidersSnapshot(
+          supported: true,
+          revision: 42,
+          providers: [
+            CustomProvider(id: 'p1', displayName: tricky, api: ProviderApi.openaiCompletions),
+            CustomProvider(id: 'p2', displayName: 'OK', api: ProviderApi.anthropicMessages, apiKeyEnv: 'K'),
+          ],
+        ),
+      ),
+      CachedPlugins([
+        PluginBundle.fromJson({
+          'name': 'pkg-1',
+          'official': true,
+          'enabled': true,
+          'availability': 'missing',
+          'meta': {
+            'title': {'en': 'English "Title"', 'zh': tricky},
+            'description': 'plain\ndesc😀',
+          },
+        }),
+        PluginBundle.fromJson({'name': 'pkg-2', 'enabled': false}),
+      ]),
+      CachedSessions(
+        sessions: [
+          SessionSummary(
+            sessionId: 's-1',
+            updatedAt: DateTime.utc(2026, 12, 6, 1, 2, 3, 456),
+            running: false,
+            blank: false,
+            agentAvailable: false,
+            projections: const SessionProjections(0, {'title': tricky}),
+          ),
+          SessionSummary(
+            sessionId: 's-2',
+            updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            running: false,
+            blank: false,
+            agentAvailable: false,
+          ),
+        ],
+        bots: [
+          SessionSummary(
+            sessionId: 'b-1',
+            updatedAt: DateTime.utc(2026, 1, 1),
+            running: false,
+            blank: false,
+            agentAvailable: false,
+            projections: const SessionProjections(0, {'title': 'Bot'}),
+          ),
+        ],
+        workspaceVersion: tricky,
+        scoped: true,
+      ),
+    ];
+
+    for (var i = 0; i < cases.length; i++) {
+      final data = cases[i];
+      final expected = utf8.encode(jsonEncode(data.toJson())).length;
+      final c = ReadListCache(now: () => now, maxBytes: 1 << 20, maxEntryBytes: 1 << 20);
+      addTearDown(c.close);
+      final id = ReadListIdentity.of(['parity-$i']);
+      final k = readListKey(id, ReadListKind.values[i])!;
+      final raw = c.stamp(Object(), id, client);
+      expect(c.put(k, raw, () => data), isTrue, reason: 'subtype ${data.runtimeType}');
+      expect(c.encodedBytes, expected, reason: 'exact UTF-8 JSON bytes for ${data.runtimeType}');
+    }
+  });
 }

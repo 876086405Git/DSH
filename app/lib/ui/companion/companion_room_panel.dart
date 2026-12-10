@@ -96,12 +96,12 @@ class CompanionPanelHeader extends StatelessWidget {
                   ),
                   child: ClipOval(
                     child: switch (cover) {
-                      final file? when file.existsSync() => Image(
+                      final file? => Image(
                         image: companionRosterCover(file),
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => _AvatarMonogram(initial),
                       ),
-                      _ => _AvatarMonogram(initial),
+                      null => _AvatarMonogram(initial),
                     },
                   ),
                 ),
@@ -266,15 +266,34 @@ typedef CompanionSectionItem = ({IconData icon, IconData? activeIcon, String lab
 /// sliding active pill (liquid spring in fluid tier, smooth glide in standard),
 /// horizontal drag-to-scrub with haptics, active Fill icons, and press spring.
 class CompanionSectionNav extends StatefulWidget {
-  const CompanionSectionNav({super.key, required this.items, required this.selected, required this.onSelect});
+  const CompanionSectionNav({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onSelect,
+    this.overNativeView = false,
+    this.dots = const {},
+  });
+
+  /// Pages with something new on them: a small dot by the icon.
+  final Set<int> dots;
 
   /// How tall the bar is; pages keep this much clear above the bottom edge.
   static const height = 62.0;
   static const _inset = 5.0;
 
+  /// Goo blur tuned for this 52 px pill so cross-slot drags bridge smoothly.
+  static const _liquidBlur = 4.9;
+
   final List<CompanionSectionItem> items;
   final int selected;
   final ValueChanged<int> onSelect;
+
+  /// True while floating over a native platform view (the room WebView): keeps
+  /// the glass unsampled via [GlassSurface.settled] = 0 without swapping the
+  /// widget tree, so switching to/from the room tab preserves the liquid pill
+  /// state and spring motion.
+  final bool overNativeView;
 
   @override
   State<CompanionSectionNav> createState() => _CompanionSectionNavState();
@@ -313,6 +332,7 @@ class _CompanionSectionNavState extends State<CompanionSectionNav> {
         child: GlassSurface(
           tier: GlassTier.chrome,
           stadium: true,
+          settled: widget.overNativeView ? 0 : 1,
           child: SizedBox(
             height: CompanionSectionNav.height,
             child: LayoutBuilder(
@@ -355,7 +375,7 @@ class _CompanionSectionNavState extends State<CompanionSectionNav> {
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Liquid(
-                              blur: LiquidTabs.blur,
+                              blur: CompanionSectionNav._liquidBlur,
                               fill: pillFill,
                               shadows: dark ? const [] : LiquidShadows.tabPill(Brightness.light),
                               child: Stack(
@@ -405,6 +425,7 @@ class _CompanionSectionNavState extends State<CompanionSectionNav> {
                               Expanded(
                                 child: _NavTabButton(
                                   item: item,
+                                  dot: widget.dots.contains(index),
                                   selected: index == activeSlot,
                                   activeColor: activeColor,
                                   idleColor: idleColor,
@@ -429,6 +450,7 @@ class _CompanionSectionNavState extends State<CompanionSectionNav> {
 class _NavTabButton extends StatelessWidget {
   const _NavTabButton({
     required this.item,
+    required this.dot,
     required this.selected,
     required this.activeColor,
     required this.idleColor,
@@ -436,6 +458,7 @@ class _NavTabButton extends StatelessWidget {
   });
 
   final CompanionSectionItem item;
+  final bool dot;
   final bool selected;
   final Color activeColor;
   final Color idleColor;
@@ -444,6 +467,7 @@ class _NavTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final fluid = AppMotion.fluid(context);
     final duration = AppMotion.of(context, AppMotion.quick);
     final icon = selected ? (item.activeIcon ?? item.icon) : item.icon;
     final color = selected ? activeColor : idleColor;
@@ -464,11 +488,25 @@ class _NavTabButton extends StatelessWidget {
           children: [
             AnimatedScale(
               scale: selected ? 1.07 : 1.0,
-              duration: duration,
-              curve: AppMotion.enter,
-              child: AnimatedSwitcher(
-                duration: duration,
-                child: Icon(icon, key: ValueKey((icon, selected)), size: 20, color: color),
+              duration: fluid ? AppMotion.popCurve.duration : duration,
+              curve: fluid ? AppMotion.popCurve : AppMotion.enter,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedSwitcher(
+                    duration: duration,
+                    child: Icon(icon, key: ValueKey((icon, selected)), size: 20, color: color),
+                  ),
+                  if (dot)
+                    PositionedDirectional(
+                      top: -1,
+                      end: -3,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: activeColor, shape: BoxShape.circle),
+                        child: const SizedBox.square(dimension: 6),
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 3),

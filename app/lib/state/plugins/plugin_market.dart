@@ -474,8 +474,3 @@ int hiddenWebOnlyCount(MarketCatalog catalog, MarketFilter filter) {
   if (filter.showWebOnly) return 0;
   return filterMarket(catalog, filter.copyWith(showWebOnly: true)).length - filterMarket(catalog, filter).length;
 }
-
-final marketResultsProvider = Provider<AsyncValue<List<MarketEntry>>>((ref) {
-  final filter = ref.watch(marketFilterProvider);
-  return ref.watch(marketCatalogProvider).whenData((catalog) => filterMarket(catalog, filter));
-});

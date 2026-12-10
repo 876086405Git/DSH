@@ -4,6 +4,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection_state.dart';
+import 'session_control_stream.dart';
 
 /// The session's goal (`goal` projection of dsh-goal), when one is set.
 class SessionGoal {
@@ -92,22 +93,21 @@ class SessionPanelsController extends Notifier<SessionPanels> {
     _keySeq.clear();
     _hasControlCut = false;
     if (conn == null) return SessionPanels.empty;
-    final sub = conn.client.watchSessionControl().listen(
-      (update) => _onControl(update, conn.client),
-      onError: (Object _) {},
-    );
-    ref.onDispose(() => unawaited(sub.cancel()));
-    unawaited(_seed(conn.client));
+    final hub = ref.watch(sessionControlHubProvider(conn.client));
+    final cancel = hub.subscribe(sessionId, (update) => _onControl(update, hub));
+    ref.onDispose(cancel);
+    if (!hub.hasResidentBaseline(sessionId)) unawaited(_seed(hub));
     return SessionPanels.empty;
   }
 
-  Future<void> _seed(DshClient client) async {
+  Future<void> _seed(SessionControlHub hub) async {
     // Notifier.ref changes when dependencies rebuild; this read belongs to this build.
     final r = ref;
+    final client = hub.client;
     final ticket = ++_seedTicket;
     final readyGeneration = client.mux.lastReadyGenerationNumber;
     try {
-      final projections = await client.projections(sessionId);
+      final projections = await hub.projections(sessionId);
       if (!r.mounted ||
           ticket != _seedTicket ||
           client.mux.lastReadyGenerationNumber != readyGeneration ||
@@ -120,7 +120,7 @@ class SessionPanelsController extends Notifier<SessionPanels> {
     }
   }
 
-  void _onControl(SessionControlUpdate update, DshClient client) {
+  void _onControl(SessionControlUpdate update, SessionControlHub hub) {
     if (!ref.mounted) return;
     switch (update) {
       case SessionControlBaseline(:final projections):
@@ -133,7 +133,7 @@ class SessionPanelsController extends Notifier<SessionPanels> {
           // A baseline lists resident sessions. Keep a cold session's cache
           // while querying its current projections under the new cut.
           _keySeq.clear();
-          unawaited(_seed(client));
+          unawaited(_seed(hub));
         }
       case SessionControlProjection(:final sessionId, :final key, :final value, :final seq)
           when sessionId == this.sessionId && _keys.contains(key):

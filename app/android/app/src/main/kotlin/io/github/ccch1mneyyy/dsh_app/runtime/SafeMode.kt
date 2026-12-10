@@ -79,6 +79,22 @@ object SafePolicy {
     fun directLaunchFailed(failure: RunFailure, direct: Boolean): Boolean =
         direct && failure.kind == FailureKind.LAUNCH_FAILED
 
+    /**
+     * A tawcroot launch that exited before reporting ready should fall back to PRoot only when
+     * tawcroot actually started and the failure is not a full disk or a recognized DSH startup fatal.
+     */
+    fun tawcLaunchFailed(failure: RunFailure, tawc: Boolean, launchAttempted: Boolean): Boolean =
+        tawc && launchAttempted &&
+            failure.kind != FailureKind.NO_SPACE &&
+            failure.kind != FailureKind.STARTUP_FAILED
+
+    /**
+     * A synchronous exception during process setup should mark tawcroot as failed only once
+     * tawcroot-specific launch steps began, and never when host storage is full.
+     */
+    fun tawcStartExceptionFailed(error: Throwable, tawc: Boolean, launchAttempted: Boolean): Boolean =
+        tawc && launchAttempted && !CrashClassifier.isNoSpaceError(error)
+
     const val REASON_MANUAL = "manual"
     const val REASON_AUTO = "auto"
     const val REASON_PROBATION = "probation"

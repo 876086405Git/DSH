@@ -60,7 +60,7 @@ class FakeCompanionNotices implements CompanionNotices {
   Future<List<CompanionNoticeApp>> recentApps() async => [];
   @override
   Future<List<CompanionNoticePending>> pending() async => [
-    for (final p in inbox) (pkg: p.pkg, key: p.key, atMs: p.atMs),
+    for (final p in inbox) (pkg: p.pkg, key: p.key, atMs: p.atMs, queuedElapsedMs: null),
   ];
   @override
   Future<CompanionNoticeBatch?> takeBatch(String pkg, List<String> keys, int expected) async {
@@ -259,6 +259,80 @@ void main() {
     } finally {
       ledger.close();
       await folder.delete(recursive: true);
+    }
+  });
+
+  test('a pending notice reaches the model after the first backoff on a corrected clock', () async {
+    triage.start();
+    channel.post('a', 'early-clock', clock.subtract(const Duration(minutes: 1)), '先到');
+    model.fail = true;
+    await flush();
+    expect(failures, ['model_network']);
+    model.fail = false;
+    clock = clock.subtract(const Duration(hours: 1));
+    channel.post('a', 'corrected-clock', clock, '校时后到达');
+    await flush();
+    clock = clock.add(const Duration(seconds: 119));
+    triage.wake();
+    await flush();
+    expect(model.calls, hasLength(1));
+    clock = clock.add(const Duration(seconds: 1));
+    triage.wake();
+    await flush();
+    expect(model.calls.map((batch) => batch.items.single.key), ['early-clock', 'corrected-clock']);
+    expect(channel.judged, 1);
+  });
+
+  for (final attempts in [1, 2, 3, 4]) {
+    test('a notice failure keeps its own backoff after a clock correction across midnight: $attempts', () {
+      final folder = Directory.systemTemp.createTempSync('notice-backoff-clock-');
+      var ledger = CompanionNoticeRate.open(folder.path);
+      try {
+        final old = DateTime(2026, 12, 9, 0, 10);
+        final seen = DateTime(2026, 12, 8, 23, 40);
+        final wait = Duration(minutes: [2, 5, 15, 30][attempts - 1]);
+        for (var i = 0; i < attempts; i++) {
+          ledger.failed(old);
+        }
+        ledger.close();
+        ledger = CompanionNoticeRate.open(folder.path);
+        expect(ledger.reserve(seen, ['waiting']), isFalse);
+        ledger.close();
+        ledger = CompanionNoticeRate.open(folder.path);
+        expect(ledger.availableAt(seen.add(const Duration(seconds: 30))), seen.add(wait).millisecondsSinceEpoch);
+        expect(ledger.reserve(seen.add(wait).subtract(const Duration(milliseconds: 1)), ['unrelated']), isFalse);
+        ledger.close();
+        ledger = CompanionNoticeRate.open(folder.path);
+        expect(ledger.reserve(seen.add(wait), ['unrelated']), isTrue);
+      } finally {
+        ledger.close();
+        folder.deleteSync(recursive: true);
+      }
+    });
+  }
+
+  test('a notification key cools for two minutes from the observed rollback', () {
+    final folder = Directory.systemTemp.createTempSync('notice-key-clock-');
+    var ledger = CompanionNoticeRate.open(folder.path);
+    try {
+      final old = DateTime(2026, 12, 9, 0, 10);
+      final seen = DateTime(2026, 12, 8, 23, 40);
+      final ready = seen.add(CompanionNoticeRate.cooldown);
+      expect(ledger.reserve(old, ['same']), isTrue);
+      ledger.close();
+      ledger = CompanionNoticeRate.open(folder.path);
+      expect(ledger.reserve(seen, ['new-key', 'same']), isFalse);
+      ledger.close();
+      ledger = CompanionNoticeRate.open(folder.path);
+      expect(ledger.cooldowns(seen.add(const Duration(seconds: 30)))['same'], ready.millisecondsSinceEpoch);
+      expect(ledger.reserve(seen, ['new-key']), isTrue);
+      expect(ledger.reserve(seen, ['unrelated']), isTrue);
+      ledger.close();
+      ledger = CompanionNoticeRate.open(folder.path);
+      expect(ledger.reserve(ready, ['same']), isTrue);
+    } finally {
+      ledger.close();
+      folder.deleteSync(recursive: true);
     }
   });
 }

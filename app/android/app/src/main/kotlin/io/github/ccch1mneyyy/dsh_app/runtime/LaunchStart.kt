@@ -6,6 +6,8 @@ import android.os.Looper
 import io.github.ccch1mneyyy.dsh_app.performance.DevicePerformance
 import io.github.ccch1mneyyy.dsh_app.performance.DeviceProfile
 import io.github.ccch1mneyyy.dsh_app.performance.PerformancePolicy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -22,6 +24,7 @@ object LaunchStart {
     private const val K_VISUAL_REPLIES = "flutter.visual_replies"
 
     @Volatile private var tried = false
+    private val decisionLatch = CountDownLatch(1)
 
     /**
      * This process's own start of the engine: true once it asked for one, false when the rule said
@@ -30,6 +33,13 @@ object LaunchStart {
      */
     @Volatile var decided: Boolean? = null
         private set
+
+    /** Waits up to [timeoutMs] for [decided] without busy-polling; returns immediately once decided. */
+    fun awaitDecision(timeoutMs: Long): Boolean? {
+        if (decided != null || !tried || timeoutMs <= 0L) return decided
+        runCatching { decisionLatch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+        return decided
+    }
 
     /**
      * RootGate's rule: the setting is on, the runtime is installed and idle, and the failure card
@@ -71,6 +81,8 @@ object LaunchStart {
         } catch (_: Exception) {
             // RootGate starts it a moment later.
             decided = false
+        } finally {
+            decisionLatch.countDown()
         }
     }
 }

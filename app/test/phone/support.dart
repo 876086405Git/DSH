@@ -202,6 +202,7 @@ class FakePhoneNative {
   /// Gate cleanup's asynchronous native response, without rerunning a probe.
   Future<bool> Function(String)? onAcknowledgeInterruption;
   Future<bool> Function()? onRetryInterruption;
+  Future<bool> Function(int)? onRetryCleanup;
 
   /// The 悬浮条 settings as the native side keeps them.
   Map<String, Object?> overlay = {'idleOpacity': 0.7, 'autoCollapse': false};
@@ -277,8 +278,10 @@ class FakePhoneNative {
       case 'setEnabled':
         if (accept) status = {...status, 'enabled': args['enabled']};
         return accept;
-      case 'openAccessibilitySettings' || 'openAppDetails' || 'stopTask' || 'resumeTask' || 'retryTaskCleanup':
+      case 'openAccessibilitySettings' || 'openAppDetails' || 'stopTask' || 'resumeTask':
         return true;
+      case 'retryTaskCleanup':
+        return onRetryCleanup?.call(args['taskId'] as int) ?? true;
       case 'acknowledgeTaskInterruption':
         return onAcknowledgeInterruption?.call(args['batchToken'] as String) ?? false;
       case 'retryTaskInterruptionStorage':
@@ -381,6 +384,8 @@ class FakePhoneNative {
           'legacy': legacy.values.toList(), 'archived': archived.toList()};
       case 'skills.get':
         return result ?? skills[name] ?? {'error': 'changed', 'detail': 'Unknown skill.'};
+      case 'skills.previewImport':
+        return result ?? {'error': 'invalid', 'detail': 'No preview result configured.'};
       case 'skills.setLearn':
         learn = (result?['learn'] ?? args['on']) as bool;
         return {'learn': learn};
@@ -391,7 +396,7 @@ class FakePhoneNative {
         if (skills.remove(name) != null) archived.add(name!);
         legacy.remove(name);
         return {};
-      case 'skills.accept' || 'skills.save' || 'skills.setEnabled' || 'skills.restore':
+      case 'skills.importMarkdown' || 'skills.accept' || 'skills.save' || 'skills.setEnabled' || 'skills.restore':
         if (result == null) return {'error': 'changed', 'detail': 'No skill result configured.'};
         final savedName = result['name'] as String;
         skills[savedName] = result;

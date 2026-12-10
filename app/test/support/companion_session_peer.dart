@@ -25,6 +25,7 @@ class CompanionSessionPeer extends DshClient {
   Completer<void>? releaseEcho;
   Completer<void>? releaseCommit;
   final scriptedWords = <String, String>{};
+  final committedWords = <String, String>{};
   Future<void>? holdBeforeResponse;
   final firstPrompt = Completer<void>();
   final firstTurnEnded = Completer<void>();
@@ -142,7 +143,7 @@ class CompanionSessionPeer extends DshClient {
       'step': 1,
       'message': {
         'role': 'assistant',
-        'content': [{'type': 'reasoning', 'text': '不显示的内部推理'}, {'type': 'text', 'text': words}],
+        'content': [{'type': 'reasoning', 'text': '不显示的内部推理'}, {'type': 'text', 'text': committedWords[text] ?? words}],
       },
     });
     if (commit != null) {

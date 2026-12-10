@@ -113,12 +113,16 @@ static void make_jpeg(Buffer *b, unsigned variant) {
     memset(quant, 1, sizeof(quant)); quant[0] = 0;
     memset(huffman, 0, sizeof(huffman)); huffman[1] = 1; huffman[18] = 0x10; huffman[19] = 1;
     b->n = 0; byte(b, 255); byte(b, 0xd8);
-    jpeg_segment(b, 0xe0, jfif, sizeof(jfif));
-    if (variant == 1) {
+    const int leading_exif = variant >= 4;
+    if (!leading_exif) jpeg_segment(b, 0xe0, jfif, sizeof(jfif));
+    if (variant == 1 || leading_exif) {
         add(&ex, "Exif\0\0", 6); add(&ex, exif6, sizeof(exif6));
+        if (variant == 6) ex.b[6 + 18] = 0; /* IFD0 Orientation SHORT. */
         jpeg_segment(b, 0xe1, ex.b, ex.n);
     }
-    if (variant == 2) jpeg_segment(b, 0xe3, "opaque", 6);
+    if (variant == 2 || variant == 5) jpeg_segment(b, 0xe3, "opaque", 6);
+    if (leading_exif) jpeg_segment(b, 0xe0, jfif, sizeof(jfif));
+    if (variant == 7) jpeg_segment(b, 0xe0, jfif, sizeof(jfif));
     jpeg_segment(b, 0xdb, quant, sizeof(quant));
     jpeg_segment(b, 0xc0, sof, sizeof(sof));
     jpeg_segment(b, 0xc4, huffman, sizeof(huffman));
@@ -185,6 +189,12 @@ int main(void) {
     make_jpeg(&b,2); good("JPEG unknown APP not clean metadata",&b,DSH_IMAGE_JPEG,
         K_ALPHA & ~(DSH_IMAGE_K_ALPHA|DSH_IMAGE_K_ORIENTATION|DSH_IMAGE_K_FRAMES),0,8,1,0,0,0,0,DSH_IMAGE_W_EXTENSION);
     make_jpeg(&b,3); good("JPEG metadata after entropy is visited",&b,DSH_IMAGE_JPEG,K_ALPHA,0,8,1,1,1,0,0,0);
+    make_jpeg(&b,4); good("JPEG leading Exif before JFIF is still metadata",&b,DSH_IMAGE_JPEG,K_ALPHA,0,8,1,6,1,0,0,0);
+    --b.n; bad("JPEG leading Exif does not admit truncation",&b,DSH_IMAGE_SCAN_TRUNCATED);
+    make_jpeg(&b,5); bad("JPEG later JFIF after unrelated APP stays invalid",&b,DSH_IMAGE_SCAN_INVALID);
+    make_jpeg(&b,6); good("JPEG leading Exif with zero orientation stays unknown",&b,DSH_IMAGE_JPEG,
+        K_ALPHA & ~DSH_IMAGE_K_ORIENTATION,0,8,1,0,1,0,0,DSH_IMAGE_W_EXIF);
+    make_jpeg(&b,7); bad("JPEG duplicate JFIF after leading Exif stays invalid",&b,DSH_IMAGE_SCAN_INVALID);
     make_webp(&b,0); good("WebP lossy header subset",&b,DSH_IMAGE_WEBP,K_ALL,0,8,0,1,1,1,1,0);
     --b.n; bad("WebP RIFF truncated",&b,DSH_IMAGE_SCAN_TRUNCATED);
     make_webp(&b,0); byte(&b,0); bad("WebP trailing byte",&b,DSH_IMAGE_SCAN_INVALID);

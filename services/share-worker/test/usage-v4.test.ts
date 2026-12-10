@@ -90,3 +90,36 @@ it('takes a switched-off daily-activity package: the base row and nothing else',
   expect((await post(env, { ...daily, base: [0, 0] })).status).toBe(400);
   expect((await post(env, { ...daily, base: [0, 1] })).status).toBe(400);
 });
+
+it.each([
+  { name: 'engine only', engine: true, kinds: [], mask: 402653247 },
+  { name: 'engine and crash', engine: true, kinds: ['crash'], mask: 939524159 },
+  { name: 'engine and anr', engine: true, kinds: ['anr'], mask: 1476395071 },
+  { name: 'engine, crash and anr', engine: true, kinds: ['crash', 'anr'], mask: 2013265983 },
+  { name: 'stability without engine', engine: false, kinds: ['onboarding_tavern', 'crash', 'anr'], mask: 1677721663 },
+])('distinguishes expected rows for $name', async ({ engine, kinds, mask }) => {
+  const v4 = new FakeDataset();
+  const { env } = makeEnv({ USAGE_SECRET: secret, USAGE_V4: v4 });
+  const blank = { counts: Array(13).fill(0), values: Array(10).fill(0) };
+  const bins = [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const sources = ['tavern', 'companion', ...(engine ? ['engine'] : [])];
+  const extra = Object.fromEntries([
+    ...sources.map(source => [source, blank]),
+    ...kinds.map(kind => [kind, bins]),
+  ]);
+  const body = { ...report, extra };
+  expect((await post(env, body)).status).toBe(204);
+  // Engine keeps bits 27/28; crash and anr use 29/30 independently.
+  expect(v4.points.map(point => [point.blobs[2], point.doubles])).toEqual([
+    ['base', [1, 1, mask]],
+    ['chat_log_counts', report.chat_log.counts],
+    ['chat_log_values', report.chat_log.values],
+    ...sources.flatMap(source => [[`${source}_counts`, blank.counts], [`${source}_values`, blank.values]]),
+    ...kinds.map(kind => [kind, bins]),
+  ]);
+  if (engine && kinds.length === 2) {
+    const first = v4.points.slice();
+    expect((await post(env, body)).status).toBe(204);
+    expect(v4.points.slice(first.length)).toEqual(first);
+  }
+});

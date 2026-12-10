@@ -49,8 +49,10 @@ class TavernShelfController extends Notifier<TavernShelf> {
   static const orderKey = 'tavern.shelf.order';
   static const favoritesKey = 'tavern.shelf.favorites';
 
-  /// Set once changed here: a late read never undoes it.
-  var _changed = false;
+  // Until the first successful read, edits describe only the touched keys.
+  // An explicit removal must survive even when its old star is still loading.
+  Map<String, bool>? _earlyFavorites = {};
+  var _orderChanged = false;
 
   @override
   TavernShelf build() {
@@ -60,34 +62,57 @@ class TavernShelfController extends Notifier<TavernShelf> {
 
   Future<void> _load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final loaded = TavernShelf(
-        order: TavernShelfOrder.values.asNameMap()[prefs.getString(orderKey)] ?? TavernShelfOrder.recent,
-        favorites: {...?prefs.getStringList(favoritesKey)},
-      );
-      if (!_changed && ref.mounted) state = loaded;
+      _restore(await SharedPreferences.getInstance());
     } catch (_) {
       // No preferences backend (tests): the defaults.
     }
   }
 
+  Set<String> _storedFavorites(SharedPreferences prefs, Map<String, bool> edits) {
+    final stored = prefs.get(favoritesKey);
+    final favorites = {if (stored is List) ...stored.whereType<String>()};
+    for (final edit in edits.entries) {
+      edit.value ? favorites.add(edit.key) : favorites.remove(edit.key);
+    }
+    return favorites;
+  }
+
+  void _restore(SharedPreferences prefs) {
+    final edits = _earlyFavorites;
+    if (edits == null || !ref.mounted) return;
+    final loaded = TavernShelf(
+      order: _orderChanged
+          ? state.order
+          : TavernShelfOrder.values.asNameMap()[prefs.get(orderKey)] ?? TavernShelfOrder.recent,
+      favorites: _storedFavorites(prefs, edits),
+    );
+    _earlyFavorites = null;
+    state = loaded;
+  }
+
   Future<void> setOrder(TavernShelfOrder order) async {
-    _changed = true;
+    _orderChanged = true;
     state = state.copyWith(order: order);
     await _save((prefs) => prefs.setString(orderKey, order.name));
   }
 
   Future<void> setFavorite(String characterId, bool favorite) async {
-    _changed = true;
+    final early = _earlyFavorites;
+    early?[characterId] = favorite;
     final favorites = {...state.favorites};
     favorite ? favorites.add(characterId) : favorites.remove(characterId);
     state = state.copyWith(favorites: favorites);
-    await _save((prefs) => prefs.setStringList(favoritesKey, favorites.toList()..sort()));
+    await _save((prefs) {
+      final merged = early == null ? favorites : _storedFavorites(prefs, early);
+      return prefs.setStringList(favoritesKey, merged.toList()..sort());
+    });
   }
 
   Future<void> _save(Future<bool> Function(SharedPreferences prefs) write) async {
     try {
-      await write(await SharedPreferences.getInstance());
+      final prefs = await SharedPreferences.getInstance();
+      _restore(prefs);
+      await write(prefs);
     } catch (_) {}
   }
 }

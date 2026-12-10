@@ -130,6 +130,23 @@ void main() {
     });
   });
 
+  test('entries with equal insertion order keep their source indices in a large book', () async {
+    final tavern = PreviewTavern();
+    final entries = {
+      for (var i = 0; i < 64; i++) 'uid-$i': {'uid': i, 'order': i % 4},
+    };
+    final imported = await tavern.importLorebook(jsonEncode({'entries': entries}));
+    final container = ProviderContainer(overrides: [tavernProvider.overrideWithValue(tavern)]);
+    addTearDown(container.dispose);
+    final provider = tavernLibraryBookProvider(imported.book.id);
+    final sub = container.listen(provider.future, (_, _) {});
+    final book = (await sub.read())!;
+    expect(book.entries.map((entry) => entry.index), [
+      for (final priority in [3, 2, 1, 0])
+        for (var i = priority; i < 64; i += 4) i,
+    ]);
+  });
+
   testWidgets("a library book in ST's own shape lists, switches, edits and adds entries in that shape", (tester) async {
     final (tavern, id) = await _openBook(tester, _world);
     // Highest order first.

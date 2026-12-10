@@ -727,6 +727,7 @@ class PhoneRuntimeCoreTest {
                 }
                 f.runOn(PhoneScreen.BACKGROUND, mapOf("do" to "type", "on" to mapOf("role" to "input"),
                     "text" to "coffee", "submit" to true))
+                assertNull(PhoneOperatorBridge.output(f.lastOutput!!, "run")["partialInputAcknowledgedOn"])
                 val result = checkNotNull(f.lastOutput!!.nativePlanResult)
                 assertEquals(if (answer == Decision.ALLOW_ONCE) PlanOutcome.DONE else PlanOutcome.DENIED, result.outcome)
                 val step = result.steps.single()
@@ -807,6 +808,9 @@ class PhoneRuntimeCoreTest {
                     val output = checkNotNull(f.lastOutput)
                     val result = checkNotNull(output.nativePlanResult)
                     val message = checkNotNull(result.message)
+                    val privateInput = PhoneOperatorBridge.output(output, "run")["partialInputAcknowledgedOn"]
+                    assertEquals(if (type) screen.name.lowercase() else null, privateInput)
+                    assertFalse(result.toJson().containsKey("partialInputAcknowledgedOn"))
                     val label = "$screen type=$type postread=$postread denied=$denied: $message"
                     assertEquals(label, PlanOutcome.STOPPED, result.outcome)
                     assertEquals(1, result.stoppedAt)
@@ -828,6 +832,27 @@ class PhoneRuntimeCoreTest {
                     assertEquals(if (postread) 7L else 0L, result.steps.single().waitMs)
                     assertEquals(if (postread) 16L else 7L, f.time.get() - 1000)
                 }
+    }
+
+    @Test fun interjectedPartialInputKeepsTheDirectNoticeSeparateFromTheDriverReceipt() {
+        for (screen in PhoneScreen.entries) Fixture().use { f ->
+            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
+            val notes = listOf("暂停核对", "用户自己的第二段\n引号「原文」")
+            driver.nodes = listOf(input())
+            driver.completeRead = false
+            driver.actionReceipt = ActionResult(true, "driver-private-target and input")
+            f.afterAction = { notes.forEach(f.tasks::interject) }
+            f.runOn(screen, mapOf("do" to "type", "on" to mapOf("role" to "input"), "text" to "private-input"))
+            val output = checkNotNull(f.lastOutput)
+            val plan = checkNotNull(output.nativePlanResult)
+            assertEquals(PlanOutcome.STOPPED, plan.outcome)
+            assertTrue(checkNotNull(plan.message).contains("driver-private-target"))
+            val wire = PhoneOperatorBridge.output(output, "run")
+            assertEquals(true, wire["userInterjected"])
+            assertEquals(notes, wire["userInterjections"])
+            assertEquals(screen.name.lowercase(), wire["partialInputAcknowledgedOn"])
+            assertEquals(1, f.actions.size)
+        }
     }
 
     @Test fun identicalInputAndTapReceiptsRetainTheFinalCaptureSource() {
@@ -919,13 +944,16 @@ class PhoneRuntimeCoreTest {
     }
 
     @Test fun missingOrUnconfirmedReceiptsAreNotPromotedByPartialFinalization() {
-        for (screen in PhoneScreen.entries) for (failure in listOf("unconfirmed", "exception", "retired")) Fixture().use { f ->
+        for (screen in PhoneScreen.entries) for (failure in listOf("unconfirmed", "exception", "retired")) for (type in listOf(false, true)) Fixture().use { f ->
             val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
             driver.completeRead = false
             driver.actionReceipt = ActionResult(failure == "retired", "receipt-only-label")
             if (failure == "exception") f.afterAction = { throw IllegalStateException("native disconnected") }
             if (failure == "retired") f.afterAction = { f.tasks.stop("owner retired") }
-            f.runOn(screen, tap("继续"))
+            if (type) driver.nodes = listOf(input())
+            val action = if (type) mapOf("do" to "type", "on" to mapOf("role" to "input"), "text" to "private") else tap("继续")
+            f.runOn(screen, action)
+            assertNull(PhoneOperatorBridge.output(f.lastOutput!!, "run")["partialInputAcknowledgedOn"])
             val result = checkNotNull(f.lastOutput!!.nativePlanResult)
             assertEquals(PlanOutcome.STOPPED, result.outcome)
             assertEquals(1, f.actions.size)
@@ -3982,6 +4010,7 @@ class PhoneRuntimeCoreTest {
                 f.run(mapOf("do" to "type", "on" to mapOf("text" to "private_search_label"), "text" to "private_value"))
                 f.lastOutput!!
             }
+            assertNull(PhoneOperatorBridge.output(out, "run")["partialInputAcknowledgedOn"])
             assertTrue(out.text, out.isError)
             assertTrue(out.text, out.text.contains("输入前的点击已获系统确认"))
             assertFalse(out.text.contains("private_search_label"))
@@ -4051,6 +4080,7 @@ class PhoneRuntimeCoreTest {
                 f.tasks.stop("user stopped")
                 checkNotNull(caller.get()).interrupt()
                 val out = future.get(5, TimeUnit.SECONDS)
+                assertNull(PhoneOperatorBridge.output(out, "run")["partialInputAcknowledgedOn"])
                 assertTrue(out.text, out.isError)
                 assertEquals(1L, release.count)
                 assertEquals(stopAt, f.actions.size)
@@ -4175,6 +4205,7 @@ class PhoneRuntimeCoreTest {
             }
             f.runOn(screen, mapOf("do" to "type", "on" to mapOf("text" to "搜索"), "text" to "replacement"))
             val result = checkNotNull(f.lastOutput!!.nativePlanResult)
+            assertEquals(screen.name.lowercase(), PhoneOperatorBridge.output(f.lastOutput!!, "run")["partialInputAcknowledgedOn"])
             val row = result.steps.single()
             assertEquals(PlanOutcome.STOPPED, result.outcome)
             assertTrue(row.completed)

@@ -17,7 +17,7 @@ const [
     CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, LlmAdapter, LlmError,
     attributionHeaders, offloadedImageText, resolveRetryPolicy, textOnlyImageText,
   },
-  { convertResponsesMessages, convertResponsesTools, processResponsesStream },
+  { convertResponsesMessages, convertResponsesTools, cumulativeOpenAIUsage, processResponsesStream },
   { AssistantMessageEventStream },
 ] = await Promise.all([
   import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-llm')).href),
@@ -182,7 +182,36 @@ function responseError(response, payload, fallback, { code, status } = {}) {
   )
 }
 
-function readEvent(response, sse) {
+// Error receipts may contain fewer counters than a successful TokenUsage.
+function reportedUsage(usage) {
+  if (!usage || typeof usage !== 'object') return undefined
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined
+  const input = count(usage.input_tokens)
+  const output = count(usage.output_tokens)
+  const read = count(usage.input_tokens_details?.cached_tokens)
+  const write = count(usage.input_tokens_details?.cache_write_tokens)
+  const reasoning = count(usage.output_tokens_details?.reasoning_tokens)
+  const total = count(usage.total_tokens)
+  const result = {}
+  const cached = (read ?? 0) + (write ?? 0)
+  const details = usage.input_tokens_details
+  const validSplit = details == null || typeof details === 'object' && !Array.isArray(details)
+    && (!Object.hasOwn(details, 'cached_tokens') || read !== undefined)
+    && (!Object.hasOwn(details, 'cache_write_tokens') || write !== undefined)
+  if (input === undefined || cached <= input) {
+    if (input !== undefined && validSplit) result.inputTokens = input - cached
+    if (read !== undefined) result.cacheReadTokens = read
+    if (write !== undefined) result.cacheWriteTokens = write
+  }
+  if (output !== undefined) result.outputTokens = output
+  if (reasoning !== undefined && (output === undefined || reasoning <= output)) result.reasoningTokens = reasoning
+  const minimum = Math.max(input ?? 0, cached) + Math.max(output ?? 0, reasoning ?? 0)
+  if (total !== undefined && total >= minimum
+      && (input === undefined || output === undefined || total === input + output)) result.totalTokens = total
+  return Object.keys(result).length ? result : undefined
+}
+
+function readEvent(response, sse, observeUsage) {
   let event
   try {
     event = JSON.parse(sse.data)
@@ -195,7 +224,12 @@ function readEvent(response, sse) {
   }
   if (type === 'response.incomplete' || type === 'response.cancelled') {
     const reason = identifier(event?.response?.incomplete_details?.reason)
-    throw new LlmError(reason ? 'OpenAI response incomplete: ' + reason : 'OpenAI response did not complete.', 'SIWC_INCOMPLETE')
+    const error = new LlmError(reason ? 'OpenAI response incomplete: ' + reason : 'OpenAI response did not complete.', 'SIWC_INCOMPLETE')
+    if (type === 'response.incomplete' && event.response?.status === 'incomplete') {
+      const usage = observeUsage(event.response)
+      if (usage) error[Symbol.for('dsh-go.reportedResponseUsage')] = usage
+    }
+    throw error
   }
   if ((type === 'response.output_item.added' || type === 'response.output_item.done') && !ITEM_TYPES.has(event?.item?.type)) {
     throw new LlmError('Unsupported OpenAI Responses output item.', 'MALFORMED_RESPONSE')
@@ -210,17 +244,26 @@ function readEvent(response, sse) {
   return { ...event, type }
 }
 
-async function* responsesEvents(response, requestSignal) {
+async function* responseFrames(response, control, disconnect) {
+  try {
+    yield* _iterSSEMessages(response, control)
+  } catch (error) {
+    if (control.signal.aborted) throw error
+    throw disconnect('OpenAI request could not be completed.', 'TRANSPORT')
+  }
+}
+
+async function* responsesEvents(response, requestSignal, observeUsage, disconnect) {
   const reader = new AbortController()
   const signal = AbortSignal.any([requestSignal, reader.signal])
-  for await (const sse of _iterSSEMessages(response, { signal, abort: () => reader.abort() })) {
+  for await (const sse of responseFrames(response, { signal, abort: () => reader.abort() }, disconnect)) {
     if (sse.data === '[DONE]') {
       reader.abort()
       break
     }
     let event
     try {
-      event = readEvent(response, sse)
+      event = readEvent(response, sse, observeUsage)
     } catch (error) {
       reader.abort()
       throw error
@@ -232,7 +275,7 @@ async function* responsesEvents(response, requestSignal) {
     if (completed) return
   }
   requestSignal.throwIfAborted()
-  throw new LlmError('OpenAI Responses stream ended without response.completed.', 'STREAM_CLOSED')
+  throw disconnect('OpenAI Responses stream ended without response.completed.', 'STREAM_CLOSED')
 }
 
 async function* decodeResponse(response, request, model) {
@@ -244,10 +287,23 @@ async function* decodeResponse(response, request, model) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   }
-  let failure, emptyResponseCompleted = false
-  const decoded = processResponsesStream(responsesEvents(response, request.signal), output, events, model, {
+  let failure, observedUsage, completedUsage, emptyResponseCompleted = false
+  const cumulative = cumulativeOpenAIUsage()
+  const observeUsage = (snapshot, includeUsage = true) => reportedUsage(cumulative(snapshot?.id, includeUsage ? snapshot?.usage : undefined))
+  const disconnect = (message, code) => {
+    const error = new LlmError(message, code)
+    if (observedUsage) error[Symbol.for('dsh-go.reportedResponseUsage')] = observedUsage
+    return error
+  }
+  const decoded = processResponsesStream(responsesEvents(response, request.signal, observeUsage, disconnect), output, events, model, {
     onProviderStreamEvent(event) {
+      if (event.type === 'response.created' || event.type === 'response.in_progress' || event.type === 'response.queued') {
+        // A new response can be identified before it has published any usage.
+        const inProgress = event.type !== 'response.queued' && event.response?.status === 'in_progress'
+        observedUsage = observeUsage(event.response, inProgress)
+      }
       if (event.type === 'response.completed') {
+        completedUsage = observeUsage(event.response)
         // A terminal frame may list output items that the stream decoder never saw.
         emptyResponseCompleted = Array.isArray(event.response.output) && event.response.output.length === 0
       }
@@ -287,6 +343,7 @@ async function* decodeResponse(response, request, model) {
   if (!output.content.length) {
     const error = new LlmError('OpenAI completed without any output.', EMPTY_RESPONSE_CODE)
     if (emptyResponseCompleted) error[Symbol.for('dsh-go.emptyResponseCompleted')] = true
+    if (completedUsage) error[Symbol.for('dsh-go.reportedResponseUsage')] = completedUsage
     throw error
   }
   // An item-level done event is not enough to dispatch a local tool.
@@ -313,7 +370,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
   let catalogModels
   let disposed = false
 
-  async function request(path, signal, body) {
+  async function readAccessToken(signal) {
     signal.throwIfAborted()
     let token
     try {
@@ -329,29 +386,46 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
     if (typeof token !== 'string' || !token || /\s/.test(token) || token.startsWith('sk-')) {
       throw new LlmError('Sign in with ChatGPT to use this provider.', 'SIWC_SIGN_IN_REQUIRED')
     }
-    const scope = body ? oauth.replayScope(token) : undefined
-    const payload = body ? await body(scope) : undefined
-    signal.throwIfAborted()
-    const response = await fetch(BASE_URL + path, {
-      method: body ? 'POST' : 'GET', signal, redirect: 'error',
-      headers: {
-        ...attributionHeaders(),
-        Authorization: 'Bearer ' + token,
-        Accept: body ? 'text/event-stream' : 'application/json',
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(body ? { body: JSON.stringify(payload) } : {}),
-    })
-    if (!response.ok) {
-      if (response.status === 401) oauth.rejectAccess(token)
-      const payload = await response.json().catch(() => null)
+    return token
+  }
+
+  async function request(path, signal, body) {
+    let token = await readAccessToken(signal)
+    const scope = oauth.replayScope(token)
+    const payload = body ? JSON.stringify(await body(scope)) : undefined
+    for (let retried = false; ; retried = true) {
       signal.throwIfAborted()
-      if (response.status !== 401 && payload?.error?.code === 'subscription_sharing_invalid_user') oauth.rejectAccess(token)
-      throw responseError(response, payload?.error, 'OpenAI HTTP ' + response.status, {
+      const response = await fetch(BASE_URL + path, {
+        method: body ? 'POST' : 'GET', signal, redirect: 'error',
+        headers: {
+          ...attributionHeaders(),
+          Authorization: 'Bearer ' + token,
+          Accept: body ? 'text/event-stream' : 'application/json',
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body ? { body: payload } : {}),
+      })
+      if (response.ok) return { response, token, scope }
+
+      const unauthorized = response.status === 401
+      if (unauthorized) oauth.rejectAccess(token)
+      const upstream = (await response.json().catch(() => null))?.error
+      signal.throwIfAborted()
+      const invalidUser = upstream?.code === 'subscription_sharing_invalid_user'
+      if (!unauthorized && invalidUser) oauth.rejectAccess(token)
+      // Retry only at HTTP admission, never after starting a stream. For a
+      // chat POST, require an explicit token rejection and the same grant scope.
+      if (!retried && scope && unauthorized && !invalidUser && (!body || upstream?.code === 'invalid_token')) {
+        const next = await readAccessToken(signal)
+        if (next !== token && oauth.replayScope(next) === scope) {
+          token = next
+          continue
+        }
+      }
+      throw responseError(response, upstream, 'OpenAI HTTP ' + response.status, {
         code: 'SIWC_HTTP_ERROR', status: response.status,
       })
     }
-    return { response, token, scope }
   }
 
   class SiwcAdapter extends LlmAdapter {

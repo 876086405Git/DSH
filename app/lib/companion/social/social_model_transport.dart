@@ -1,0 +1,73 @@
+import 'dart:async';
+
+import 'package:dsh_client/dsh_client.dart' show DshClosedException;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/l10n.dart';
+import '../../state/companion_agent_state.dart' show companionSocialRouteProvider;
+import '../../state/settings_state.dart' show settingsProvider;
+import '../../usage/usage_stats.dart';
+import '../companion_light.dart' show CompanionHostError, CompanionHostFailure, CompanionUsage;
+import '../companion_memory_worker.dart' show CompanionAuxiliaryError, CompanionMemoryTransport;
+import 'social_generation.dart';
+import 'social_types.dart' show SocialException, SocialFailure;
+
+String socialLanguage() => appL10n.localeName;
+
+SocialModel socialModel(Ref ref) {
+  return ({required system, required input, required maxTokens, cancelled}) async {
+    // Her own route: a third-party model she talks with works here too, not only a DeepSeek key.
+    final CompanionMemoryTransport transport;
+    try {
+      transport = await ref.read(companionSocialRouteProvider)();
+    } on CompanionHostError catch (error) {
+      throw SocialException(
+        error.hostFailure == CompanionHostFailure.busy ? SocialFailure.rateLimited : SocialFailure.offline,
+      );
+    } on DshClosedException {
+      throw const SocialException(SocialFailure.offline);
+    }
+    if (!transport.configured) throw const SocialException(SocialFailure.noModel);
+    int? status;
+    String? rejection;
+    try {
+      final reply = await transport.call(
+        // A Host keeps every request ID it has seen: unique across launches, not just this one.
+        requestId: 'social-${DateTime.now().microsecondsSinceEpoch}-${_request++}',
+        reservedModel: ref.read(settingsProvider).companionLightModel,
+        // A Host's text-only round takes the memory kinds; a card or a visit is a plain followup.
+        category: 'followup',
+        system: system,
+        input: input,
+        maxTokens: maxTokens,
+        cancelled: cancelled ?? Completer<void>().future,
+        onDispatchUncertain: () {},
+        onSent: () {},
+        onUsage: (raw) {
+          final receipt = CompanionUsage.fromReceipt(raw);
+          status = receipt.httpStatus;
+          rejection = receipt.initialProviderRejection;
+          if (ref.mounted) {
+            ref
+                .read(usageStatsProvider.notifier)
+                .tokenUsage(UsageTokenSource.companion, receipt.telemetry, partial: !receipt.complete);
+          }
+        },
+      );
+      // A budget stop can still finish a JSON value. Callers validate its fields.
+      if (!reply.complete || (reply.terminal != 'complete' && reply.terminal != 'max_tokens')) {
+        throw const SocialReplyUnavailable();
+      }
+      return reply.text;
+    } on DshClosedException {
+      // Her Host route changed mid-request (a reconnect): nothing to retry on its own.
+      throw const SocialException(SocialFailure.offline);
+    } on CompanionAuxiliaryError catch (error) {
+      if (status == 429 || rejection != null) throw const SocialException(SocialFailure.rateLimited);
+      if (status == 413) throw const SocialReplyUnavailable();
+      throw SocialException(error.configuration ? SocialFailure.noModel : SocialFailure.offline);
+    }
+  };
+}
+
+int _request = 0;

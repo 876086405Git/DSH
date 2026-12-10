@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Finite image host components; each invocation builds and runs one suite once.
 
-Source fixtures and their complete assertions are unchanged. The NDK suite uses
-actual SDK declarations with explicit fake implementations, never SDK libraries.
+Source fixtures and their complete assertions are pinned by the host oracle.
+The NDK suite uses actual SDK declarations with explicit fake implementations, never SDK libraries.
 The bridge suite uses the ordinary host Node API with a fixture-only backend.
 No environment values are changed; no install, download or product preparation.
 """
@@ -221,7 +221,7 @@ def validate(step, stdout, stderr, source, oracle, jitless):
         expected = ['PASS ' + name for name in oracle['container']['passNames']]
         expected += [oracle['container']['summary']]
         require(lines == expected, 'Container complete case output differs')
-        return {'cases': 28, 'passNames': oracle['container']['passNames']}
+        return {'cases': len(oracle['container']['passNames']), 'passNames': oracle['container']['passNames']}
     if step['check'] == 'ladder':
         rows = [json.loads(line) for line in lines]
         require(rows == oracle['ladder']['cases'] + [oracle['ladder']['summary']], 'Ladder complete result differs')

@@ -101,6 +101,38 @@ profile:
     expect(jsonEncode(initialized.data), adopted);
   });
 
+  test('refresh with empty defaults keeps an owned state during metadata cleanup and phases', () async {
+    final shared = <Object?>[
+      r'$__META_EXTENSIBLE__$',
+      <String, Object?>{'score': 2},
+    ];
+    final previous = <String, Object?>{
+      'stat_data': <String, Object?>{'items': shared},
+      'outside': shared,
+      'initialized_lorebooks': <String>['done'],
+    };
+    final original = jsonEncode(previous);
+    final result = await initializeMvu(
+      previous,
+      [_book('done', 'unexpected: 1'), _book('blank', '{}')],
+      onPhase: (phase) async {
+        expect(phase.kind, MvuPhaseKind.initialized);
+        final items = _object(phase.data['stat_data'])['items'] as List<Object?>;
+        expect(items, [
+          {'score': 2},
+        ]);
+        _object(items.single)['score'] = 3;
+      },
+    );
+    expect(result.issues, isEmpty);
+    expect(_object(result.data['stat_data'])['items'], [
+      {'score': 3},
+    ]);
+    expect(result.data['outside'], shared);
+    expect(result.data['initialized_lorebooks'], {'done': [], 'blank': []});
+    expect(jsonEncode(previous), original);
+  });
+
   test('book failures remain retryable and malformed old carriers are preserved', () async {
     final previous = <String, Object?>{
       'stat_data': <String, Object?>{'kept': 7},
@@ -155,6 +187,38 @@ profile:
     expect(preserved.data['schema'], malformed['schema']);
     expect(preserved.data['initialized_lorebooks'], 17);
     expect(jsonEncode(malformed), malformedBefore);
+  });
+
+  test('required names match only string keys and preserve prior property decisions', () async {
+    for (final extensible in [true, false]) {
+      final initialized = await initializeMvu({
+        'stat_data': {
+          r'$meta': {
+            'extensible': extensible,
+            'required': [0, '1', '1', 'missing', 'optional', null],
+          },
+          '0': 0,
+          '1': 1,
+          'optional': 2,
+          'previous': 3,
+        },
+        'schema': {
+          'type': 'object',
+          'properties': {
+            'optional': {'required': false},
+            'previous': {'required': true},
+          },
+        },
+      }, []);
+      expect(initialized.issues, isEmpty);
+      final properties = _object(_object(initialized.data['schema'])['properties']);
+      expect({for (final e in properties.entries) e.key: _object(e.value)['required']}, {
+        '0': !extensible,
+        '1': true,
+        'optional': false,
+        'previous': true,
+      });
+    }
   });
 
   test('schema metadata and templates govern actual insert and remove commands', () async {

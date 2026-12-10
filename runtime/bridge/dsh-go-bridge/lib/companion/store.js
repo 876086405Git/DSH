@@ -24,6 +24,16 @@ const snapshot = (doc, now) => ({ ...envelope(doc), companionId: doc.companionId
   capabilities: { ...capabilities }, asOf: Math.max(now, doc.state.anchorAt), state: publicState(doc.state, now) });
 const normalize = (text) => text.normalize("NFKC").toLowerCase();
 const copy = (value) => structuredClone(value);
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+const cloneDoc = (doc) => ({
+  ...doc,
+  state: { ...doc.state, lastEvents: { ...doc.state.lastEvents } },
+  memories: doc.memories.map((memory) => ({
+    ...memory,
+    keywords: [...memory.keywords],
+    source: { ...memory.source },
+  })),
+});
 
 function selectContext(doc, query, limit, now) {
   const search = normalize(query).trim();
@@ -58,6 +68,8 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
   // Keep private memories outside dsh-go/: reset's existing "UI and skills" option
   // retains that whole directory and must not silently retain personal memories too.
   const path = resolve(filePath ?? join(home, "companion", "state.json"));
+  const canCache = io.open === fs.open && io.stat === fs.stat;
+  let cached;
   function clock() {
     const at = now();
     if (!Number.isSafeInteger(at) || at < 0 || at > MAX_TIME) throw new CompanionError(503, "unavailable", "Companion clock is unavailable");
@@ -65,6 +77,7 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
   }
 
   async function write(doc) {
+    cached = undefined;
     if (!validDocument(doc)) throw corrupt();
     const data = JSON.stringify(doc);
     if (Buffer.byteLength(data) > MAX_FILE_BYTES) throw new CompanionError(413, "too-large", "Companion store size limit reached");
@@ -89,13 +102,26 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
   }
 
   async function read(at) {
+    if (canCache && cached !== undefined) {
+      try {
+        const info = await io.stat(path, { bigint: true });
+        if (info.isFile() && info.ino !== 0n && info.dev === cached.dev && info.ino === cached.ino
+          && info.size === cached.size && info.mtimeNs === cached.mtimeNs && info.ctimeNs === cached.ctimeNs) {
+          return cloneDoc(cached.doc);
+        }
+      } catch {
+        // Fall through to authoritative open/read path to handle ENOENT or I/O errors identically.
+      }
+      cached = undefined;
+    }
     let handle;
     try {
       handle = await io.open(path, "r");
-      const stat = await handle.stat();
-      if (!stat.isFile() || stat.size > MAX_FILE_BYTES) throw corrupt();
+      const stat = canCache ? await handle.stat({ bigint: true }) : await handle.stat();
+      const statSize = typeof stat.size === "bigint" ? Number(stat.size) : stat.size;
+      if (!stat.isFile() || statSize > MAX_FILE_BYTES) throw corrupt();
       // Bounded even if an external editor grows the file after stat().
-      let buffer = Buffer.alloc(stat.size + 1);
+      let buffer = Buffer.alloc(statSize + 1);
       let size = 0;
       while (size < buffer.length) {
         const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size);
@@ -109,11 +135,18 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
       }
       if (size > MAX_FILE_BYTES) throw corrupt();
       let doc;
-      try { doc = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size))); }
+      try { doc = JSON.parse(UTF8_DECODER.decode(buffer.subarray(0, size))); }
       catch { throw corrupt(); }
       if (!validDocument(doc)) throw corrupt();
+      if (canCache && stat.ino !== 0n && BigInt(size) === stat.size) {
+        cached = {
+          dev: stat.dev, ino: stat.ino, size: stat.size,
+          mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, doc: cloneDoc(doc),
+        };
+      }
       return doc;
     } catch (error) {
+      cached = undefined;
       if (error?.code === "ENOENT") {
         const doc = { v: 1, storeId: randomUUID(), companionId: "whale-girl", revision: 0,
           memoryRevision: 0, state: initialState(at), memories: [] };

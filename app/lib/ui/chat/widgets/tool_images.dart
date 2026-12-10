@@ -235,6 +235,7 @@ class ToolImageStrip extends ConsumerWidget {
     final sessionId = scope?.sessionId ?? ref.watch(currentSessionProvider);
     final turn = scope?.turn;
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     final fallbackName = context.l10n.chatFile;
     final visibleCount = math.min(images.length, maxVisible);
     final overflow = images.length - visibleCount;
@@ -356,8 +357,12 @@ class ToolImageStrip extends ConsumerWidget {
               onTap: canOpen ? () => openAt(visibleCount) : null,
               child: DecoratedBox(
                 decoration: ShapeDecoration(
-                  color: dsh.codeWellHeader,
-                  shape: AppShape.outlined(dsh.codeWellBorder, radius: _tileRadius, width: 0.5),
+                  color: hasWallpaper ? dsh.codeWellHeader.withValues(alpha: 0.72) : dsh.codeWellHeader,
+                  shape: AppShape.outlined(
+                    hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+                    radius: _tileRadius,
+                    width: 0.5,
+                  ),
                 ),
                 child: SizedBox(
                   height: _tileSize,
@@ -400,6 +405,7 @@ class _MiniTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     Widget placeholder() => Center(child: Icon(AppIcons.image, size: 12, color: dsh.textTertiary));
     final provider = image;
     return Semantics(
@@ -414,10 +420,19 @@ class _MiniTile extends StatelessWidget {
         child: SizedBox.square(
           dimension: size,
           child: DecoratedBox(
-            decoration: ShapeDecoration(color: dsh.codeWellHeader, shape: Squircle.border(radius)),
+            decoration: ShapeDecoration(
+              color: hasWallpaper ? dsh.codeWellHeader.withValues(alpha: 0.72) : dsh.codeWellHeader,
+              shape: Squircle.border(radius),
+            ),
             position: DecorationPosition.background,
             child: DecoratedBox(
-              decoration: ShapeDecoration(shape: AppShape.outlined(dsh.codeWellBorder, radius: radius, width: 0.5)),
+              decoration: ShapeDecoration(
+                shape: AppShape.outlined(
+                  hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+                  radius: radius,
+                  width: 0.5,
+                ),
+              ),
               position: DecorationPosition.foreground,
               child: Squircle.clip(
                 radius: radius,
@@ -484,6 +499,7 @@ class _InlinePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     final box = _placeholderBox();
     Widget placeholder() => SizedBox(
       width: box.width,
@@ -496,10 +512,19 @@ class _InlinePreview extends StatelessWidget {
       image: true,
       label: name,
       child: DecoratedBox(
-        decoration: ShapeDecoration(color: dsh.codeWellHeader, shape: Squircle.border(AppShape.sm)),
+        decoration: ShapeDecoration(
+          color: hasWallpaper ? dsh.codeWellHeader.withValues(alpha: 0.72) : dsh.codeWellHeader,
+          shape: Squircle.border(AppShape.sm),
+        ),
         position: DecorationPosition.background,
         child: DecoratedBox(
-          decoration: ShapeDecoration(shape: AppShape.outlined(dsh.codeWellBorder, radius: AppShape.sm, width: 0.5)),
+          decoration: ShapeDecoration(
+            shape: AppShape.outlined(
+              hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+              radius: AppShape.sm,
+              width: 0.5,
+            ),
+          ),
           position: DecorationPosition.foreground,
           child: Squircle.clip(
             radius: AppShape.sm,
@@ -540,6 +565,7 @@ class _Thumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     Widget placeholder() => Center(child: Icon(AppIcons.image, size: 24, color: dsh.textTertiary));
     final provider = image;
     return Semantics(
@@ -548,10 +574,19 @@ class _Thumbnail extends StatelessWidget {
       // A framed tile one step off the well, so letterboxed and missing
       // images keep the same geometry as loaded ones.
       child: DecoratedBox(
-        decoration: ShapeDecoration(color: dsh.codeWellHeader, shape: Squircle.border(AppShape.sm)),
+        decoration: ShapeDecoration(
+          color: hasWallpaper ? dsh.codeWellHeader.withValues(alpha: 0.72) : dsh.codeWellHeader,
+          shape: Squircle.border(AppShape.sm),
+        ),
         position: DecorationPosition.background,
         child: DecoratedBox(
-          decoration: ShapeDecoration(shape: AppShape.outlined(dsh.codeWellBorder, radius: AppShape.sm, width: 0.5)),
+          decoration: ShapeDecoration(
+            shape: AppShape.outlined(
+              hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+              radius: AppShape.sm,
+              width: 0.5,
+            ),
+          ),
           position: DecorationPosition.foreground,
           child: Squircle.clip(
             radius: AppShape.sm,

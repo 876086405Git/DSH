@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../runtime/runtime_state.dart';
+import '../../../state/phone_skill_draft_target.dart';
 import '../../../state/phone_skills_state.dart';
 import '../../../state/phone_state.dart';
 import '../../common/brief_notice.dart';
@@ -112,18 +113,32 @@ class _PhoneSkillBannerState extends ConsumerState<PhoneSkillBanner> {
   Widget build(BuildContext context) {
     if (!PhoneSkillBanner.supported) return const SizedBox.shrink();
     final hidden = ref.watch(hiddenSkillDraftsProvider);
-    final listing = ref.watch(phoneSkillsProvider).value;
+    final data = ref.watch(phoneSkillsProvider);
+    final listing = data.value;
     _listen(listed: listing != null);
     final drafts = listing?.drafts ?? const <PhoneSkillDraft>[];
     final mine = drafts.where((d) => d.from.sessionId == widget.sessionId && !hidden.contains(d.id)).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    if (mine.isEmpty) return const SizedBox.shrink();
+    final target = ref.watch(phoneSkillDraftTargetProvider);
+    var draft = mine.firstOrNull;
+    VoidCallback? onHandled;
+    if (target != null && target.sessionId == widget.sessionId) {
+      if (data.isLoading || data.hasError) return const SizedBox.shrink();
+      draft = mine.where((d) => d.id == target.draftId).firstOrNull;
+      onHandled = () {
+        if (mounted && identical(ref.read(phoneSkillDraftTargetProvider), target)) {
+          ref.read(phoneSkillDraftTargetProvider.notifier).open(target.sessionId, null);
+        }
+      };
+    }
+    if (draft == null) return const SizedBox.shrink();
     return Padding(
       padding: widget.padding,
       child: PhoneSkillDraftCard(
-        key: ValueKey('phone-skill-banner-${mine.first.id}'),
-        draft: mine.first,
+        key: ValueKey('phone-skill-banner-${draft.id}'),
+        draft: draft,
         showSource: false,
+        onHandled: onHandled,
         compact: true,
       ),
     );

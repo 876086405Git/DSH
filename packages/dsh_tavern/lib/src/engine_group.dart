@@ -578,10 +578,17 @@ class _GroupCoordinator {
             )
           : null;
       round.cancellation.check();
-      final history = engine._historyTo(round.group.chatId, engine._store.chat(round.group.chatId).currentLeafId);
+      final leaf = engine._store.chat(round.group.chatId).currentLeafId;
+      // Input macros also need this path. The binding stamp covers all SQLite
+      // writes and excludes an uncommitted view, regardless of the data read.
+      final writesSelection = round.explicitActor == null && round.group.activation == TavernGroupActivation.director;
+      final version = round.input.isNotEmpty && leaf != null && !writesSelection
+          ? engine._store.readGameplayBindingStamp()
+          : null;
+      final history = engine._historyTo(round.group.chatId, leaf);
       round.planned.addAll(_select(round, history));
       round.remaining.addAll(round.planned);
-      if (round.explicitActor == null && round.group.activation == TavernGroupActivation.director) {
+      if (writesSelection) {
         engine._store.writeAgentRun(
           StoredAgentRun(
             id: '${round.id}:selection',
@@ -610,6 +617,10 @@ class _GroupCoordinator {
           round.input,
           narrator: false,
           groupView: round.view,
+          capturedHistory: (currentLeaf) =>
+              version != null && currentLeaf == leaf && engine._store.readGameplayBindingStamp() == version
+              ? history
+              : null,
           actor: actor,
           settingsOverride: round.settings,
           configOverride: config,
@@ -665,9 +676,14 @@ class _GroupCoordinator {
         round.remaining.removeAt(0);
         round.phase = TavernGroupPhase.speaking;
         round.failed = null;
+        // Deltas arrive after this actor has bound its reply and before it settles.
+        late final streamingProgress = round.progress;
         child.onEvent = (event) {
           if (event is TavernTurnFailed) round.failed = event;
-          round.emit(TavernGroupMemberEvent(progress: round.progress, characterId: actorId, event: event));
+          final progress = event is TavernTextDelta || event is TavernReasoningDelta
+              ? streamingProgress
+              : round.progress;
+          round.emit(TavernGroupMemberEvent(progress: progress, characterId: actorId, event: event));
         };
         engine._turns[chat.id] = child;
         engine._setInspection(child, child.inspection);
@@ -830,16 +846,21 @@ class _GroupCoordinator {
             ? ''
             : last.message.text;
         final words = RegExp(r'\b\w+\b', caseSensitive: false);
-        List<String> tokens(String value) => [for (final match in words.allMatches(value)) match[0]!.toLowerCase()];
-        for (final word in tokens(text)) {
-          for (final id in ids) {
-            final name = view.cards[id]!.card.name;
-            if (name != banned && tokens(name).contains(word)) {
-              selected.add(id);
-              break;
+        Iterable<String> tokens(String value) => words.allMatches(value).map((match) => match[0]!.toLowerCase());
+        final mentions = <String, String?>{for (final word in tokens(text)) word: null};
+        var unmatched = mentions.length;
+        for (final id in ids) {
+          if (unmatched == 0) break;
+          final name = view.cards[id]!.card.name;
+          if (name == banned) continue;
+          for (final word in tokens(name)) {
+            if (mentions.containsKey(word) && mentions[word] == null) {
+              mentions[word] = id;
+              unmatched--;
             }
           }
         }
+        selected.addAll(mentions.values.whereType<String>());
         final shuffled = [...members];
         for (var count = shuffled.length; count > 0;) {
           final index = (engine._random() * count).floor();

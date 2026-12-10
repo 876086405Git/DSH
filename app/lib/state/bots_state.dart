@@ -10,8 +10,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../diagnostics/secret_mask.dart';
 import '../l10n/l10n.dart';
-import '../ui/chat/secret_mask.dart';
 import 'app_info.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
@@ -157,6 +157,22 @@ class DsBotController extends Notifier<DsBotStatus> {
   bool _noticeSyncing = false;
   int _noticeSync = 0;
   final _noticed = _NoticeSequences();
+  static const _maxPhotoCacheEntries = 24;
+  final _photoCache = <({String botId, String ref}), Uint8List>{};
+
+  Uint8List? _takeCachedPhoto(({String botId, String ref}) key) {
+    final bytes = _photoCache.remove(key);
+    if (bytes != null) _photoCache[key] = bytes;
+    return bytes;
+  }
+
+  void _storeCachedPhoto(({String botId, String ref}) key, Uint8List bytes) {
+    _photoCache.remove(key);
+    _photoCache[key] = bytes;
+    while (_photoCache.length > _maxPhotoCacheEntries) {
+      _photoCache.remove(_photoCache.keys.first);
+    }
+  }
 
   final _events = StreamController<DsBotFeedEvent>.broadcast();
   final _notices = StreamController<({DsBotNotice notice, bool caughtUp})>.broadcast();
@@ -212,6 +228,7 @@ class DsBotController extends Notifier<DsBotStatus> {
     _noticeSyncing = false;
     _noticeSync++;
     _noticed.clear();
+    _photoCache.clear();
     final sub = _feedSub;
     final feed = _feed;
     final api = _api;
@@ -480,13 +497,21 @@ final dsBotSessionFilterProvider = Provider<bool Function(HostRef host, String s
 // ── Photos ───────────────────────────────────────────────────────────────────
 
 /// A Bot's photo, decoded once per reference and connection generation.
-final dsBotPhotoProvider = FutureProvider.family<Uint8List?, ({String botId, String ref})>((ref, key) async {
+/// Auto-disposes when off-screen while reusing a small bounded LRU on
+/// [DsBotController] so scrolling stays smooth without pinning avatars forever.
+final dsBotPhotoProvider = FutureProvider.autoDispose.family<Uint8List?, ({String botId, String ref})>((
+  ref,
+  key,
+) async {
   final hub = ref.watch(dsBotProvider.notifier);
   final identity = ref.watch(dsBotProvider.select((s) => (s.host, s.hello?.boot, s.ready, hub.api)));
   final api = identity.$4;
   if (api == null || !identity.$3) return null;
+  if (hub._takeCachedPhoto(key) case final cached?) return cached;
   final photo = await api.avatar(key.botId);
-  return decodeDataUrl(photo.image);
+  final decoded = decodeDataUrl(photo.image);
+  if (decoded != null && identical(hub.api, api)) hub._storeCachedPhoto(key, decoded);
+  return decoded;
 });
 
 /// The bytes of a `data:image/...;base64,` URL.

@@ -323,17 +323,49 @@ class _QuestionBlock extends StatelessWidget {
           open: customOpen,
           child: Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: TextField(
-              controller: controller,
-              enabled: enabled,
-              minLines: 1,
-              maxLines: 4,
-              onChanged: (_) => onTextChanged(),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: l10n.chatCustomAnswerHint,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              ),
+            child: Builder(
+              builder: (context) {
+                final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
+                final InputDecoration decoration;
+                if (hasWallpaper) {
+                  final dark = theme.brightness == Brightness.dark;
+                  const radius = BorderRadius.all(Radius.circular(12));
+                  final restingBorder = OutlineInputBorder(
+                    borderRadius: radius,
+                    borderSide: BorderSide(color: colors.onSurface.withValues(alpha: dark ? 0.14 : 0.12), width: 0.8),
+                  );
+                  decoration = InputDecoration(
+                    isDense: true,
+                    hintText: l10n.chatCustomAnswerHint,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    filled: true,
+                    fillColor: dark
+                        ? Colors.white.withValues(alpha: 0.05)
+                        : NeutralTones.current(context).shadowInk.withValues(alpha: 0.04),
+                    border: restingBorder,
+                    enabledBorder: restingBorder,
+                    disabledBorder: restingBorder,
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: radius,
+                      borderSide: BorderSide(color: colors.primary, width: 1.5),
+                    ),
+                  );
+                } else {
+                  decoration = InputDecoration(
+                    isDense: true,
+                    hintText: l10n.chatCustomAnswerHint,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  );
+                }
+                return TextField(
+                  controller: controller,
+                  enabled: enabled,
+                  minLines: 1,
+                  maxLines: 4,
+                  onChanged: (_) => onTextChanged(),
+                  decoration: decoration,
+                );
+              },
             ),
           ),
         ),

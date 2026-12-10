@@ -1,0 +1,22 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1497,13 +1497,12 @@
+ 	}
+ 	if (raw != null && typeof raw === "object") {
+ 		if (Object.hasOwn(raw, "prompt_tokens")) evidence.hasNormalizedInput = true;
+-		if (Object.hasOwn(raw, "input_tokens")) {
+-			if (event?.type === "message_start" || event?.type === "message_delta") {
+-				field("inputTokens", raw.input_tokens);
+-				field("cacheReadTokens", raw.cache_read_input_tokens);
+-				field("cacheWriteTokens", raw.cache_creation_input_tokens);
+-			} else evidence.hasNormalizedInput = true;
+-		}
++		if (event?.type === "message_start" || event?.type === "message_delta") {
++			// Each cumulative Messages counter can be revised independently.
++			if (event.type === "message_start" || raw.input_tokens != null) field("inputTokens", raw.input_tokens);
++			if (raw.cache_read_input_tokens != null) field("cacheReadTokens", raw.cache_read_input_tokens);
++			if (raw.cache_creation_input_tokens != null) field("cacheWriteTokens", raw.cache_creation_input_tokens);
++		} else if (Object.hasOwn(raw, "input_tokens")) evidence.hasNormalizedInput = true;
+ 		field("outputTokens", raw.completion_tokens);
+ 		if (event?.type !== "message_start") field("outputTokens", raw.output_tokens);
+ 	}

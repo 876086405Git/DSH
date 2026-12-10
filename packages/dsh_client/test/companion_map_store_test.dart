@@ -522,7 +522,7 @@ void main() {
       isEmpty,
     );
     restart();
-    expect(database.select('PRAGMA user_version').single['user_version'], 22);
+    expect(database.select('PRAGMA user_version').single['user_version'], 25);
     expect(store.task(prior['task_id']! as String), prior);
     // Tables that existed before the upgrade keep their schema, except the
     // ones later versions deliberately alter. New tables are not compared.
@@ -547,6 +547,8 @@ void main() {
     expect(upgradedEventColumns.skip(eventColumns.length), [
       {'cid': eventColumns.length, 'name': 'excluded_facts', 'type': 'TEXT',
         'notnull': 1, 'dflt_value': "'[]'", 'pk': 0},
+      {'cid': eventColumns.length + 1, 'name': 'applied_extraction_turn', 'type': 'TEXT',
+        'notnull': 0, 'dflt_value': null, 'pk': 0},
     ]);
     final exclusions = database.select('SELECT excluded_facts FROM memory_events');
     expect(exclusions, isNotEmpty);

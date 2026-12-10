@@ -21,7 +21,7 @@ import '../state/android_features.dart';
 import '../ui/companion/companion_page.dart';
 import '../ui/features/feature_catalog.dart';
 import '../ui/settings/index/settings_pages.dart';
-import 'app_links.dart';
+import 'link_router.dart';
 
 /// The host of page links: `dshgo://open/<page>`.
 const pageLinkHost = 'open';

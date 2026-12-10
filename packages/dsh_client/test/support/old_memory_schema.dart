@@ -3,6 +3,27 @@ import 'package:sqlite3/sqlite3.dart';
 /// Reconstruct a real previous schema before exercising the production upgrade.
 /// Changing only user_version would leave new columns and hide migration bugs.
 void restoreOldMemorySchema(Database database, int version) {
+  if (version < 25) {
+    database.execute('DROP TRIGGER IF EXISTS memory_legacy_read_guard_insert');
+    database.execute('DROP TRIGGER IF EXISTS memory_legacy_read_guard_update');
+    database.execute('DROP TABLE IF EXISTS memory_legacy_reads');
+  }
+  if (version < 24 &&
+      database.select('PRAGMA table_info(memory_affinity_presentations)').any((row) => row['name'] == 'answer_from_seq')) {
+    database.execute('ALTER TABLE memory_affinity_presentations DROP COLUMN answer_from_seq');
+  }
+  if (version <= 23) {
+    database.execute('DROP INDEX IF EXISTS memory_agent_invitation_source');
+    database.execute('DROP INDEX IF EXISTS memory_agent_applied_invitation');
+    database.execute('DROP INDEX IF EXISTS memory_messages_screen_log');
+  }
+  if (version < 23) {
+    database.execute('DROP INDEX IF EXISTS memory_messages_recent_screen');
+    database.execute('DROP INDEX IF EXISTS memory_messages_screen_history');
+    if (database.select('PRAGMA table_info(memory_events)').any((row) => row['name'] == 'applied_extraction_turn')) {
+      database.execute('ALTER TABLE memory_events DROP COLUMN applied_extraction_turn');
+    }
+  }
   if (version < 22) database.execute('DROP TABLE IF EXISTS memory_message_hosts');
   if (version < 21) {
     database.execute('DROP TABLE IF EXISTS memory_organize_clock');
@@ -127,6 +148,7 @@ CREATE TABLE memory_agent_calls (
     ]) {
       database.execute('DROP INDEX $index');
     }
+    database.execute('DROP INDEX IF EXISTS memory_messages_screen_replay');
     // Drop the columns carrying CHECKs before their referenced collection.
     for (final column in ['day_zone_id', 'local_day', 'character_id', 'collection']) {
       database.execute('ALTER TABLE memory_cards DROP COLUMN $column');

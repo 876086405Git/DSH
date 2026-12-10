@@ -313,6 +313,7 @@ class PublishedTest(unittest.TestCase):
         releases = [
             {"tagName": "v1.0.6", "publishedAt": "2026-10-31T09:07:32Z"},
             {"tagName": "v1.0.8", "publishedAt": "2026-11-01T11:24:24Z"},
+            {"tagName": "v1.0.8-run.1", "publishedAt": "2026-11-01T12:00:00Z", "isPrerelease": True},
             {"tagName": "v1.0.7", "publishedAt": "2026-10-31T10:46:17Z"},
             {"tagName": "v1.0.5", "publishedAt": "2026-10-31T07:11:50Z"},
         ]
@@ -334,6 +335,8 @@ class PublishedTest(unittest.TestCase):
         self.assertEqual(previous_releases("v1.0.9", 3), ["v1.0.8", "v1.0.7", "v1.0.6"])
         self.assertEqual(previous_releases("v1.0.8", 3), ["v1.0.7", "v1.0.6", "v1.0.5"])
         self.assertEqual(previous_releases("v1.0.9", 1), ["v1.0.8"])
+        # A pre-release line ships other APKs: a stable release never patches from it.
+        self.assertEqual(previous_releases("v1.0.9-beta.1", 1), ["v1.0.8-run.1"])
         self.assertIn("release list --exclude-drafts", self.log.read_text())
 
     def test_downloads_once_and_checks_the_release_sums(self):

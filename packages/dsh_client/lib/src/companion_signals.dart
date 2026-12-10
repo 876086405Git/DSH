@@ -3,6 +3,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:characters/characters.dart';
+
 const companionSignalKinds = <String>{
   'task.terminal',
   'task.approval_waiting',
@@ -33,6 +35,20 @@ bool companionScalarText(String value, {bool controls = false}) {
     }
   }
   return true;
+}
+
+/// Return a prefix within the scalar budget, ending on a whole grapheme.
+String companionGraphemePrefix(String text, int maxScalars) {
+  var remaining = maxScalars;
+  var end = 0;
+  for (final grapheme in text.characters) {
+    final size = grapheme.runes.length;
+    if (size > remaining) break;
+    end += grapheme.length;
+    remaining -= size;
+    if (remaining == 0) break;
+  }
+  return text.substring(0, end);
 }
 
 bool companionSignalId(Object? value, {int maxBytes = 256}) =>

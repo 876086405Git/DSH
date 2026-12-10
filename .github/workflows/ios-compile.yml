@@ -19,9 +19,16 @@ on:
         description: Run the embedded-engine regression in the simulator app
         type: boolean
         default: false
+      archive_only:
+        description: Build and verify the unsigned release IPA without simulator smoke tests
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       regression_only:
+        type: boolean
+        default: false
+      archive_only:
         type: boolean
         default: false
 
@@ -29,12 +36,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-compile-${{ github.ref }}
+  group: ios-compile-${{ inputs.archive_only && 'archive-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   phone-protocol:
-    if: ${{ !inputs.regression_only }}
+    if: ${{ !inputs.regression_only && !inputs.archive_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -48,7 +55,7 @@ jobs:
           python3 -B tooling/ios/test-channel-contract.py -v
 
   compile:
-    if: ${{ !inputs.regression_only }}
+    if: ${{ !inputs.regression_only && !inputs.archive_only }}
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -81,14 +88,32 @@ jobs:
             app/ios/Runner/IOSPhoneCoreDevice.swift app/ios/Runner/IOSPhoneScreen.swift \
             app/ios/Runner/IOSPhoneRPCDispatch.swift app/ios/PhoneRunner/PhoneRunnerObservation.swift
 
+      - name: Restore Flutter SDK
+        id: flutter-sdk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter-ios-sdk
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-${{ env.FLUTTER_VERSION }}-${{ env.FLUTTER_SHA256 }}
+
       - name: Install Flutter
+        if: steps.flutter-sdk.outputs.cache-hit != 'true'
         run: |
           archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
           curl -fsSL -o "$RUNNER_TEMP/$archive" \
             "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
           echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          mkdir -p ~/flutter-ios-sdk
+          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d ~/flutter-ios-sdk
+
+      - name: Save Flutter SDK
+        if: steps.flutter-sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter-ios-sdk
+          key: ${{ steps.flutter-sdk.outputs.cache-primary-key }}
+
+      - name: Put Flutter on PATH
+        run: echo "$HOME/flutter-ios-sdk/flutter/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
         run: |
@@ -125,6 +150,12 @@ jobs:
       FLUTTER_VERSION: 3.47.7
       FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
     steps:
+      - name: Reject conflicting dispatch modes
+        if: ${{ inputs.regression_only && inputs.archive_only }}
+        run: |
+          echo 'regression_only and archive_only cannot both be enabled' >&2
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -153,6 +184,7 @@ jobs:
         run: echo "DSH_PHONE_SELF_RUNNER_RESTORED=1" >> "$GITHUB_ENV"
 
       - name: Check background pause budget and lifecycle grants
+        if: ${{ !inputs.archive_only }}
         run: |
           python3 -B tooling/ios/test-channel-contract.py -v
           xcrun swiftc -swift-version 5 -typecheck \
@@ -188,7 +220,7 @@ jobs:
       # own stamp leaves out, so any change to the host or its prepared inputs compiles again.
       - name: Restore the simulator host frameworks
         id: sim-host
-        if: inputs.regression_only || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: ${{ !inputs.archive_only && (inputs.regression_only || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           lookup-only: ${{ !inputs.regression_only }}
@@ -231,7 +263,9 @@ jobs:
       - name: Compile iSH and its N-API owner for the simulator and device
         id: ish-build
         run: |
-          for sdk in iphonesimulator iphoneos; do
+          sdks="iphonesimulator iphoneos"
+          if [[ "${{ inputs.archive_only }}" == "true" ]]; then sdks="iphoneos"; fi
+          for sdk in $sdks; do
             out="app/ios/Engine/build/$sdk/guest"
             log="$RUNNER_TEMP/ish-$sdk.log"
             if ! bash tooling/ios/build-guest-addon.sh "$sdk" "$out" 2>&1 | tee "$log"; then
@@ -250,7 +284,7 @@ jobs:
           done
 
       - name: Save the compiled iSH cache
-        if: steps.ish-cache.outputs.cache-hit != 'true'
+        if: ${{ !inputs.archive_only && steps.ish-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -268,7 +302,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Compile the native pieces for the simulator
-        if: ${{ !inputs.regression_only }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only }}
         run: |
           log="$(mktemp)"
           if ! bash tooling/ios/build-engine-native.sh iphonesimulator "$RUNNER_TEMP/sim" -DDSH_IOS_ENGINE_SMOKE 2>&1 | tee "$log"; then
@@ -283,7 +317,7 @@ jobs:
           xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator             tooling/ios/engine-smoke/smoke.c -o "$RUNNER_TEMP/smoke"
 
       - name: Compile the native pieces for a device
-        if: ${{ !inputs.regression_only }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only }}
         run: |
           log="$(mktemp)"
           if ! bash tooling/ios/build-engine-native.sh iphoneos "$RUNNER_TEMP/device" 2>&1 | tee "$log"; then
@@ -297,7 +331,7 @@ jobs:
           done
 
       - name: Boot the simulator
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           udid="$(python3 tooling/ios/engine-smoke/pick-simulator.py)"
           xcrun simctl boot "$udid"
@@ -305,7 +339,7 @@ jobs:
           echo "DSH_SIMULATOR=$udid" >> "$GITHUB_ENV"
 
       - name: Run a round on the simulator
-        if: ${{ !inputs.regression_only }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only }}
         run: |
           mkdir -p "$RUNNER_TEMP/tree"
           unzip -q app/ios/Engine/runtime.zip 'files/*' -d "$RUNNER_TEMP/tree"
@@ -317,14 +351,14 @@ jobs:
           exit "$status"
 
       - name: Cache the fixed Alpine guest fixture
-        if: ${{ !inputs.regression_only }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/guest-archive/alpine-minirootfs-3.24.4-aarch64.tar.gz
           key: ios-guest-alpine-3.24.4-aarch64-4b14c18f7e90a063b61462ea1462a5732c154bf6adad594974fe6487cd98a8de
 
       - name: Run real guest tools through the simulator approval chain
-        if: ${{ !inputs.regression_only }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only }}
         run: |
           mkdir -p "$RUNNER_TEMP/guest-archive"
           archive="$RUNNER_TEMP/guest-archive/alpine-minirootfs-3.24.4-aarch64.tar.gz"
@@ -345,7 +379,7 @@ jobs:
           "$node" tooling/ios/engine-smoke/guest-drive.mjs --simulator "$DSH_SIMULATOR" --smoke "$RUNNER_TEMP/guest-smoke" --frameworks "$RUNNER_TEMP/sim" --runtime "$RUNNER_TEMP/tree/files" --work "$RUNNER_TEMP/guest-smoke-work" --ws "$RUNNER_TEMP/tree/files" --rootfs "$RUNNER_TEMP/guest-installation/rootfs"
 
       - name: Keep real guest approval evidence
-        if: ${{ !inputs.regression_only && always() }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-guest-smoke
@@ -355,7 +389,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Check whose file descriptors a stop closes
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           bash tooling/ios/engine-smoke/build-fd.sh "$RUNNER_TEMP/fd-smoke"
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
@@ -370,7 +404,7 @@ jobs:
           exit "$status"
 
       - name: Check the engine comes back from the heap limit
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           bash tooling/ios/engine-smoke/build-heap.sh "$RUNNER_TEMP/heap-smoke"
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
@@ -385,7 +419,7 @@ jobs:
           exit "$status"
 
       - name: Check images on Apple's decoder, through the real store
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           xcrun --sdk iphonesimulator clang -std=c11 -target arm64-apple-ios15.0-simulator -O2 -pthread tooling/ios/engine-smoke/image-smoke.c -o "$RUNNER_TEMP/image-smoke"
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
@@ -400,19 +434,39 @@ jobs:
           exit "$status"
 
       - name: Record what this Node build has
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
           "$node" tooling/ios/engine-smoke/env-probe.mjs --simulator "$DSH_SIMULATOR" --smoke "$RUNNER_TEMP/image-smoke" --frameworks "$RUNNER_TEMP/sim" --runtime "$RUNNER_TEMP/tree/files" --work "$RUNNER_TEMP/env-probe-work" || echo "::warning title=node env::the probe itself failed"
 
-      - name: Install Flutter
+      - name: Restore Flutter SDK
+        id: flutter-sdk
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter-ios-sdk
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-${{ env.FLUTTER_VERSION }}-${{ env.FLUTTER_SHA256 }}
+
+      - name: Install Flutter
+        id: install-flutter
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.flutter-sdk.outputs.cache-hit != 'true' }}
         run: |
           archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
-          curl -fsSL -o "$RUNNER_TEMP/$archive"             "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
           echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          mkdir -p ~/flutter-ios-sdk
+          unzip -q "$RUNNER_TEMP/$archive" -x 'flutter/bin/cache/artifacts/engine/android-*/*' -d ~/flutter-ios-sdk
+
+      - name: Save Flutter SDK
+        if: ${{ !cancelled() && steps.install-flutter.outcome == 'success' && steps.flutter-sdk.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/flutter-ios-sdk
+          key: ${{ steps.flutter-sdk.outputs.cache-primary-key }}
+
+      - name: Put Flutter on PATH
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: echo "$HOME/flutter-ios-sdk/flutter/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
@@ -425,7 +479,7 @@ jobs:
       # The regression runs only on this arm64 runner's simulator, so it builds only arm64.
       # Full runs, and the compile job on main, still build both simulator architectures.
       - name: Run the engine inside the app
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           (
             cd app
@@ -437,34 +491,34 @@ jobs:
 
       # build.sh just built it, and the app it is linked into ran.
       - name: Save the phone runner library
-        if: steps.phone-runner.outputs.cache-hit != 'true'
+        if: ${{ !inputs.archive_only && steps.phone-runner.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ios/PhoneSelfRunnerNative
           key: ${{ steps.phone-runner.outputs.cache-primary-key }}
 
       - name: Launch the real app
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           (cd app && bash ../tooling/ios/build.sh --simulator --debug)
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
           "$node" tooling/ios/engine-smoke/app-check.mjs --simulator "$DSH_SIMULATOR"             --app app/build/ios/iphonesimulator/Runner.app --mode launch --shot "$RUNNER_TEMP/launch.png"
 
       - name: Drive other apps with the phone runner
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
           "$node" tooling/ios/engine-smoke/phone-runner-check.mjs --simulator "$DSH_SIMULATOR" --work "$RUNNER_TEMP/phone-runner"
 
       - name: Call the browser and system tools inside the app
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           node="$(ls -d "$DSH_IOS_ENGINE_WORK"/node-v*-darwin-arm64/bin/node)"
           "$node" tooling/ios/engine-smoke/tools-check.mjs --simulator "$DSH_SIMULATOR" --app app/build/ios/iphonesimulator/Runner.app --work "$RUNNER_TEMP/tools-check"
 
       - name: Exercise Swift phone and companion voice contracts
         id: swift
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         working-directory: app
         run: |
           suites="IOSPhoneSelfRunnerTests IOSPhonePairingStoreTests IOSPhoneCoreDeviceTests IOSPhoneScreenTests
@@ -526,11 +580,11 @@ jobs:
           retention-days: 7
 
       - name: Capture the native pet renderer in the simulator
-        if: ${{ !inputs.regression_only && !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && !cancelled() && steps.prepare.outcome == 'success' }}
         run: bash tooling/ios/pet-overlay-tests/capture-simulator.sh "$DSH_SIMULATOR" "$RUNNER_TEMP/pet-overlay"
 
       - name: Keep the native pet frames and capture receipt
-        if: ${{ !inputs.regression_only && always() }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-pet-overlay
@@ -538,7 +592,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Keep what the tools answered
-        if: ${{ !inputs.regression_only && always() }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-native-tools
@@ -560,7 +614,7 @@ jobs:
           retention-days: 14
 
       - name: Keep the launch screenshot
-        if: ${{ !inputs.regression_only && always() }}
+        if: ${{ !inputs.regression_only && !inputs.archive_only && always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-launch-screenshot
@@ -568,7 +622,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save the simulator host frameworks
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.sim-host.outputs.cache-hit != 'true'
+        if: ${{ !inputs.archive_only && success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.sim-host.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.sim-host.outputs.cache-primary-key }}

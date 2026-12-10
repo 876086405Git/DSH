@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dsh_app/tavern/tavern_canvas.dart';
 import 'package:dsh_app/tavern/tavern_canvas_audio.dart';
 import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_app/ui/tavern/tavern_audio_section.dart';
@@ -15,6 +19,33 @@ Map<String, Object?> _channel(String title, {bool playing = true, int tracks = 2
   'tracks': tracks,
   'settings': settings ?? {'enabled': true, 'mode': 'repeat_all', 'muted': false, 'volume': 80},
 };
+
+Future<Map<String, dynamic>> _playlistControls(WidgetTester tester, {required bool unnamed}) async {
+  return (await tester.runAsync(() async {
+    const ink = Color(0xff112233);
+    final html = tavernCanvasDocument(
+      text: ink,
+      accent: ink,
+      muted: ink,
+      quote: ink,
+      emphasis: ink,
+      userTint: ink,
+      fontSize: 15,
+      lineHeight: 1.6,
+      nonce: 'audio-controls',
+      page: 1,
+    );
+    final dir = await Directory.systemTemp.createTemp('dsh-audio-controls-');
+    try {
+      final file = await File('${dir.path}/page.json').writeAsString(jsonEncode({'html': html, 'unnamed': unnamed}));
+      final run = await Process.run('node', ['test/tavern/support/canvas_audio_controls.mjs', file.path]);
+      expect(run.exitCode, 0, reason: '${run.stderr}');
+      return (jsonDecode(run.stdout as String) as Map)['states'] as Map<String, dynamic>;
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }))!;
+}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -130,6 +161,52 @@ void main() {
         },
       ]);
     });
+
+    for (final unnamed in [false, true]) {
+      testWidgets('a current track stays controllable after its list is cleared (unnamed: $unnamed)', (tester) async {
+        final states = await _playlistControls(tester, unnamed: unnamed);
+        TavernCanvasAudio audio() => container.read(tavernCanvasAudioProvider('c1').notifier);
+        final toggle = find.byKey(const ValueKey('tavern-audio-bgm-toggle'));
+        await pump(tester, unnamed ? states['empty'] : states['cleared']);
+        if (unnamed) {
+          expect(toggle, findsNothing);
+          // This report differs from the empty player only in current availability.
+          audio().report(states['paused']);
+          await tester.pumpAndSettle();
+          expect(toggle, findsOneWidget);
+          expect(tester.widget<IconButton>(toggle).onPressed, isNotNull);
+          audio().report(states['cleared']);
+          await tester.pumpAndSettle();
+        }
+        expect(toggle, findsOneWidget);
+        expect(tester.widget<IconButton>(toggle).onPressed, isNotNull);
+        expect(find.byTooltip('暂停'), findsOneWidget);
+        await tester.tap(toggle);
+        expect(sent, [
+          {'type': 'bgm', 'action': 'toggle'},
+        ]);
+
+        audio().report(states['paused']);
+        await tester.pumpAndSettle();
+        expect(toggle, findsOneWidget);
+        expect(tester.widget<IconButton>(toggle).onPressed, isNotNull);
+        expect(find.byTooltip('播放'), findsOneWidget);
+        await tester.tap(toggle);
+        expect(sent, [
+          {'type': 'bgm', 'action': 'toggle'},
+          {'type': 'bgm', 'action': 'toggle'},
+        ]);
+        audio().report(states['resumed']);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('暂停'), findsOneWidget);
+
+        audio().report(states['disabled']);
+        await tester.pumpAndSettle();
+        expect(toggle, findsOneWidget);
+        expect(tester.widget<IconButton>(toggle).onPressed, isNull);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      });
+    }
 
     testWidgets("each player with something on: what it is on, and the person's controls", (tester) async {
       await pump(tester, {'bgm': _channel('雨夜'), 'ambient': _channel('', playing: false, tracks: 1)});

@@ -7,7 +7,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../common/expandable_toolbar.dart';
+import '../common/smooth_size.dart';
 import 'glass.dart';
+import 'motion.dart';
 import 'shapes.dart';
 import 'surfaces.dart';
 
@@ -186,11 +189,24 @@ Widget glassSelectionToolbar(
     anchorAbove: anchors.primaryAnchor,
     anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
     // 框架的按钮是 TextButton，必须有 Material 祖先；玻璃本身不是 Material。
-    toolbarBuilder: (context, child) => GlassSurface(
-      tier: GlassTier.chrome,
-      borderRadius: AppShape.radiusLg,
-      child: Material(type: MaterialType.transparency, child: child),
-    ),
+    toolbarBuilder: (context, child) {
+      final dynamicMotion = AppMotion.dynamicToolbar(context);
+      final glass = GlassSurface(
+        tier: GlassTier.chrome,
+        borderRadius: AppShape.radiusLg,
+        child: Material(
+          type: MaterialType.transparency,
+          child: SmoothSize(
+            duration: dynamicMotion ? AppMotion.standard : Duration.zero,
+            curve: AppMotion.glide,
+            alignment: Alignment.center,
+            child: child,
+          ),
+        ),
+      );
+      if (!dynamicMotion) return glass;
+      return DynamicToolbar(alignment: Alignment.bottomCenter, animateSize: false, child: glass);
+    },
     // 系统给的 item 常常没有 label（由框架用 MaterialLocalizations 补），
     // 照它的映射来，不然按钮会是空白。
     children: [

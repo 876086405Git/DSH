@@ -82,8 +82,24 @@ class NoticeInboxTest {
         assertEquals("🌦".repeat(500), NoticeFilter.segment(listOf(emoji)))
     }
 
+    @Test fun aNoticeSegmentKeepsBothRegionalIndicatorsOfAFlagTogether() {
+        val flag = "🇸🇬"
+        assertEquals("a".repeat(498) + flag, NoticeFilter.segment(listOf("a".repeat(498) + flag + "!")))
+        assertEquals("a".repeat(499), NoticeFilter.segment(listOf("a".repeat(499) + flag + "!")))
+    }
+
+    @Test fun aNoticeSegmentKeepsTheAccentOnItsLastLetter() {
+        val marked = "q\u0308"
+        assertEquals("a".repeat(498) + marked, NoticeFilter.segment(listOf("a".repeat(498) + marked + "!")))
+        assertEquals("a".repeat(499), NoticeFilter.segment(listOf("a".repeat(499) + marked + "!")))
+    }
+
+    @Test fun anOversizedFirstCharacterDoesNotLeaveAnEmptyNoticeSegment() {
+        assertNull(NoticeFilter.segment(listOf("q" + "\u0308".repeat(500))))
+    }
+
     @Test fun sameKeyKeepsTenLatestDistinctConsecutiveSegmentsAndItsFirstQueueTime() {
-        val inbox = NoticeInbox()
+        val inbox = NoticeInbox(wallMs = { 22L }, elapsedMs = { 22L })
         repeat(12) { inbox.add("chat", "key", it.toLong(), it.toLong(), "message $it", "person$it") }
         assertFalse(inbox.add("chat", "key", 22, 22, "message 11", "person11"))
         assertEquals(0L, inbox.pending().single()["atMs"])
@@ -95,6 +111,48 @@ class NoticeInboxTest {
         assertEquals(11L, item.segments.last().atMs)
         assertEquals("person11", item.segments.last().personId)
         assertTrue(inbox.pending().isEmpty())
+    }
+
+    @Test fun pendingProjectsTheAgeOfTheFirstArrivalIntoTheCurrentWallClock() {
+        val inbox = NoticeInbox()
+        val elapsed = { System.nanoTime() / 1_000_000L }
+        val firstArrival = elapsed() - 21_000L
+        val publishedBeforeClockCorrection = System.currentTimeMillis() + 30L * 60_000
+        inbox.add("chat", "key", firstArrival, publishedBeforeClockCorrection, "first")
+        inbox.add("chat", "key", elapsed(), publishedBeforeClockCorrection + 1L, "follow-up")
+        val wallBefore = System.currentTimeMillis()
+        val ticksBefore = elapsed()
+        val pending = inbox.pending().single()
+        assertEquals(firstArrival, pending["queuedElapsedMs"])
+        val projected = pending["atMs"] as Long
+        val ticksAfter = elapsed()
+        val wallAfter = System.currentTimeMillis()
+        val earliest = wallBefore - (ticksAfter - firstArrival)
+        val latest = wallAfter - (ticksBefore - firstArrival)
+        assertTrue("expected $projected in $earliest..$latest", projected in earliest..latest)
+        assertEquals(listOf(publishedBeforeClockCorrection, publishedBeforeClockCorrection + 1L),
+            inbox.take("chat", listOf("key")).single().segments.map { it.atMs })
+    }
+
+    @Test fun aWallCorrectionOrAnotherSegmentCannotRestartThePendingWindow() {
+        var wall = 1_800_000L
+        var elapsed = 10_000L
+        val inbox = NoticeInbox(wallMs = { wall }, elapsedMs = { elapsed })
+        inbox.add("chat", "first", postedMs = wall, text = "original")
+        wall = 500_000L
+        elapsed += 19_999L
+        inbox.add("chat", "first", postedMs = wall, text = "follow-up")
+        inbox.add("mail", "another", postedMs = wall, text = "another")
+        fun ages() = inbox.pending().associate { it["key"] to wall - (it["atMs"] as Long) }
+        assertEquals(mapOf("first" to 19_999L, "another" to 0L), ages())
+        wall += 1L
+        elapsed += 1L
+        assertEquals(mapOf("first" to 20_000L, "another" to 1L), ages())
+        wall += 7_200_000L
+        elapsed += 5_000L
+        assertEquals(mapOf("first" to 25_000L, "another" to 5_001L), ages())
+        assertEquals(listOf(1_800_000L, 500_000L),
+            inbox.take("chat", listOf("first")).single().segments.map { it.atMs })
     }
 
     @Test fun evictsOldestAtCapacityAndDropsOnlyTheChangedPackage() {

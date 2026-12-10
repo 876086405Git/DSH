@@ -30,6 +30,12 @@ void main() {
     ('Order unpaid', 'paid', false),
     ('Balance UNPAID', 'UNPAID', false),
     ('Order No. 123 unpaid', '123', false),
+    ("Order wasn't saved", 'saved', false),
+    ('Order wasn’t saved', 'saved', false),
+    ('Order HASN’T been paid', 'paid', false),
+    ("Message couldn't be sent", 'sent', false),
+    ("Order O'Neill saved", 'saved', true),
+    ('Bookmark 《What Isn’t There》 saved', 'saved', true),
     ('Order paid', 'paid', true),
     ('Order No. 123 saved', '123 saved', true),
     ('Order No. 123 sent: no', '123 sent', false),
@@ -253,6 +259,64 @@ void main() {
       }
     }
     expect([names.length, variants.length, collisions, supported, rejected], [184, 33636, 36, 108, 150]);
+  });
+
+  test('completion requires more than layout controls in the cited text or whole row', () {
+    for (final header in ['屏幕 s1 · App（歧义原文加引号）', '屏幕 b1 · 后台屏 · App']) {
+      for (final label in ['\u2067\u2069', '\u061c \u202b\u202c', '\ufe0f', '\u{e0100}']) {
+        final row = '[1] 按钮 $label';
+        final screen = PhoneOperatorScreen('$header\n$row');
+        expect(screen.verifyEvidence([label]), isNull);
+        expect(screen.verifyEvidence([row]), isNull);
+        expect(screen.verifyEvidenceRows([row.replaceFirst('[1]', '[7]')]), isNull);
+      }
+      for (final (label, mark) in [('\u2067تم الحفظ\u2069', '\u2067'), ('❤️', '\ufe0f')]) {
+        final row = '[1] 按钮 $label';
+        final screen = PhoneOperatorScreen('$header\n$row');
+        expect(screen.verifyEvidence([mark]), isNull);
+        expect(screen.verifyEvidence([label]), [row]);
+        expect(screen.verifyEvidenceRows([row.replaceFirst('[1]', '[7]')]), [row]);
+      }
+    }
+    for (final label in ['क्\u200dष', '👩\u200d💻', '\u0600', '\u0301']) {
+      final row = '[1] 按钮 $label';
+      final screen = PhoneOperatorScreen('屏幕 b1 · 后台屏 · App\n$row');
+      expect(screen.verifyEvidence(['\u200d']), isNull);
+      expect(screen.verifyEvidence([label]), [row]);
+    }
+  });
+
+  test('default-ignorable math operators and layout controls cannot certify their own display', () {
+    for (final header in ['屏幕 s1 · App（歧义原文加引号）', '屏幕 b1 · 后台屏 · App']) {
+      for (final mark in ['\u2061', '\u2062', '\u2063', '\u2064', '\u034f', '\u00ad', '\u007f']) {
+        final row = '[1] 按钮 $mark';
+        final empty = PhoneOperatorScreen('$header\n$row');
+        expect(empty.verifyEvidence([mark]), isNull);
+        expect(empty.verifyEvidence([row]), isNull);
+        expect(empty.verifyEvidenceRows([row.replaceFirst('[1]', '[7]')]), isNull);
+        final text = 'co${mark}operate';
+        final word = '[1] 按钮 $text';
+        final screen = PhoneOperatorScreen('$header\n$word');
+        expect(screen.verifyEvidence([mark]), isNull);
+        expect(screen.verifyEvidence([text]), [word]);
+        expect(screen.verifyEvidenceRows([word.replaceFirst('[1]', '[7]')]), [word]);
+      }
+    }
+  });
+
+  test('legacy ambiguous inputs and quoted fields use the visible part of the decoded text', () {
+    final oldRow = '[1] 输入框 \u2067账单 "123"';
+    final old = PhoneOperatorScreen('屏幕 s1 · App\n$oldRow');
+    expect(old.verifyEvidence(['\u2067']), isNull);
+    expect(old.verifyEvidence([oldRow]), [oldRow]);
+    expect(old.verifyEvidenceRows([oldRow.replaceFirst('[1]', '[7]')]), [oldRow]);
+
+    const ocr = r'[1] 文字区域 "\tOK"';
+    const literal = r'[2] 文字区域 "\\t"';
+    final quoted = PhoneOperatorScreen('屏幕 s1 · App\n$ocr\n$literal');
+    expect(PhoneOperatorScreen('屏幕 s1 · App\n$ocr').verifyEvidence([r'\t']), isNull);
+    expect(quoted.verifyEvidence([r'\tOK']), [ocr]);
+    expect(quoted.verifyEvidence([r'\t']), [literal]);
   });
 
   test('the printed spelling belongs to the same quoted native label or input value', () {

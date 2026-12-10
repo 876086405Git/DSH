@@ -341,6 +341,43 @@ class BackgroundDisplayDeadlineTest : AndroidTestCase() {
         } finally { f.close() }
     }
 
+    fun testAQueuedSubmitRefusalKeepsOnlyTheOriginalAcceptedInputReceipt() {
+        for (inputApplied in listOf(false, true)) {
+            val f = Fixture()
+            try {
+                f.ready()
+                f.respond = { request -> f.ack(request).apply {
+                    putString(Proto.PENDING_SEARCH_SUBMIT, "original")
+                    putBoolean(Proto.SEARCH_SUBMIT_INPUT_APPLIED, inputApplied)
+                    putBoolean(Proto.ACCEPTED, inputApplied)
+                    putBundle(Proto.SEARCH_SUBMIT_TARGET, Bundle().apply {
+                        putInt(Proto.COUNT, 1)
+                        putStringArray(Proto.A_ROLE, arrayOf("输入框"))
+                        putStringArray(Proto.A_LABEL, arrayOf("field"))
+                        putIntArray(Proto.A_INDENT, intArrayOf(0))
+                        putIntArray(Proto.A_FLAGS, intArrayOf(Proto.FLAG_EDITABLE))
+                    })
+                } }
+                val result = f.display.perform(PhoneAction.Type(f.screenId, 1, "private-value", submit = true))
+                val pending = checkNotNull(result.pendingSearchSubmit)
+                var allowed = true
+                f.beforeSend = { allowed = false }
+                try {
+                    val stopped = pending.perform { allowed }
+                    assertFalse(stopped.ok)
+                    assertEquals(stopped.message, inputApplied, stopped.message.contains("已接受文字请求"))
+                    if (inputApplied) {
+                        assertFalse(stopped.stoppedBeforeWrite)
+                        assertTrue(stopped.message, stopped.message.contains("没有继续提交"))
+                    }
+                    assertFalse(stopped.message.contains("private-value"))
+                    assertFalse(pending.perform { true }.ok)
+                    assertEquals(listOf(Proto.OP_TEXT), f.operations())
+                } finally { f.beforeSend = {}; pending.close() }
+            } finally { f.close() }
+        }
+    }
+
     fun testADeadlineAfterAcceptedTextRetainsItsPartialEffectReceipt() {
         val f = Fixture()
         try {
@@ -523,16 +560,29 @@ class BackgroundDisplayDeadlineTest : AndroidTestCase() {
     }
 
     fun testSinglePageCollectUsesOneDetailedReadPastTheCompactLimit() {
+        checkListAcrossCompactLimit(listId = 1, maxPages = 1)
+    }
+
+    fun testMultiPageCollectionRecognizesTheListFromTheDetailedRead() {
+        checkListAcrossCompactLimit(listId = 121, maxPages = 2)
+        checkListAcrossCompactLimit(listId = 120, maxPages = 2)
+    }
+
+    private fun checkListAcrossCompactLimit(listId: Int, maxPages: Int) {
         val f = Fixture()
         try {
             f.openList()
             val listReply = f.respond
             f.respond = { request -> listReply(request).apply {
                 val count = if (request.getBoolean(Proto.DETAIL)) 131 else 120
+                if (request.containsKey(Proto.OBSERVE_TARGET_VERSION)) {
+                    putString(Proto.OBSERVE_TARGET_RESULT, if (listId <= count) "found" else "omitted")
+                    putInt(Proto.OBSERVE_TARGET_INDEX, listId)
+                }
                 putInt(Proto.COUNT, count)
                 putInt(Proto.ELEMENT_OVERFLOW, 131 - count)
-                putStringArray(Proto.A_ROLE, Array(count) { if (it == 0) "列表" else "文本" })
-                val labels = Array(count) { if (it == 0) "rows" else "item-$it" }
+                putStringArray(Proto.A_ROLE, Array(count) { if (it + 1 == listId) "列表" else "文本" })
+                val labels = Array(count) { if (it + 1 == listId) "rows" else "item-$it" }
                 putStringArray(Proto.A_LABEL, labels)
                 val bounds = IntArray(count * 4) { if (it % 4 < 2) 0 else 100 }
                 putIntArray(Proto.A_BOUNDS, bounds)
@@ -540,19 +590,25 @@ class BackgroundDisplayDeadlineTest : AndroidTestCase() {
                 putIntArray(Proto.A_WINDOW_ID, IntArray(count) { 1 })
                 putIntArray(Proto.A_CHECKED, IntArray(count) { -1 })
                 putIntArray(Proto.A_MATCH_COUNT, IntArray(count) { 1 })
-                putStringArray(Proto.A_CLASS_NAME, Array(count) { if (it == 0) "android.widget.ListView" else "android.widget.TextView" })
+                putStringArray(Proto.A_CLASS_NAME, Array(count) { if (it + 1 == listId) "android.widget.ListView" else "android.widget.TextView" })
                 putStringArray(Proto.A_LABEL_HASH, Array(count) { BackgroundTree.labelHash(labels[it], "", false, false, false) })
-                putIntArray(Proto.A_FLAGS, IntArray(count) { if (it == 0) Proto.FLAG_SCROLLABLE else 0 })
-                putIntArray(Proto.A_INDENT, IntArray(count) { if (it == 0) 0 else 1 })
+                putIntArray(Proto.A_FLAGS, IntArray(count) { if (it + 1 == listId) Proto.FLAG_SCROLLABLE else 0 })
+                putIntArray(Proto.A_INDENT, IntArray(count) { if (it + 1 <= listId) 0 else 1 })
             } }
             val id = f.display.observe(detail = true, image = false).id
             assertTrue(f.display.commitReturnedObservation(id))
             f.requests.clear()
-            val result = f.display.collect(id, 1, 1, null)
-            assertEquals((1..130).map { "item-$it" }, result.items)
-            assertEquals("pageLimit", result.stopReason)
+            val result = f.display.collect(id, listId, maxPages, if (maxPages == 1) null else "rows")
+            if (maxPages == 1) {
+                assertEquals((1..130).map { "item-$it" }, result.items)
+                assertEquals("pageLimit", result.stopReason)
+            } else {
+                assertTrue(result.items.contains("rows"))
+                assertEquals("untilMatched", result.stopReason)
+            }
+            assertEquals(1, result.pages)
             assertEquals(listOf(Proto.OP_OBSERVE), f.operations())
-            assertTrue(f.requests.single().getBoolean(Proto.DETAIL))
+            assertEquals(maxPages == 1 || listId > 120, f.requests.single().getBoolean(Proto.DETAIL))
         } finally { f.close() }
     }
 
@@ -852,6 +908,25 @@ class BackgroundDisplayDeadlineTest : AndroidTestCase() {
         }
     }
 
+    fun testActionDisplayReceiptCannotBeDiscardedByANeverCreatedRelease() {
+        val f = Fixture()
+        // Initial replies omit displayId. The first physical ID arrives on the action reply.
+        f.ready()
+        f.respond = { request -> f.ack(request).apply {
+            if (request.getString(Proto.OP) == Proto.OP_KEY) putInt(Proto.DISPLAY_ID, 42)
+        } }
+        f.display.perform(PhoneAction.Key(f.screenId, PhoneAction.GlobalKey.BACK))
+        assertEquals(listOf(Proto.OP_KEY), f.operations())
+        f.respond = { request -> f.ack(request).apply {
+            remove("released")
+            remove(Proto.TASK_SCOPE_EMPTY)
+            putBoolean("neverCreated", true)
+        } }
+        assertFalse(f.display.release())
+        f.respond = f::ack
+        assertTrue(f.display.release())
+        assertEquals(listOf(Proto.OP_KEY, Proto.OP_RELEASE, Proto.OP_RELEASE), f.operations())
+    }
     fun testAnInitialRefusalWithAPositiveDisplayIdKeepsTheOriginalCleanupObligation() {
         val f = Fixture()
         f.respond = { request -> f.ack(request).apply {

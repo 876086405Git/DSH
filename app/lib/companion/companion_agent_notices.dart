@@ -71,6 +71,7 @@ class _VisitNotices {
       if (!current) return;
       final model = CompanionNoticeModel(
         owner: owner,
+        clock: visit.clock,
         client: visit.agent._client,
         apiKey: () => visit.preparing || visit.agent.running ? '' : visit.agent._apiKey(),
         profile: () {
@@ -140,9 +141,10 @@ class _VisitNotices {
     }
   }
 
-  bool _retained(_PendingNotice p, {int maxAgeMs = 86400000}) {
+  bool _retained(_PendingNotice p, {int maxAgeMs = 86400000, CompanionInitiativeClock? now}) {
     final s = _status;
     final d = p.decision;
+    final age = d.ageAt(now ?? visit.clock());
     return s != null &&
         s.enabled &&
         s.granted &&
@@ -150,15 +152,16 @@ class _VisitNotices {
         s.level(d.pkg) != CompanionNoticeLevel.off &&
         p.controlRevision == owner.store.archive['control_revision'] &&
         p.characterId == visit.characterId &&
-        visit.clock().wallMs >= d.atMs &&
-        visit.clock().wallMs - d.atMs < maxAgeMs &&
+        age >= 0 &&
+        age < maxAgeMs &&
         !owner.store.noticeSuppressed(d.eventId);
   }
 
   void _receive(CompanionNoticeDecision decision) {
     if (!current) return;
     final item = _PendingNotice(decision, visit.characterId, owner.store.archive['control_revision'] as int);
-    if (!_retained(item, maxAgeMs: decision.action == CompanionNoticeAction.remember ? 7 * 86400000 : 86400000)) return;
+    final now = visit.clock();
+    if (!_retained(item, now: now, maxAgeMs: decision.action == CompanionNoticeAction.remember ? 7 * 86400000 : 86400000)) return;
     failure = null;
     if (decision.action == CompanionNoticeAction.remember) {
       if (_status!.level(decision.pkg) != CompanionNoticeLevel.remember) return;
@@ -170,6 +173,7 @@ class _VisitNotices {
           appName: decision.appName,
           text: decision.text,
           observedAtMs: decision.atMs,
+          lifetimeStartMs: now.wallMs - decision.ageAt(now),
           personId: decision.personId,
           expectedControlRevision: item.controlRevision,
         );

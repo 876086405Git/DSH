@@ -603,6 +603,7 @@ class PhoneStatus {
     this.taskProtocol = 0,
     this.callerCapability,
     this.tasks = const [],
+    this.parkedCleanupTasks = const {},
     this.parallelLimit = 1,
     this.device = const PhoneDevice(),
     this.taskInterruption = const PhoneTaskInterruption(),
@@ -625,6 +626,7 @@ class PhoneStatus {
       taskProtocol = 0,
       callerCapability = null,
       tasks = const [],
+      parkedCleanupTasks = const {},
       parallelLimit = 1,
       device = const PhoneDevice(),
       taskInterruption = const PhoneTaskInterruption();
@@ -645,6 +647,12 @@ class PhoneStatus {
     taskProtocol: m['taskProtocol'] == 1 ? 1 : 0,
     callerCapability: PhoneCallerCapability.parse(m['callerCapability']),
     tasks: _phoneTasks(m),
+    parkedCleanupTasks: {
+      if (m['parkedBackgroundDisplays'] case final List parked)
+        for (final item in parked)
+          if (item case {'taskId': final int id, 'cleanupFailed': true, 'releasing': final bool releasing} when id > 0)
+            id: PhoneTaskStatus(id: id, backgroundSlot: true, cleanupFailed: true, settling: releasing),
+    },
     parallelLimit: _int(m['parallelLimit']) ?? 1,
     device: PhoneDevice.fromMap(_map(m['device'])),
     taskInterruption: PhoneTaskInterruption.parse(m['taskInterruption']),
@@ -679,6 +687,8 @@ class PhoneStatus {
   final int taskProtocol;
   final PhoneCallerCapability? callerCapability;
   final List<PhoneTaskStatus> tasks;
+  /// Failed parked screens remain addressable after their run records retire.
+  final Map<int, PhoneTaskStatus> parkedCleanupTasks;
   final int parallelLimit;
   final PhoneDevice device;
   final PhoneTaskInterruption taskInterruption;
@@ -704,6 +714,7 @@ class PhoneStatus {
     taskProtocol: taskProtocol,
     callerCapability: callerCapability,
     tasks: tasks,
+    parkedCleanupTasks: parkedCleanupTasks,
     parallelLimit: parallelLimit,
     device: device,
     taskInterruption: taskInterruption,
@@ -1421,10 +1432,18 @@ class PhoneChannel {
 
   Future<PhoneSkill> getSkill(String name) => _skill('skills.get', PhoneSkill.fromMap, {'name': name});
 
+  Future<PhoneSkillImportPreview> previewSkillImport(String markdown) =>
+      _skill('skills.previewImport', PhoneSkillImportPreview.fromMap, {'markdown': markdown});
+
+  Future<PhoneSkill> importSkillMarkdown(String markdown) =>
+      _skill('skills.importMarkdown', PhoneSkill.fromMap, {'markdown': markdown});
+
   Future<bool> setSkillLearning(bool on) => _skill('skills.setLearn', (reply) => reply['learn'] as bool, {'on': on});
 
-  Future<PhoneSkill> acceptSkill(String draftId, {PhoneSkillSections? edited}) =>
-      _skill('skills.accept', PhoneSkill.fromMap, {'draftId': draftId, 'edited': ?edited?.toMap()});
+  Future<PhoneSkill> acceptSkill(String draftId, {PhoneSkillSections? edited, String? acceptedFingerprint}) =>
+      _skill('skills.accept', PhoneSkill.fromMap, {
+        'draftId': draftId, 'edited': ?edited?.toMap(), 'acceptedFingerprint': ?acceptedFingerprint,
+      });
 
   Future<void> discardSkill(String draftId) => _skill<void>('skills.discard', (_) {}, {'draftId': draftId});
 
@@ -1454,7 +1473,10 @@ class PhoneChannel {
     try {
       final reply = await _methods.invokeMapMethod<Object?, Object?>(method, args);
       if (reply == null) throw const PhoneSkillException('unavailable', 'Empty native response.');
-      if (reply['error'] case final String code) throw PhoneSkillException(code, reply['detail'] as String? ?? '');
+      if (reply['error'] case final String code) {
+        throw PhoneSkillException(code, reply['detail'] as String? ?? '',
+            acceptedFingerprint: reply['acceptedFingerprint'] as String?);
+      }
       return parse(reply);
     } on MissingPluginException {
       throw const PhoneSkillException('unavailable', 'Phone skills are unavailable.');

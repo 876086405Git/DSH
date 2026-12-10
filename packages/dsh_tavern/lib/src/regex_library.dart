@@ -74,12 +74,13 @@ final class TavernRegexScript {
   final DateTime importedAt;
   final List<TavernRegexDiagnostic> diagnostics;
   final TavernImportReport? _importReport;
-  TavernImportReport? get importReport {
-    final report = _importReport;
-    return report?.withStale(report.fingerprint != importFingerprint(TavernImportKind.regex, _raw));
-  }
+  // The record owns its raw JSON. Editing creates a new record with a new check.
+  late final bool _reportStale = _importReport!.fingerprint != importFingerprint(TavernImportKind.regex, _raw);
+  TavernImportReport? get importReport => _importReport?.withStale(_reportStale);
 
   Map<String, Object?> get raw => _copy(_raw);
+  String get patternText => '${_raw['findRegex'] ?? ''}';
+  String get replacementText => '${_raw['replaceString'] ?? ''}';
   String get name => _raw['scriptName'] is String ? _raw['scriptName']! as String : '';
   bool get enabled => !_truthy(_raw['disabled']);
   bool get compatible => !diagnostics.any((value) => value.status == TavernRegexCompatibility.incompatible);
@@ -99,11 +100,16 @@ final class TavernDisplayResult {
     Iterable<RegexDisplayWarning> warnings = const [],
     this.replacements = 0,
     this.superseded = false,
+    this.depthLimits = const [],
   }) : warnings = List.unmodifiable(warnings);
   final String text;
   final List<RegexDisplayWarning> warnings;
   final int replacements;
   final bool superseded;
+  final List<RegexDepthLimit> depthLimits;
+
+  bool sameDepth(num? previous, num? next) =>
+      previous == next || depthLimits.every((rule) => rule.allows(previous) == rule.allows(next));
 }
 
 Map<String, Object?> _copy(Map<String, Object?> value) => jsonDecode(jsonEncode(value)) as Map<String, Object?>;

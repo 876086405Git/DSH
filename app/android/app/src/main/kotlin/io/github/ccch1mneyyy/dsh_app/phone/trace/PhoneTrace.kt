@@ -39,6 +39,7 @@ class PhoneTrace(
     }
     private class Invocation(val tasks: PhoneTasks?, val caller: PhoneCaller?, val tool: String, val start: Long) {
         var task: Task? = null
+        var stepLimit = MAX_STEPS_PER_TASK
         var denied = false
         var drainedAt: Long? = null
         var callRecord: MutableMap<String, Any?>? = null
@@ -66,7 +67,9 @@ class PhoneTrace(
         } finally {
             val now = clock()
             val after = tasks?.snapshot()
-            val steps = readSteps(output?.nativePlanResult)
+            val result = output?.nativePlanResult
+            val stepCount = result?.steps?.size ?: 0
+            val steps = readSteps(result, invocation.stepLimit)
             val snapshot = synchronized(lock) {
                 val endedAt = maxOf(now, invocation.drainedAt ?: now)
                 // A refusal before begin() has no admitted native owner.
@@ -90,7 +93,7 @@ class PhoneTrace(
                         "response_chars" to (output?.text?.length ?: 0),
                         "has_image" to (output?.image != null && output?.imageMime != null),
                         "steps" to selected,
-                        "steps_truncated" to (selected.size < steps.size),
+                        "steps_truncated" to (selected.size < stepCount),
                     )
                     record.calls += call
                     invocation.callRecord = call
@@ -136,6 +139,8 @@ class PhoneTrace(
             record.callCount++
             record.inFlight++
             record.executing = call
+            // The remaining budget can only shrink before this call returns.
+            call.stepLimit = if (record.calls.size < MAX_CALLS) record.stepsLeft else 0
             call.task = record
         }
         if (retired != null) publishCompleted()
@@ -293,8 +298,8 @@ class PhoneTrace(
         private val TOOLS = setOf("apps", "open", "intent", "calendar_list", "notify", "clipboard", "screen", "collect",
             "tap", "type", "scroll", "key", "tap_xy", "handoff", "android_shell", "diagnostics", "replay", "run", "task")
         /** Native producer metadata only; model-facing text and selectors are never parsed. */
-        internal fun readSteps(result: PhonePlanResult?): List<Map<String, Any?>> =
-            result?.steps?.take(MAX_STEPS_PER_TASK + 1)?.map { step -> linkedMapOf(
+        private fun readSteps(result: PhonePlanResult?, limit: Int): List<Map<String, Any?>> =
+            result?.steps?.take(limit)?.map { step -> linkedMapOf(
                 "index" to (step.step - 1), "resolve_ms" to step.resolveMs,
                 "act_ms" to step.actMs, "wait_ms" to step.waitMs, "waited_for" to step.waitedFor.wire,
                 "completed" to step.completed, "wait_event_count" to step.waitEventCount,

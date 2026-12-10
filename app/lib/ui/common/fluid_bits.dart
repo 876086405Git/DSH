@@ -373,3 +373,68 @@ class _ArcPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ArcPainter old) => old.color != color || old.turn != turn;
 }
+
+/// Gives [child] a brief spring pop (`1.0 → 1.14 → 1.0`) when [active] turns
+/// from `false` to `true` on the fluid tier.
+///
+/// On the standard tier and under reduced motion, no animation ticks and the
+/// widget tree stays identical so subtree state is never lost.
+class BounceToggleIcon extends StatefulWidget {
+  const BounceToggleIcon({super.key, required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<BounceToggleIcon> createState() => _BounceToggleIconState();
+}
+
+class _BounceToggleIconState extends State<BounceToggleIcon> with SingleTickerProviderStateMixin {
+  static const _duration = Duration(milliseconds: 260);
+  static final _scale = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween<double>(begin: 1.0, end: 1.14).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 30,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(begin: 1.14, end: 1.0).chain(CurveTween(curve: AppMotion.popCurve)),
+      weight: 70,
+    ),
+  ]);
+
+  late final AnimationController _bounce = AnimationController(vsync: this, duration: _duration);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!AppMotion.fluid(context) && (_bounce.isAnimating || _bounce.value != 0)) {
+      _bounce.value = 0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(BounceToggleIcon old) {
+    super.didUpdateWidget(old);
+    if (!old.active && widget.active && AppMotion.fluid(context)) {
+      unawaited(_bounce.forward(from: 0));
+    } else if (old.active && !widget.active && (_bounce.isAnimating || _bounce.value != 0)) {
+      _bounce.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _bounce.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    AppMotion.fluid(context);
+    return AnimatedBuilder(
+      animation: _bounce,
+      child: widget.child,
+      builder: (context, child) => Transform.scale(scale: _scale.evaluate(_bounce), child: child),
+    );
+  }
+}

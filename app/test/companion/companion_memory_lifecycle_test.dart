@@ -5,11 +5,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_app/companion/companion_context.dart';
+import 'package:dsh_app/companion/companion_host_memory_transport.dart';
 import 'package:dsh_app/companion/companion_light.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
 import 'package:dsh_client/companion.dart';
+import 'package:dsh_client/dsh_client.dart' show DshClient;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +20,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import '../support/companion_notes_peer.dart';
 
 const _at = 1795260000123;
 const _usage = <String, Object?>{
@@ -111,7 +116,8 @@ String? _budgetRequest(CompanionMemoryStore store) => store.reserveRequest(
 );
 
 class _ClosingStore extends CompanionMemoryStore {
-  _ClosingStore() : super(sqlite3.openInMemory(), nowMilliseconds: () => _at);
+  _ClosingStore([Database? database, int Function()? clock])
+      : super(database ?? sqlite3.openInMemory(), nowMilliseconds: clock ?? (() => _at));
   final closed = Completer<void>();
   List<MemoryRow> receiptsAtClose = [];
   @override
@@ -476,6 +482,210 @@ void main() {
     expect(raw['output_tokens'], isNull);
   });
 
+  test('a later extraction settles its own receipt after a competing writer releases the memory file', () async {
+    final directory = Directory.systemTemp.createTempSync('companion-memory-writer-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final db = sqlite3.open(path);
+    final store = _ClosingStore(db);
+    final owner = _owner(store);
+    final writer = sqlite3.open(path);
+    addTearDown(() async {
+      writer.close();
+      owner.dispose();
+      await store.closed.future;
+    });
+    db.execute('PRAGMA busy_timeout=0');
+    final role = store.ensureCompanionCharacter(sourceKey: 'local:reader')['id']! as String;
+    const screen = 'screen::lighthouse';
+    final reply = companionUserMessageId('room', 'lighthouse');
+    store.submitMessage(id: screen, sessionId: store.lightSessionId, role: 'assistant',
+        text: '灯塔又亮起来了。', saidAtUtc: _at, offsetMinutes: 480, characterId: role);
+    store.submitMessage(id: reply, sessionId: store.lightSessionId, role: 'user',
+        text: '下次我们一起看这盏灯。', saidAtUtc: _at + 1, offsetMinutes: 480, characterId: role);
+    final room = Object();
+    final first = _DelayedRoute(), second = _DelayedRoute();
+    var route = first;
+    owner.enter(room, transport: () => route.transport, estimateTokens: estimateCompanionMemoryTokens);
+    final initial = owner.extract(room, forceTail: true, offsetMinutes: 480).then<Object?>(
+        (work) => work, onError: (Object error) => error);
+    await first.started.future;
+    final sent = store.requests().single;
+    expect(sent['sent_at_ms'], isNotNull);
+    writer.execute('BEGIN IMMEDIATE');
+    try {
+      await first.finish();
+      final outcome = await initial;
+      expect(outcome, anyOf(isA<SqliteException>(), CompanionMemoryWork.waiting));
+      expect(store.messages().map((row) => row['extraction_state']), ['pending', 'pending']);
+    } finally {
+      writer.execute('ROLLBACK');
+    }
+    route = second;
+    final retry = owner.extract(room, forceTail: true, offsetMinutes: 480).then<Object?>(
+        (work) => work, onError: (Object error) => error);
+    await Future.any<void>([second.started.future, retry.then<void>((_) {})]);
+    if (second.started.isCompleted) await second.finish();
+    expect(await retry, CompanionMemoryWork.committed,
+        reason: 'the released file can finish the same two sources without a process restart');
+    expect((second.inputs.single['sources'] as List).map((row) => (row as Map)['id']), [screen, reply]);
+    expect(store.messages().map((row) => row['extraction_state']), ['done', 'done']);
+    final receipts = store.requests();
+    expect(receipts, hasLength(2));
+    final original = receipts.singleWhere((row) => row['id'] == sent['id']);
+    expect(original['sent_at_ms'], sent['sent_at_ms']);
+    expect(original['terminal'], 'complete');
+    expect(original['output_tokens'], 3);
+    expect(receipts.every((row) => row['terminal'] != null), isTrue);
+  });
+
+  for (final releaseBeforeClose in [true, false]) {
+    test('closing memory after a drained receipt with the writer released: $releaseBeforeClose', () async {
+      final directory = Directory.systemTemp.createTempSync('companion-memory-close-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final db = sqlite3.open(path);
+      final store = _ClosingStore(db);
+      final owner = _owner(store);
+      final writer = sqlite3.open(path);
+      addTearDown(writer.close);
+      db.execute('PRAGMA busy_timeout=0');
+      final route = _DelayedRoute();
+      final room = Object();
+      _source(store);
+      owner.enter(room, transport: () => route.transport, estimateTokens: estimateCompanionMemoryTokens);
+      final active = owner.extract(room, forceTail: true);
+      await route.started.future;
+      final sent = store.requests().single;
+      writer.execute('BEGIN IMMEDIATE');
+      final blocked = expectLater(active, throwsA(isA<SqliteException>()));
+      await route.finish();
+      await blocked;
+      if (releaseBeforeClose) writer.execute('ROLLBACK');
+      owner.dispose();
+      await store.closed.future;
+      if (!releaseBeforeClose) writer.execute('ROLLBACK');
+
+      final reopened = CompanionMemoryStore(sqlite3.open(path), nowMilliseconds: () => _at);
+      addTearDown(reopened.close);
+      final original = reopened.requests().single;
+      expect(original['id'], sent['id']);
+      expect(original['sent_at_ms'], sent['sent_at_ms']);
+      // A receipt still locked at close is kept beside the archive and replayed on open.
+      expect(original['terminal'], 'complete');
+      expect(original['output_tokens'], 3);
+      expect(reopened.messages().single['extraction_state'], 'pending');
+      expect(route.calls, 1);
+    });
+  }
+
+  test('a confirmed Host dispatch keeps its observation time and final usage across a blocked write', () async {
+    final directory = Directory.systemTemp.createTempSync('companion-host-receipt-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final db = sqlite3.open(path);
+    var now = _at;
+    final store = _ClosingStore(db, () => now);
+    final owner = CompanionMemoryOwner(store, CompanionLocal.at(directory), nowMilliseconds: () => now);
+    final writer = sqlite3.open(path);
+    db.execute('PRAGMA busy_timeout=0');
+    final host = HostModelRoute();
+    final client = DshClient(hostModelConnection(host));
+    addTearDown(() async {
+      writer.close();
+      owner.dispose();
+      await store.closed.future;
+      await client.close();
+    });
+    const observed = _at + 1000;
+    var calls = 0;
+    host.model = () {
+      if (calls++ == 0) {
+        now = observed;
+        writer.execute('BEGIN IMMEDIATE');
+      }
+      return MockClient((_) async => http.Response.bytes(_frames([
+        {'type': 'message_start', 'message': {'usage': _usage['start_usage']}},
+        {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': '记下了。'}},
+        {'type': 'content_block_stop', 'index': 0},
+        {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}, 'usage': _usage['final_usage']},
+        {'type': 'message_stop'},
+      ]), 200));
+    };
+    final route = CompanionHostMemoryTransport(
+      client: client,
+      capability: (await client.readCompanionAuxiliaryCapability('room'))!,
+    );
+    final room = Object();
+    _source(store);
+    owner.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+    try {
+      await expectLater(owner.extract(room, forceTail: true), throwsA(isA<SqliteException>()));
+    } finally {
+      writer.execute('ROLLBACK');
+    }
+    final id = store.requests().single['id'];
+    now = observed + const Duration(days: 1).inMilliseconds;
+    expect(await owner.extract(room, forceTail: true), CompanionMemoryWork.committed);
+    final original = store.requests().singleWhere((row) => row['id'] == id);
+    expect(original['sent_at_ms'], observed);
+    expect(original['terminal'], 'complete');
+    expect(original['output_tokens'], 3);
+    expect((original['raw_usage'] as Map)['host_dispatch_at_ms'], isA<int>());
+    expect(calls, 2);
+  });
+
+  test('a Host preflight rejected before dispatch releases its original reservation after a blocked write', () async {
+    final directory = Directory.systemTemp.createTempSync('companion-host-preflight-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final db = sqlite3.open(path);
+    final store = _ClosingStore(db);
+    final owner = _owner(store);
+    final writer = sqlite3.open(path);
+    db.execute('PRAGMA busy_timeout=0');
+    final host = await NotesPeer.open();
+    addTearDown(() async {
+      writer.close();
+      owner.dispose();
+      await store.closed.future;
+      await host.close();
+    });
+    var requests = 0;
+    host.respond = (request, body) async {
+      if (request.method == 'GET') {
+        await NotesPeer.json(request, HostModelRoute().capability);
+        return;
+      }
+      requests++;
+      writer.execute('BEGIN IMMEDIATE');
+      await NotesPeer.json(request, {
+        'error': {'code': 'companion/auxiliary-busy'}, 'dispatched': false,
+      }, status: 409);
+    };
+    final route = CompanionHostMemoryTransport(
+      client: host.client,
+      capability: (await host.client.readCompanionAuxiliaryCapability('room'))!,
+    );
+    final room = Object();
+    var connected = true;
+    _source(store);
+    owner.enter(room, transport: () => connected ? route : null, estimateTokens: estimateCompanionMemoryTokens);
+    try {
+      await expectLater(owner.extract(room, forceTail: true), throwsA(isA<SqliteException>()));
+    } finally {
+      writer.execute('ROLLBACK');
+    }
+    connected = false;
+    expect(await owner.extract(room, forceTail: true), CompanionMemoryWork.configuration);
+    final original = store.requests().single;
+    expect(original['terminal'], 'not_sent');
+    expect(original['state'], 'released');
+    expect(original['sent_at_ms'], isNull);
+    expect(original['uncertain_at_ms'], isNotNull);
+    expect(requests, 1);
+  });
+
   test('changing rooms never starts a second worker until the first has settled', () async {
     final store = _ClosingStore();
     final owner = _owner(store);
@@ -511,6 +721,86 @@ void main() {
     expect(store.cards(), isEmpty);
     owner.dispose();
     await store.closed.future;
+  });
+
+  for (final badMessage in [false, true]) {
+    test('a rejected queued chat write is reported and later writes finish in the same flush (bad message: $badMessage)', () async {
+      final directory = Directory.systemTemp.createTempSync('chat-fifo-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final path = '${directory.path}/memory.sqlite';
+      final db = sqlite3.open(path), blocker = sqlite3.open(path);
+      final store = _ClosingStore(db), owner = _owner(store);
+      addTearDown(() async {
+        blocker.close();
+        owner.dispose();
+        await store.closed.future;
+      });
+      db.execute('PRAGMA busy_timeout=0');
+      db.execute('CREATE TABLE chat_log(value TEXT UNIQUE)');
+      blocker.execute('BEGIN IMMEDIATE');
+
+      final reports = <String>[];
+      final printBefore = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) reports.add(message);
+      };
+      addTearDown(() => debugPrint = printBefore);
+      void insert(String value) => db.execute('INSERT INTO chat_log VALUES(?)', [value]);
+      owner.finishChatWrite(() => insert('private-first'));
+      owner.finishChatWrite(() {
+        if (badMessage) {
+          store.submitMessage(id: 'bad', sessionId: store.lightSessionId, text: 'private\u0000message',
+            saidAtUtc: 0, offsetMinutes: 0);
+        } else {
+          insert('private-first');
+        }
+      });
+      owner.finishChatWrite(() => insert('private-last'));
+      expect(db.select('SELECT value FROM chat_log'), isEmpty);
+      expect(reports, isEmpty);
+      blocker.execute('COMMIT');
+
+      owner.flushChatWrites();
+      expect(db.select('SELECT value FROM chat_log ORDER BY rowid').map((row) => row['value']),
+        ['private-first', 'private-last']);
+      expect(reports, hasLength(1));
+      expect(reports.single, contains(badMessage ? 'DshRemoteException' : 'SqliteException'));
+      expect(reports.single, isNot(contains('private')));
+      owner.flushChatWrites();
+      expect(reports, hasLength(1));
+    });
+  }
+
+  test('a chat write rejected on its own first attempt still fails its caller', () async {
+    final directory = Directory.systemTemp.createTempSync('chat-own-failure-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/memory.sqlite';
+    final db = sqlite3.open(path), blocker = sqlite3.open(path);
+    final store = _ClosingStore(db), owner = _owner(store);
+    addTearDown(() async {
+      blocker.close();
+      owner.dispose();
+      await store.closed.future;
+    });
+    db.execute('PRAGMA busy_timeout=0');
+    db.execute('CREATE TABLE chat_log(value TEXT UNIQUE)');
+    final printBefore = debugPrint;
+    debugPrint = (message, {wrapWidth}) {};
+    addTearDown(() => debugPrint = printBefore);
+    void insert(String value) => db.execute('INSERT INTO chat_log VALUES(?)', [value]);
+    insert('taken');
+
+    blocker.execute('BEGIN IMMEDIATE');
+    owner.finishChatWrite(() => insert('taken'));
+    blocker.execute('COMMIT');
+    // The older queued write is skipped; it is not this caller's failure.
+    owner.finishChatWrite(() => insert('mine'));
+    expect(
+      () => owner.finishChatWrite(() => insert('mine')),
+      throwsA(isA<SqliteException>().having((error) => error.resultCode, 'resultCode', SqlError.SQLITE_CONSTRAINT)),
+    );
+    owner.finishChatWrite(() => insert('last'));
+    expect(db.select('SELECT value FROM chat_log ORDER BY rowid').map((row) => row['value']), ['taken', 'mine', 'last']);
   });
 
   test('ordinary light chat drains its real SSE finally receipt before owner disposal closes SQLite', () async {

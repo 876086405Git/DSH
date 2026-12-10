@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'backdrop.dart';
@@ -11,7 +13,7 @@ LinearGradient featherFade({
   required Color color,
   required double height,
   required double solidUntil,
-  int samples = 12,
+  int samples = 8,
 }) {
   final solid = (solidUntil / height).clamp(0.0, 1.0);
   final colors = <Color>[color, color];
@@ -33,14 +35,31 @@ LinearGradient featherFade({
 /// Callers fade it in only once content has scrolled under the bar, so at rest
 /// the page is one uninterrupted surface.
 class TopFade extends StatelessWidget {
-  const TopFade({super.key, required this.height});
+  const TopFade({super.key, required this.height, this.feather = 16, this.progressiveBlur = false, this.blurSigma = 8});
 
   final double height;
 
+  /// 底部羽化过渡高度（默认 16dp，聊天顶栏等可加宽以消除硬分界）。
+  final double feather;
+
+  /// 是否在羽化过渡区叠加渐进模糊（受 `AppMotion.progressiveBlur` 门控）。
+  final bool progressiveBlur;
+
+  /// [progressiveBlur] 开启时的最贴边最大模糊半径 σ。
+  final double blurSigma;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    width: double.infinity,
-    child: BackdropVeil.top(height: height - 16, feather: 16),
-  );
+  Widget build(BuildContext context) {
+    final effectiveFeather = math.min(feather, height);
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: BackdropVeil.top(
+        height: math.max(0.0, height - effectiveFeather),
+        feather: effectiveFeather,
+        progressiveBlur: progressiveBlur,
+        blurSigma: blurSigma,
+      ),
+    );
+  }
 }

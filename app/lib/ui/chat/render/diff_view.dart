@@ -121,14 +121,15 @@ class DiffView extends StatelessWidget {
   Widget build(BuildContext context) {
     final dsh = DshColors.of(context);
     final colors = Theme.of(context).colorScheme;
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
     final parsed = lines ?? parseUnifiedDiff(diffText!);
     final style = AppType.mono(size: 12, height: 1.5);
 
     Widget row(DiffLine line) {
       final (bg, fg) = switch (line.kind) {
-        DiffLineKind.add => (dsh.diffAddBg, dsh.diffAddFg),
-        DiffLineKind.del => (dsh.diffDelBg, dsh.diffDelFg),
-        DiffLineKind.hunk => (dsh.codeWellHeader, dsh.diffHunkFg),
+        DiffLineKind.add => (hasWallpaper ? dsh.diffAddBg.withValues(alpha: 0.78) : dsh.diffAddBg, dsh.diffAddFg),
+        DiffLineKind.del => (hasWallpaper ? dsh.diffDelBg.withValues(alpha: 0.78) : dsh.diffDelBg, dsh.diffDelFg),
+        DiffLineKind.hunk => (hasWallpaper ? dsh.codeWellHeader.withValues(alpha: 0.72) : dsh.codeWellHeader, dsh.diffHunkFg),
         DiffLineKind.meta => (null, colors.onSurfaceVariant),
         DiffLineKind.context => (null, dsh.codeWellFg),
       };
@@ -171,10 +172,13 @@ class DiffView extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: dsh.codeWellBg,
+          color: hasWallpaper ? dsh.codeWellBg.withValues(alpha: 0.72) : dsh.codeWellBg,
           shape: RoundedSuperellipseBorder(
             borderRadius: AppShape.radiusMd,
-            side: BorderSide(color: dsh.codeWellBorder, width: 0.5),
+            side: BorderSide(
+              color: hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder,
+              width: 0.5,
+            ),
           ),
         ),
         child: Squircle.clip(radius: AppShape.md, child: body),

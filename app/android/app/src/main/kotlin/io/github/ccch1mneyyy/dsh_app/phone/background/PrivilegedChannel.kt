@@ -17,6 +17,8 @@ interface PrivilegedChannel {
     fun execute(request: Bundle, beforeSend: () -> Unit): Bundle
     fun tryExecute(request: Bundle): Bundle? = null
     fun alive(): Boolean
+    /** Positive evidence that this peer no longer holds displays. A lost transport alone cannot establish that. */
+    val resourcesGone: Boolean get() = false
     fun close()
 }
 
@@ -29,6 +31,7 @@ class ShizukuChannel(private val remote: IPrivilegedDisplay, private val peer: S
         calls.execute(MuxProtocol.global(request), beforeSend, { MuxProtocol.destroyed(request, it) }) { exchange(request) }
     override fun tryExecute(request: Bundle): Bundle? = calls.tryPreview { exchange(request) }
     override fun alive(): Boolean = calls.alive() && runCatching { remote.asBinder().pingBinder() }.getOrDefault(false)
+    override val resourcesGone: Boolean get() = calls.destroyConfirmed || !remote.asBinder().isBinderAlive
     override fun close() { calls.retire() }
     private fun exchange(request: Bundle): Bundle = try {
         val response = if (peer == null) remote.execute(request) else {
@@ -87,6 +90,7 @@ class AdbChannel(private val stream: AdbStream) : PrivilegedChannel {
         close()
         Bundle().apply { putBoolean(Proto.OK, false); putString(Proto.ERROR, "deviceUnavailable") }
     }
+    override val resourcesGone: Boolean get() = calls.destroyConfirmed
     override fun alive(): Boolean = calls.alive() && session.alive()
     override fun close() {
         synchronized(setup) { if (closed) return; closed = true; calls.retire() }

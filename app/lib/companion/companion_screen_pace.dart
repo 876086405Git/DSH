@@ -1,6 +1,10 @@
-import 'package:dsh_client/companion.dart' show companionScalarText;
+import 'package:dsh_client/companion.dart' show companionGraphemePrefix, companionScalarText, companionScreenLineWords;
+import 'package:flutter/widgets.dart' show StringCharacters;
 
+import '../pets/pet_name_alias.dart' show unicodeNfc;
 import 'companion_reply.dart' show companionEmotionName, companionWithoutMarks;
+
+export 'package:dsh_client/companion.dart' show companionScreenLineWords;
 
 /// What each frequency the person picks means, in one place. [glance]: how
 /// often she looks (ms); [aside]: how often she may speak up properly (ms);
@@ -26,7 +30,7 @@ class CompanionScreenPace {
   int? _seriousAt;
   int? _userAt;
   int _unanswered = 0;
-  final List<CompanionScreenLine> _recentQuips = [];
+  final List<CompanionDisplayedScreenLine> _recentQuips = [];
 
   /// Salience at which she speaks up even while the person is busy.
   static const busySalience = .85;
@@ -69,37 +73,123 @@ class CompanionScreenPace {
 
   bool seriousDue(int now, CompanionScreenReading reading, {required bool userBusy}) {
     if (frequency == 'chatty' || frequency == 'live') return false;
-    if (!_repliedRecently(now) && (reading.quip.isNotEmpty || reading.salience < busySalience)) return false;
+    if (!_repliedRecently(now) && (_hasQuipWords(reading.quip) || reading.salience < busySalience)) return false;
     return quipDue(now, reading, userBusy: userBusy);
   }
 
   /// Whether her line must find the person idle: only where busy matters.
   bool waitsForIdle(CompanionScreenReading reading) => _tempo.mindsBusy && reading.salience < busySalience;
 
-  bool quipIsNew(String text, {int? now, bool Function()? earlierRepeats}) {
+  bool quipIsNew(String text, {
+    int? now,
+    bool Function()? earlierRepeats,
+    bool Function(List<CompanionDisplayedScreenLine>)? historyRepeats,
+  }) {
     if (now != null) _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
-    return _normalize(text).isNotEmpty &&
-        !(_repeats(text, _recentQuips.map((line) => line.text)) ?? earlierRepeats?.call() ?? false);
+    if (!_hasQuipWords(text)) return false;
+    if (historyRepeats != null) return !historyRepeats(_recentQuips);
+    return !(_repeats(text, _recentQuips.map((line) => line.text)) ?? earlierRepeats?.call() ?? false);
   }
 
   /// A different history retires only its cached words, keeping the real pace.
   void clearQuips() => _recentQuips.clear();
 
   /// Only an actual visible presentation creates an unanswered opportunity.
-  void shown(int now, CompanionScreenReading reading, {required bool quip, String? text}) {
+  void shown(int now, CompanionScreenReading reading, {required bool quip, String? text, String? id, int? nextSeq}) {
     _seriousAt = now;
     _unanswered++;
     _recentQuips.removeWhere((line) => now - line.at > companionScreenRepeatWindow);
     final words = text ?? (quip ? reading.quip : null);
     if (words != null) {
-      _recentQuips.add((text: words, at: now));
+      _recentQuips.add((text: words, at: now, id: id, nextSeq: nextSeq));
     }
   }
+
+  static final _quipContent = RegExp(r'[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]', unicode: true);
+  static bool _hasQuipWords(String text) => _quipContent.hasMatch(_normalize(text));
 
   static String _normalize(String text) =>
       text.toLowerCase().replaceAll(RegExp(r'[\s，。！？、；：,.．!?;:“”「」『』（）()【】\[\]—…]+'), '');
 
-  static final _number = RegExp(r'[-−]?(?:[0-9]+(?:[.,:][0-9]+)*|(?<![.．])\.[0-9]+)');
+  static const _scoreNumerals = '0-9零〇一二两三四五六七八九十百千万亿';
+  static final _hanScoreDigit = RegExp('[零一二三四五六七八九]');
+
+  // Standard written scores also occur beside decimal ones in the same history.
+  // Require explicit place values to equate them. Ambiguous shorthand stays literal.
+  static String _scoreValue(String side) {
+    final digits = side
+        .replaceAll('〇', '零')
+        .replaceAll('两', '二')
+        .replaceAllMapped(_hanScoreDigit, (match) => '零一二三四五六七八九'.indexOf(match[0]!).toString());
+    final places = _scorePlaces.firstMatch(digits);
+    if (places == null) return digits.replaceFirst(_scorePadding, '');
+    final thousands = int.tryParse(places[1] ?? '') ?? 0;
+    final hundreds = int.tryParse(places[2] ?? '') ?? 0;
+    final tens = places[3] == '' ? 1 : int.tryParse(places[3] ?? '') ?? 0;
+    final ones = int.tryParse(places[4] ?? '') ?? 0;
+    return '${thousands * 1000 + hundreds * 100 + tens * 10 + ones}';
+  }
+
+  static final _scorePadding = RegExp(r'^0+(?=[0-9])');
+  static final _scorePlaces = RegExp(r'^(?!.*[千百][1-9]$)(?:([1-9])千)?(?:0?([1-9])百)?(?:0?([1-9]?)十)?(?:0?([1-9]))?$');
+  static const _scoreSpace = r'[\p{Zs}\t]*';
+  // A single Han digit ends a side unless a place marker extends it. In
+  // 二比一一度领先 the second 一 starts the next word.
+  static const _hanDigit = '零〇一二两三四五六七八九';
+  static const _hanSide = '(?:[$_hanDigit十百千万亿]*[十百千万亿](?:[零〇]?[$_hanDigit])?|[$_hanDigit])';
+  static const _scoreStart = '(?<![$_scoreNumerals])([$_scoreNumerals]+)$_scoreSpace比$_scoreSpace';
+  static final _number = RegExp(
+    '$_scoreStart([0-9]+|$_hanSide)|'
+    r'[-−]?(?:[0-9]+(?:[.,:][0-9]+)*|(?<![.．])\.[0-9]+)',
+    unicode: true,
+  );
+
+  // 二十分 can be twenty points or two followed by the word 十分. Only
+  // split the score when the other clause identifies the same predicate.
+  static const _beforeAdverb = r'(?=十分(?!钟|制|之|出(?:胜负|高下|输赢))\p{Script=Han})';
+  static final _scoreBoundary = RegExp('$_scoreStart([0-9]+|$_hanSide$_beforeAdverb|$_hanSide)|[0-9]+:[0-9]+', unicode: true);
+  static final _followingDegree = RegExp(
+    '$_scoreSpace[，,]?$_scoreSpace(?:十分|很|非常|特别|格外|相当|尤为|极其|极为|颇为|分外|更加|挺)',
+    unicode: true,
+  );
+
+  static final _clauseBreak = RegExp(r'[，。！？；!?;\n]|[.,](?![0-9])');
+
+  static ({String text, bool sameWording}) _separateScoreWords(String text, String other) {
+    if (!text.contains('十分')) return (text: text, sameWording: true);
+    String subject(String line, int at) => _words(line.substring(0, at).split(_clauseBreak).last);
+    String predicate(String line, int at) => line.substring(at).split(_clauseBreak).first.trim();
+    final peers = _scoreBoundary.allMatches(other).iterator;
+    var sameWording = true;
+    final separated = text.replaceAllMapped(_scoreBoundary, (match) {
+      final score = match[0]!;
+      if (!peers.moveNext() || match[1] == null || !text.startsWith('十分', match.end)) return score;
+      final peer = peers.current;
+      if (subject(text, match.start) != subject(other, peer.start)) return score;
+      final peerScore = _number.matchAsPrefix(other, peer.start)!;
+      final degree = _followingDegree.matchAsPrefix(other, peerScore.end);
+      if (degree == null) return score;
+      if (predicate(text, match.end + 2) != predicate(other, degree.end)) return score;
+
+      // Both clauses describe the same team and predicate. If the shorter
+      // score agrees, 十分 is the degree word in front of that predicate.
+      final peerValue = _numbers(peerScore[0]!);
+      if (_numbers(score) == peerValue) return '$score ';
+      // A full score can leave 分胶着, which cannot stand for 很胶着
+      // just because the lines share a long introduction or trailing clause.
+      sameWording = false;
+      return score;
+    });
+    return (text: separated, sameWording: sameWording);
+  }
+
+  // Only a score label licenses dropping display padding or separator spaces.
+  // A clock or duration with the same printed digits keeps its existing meaning.
+  static final _labeledScore = RegExp(
+    '((?:比分|[记计]分牌)(?:仍然|依然|目前|现在|已经|还是|仍|还)?(?:显示|写着|上是|上|为|是)?$_scoreSpace[:：]?$_scoreSpace)'
+    '([0-9]+)$_scoreSpace[:：]$_scoreSpace([0-9]+)(?![0-9:.：])',
+    unicode: true,
+  );
   // Colon numbers need a time-of-day cue; generic prefixes alone can also
   // introduce scores, but may lead into one (已经凌晨1:10).
   // Point-form hours keep their existing bounded wording and sentence ending.
@@ -116,12 +206,14 @@ class CompanionScreenPace {
   );
 
   // A bare 时间是 after a lap, result or running countdown can introduce its
-  // duration. A timer counts only as the whole clause (倒计时，计时器还在走，):
-  // an ended or absent timer, or a clock beside one, leaves the time a clock.
+  // duration. A timer counts only when it ends the clause (右上角的计时器，
+  // 倒计时还在走，) and nothing earlier in it says there is none (没有一个计时器):
+  // 没结束的 negates the end of the timer. An absent timer or a nearby clock still leaves the time a clock.
   static final _durationContext = RegExp(
     r'(?:(?:(?:^|[，。！？；,.!?;\n])\s*用时|(?:的|总|净|实际|累计|预计|本次|这次)用时|耗时|成绩(?!单)|'
     r'圈速|单圈|本圈|[这那上下]一?圈|一圈)(?:[^，。！？；,.!?;\n]|(?<=[0-9])[.,](?=[0-9]))*'
-    r'|(?<!没有|没|无)(?:倒计时|计时器)(?:还在走|在走|还在跑|在跑)?)[，,]$',
+    r'|(?:(?<![没无][^，。！？；,.!?;\n]*)|(?:^|[，。！？；,.!?;\n])\s*(?:还|尚)?没(?:有)?(?:结束|停止)的)'
+    r'(?:倒计时|计时器)(?:还在走|在走|还在跑|在跑)?)[，,]$',
   );
 
   // A standalone label can also identify the immediately preceding time.
@@ -132,10 +224,8 @@ class CompanionScreenPace {
 
   // Normalize the digits before checking adjacent signs and separators.
   // A Chinese comma still separates observations, including adjacent counts.
-  static final _arabicIndicDigit = RegExp(r'[\u0660-\u0669\u06f0-\u06f9]');
-  static final _numberChar = RegExp(
-    r'[０-９]|[＋－](?=[.．٫]?[0-9０-９])|[．：٫](?=[0-9０-９])|(?<=[0-9０-９])٬(?=[0-9０-９])',
-  );
+  static final _nonAsciiDigit = RegExp(r'\p{Nd}(?<![0-9])', unicode: true);
+  static final _numberChar = RegExp(r'[＋－](?=[.．٫]?[0-9])|[．：٫](?=[0-9])|(?<=[0-9])٬(?=[0-9])');
 
   // Punctuation after a time label leaves the existing clock and lap cues intact.
   static final _clockLabelSeparator = RegExp(
@@ -143,9 +233,14 @@ class CompanionScreenPace {
   );
 
   static String _withoutClockTimes(String text) {
-    final digits = text.replaceAllMapped(_arabicIndicDigit, (match) {
-      final code = match[0]!.codeUnitAt(0);
-      return (code - (code >= 0x06f0 ? 0x06f0 : 0x0660)).toString();
+    final digits = text.replaceAllMapped(_nonAsciiDigit, (match) {
+      final code = match[0]!.runes.single;
+      var first = code;
+      // Unicode decimal digits run from zero to nine. Adjacent sets can share a range.
+      while (_nonAsciiDigit.hasMatch(String.fromCharCode(first - 1))) {
+        first--;
+      }
+      return ((code - first) % 10).toString();
     });
     final narrow = digits.replaceAllMapped(
       _numberChar,
@@ -155,7 +250,7 @@ class CompanionScreenPace {
         final fullwidth => String.fromCharCode(fullwidth.codeUnitAt(0) - 0xfee0),
       },
     ).replaceAll(_clockLabelSeparator, '');
-    return narrow.replaceAllMapped(_clockTime, (match) {
+    final withoutClocks = narrow.replaceAllMapped(_clockTime, (match) {
       if (match[3]?.trim() == '时间是') {
         final before = narrow.substring(0, match.start + match[1]!.length);
         if (_durationContext.hasMatch(before) || _lapResultLabel.matchAsPrefix(narrow, match.end) != null) {
@@ -164,13 +259,21 @@ class CompanionScreenPace {
       }
       return '${match[1]}${match[2] ?? match[3]}时刻';
     });
+    return withoutClocks.replaceAllMapped(_labeledScore, (match) =>
+        '${match[1]}${match[2]!.replaceFirst(_scorePadding, '')}:${match[3]!.replaceFirst(_scorePadding, '')}');
   }
 
   /// The words of [text] with every number as one mark, so 18 and 1.8 read alike here.
-  static String _words(String text) => _normalize(_withoutClockTimes(text).replaceAll(_number, '#'));
+  static String _words(String text) => _normalize(unicodeNfc(text.replaceAll(_number, '#')));
 
-  static String _numbers(String text) =>
-      _number.allMatches(_withoutClockTimes(text)).map((match) => match[0]).join(' ').replaceAll('−', '-');
+  static String _numbers(String text) => _number
+      .allMatches(text)
+      .map((match) {
+        if (match[1] case final left?) return '${_scoreValue(left)}:${_scoreValue(match[2]!)}';
+        return match[0]!;
+      })
+      .join(' ')
+      .replaceAll('−', '-');
 
   static bool _alike(String left, String right) {
     if (left == right) return true;
@@ -191,33 +294,56 @@ class CompanionScreenPace {
   /// forward is still the same observation, not that kind of progress. Null
   /// means no related line here, so the caller may consult earlier history.
   static bool? _repeats(String line, Iterable<String> earlier) {
-    if (_normalize(line).isEmpty) return null;
-    final words = _words(line);
+    if (!_hasQuipWords(line)) return null;
+    final current = _withoutClockTimes(line);
+    final words = _words(current);
     for (final old in earlier.toList().reversed) {
-      if (_alike(_words(old), words)) return _numbers(old) == _numbers(line);
+      if (!_hasQuipWords(old)) continue;
+      final previous = _withoutClockTimes(old);
+      final oldScore = _separateScoreWords(previous, current);
+      final newScore = _separateScoreWords(current, previous);
+      if (_alike(_words(oldScore.text), newScore.text == current ? words : _words(newScore.text))) {
+        return oldScore.sameWording && newScore.sameWording && _numbers(oldScore.text) == _numbers(newScore.text);
+      }
     }
     return null;
-  }
-}
-
-// Unicode mode matches an isolated UTF-16 surrogate and preserves a valid pair.
-final _unpairedSurrogate = RegExp(r'[\uD800-\uDFFF]', unicode: true);
-
-// Repeat checks, presentation, storage and her history use the same screen
-// line: marks and NUL go, again until nothing changes, so a mark that only
-// forms once an inner one is gone goes too, and a second pass changes nothing.
-String companionScreenLineWords(String text) {
-  var words = text.replaceAll(_unpairedSurrogate, '\uFFFD');
-  for (;;) {
-    final next = companionWithoutMarks(words).replaceAll('\u0000', '');
-    if (next == words) return next;
-    words = next;
   }
 }
 
 /// A line she said about the screen, kept in the conversation on this phone,
 /// and when she said it (ms on the caller's clock).
 typedef CompanionScreenLine = ({String text, int at});
+
+/// A local display can precede its durable receipt or survive a failed write.
+typedef CompanionDisplayedScreenLine = ({String text, int at, String? id, int? nextSeq});
+
+/// [stored] is in original archive sequence order. Interleave each local display
+/// at the archive frontier it actually observed. A delayed save of the same id
+/// is a receipt for that display, not another time that the person saw it.
+bool companionOrderedScreenLineRepeats(
+  String text,
+  List<CompanionDisplayedScreenLine> displayed,
+  Iterable<({String id, String text, int seq})> stored,
+) {
+  final localIds = {for (final line in displayed) ?line.id};
+  final rows = stored.where((row) => !localIds.contains(row.id)).iterator;
+  Iterable<String> words() sync* {
+    var available = rows.moveNext();
+    for (final line in displayed) {
+      final next = line.nextSeq;
+      while (available && (next == null || rows.current.seq < next)) {
+        yield rows.current.text;
+        available = rows.moveNext();
+      }
+      yield line.text;
+    }
+    while (available) {
+      yield rows.current.text;
+      available = rows.moveNext();
+    }
+  }
+  return CompanionScreenPace._repeats(text, words()) ?? false;
+}
 
 /// Whether [line] says again, in nearly the same words, what she said lately.
 /// The same thing in other words is the model's call: it is shown [earlier].
@@ -243,19 +369,28 @@ String companionScreenSaw(Object? value) {
     if (clean == words) break;
     words = clean;
   }
-  return String.fromCharCodes(words.runes.take(20)).trim();
+  return companionGraphemePrefix(words, 20).trim();
 }
 
+final _quipSentenceEnd = RegExp(r'[。！？!?]|\.(?=\s|$)');
+
 String _screenQuip(String raw) {
-  // Lone surrogates are repaired before NULs go, so removal cannot join two into one emoji.
   final words = companionScreenLineWords(raw);
-  final runes = words.runes.toList();
-  if (runes.length <= 45) return words;
-  final prefix = String.fromCharCodes(runes.take(45));
-  final endings = RegExp(r'[。！？!?]|\.(?=\s|$)').allMatches(words).where((match) => match.end <= prefix.length);
-  return endings.isNotEmpty
-      ? prefix.substring(0, endings.last.end).trimRight()
-      : '${String.fromCharCodes(runes.take(44))}…';
+  var used = 0;
+  var end = 0;
+  var beforeEllipsis = 0;
+  var sentenceEnd = 0;
+  for (final glyph in words.characters) {
+    used += glyph.runes.length;
+    if (used > 45) break;
+    final start = end;
+    end += glyph.length;
+    if (used < 45) beforeEllipsis = end;
+    if (_quipSentenceEnd.matchAsPrefix(words, start) != null) sentenceEnd = end;
+  }
+  if (end == words.length) return words;
+  if (sentenceEnd > 0) return words.substring(0, sentenceEnd).trimRight();
+  return '${words.substring(0, beforeEllipsis)}…';
 }
 
 class CompanionScreenReading {

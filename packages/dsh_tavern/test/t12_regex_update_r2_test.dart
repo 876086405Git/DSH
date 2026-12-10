@@ -7,6 +7,23 @@ import 'package:test/test.dart';
 import 'support/t24_engine_harness.dart';
 
 void main() {
+  test('regex preview text uses the imported JSON values and stays detached', () {
+    for (final value in <Object?>[
+      null, '', '/猫/g', 0, false, ['a', null], {'nested': [true, 2]},
+    ]) {
+      final raw = <String, Object?>{'findRegex': value, 'replaceString': value};
+      final script = TavernRegexScript(id: 'id', sourceText: '', raw: raw, importedAt: DateTime.utc(2026));
+      final display = '${value ?? ''}';
+      raw['findRegex'] = 'edited input';
+      final exported = script.raw;
+      exported['replaceString'] = 'edited export';
+      if (value is List) value.clear();
+      if (value is Map) value.clear();
+      expect(script.patternText, display);
+      expect(script.replacementText, display);
+    }
+  });
+
   test('public regex updates preserve order identity caller snapshots and stored messages', () async {
     final h = await _open('identity');
     final tavern = h.tavern;

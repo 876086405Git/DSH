@@ -90,6 +90,10 @@
   "companionLogScreenTag": "On screen",
   "companionLogExpand": "Expand the log",
   "companionLogCollapse": "Back to the room",
+  "companionLogHalf": "Half-screen log",
+  "companionOrbFrameHint": "Drag to move her, pinch to resize",
+  "companionOrbFrameReset": "Reset",
+  "companionOrbFrameDone": "Done",
   "companionMenuHistory": "View chat history",
   "companionMenuRestart": "Start over",
   "companionMenuRestartHint": "Begin a new conversation",
@@ -118,6 +122,8 @@
   "companionGreetLate": "Still up this late?",
   "companionGreetLong": "It's been a while! I thought you'd forgotten me.",
   "companionGreetBack": "Hm? Back again.",
+  "companionGreetEasterEgg": "I heard ten knocks over on the About page... did you find the hidden pass?",
+  "companionGreetStargazer": "Whoa, I saw the star you lit for DSH Go! With your light ahead, the deep sea isn't dark at all.",
   "companionWake": "Mm... I wasn't asleep. Just resting my eyes.",
   "companionPat1": "Hehe... you can keep going a little longer.",
   "companionPat2": "Mmm, that's nice.",
@@ -198,7 +204,7 @@
   "companionModeFull": "Full",
   "companionModeFullHint": "DSH on the host, with tools and phone control",
   "companionModelTitle": "Her model",
-  "companionModelFullHint": "Her conversation's model; her screen remarks and memory use it too",
+  "companionModelFullHint": "Screen remarks and memory use it too",
   "companionModelFlash": "DeepSeek Flash",
   "companionModelFlashHint": "Fast and cheap",
   "companionModelPro": "DeepSeek V4 Pro",
@@ -1359,5 +1365,28 @@
   "companionBackdropDim": "Backdrop scrim",
   "companionBackdropImageFailed": "Couldn’t load that image. Try another file.",
   "companionAppearanceReset": "Reset defaults",
-  "companionSpeechPullHint": "Pull down for history"
+  "companionSpeechPullHint": "Pull down for history",
+  "companionBindSessionTitle": "Bind existing chat",
+  "companionBindSessionHint": "Switch back to an earlier companion chat on this host",
+  "companionBindSessionSheetHint": "Shows earlier companion chats on this host, including archived ones.",
+  "companionBindSessionDisconnected": "Not connected to a host right now. Connect first to pick a chat.",
+  "companionBindSessionLoading": "Looking for companion chats…",
+  "companionBindSessionEmpty": "No other companion chats are available to bind on this host.",
+  "companionBindSessionLoadFailed": "Couldn’t load the host’s chats right now. Try again later.",
+  "companionBindSessionCurrent": "Current",
+  "companionBindSessionArchived": "Archived",
+  "companionBindSessionConfirmTitle": "Bind this chat?",
+  "companionBindSessionConfirmBody": "Her room will switch to “{title}” and archive the current room chat on the host. If you asked her to forget something earlier, anything already written in the older chat stays there.",
+  "@companionBindSessionConfirmBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "companionBindSessionConfirmAction": "Bind",
+  "companionBindSessionDone": "Switched back to that chat.",
+  "companionBindSessionUnsupported": "This host engine is too old to rebind an existing chat. Update the host first.",
+  "companionBindSessionInUse": "That chat is already bound to another companion.",
+  "companionBindSessionFailed": "Couldn’t bind that chat. Try again later."
 }

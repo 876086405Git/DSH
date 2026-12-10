@@ -1,50 +1,9 @@
-// TODO: replace [StreamPress] / [StreamFadeIn] with the shared Pressable /
-// FadeSlideIn (`ui/common/`) and delete this file.
+// TODO: replace [StreamFadeIn] with the shared FadeSlideIn (`ui/common/`)
+// and delete this file.
 
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
-
-/// 按压反馈:按下缩到 0.97,松手回到 1(不越过 1)。
-///
-/// 走手势竞技场里的点按识别(不是裸指针):在列表里滑动时不会每次手指一碰
-/// 就缩;里面的 `InkWell`、按钮更深,点按照常归它们,这里只跟着缩放。
-class StreamPress extends StatefulWidget {
-  const StreamPress({super.key, required this.child, this.enabled = true});
-
-  final Widget child;
-  final bool enabled;
-
-  @override
-  State<StreamPress> createState() => _StreamPressState();
-}
-
-class _StreamPressState extends State<StreamPress> {
-  bool _down = false;
-
-  void _set(bool down) {
-    if (_down != down && mounted) setState(() => _down = down);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      // Feedback only: the child owns the tap, also for screen readers.
-      excludeFromSemantics: true,
-      onTapDown: (_) => _set(true),
-      onTapUp: (_) => _set(false),
-      onTapCancel: () => _set(false),
-      child: AnimatedScale(
-        scale: _down ? 0.97 : 1,
-        duration: AppMotion.of(context, _down ? AppMotion.press : AppMotion.quick),
-        curve: AppMotion.std,
-        child: widget.child,
-      ),
-    );
-  }
-}
 
 /// 第一次出现:淡入 + 上移 8,高度从 0 长到全高,只播一次;[index] 每项晚
 /// 30ms(最多 8 项)。[enabled] 为 false 时直接是终态。

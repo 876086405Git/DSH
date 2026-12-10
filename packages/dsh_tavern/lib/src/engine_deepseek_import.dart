@@ -150,6 +150,14 @@ Future<T> _deepSeekRead<T>(T Function() read) async {
   }
 }
 
+// Keep the existing UTF-16 size budget without leaving half a Unicode scalar
+// at a boundary in the persisted card.
+String _deepSeekExcerpt(String text, int limit, {String suffix = ''}) {
+  if (text.length <= limit) return text;
+  final splitsPair = (text.codeUnitAt(limit - 1) & 0xfc00) == 0xd800 && (text.codeUnitAt(limit) & 0xfc00) == 0xdc00;
+  return '${text.substring(0, splitsPair ? limit - 1 : limit)}$suffix';
+}
+
 Map<String, Object?> _deepSeekCard(DeepSeekSession session) {
   final name = session.title.isEmpty ? 'DeepSeek 对话' : session.title;
   final spoken = session.currentPath.where((message) => !message.hidden).toList();
@@ -160,14 +168,13 @@ Map<String, Object?> _deepSeekCard(DeepSeekSession session) {
       : [
           '这段对话最开始的内容，一直作为设定保留：',
           for (final message in spoken.take(2))
-            '${message.isUser ? '用户' : '你'}：'
-                '${message.text.length > _deepSeekOpeningChars ? '${message.text.substring(0, _deepSeekOpeningChars)}…' : message.text}',
+            '${message.isUser ? '用户' : '你'}：${_deepSeekExcerpt(message.text, _deepSeekOpeningChars, suffix: '…')}',
         ].join('\n\n');
   return {
     'spec': 'chara_card_v2',
     'spec_version': '2.0',
     'data': {
-      'name': name.length > 40 ? name.substring(0, 40) : name,
+      'name': _deepSeekExcerpt(name, 40),
       'description': opening,
       'personality': '',
       'scenario': '',

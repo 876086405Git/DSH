@@ -109,6 +109,71 @@ void main() {
     timeout: const Timeout(Duration(seconds: 15)),
   );
 
+  test('an unobserved prefix survives late subscription, cancellation, and retry with the same ID', () async {
+    final h = await generationFixture();
+    final context = await h.bridge.openContext(const TavernScriptContextSpec(instanceId: 'late-observer'));
+    final host = GenerationHost();
+    final prefixDelivered = Completer<void>();
+    final tailDelivered = Completer<void>();
+    host.onDispatch = (request, cancellation) async {
+      if (request.name == 'STREAM_TOKEN_RECEIVED_FULLY') {
+        final text = request.args.single;
+        if (text == 'x' * 64) prefixDelivered.complete();
+        if (text == '${'x' * 64}!${'y' * 32}') tailDelivered.complete();
+      }
+      return TavernScriptDispatchAck(eventId: request.eventId);
+    };
+    h.bridge.attachHost(host);
+    final response = h.stream();
+    final request = _raw('no-listeners', stream: true, includeReasoning: true);
+    final old = await h.bridge.generateRaw(context.id, request);
+    await generationSignal(old, response.listening.future);
+    generationSse(response, {
+      'choices': [
+        {'index': 0, 'delta': {'reasoning_content': 'R'}, 'finish_reason': null},
+      ],
+    });
+    for (var i = 0; i < 64; i++) {
+      response.delta('x');
+    }
+    await generationSignal(old, prefixDelivered.future);
+    final listener = ScriptEvents(old.events);
+    final snapshot = await listener.until((event) => event.isSnapshot);
+    expect(snapshot.text, 'x' * 64);
+    expect(snapshot.reasoning, 'R');
+    expect(snapshot.seq, 66); // started, one reasoning delta, 64 text deltas
+    expect(snapshot.lastSeq, snapshot.seq);
+    response.delta('!');
+    final live = await listener.until((event) => event.delta == '!');
+    expect(live.seq, snapshot.seq + 1);
+    await listener.detach();
+    for (var i = 0; i < 32; i++) {
+      response.delta('y');
+    }
+    await generationSignal(old, tailDelivered.future);
+    expect(h.bridge.stopGenerationById('no-listeners'), isTrue);
+    expect((await generationFailure(old)).code, TavernScriptErrorCode.cancelled);
+
+    final replay = (await old.events.toList()).single;
+    expect(replay.status, TavernScriptGenerationStatus.cancelled);
+    expect(replay.text, '${'x' * 64}!${'y' * 32}');
+    expect(replay.reasoning, 'R');
+    expect(replay.seq, live.seq + 32 + 1);
+    await response.dispose();
+
+    final retryResponse = h.stream();
+    final retry = await h.bridge.generateRaw(context.id, request);
+    await generationSignal(retry, retryResponse.listening.future);
+    retryResponse.delta('new');
+    retryResponse.finish();
+    expect((await retry.result).text, 'new');
+    final retryReplay = (await retry.events.toList()).single;
+    expect(retryReplay.status, TavernScriptGenerationStatus.completed);
+    expect(retryReplay.seq, 3); // started, text delta, finished
+    expect((await old.events.toList()).single.seq, replay.seq);
+    expect(host.deliveries.where((event) => event.name == 'STREAM_TOKEN_RECEIVED_FULLY'), hasLength(98));
+  });
+
   test('stopping a pending key fixes the old record while reusing its id targets only the new operation', () async {
     final h = await generationFixture();
     final context = await h.bridge.openContext(const TavernScriptContextSpec(instanceId: 'id-reuse'));

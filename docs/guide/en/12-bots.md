@@ -8,6 +8,10 @@ DS Bot is a plugin on the host. Each Bot has its own role, chat and memory. Open
 
 If DS Bot isn't detected, the page offers installation or a command to run on the computer. Bots aren't available over DSH Remote; connect to that computer through SSH instead. For the web interface, open DSH Web on the computer.
 
+## Quote a passage
+
+In a Bot or group chat, press and hold text in a message, adjust the selection, then tap **Quote**. The passage appears above the composer and goes with your next message. Tap × beside it to remove it. In a group, `@` mentions in the quote don't notify members again; put any new mentions in the message body.
+
 ## Working directory
 
 Open a Bot or group chat, open its details from the top bar, then tap **Working directory**. You are choosing a directory on the connected host; a remote host's directories aren't on your phone.

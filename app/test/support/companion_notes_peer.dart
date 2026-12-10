@@ -35,7 +35,14 @@ class NotesPeer {
     );
     client = DshClient(connection);
     server.listen((request) async {
-      final text = await utf8.decoder.bind(request).join();
+      final String text;
+      try {
+        text = await utf8.decoder.bind(request).join();
+      } on HttpException catch (error) {
+        // The phone can retire a request while its declared body is still arriving.
+        if (error.message != 'Connection closed while receiving data') rethrow;
+        return;
+      }
       final value = text.isEmpty ? null : jsonDecode(text);
       final body = value is Map ? Map<String, Object?>.from(value) : null;
       if (request.uri.path == hostAgentPath && hostModel.model != null) {

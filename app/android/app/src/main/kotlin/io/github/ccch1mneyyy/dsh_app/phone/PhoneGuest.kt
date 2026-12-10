@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.phone
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * The DSH side of phone control, written into the rootfs by the app at every engine start
@@ -69,6 +70,8 @@ object PhoneGuest {
         args:
           - $RELAY
           - $CONFIG
+        env:
+          NODE_OPTIONS: !!js (process.env.NODE_OPTIONS || '').split(/\s+/).filter(a => a && !(a.startsWith('--import=') && a.endsWith('proot-dns.mjs'))).join(' ')
         toolCallTimeoutMs: $TOOL_CALL_TIMEOUT_MS
         failOnStartupError: false
 """
@@ -140,10 +143,15 @@ export function apply(ctx) {
     /** Writes the relay, fixed diagnostic policy and overlay (world-readable, no secrets). */
     fun writeFiles(rootfs: File, skillsModule: String) {
         val dir = realDir(guestFile(rootfs, GUEST_DIR), ownerOnly = false)
-        writeAtomic(File(dir, "relay.cjs"), RELAY_JS, ownerOnly = false)
-        writeAtomic(File(dir, "diagnostics-policy.mjs"), DIAGNOSTICS_POLICY_JS, ownerOnly = false)
-        writeAtomic(File(dir, "skills.mjs"), skillsModule, ownerOnly = false)
-        writeAtomic(File(dir, "phone.patch.yml"), patchYaml(rootfs), ownerOnly = false)
+        writeIfChanged(File(dir, "relay.cjs"), RELAY_JS)
+        writeIfChanged(File(dir, "diagnostics-policy.mjs"), DIAGNOSTICS_POLICY_JS)
+        writeIfChanged(File(dir, "skills.mjs"), skillsModule)
+        writeIfChanged(File(dir, "phone.patch.yml"), patchYaml(rootfs))
+    }
+
+    private fun writeIfChanged(file: File, text: String) {
+        if (!Files.isSymbolicLink(file.toPath()) && file.isFile && runCatching { file.readText() }.getOrNull() == text) return
+        writeAtomic(file, text, ownerOnly = false)
     }
 
     internal fun patchYaml(rootfs: File): String {
@@ -191,7 +199,9 @@ export function apply(ctx) {
             tmp.createNewFile()
             if (ownerOnly) restrict(tmp, exec = false) else tmp.setReadable(true, false)
             tmp.writeText(text)
-            if (!tmp.renameTo(file)) throw IOException("could not replace ${file.path}")
+            if (!tmp.renameTo(file)) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally {
             if (tmp.exists()) tmp.delete()
         }

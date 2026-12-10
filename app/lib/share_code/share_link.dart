@@ -8,7 +8,7 @@
 // The landing page keeps everything in the fragment, so nothing reaches its
 // server. `<code>` is `<data>.<sum>` (share_codec.dart).
 
-import '../links/app_links.dart' show appLinkScheme;
+import '../links/link_router.dart' show appLinkScheme;
 import '../share_hosted/hosted_config.dart' show legacyShareHostOrigin, shareHostOrigin;
 import 'share_models.dart';
 

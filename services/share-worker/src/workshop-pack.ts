@@ -295,8 +295,10 @@ export function validateTheme(bytes: Uint8Array, meta: SubmissionMeta): PackSumm
     total += data.length;
     need(validFontMagic(data), 'theme_font_invalid');
   }
-  if (meta.previewSource === 'theme-preview') need(zip.files.has('preview.png'), 'preview_missing');
-  const previewBytes = meta.previewSource === 'theme-preview' ? zip.files.get('preview.png')!.size : 0;
+  // An explicit admin preview can live outside the archive; one inside it that
+  // is also a theme image was counted above.
+  const previewBytes = meta.previewSource === 'theme-preview' && (prefix !== '' || !images.has('preview.png'))
+    ? (zip.files.get('preview.png')?.size ?? 0) : 0;
   return { validator: VALIDATOR_VERSION, files: zip.files.size, expandedBytes: raw.length + total + previewBytes };
 }
 export function validatePet(bytes: Uint8Array, meta: SubmissionMeta): PackSummary {

@@ -156,6 +156,14 @@ void main() {
     await first.listening.future;
     first.delta({'content': 'alpha ', 'reasoning_content': 'private A'});
     await initial.until((event) => _hasDelta(event, a, 'alpha '));
+    final thought =
+        await initial.until((event) => event is TavernGroupMemberEvent && event.event is TavernReasoningDelta)
+            as TavernGroupMemberEvent;
+    final text = initial.values.whereType<TavernGroupMemberEvent>().singleWhere(
+      (event) => event.event is TavernTextDelta,
+    );
+    expect(text.progress, same(thought.progress));
+    expect(text.progress.replyNodeId, (text.event as TavernTextDelta).nodeId);
     final firstRound = initial.values.whereType<TavernGroupStarted>().single.progress.roundId;
     await initial.detach();
 
@@ -195,6 +203,16 @@ void main() {
     expect(bSnap.progress.completedNodeIds, [_done(resumed.values).single.nodeId]);
     expect((bSnap.message!.text, bSnap.message!.speakerCharacterId), ('beta partial', b));
     expect(bSnap.progress.generationId, isNot(snap.progress.generationId));
+    expect(text.progress.speakerCharacterId, a);
+    expect(text.progress.remainingCharacterIds, [b, c]);
+    expect(text.progress.completedNodeIds, isEmpty);
+    for (final ids in [
+      text.progress.plannedCharacterIds,
+      text.progress.remainingCharacterIds,
+      text.progress.completedNodeIds,
+    ]) {
+      expect(() => ids.add('external'), throwsUnsupportedError);
+    }
     h.engine.stop(chat);
     await resumed.done.future;
     await bSnapshot.done.future;
@@ -233,6 +251,35 @@ void main() {
     expect(h.requests, hasLength(2));
     expect(first.sends, 1);
     expect(second.sends, 1);
+  });
+
+  test('new group input observes an ancestor changed while selecting its speaker', () async {
+    void Function()? beforeDraw;
+    final h = await _Harness.open(
+      random: () {
+        final change = beforeDraw;
+        beforeDraw = null;
+        change?.call();
+        return 0.25;
+      },
+    );
+    final a = await h.card('Alpha');
+    final chat = await h.engine.createGroupChat([a], activation: TavernGroupActivation.randomPool, addGreetings: false);
+    final old = await h.engine.sendOnly(chat, 'first');
+    await h.engine.sendOnly(chat, 'unchanged leaf');
+    final db = sqlite3.open('${h.root.path}/tavern.sqlite3');
+    try {
+      beforeDraw = () => db.execute('UPDATE nodes SET original = ? WHERE id = ?', ['unreadable JSON', old.nodeId]);
+      final result = await h.engine.sendGroup(chat, 'next').toList();
+      final end = result.whereType<TavernGroupFinished>().single;
+      expect(end.code, 'invalidCard');
+      expect(end.progress!.plannedCharacterIds, [a]);
+      expect(end.progress!.userNodeId, isNull);
+      expect(h.requests, isEmpty);
+      expect(db.select('SELECT id FROM nodes WHERE chat_id = ?', [chat]), hasLength(2));
+    } finally {
+      db.close();
+    }
   });
 
   test('manual list natural and pool select finite literal schedules without replaying random choices', () async {
@@ -324,6 +371,42 @@ void main() {
     expect(draws, 21, reason: 'The fixed ST fallback may select the sole zero-talk, self-banned actor.');
     expect(h.requests, hasLength(16));
     expect(h.keyReads, 16);
+  });
+
+  test('natural mentions use text order and the first available member for a shared word', () async {
+    var draws = 0;
+    final h = await _Harness.open(
+      random: () {
+        draws++;
+        return 0.75;
+      },
+    );
+    final a = await h.card('Aster Shared Shared', talkativeness: 0);
+    final b = await h.card('Beryl Shared', talkativeness: 0);
+    final c = await h.card('Cormorant', talkativeness: 0);
+    final chat = await h.engine.createGroupChat(
+      [a, b, c],
+      activation: TavernGroupActivation.natural,
+      addGreetings: false,
+    );
+
+    h.json('first');
+    h.json('second');
+    h.json('shared ASTER cormorant');
+    final round = await h.engine.sendGroup(chat, '(Cormorant) Beryl shared! SHARED.').toList();
+    expect(_done(round).map((message) => message.speakerCharacterId), [c, b, a]);
+    expect(draws, 6);
+
+    h.json('first');
+    h.json('second');
+    final next = await h.engine.sendGroup(chat, '').toList();
+    expect(_done(next).map((message) => message.speakerCharacterId), [b, c]);
+    expect(draws, 11);
+
+    h.json('last');
+    final cjk = await h.engine.sendGroup(chat, '你好，鲸鱼！').toList();
+    expect(_done(cjk).single.speakerCharacterId, c);
+    expect(draws, 18);
   });
 
   test('director scheduling consumes durable proposals on a branch only after an actor is retained', () async {

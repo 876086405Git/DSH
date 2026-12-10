@@ -8,7 +8,67 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const inside=(root,file)=>{const path=relative(root,file);return path===''||path!=='..'&&!path.startsWith('..'+sep)&&!isAbsolute(path);};
 const unknown=()=>({kind:'unknown',owner:null,source:'unverified',proof:null});
-function boundary(ctx){
+function createMemo(){
+ const realpaths=new Map(),manifests=new Map(),nearest=new Map();
+ const realpath=p=>{
+  let hit=realpaths.get(p);
+  if(hit===undefined){
+   try{hit={ok:true,value:realpathSync(p)};}
+   catch(error){hit={ok:false,error};}
+   realpaths.set(p,hit);
+  }
+  if(!hit.ok)throw hit.error;
+  return hit.value;
+ };
+ const readManifest=dir=>{
+  let hit=manifests.get(dir);
+  if(hit===undefined){
+   try{
+    const manifest=JSON.parse(readFileSync(join(dir,'package.json'),'utf8'));
+    hit={ok:true,manifest};
+   }catch(error){hit={ok:false,error};}
+   manifests.set(dir,hit);
+  }
+  if(!hit.ok)throw hit.error;
+  return hit.manifest;
+ };
+ const nearestPackage=file=>{
+  const start=dirname(file),cached=nearest.get(start);
+  if(cached!==undefined){if(!cached.ok)throw cached.error;return cached.value;}
+  const trail=[];
+  for(let dir=start;;dir=dirname(dir)){
+   // `file` was canonicalized via realpathSync, so every ancestor dir is symlink-free.
+   if(!realpaths.has(dir))realpaths.set(dir,{ok:true,value:dir});
+   const hit=nearest.get(dir);
+   if(hit!==undefined){
+    for(const d of trail)nearest.set(d,hit);
+    if(!hit.ok)throw hit.error;
+    return hit.value;
+   }
+   trail.push(dir);
+   try{
+    const manifest=readManifest(dir);
+    if(typeof manifest.name!=='string'||!manifest.name)throw Error('Unnamed package');
+    const result={ok:true,value:{dir,name:manifest.name}};
+    for(const d of trail)nearest.set(d,result);
+    return result.value;
+   }catch(error){
+    if(error.code!=='ENOENT'){
+     const fail={ok:false,error};
+     for(const d of trail)nearest.set(d,fail);
+     throw error;
+    }
+   }
+   if(dirname(dir)===dir){
+    const fail={ok:false,error:Error('No owning package')};
+    for(const d of trail)nearest.set(d,fail);
+    throw fail.error;
+   }
+  }
+ };
+ return {realpath,readManifest,nearestPackage};
+}
+function boundary(ctx,memo){
  const entries=ctx.get('pluginPackages')?.resolution?.entries;
  if(!Array.isArray(entries))throw Error('No runtime source boundary');
  const selected=entries.filter(x=>x.scope==='installation');
@@ -16,43 +76,34 @@ function boundary(ctx){
  const names=new Set(),roots=new Set(),packages=new Map();
  for(const row of selected){
   if(typeof row.name!=='string'||!row.name||typeof row.packageDir!=='string')throw Error('Incomplete installation package');
-  const root=realpathSync(row.packageDir),manifest=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
+  const root=memo.realpath(row.packageDir),manifest=memo.readManifest(root);
   if(manifest.name!==row.name)throw Error('Installation ownership mismatch');
   if(packages.has(row.name)&&packages.get(row.name)!==root)throw Error('Ambiguous installation package');
   names.add(row.name);roots.add(root);packages.set(row.name,root);
  }
- const anchor=realpathSync(ctx.get('profileContext')?.installAnchor),manifest=JSON.parse(readFileSync(anchor,'utf8'));
- if(!names.has(manifest.name)||!roots.has(dirname(anchor)))throw Error('Installation anchor is not protected');
+ const anchor=memo.realpath(ctx.get('profileContext')?.installAnchor),anchorDir=dirname(anchor);
+ const manifest=anchor===join(anchorDir,'package.json')?memo.readManifest(anchorDir):JSON.parse(readFileSync(anchor,'utf8'));
+ if(!names.has(manifest.name)||!roots.has(anchorDir))throw Error('Installation anchor is not protected');
  return {names,roots:[...roots],packages};
 }
-function resolveFile(loader,name,base){
+function resolveFile(loader,name,base,memo){
  const internal=loader?.internal;
  if(!internal||typeof internal.resolveSync!=='function')throw Error('No active Node resolver');
  const result=internal.version==='v2'?internal.resolveSync(base,{specifier:name,attributes:{}}):internal.resolveSync(name,base,{});
- return realpathSync(fileURLToPath(result.url));
+ return memo.realpath(fileURLToPath(result.url));
 }
-function nearestPackage(file){
- for(let dir=dirname(file);;dir=dirname(dir)){
-  try{
-   const manifest=JSON.parse(readFileSync(join(dir,'package.json'),'utf8'));
-   if(typeof manifest.name!=='string'||!manifest.name)throw Error('Unnamed package');
-   return {dir,name:manifest.name};
-  }catch(error){if(error.code!=='ENOENT')throw error;}
-  if(dirname(dir)===dir)throw Error('No owning package');
- }
-}
-function sourceOf(ctx,entry,protectedSource){
+function sourceOf(ctx,entry,protectedSource,memo){
  try{
   const name=entry.options?.name,base=entry.parent?.tree?.ctx?.baseUrl;
   if(typeof name!=='string'||typeof base!=='string')return unknown();
-  const file=resolveFile(ctx.get('loader'),name,base),actual=nearestPackage(file);
+  const file=resolveFile(ctx.get('loader'),name,base,memo),actual=memo.nearestPackage(file);
   const core=()=>({kind:'protected',owner:actual.name,source:'host-installation',proof:[actual.name,actual.dir,file]});
   if(protectedSource.names.has(actual.name)||protectedSource.roots.some(root=>inside(root,file)||inside(root,actual.dir)))return core();
   // packageOf accepts bare requests only. Missing ownership (including direct
   // paths, file: and #imports) never becomes evidence of an external plugin.
   const pkg=ctx.get('pluginPackages').packageOf(name,base);
   if(!pkg||typeof pkg.name!=='string'||!pkg.name)return unknown();
-  const root=realpathSync(pkg.dir),manifestPath=realpathSync(pkg.manifestPath);
+  const root=memo.realpath(pkg.dir),manifestPath=memo.realpath(pkg.manifestPath);
   if(protectedSource.names.has(pkg.name)||protectedSource.roots.some(dir=>inside(dir,root)))return core();
   if(root!==actual.dir||pkg.name!==actual.name||manifestPath!==join(root,'package.json')||!inside(root,file))return unknown();
   return {kind:'plugin',owner:actual.name,source:'external-package',proof:[actual.name,root,file]};
@@ -65,9 +116,10 @@ const bundleKind=b=>b?.official===true&&b.optional===true?'optional':b?.installe
 export function bundleEntrySources(ctx,entries,bundles){
  const empty=entry=>({kind:'overlay',owner:'overlay',package:null,bundle:null,source:'unverified',allowed:false,proof:null});
  if(!Array.isArray(bundles))return entries.map(empty);
+ const memo=createMemo();
  let protectedSource;
- try{protectedSource=boundary(ctx);}catch{return entries.map(empty);}
- const sources=entries.map(entry=>sourceOf(ctx,entry,protectedSource));
+ try{protectedSource=boundary(ctx,memo);}catch{return entries.map(empty);}
+ const sources=entries.map(entry=>sourceOf(ctx,entry,protectedSource,memo));
  const declarations=new Map(),coreNames=new Set(),coreRoots=new Set(),coreFiles=new Set();
  let complete=true;
  for(const b of bundles){
@@ -83,7 +135,7 @@ export function bundleEntrySources(ctx,entries,bundles){
   if(b.error!=null){complete=false;continue;}
   const base=pathToFileURL(join(protectedSource.packages.get(b.name),'package.json')).href;
   for(const row of b.rows){
-   const origin=sourceOf(ctx,{options:{name:row.moduleName},parent:{tree:{ctx:{baseUrl:base}}}},protectedSource);
+   const origin=sourceOf(ctx,{options:{name:row.moduleName},parent:{tree:{ctx:{baseUrl:base}}}},protectedSource,memo);
    if(origin.kind==='unknown'){complete=false;continue;}
    coreNames.add(origin.owner);coreRoots.add(origin.proof[1]);coreFiles.add(origin.proof[2]);
   }
@@ -93,7 +145,7 @@ export function bundleEntrySources(ctx,entries,bundles){
   try{
    if(!source.proof)return false;
    const pkg=ctx.get('pluginPackages').packageOf(entry.options.name,entry.parent.tree.ctx.baseUrl);
-   return pkg?.name===source.owner&&realpathSync(pkg.dir)===source.proof[1]&&realpathSync(pkg.manifestPath)===join(source.proof[1],'package.json')&&inside(source.proof[1],source.proof[2]);
+   return pkg?.name===source.owner&&memo.realpath(pkg.dir)===source.proof[1]&&memo.realpath(pkg.manifestPath)===join(source.proof[1],'package.json')&&inside(source.proof[1],source.proof[2]);
   }catch{return false;}
  };
  // Cordis shares runtimes by callback. This recognizes simple re-exports of

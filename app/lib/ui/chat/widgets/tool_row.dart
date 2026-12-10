@@ -11,6 +11,7 @@ import '../../../l10n/l10n.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/fluid_bits.dart';
 import '../../common/smooth_size.dart';
+import '../../common/text_shimmer.dart';
 import '../../common/tool_glyph.dart';
 import '../../fx/orbs/thinking_orb.dart';
 import '../../plugins/view/plugin_view.dart' show DshUiParsed, PluginToolCard;
@@ -258,7 +259,7 @@ class _ToolHeader extends StatelessWidget {
           children: [
             if (blocked) const _LockGlyph() else ToolGlyph(name: name, size: StreamRow.lead),
             const SizedBox(width: StreamRow.gap),
-            Text(verb, style: StreamRow.label(context)),
+            TextShimmer(verb, style: StreamRow.label(context), active: trail.kind == 'spinner', exclusive: true),
             if (summary.isNotEmpty) ...[
               const StreamDot(),
               Expanded(
@@ -443,13 +444,16 @@ class ToolDetail extends StatelessWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
+    final hasWallpaper = DshSurfaces.maybeOf(context)?.hasWallpaper ?? false;
+    final wellBg = hasWallpaper ? dsh.codeWellBg.withValues(alpha: 0.72) : dsh.codeWellBg;
+    final wellBorder = hasWallpaper ? dsh.codeWellBorder.withValues(alpha: 0.55) : dsh.codeWellBorder;
     final item = view.item;
     final monoStyle = AppType.monoSmall(color: dsh.codeWellFg);
 
     final sections = <Widget>[];
     void section(String title, Widget body) {
       if (sections.isNotEmpty) {
-        sections.add(Divider(height: 1, thickness: 0.5, color: dsh.codeWellBorder));
+        sections.add(Divider(height: 1, thickness: 0.5, color: wellBorder));
       }
       sections.add(
         Padding(
@@ -633,10 +637,10 @@ class ToolDetail extends StatelessWidget {
 
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: dsh.codeWellBg,
+        color: wellBg,
         shape: RoundedSuperellipseBorder(
           borderRadius: AppShape.radiusMd,
-          side: BorderSide(color: dsh.codeWellBorder, width: 0.5),
+          side: BorderSide(color: wellBorder, width: 0.5),
         ),
       ),
       child: Squircle.clip(

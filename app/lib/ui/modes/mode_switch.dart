@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_mode_state.dart';
+import '../../state/ui_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../companion/companion_page.dart';
@@ -113,41 +114,69 @@ class ModeSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetTitleBar(l10n.modeSheetTitle),
-          SheetGroup(
-            margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-            children: [
-              for (final mode in AppMode.values)
-                Semantics(
-                  key: ValueKey('mode-row-${mode.name}'),
-                  selected: mode == current,
-                  inMutuallyExclusiveGroup: true,
-                  child: SettingsTile(
-                    icon: appModeIcon(mode),
-                    tinted: false,
-                    title: appModeLabel(l10n, mode),
-                    subtitle: subtitle(mode),
-                    onTap: () => mode == current ? Navigator.of(context).pop() : onOpen(mode),
-                    trailing: mode == current
-                        ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
-                        : const SizedBox(width: 20),
+          // A short landscape window: the groups scroll under the title.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SheetGroup(
+                    margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                    children: [
+                      for (final mode in AppMode.values)
+                        Semantics(
+                          key: ValueKey('mode-row-${mode.name}'),
+                          selected: mode == current,
+                          inMutuallyExclusiveGroup: true,
+                          child: SettingsTile(
+                            icon: appModeIcon(mode),
+                            tinted: false,
+                            title: appModeLabel(l10n, mode),
+                            subtitle: subtitle(mode),
+                            onTap: () => mode == current ? Navigator.of(context).pop() : onOpen(mode),
+                            trailing: mode == current
+                                ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+                                : const SizedBox(width: 20),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-            ],
-          ),
-          SheetGroup(
-            margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-            children: [
-              SettingsSegmentTile<AppMode>(
-                key: const ValueKey('mode-startup'),
-                title: l10n.modeStartup,
-                tinted: false,
-                segments: [for (final mode in AppMode.values) PillSegment(mode, appModeShortLabel(l10n, mode))],
-                selected: startup,
-                onChanged: (mode) => unawaited(ref.read(appModeProvider.notifier).setStartup(mode)),
+                  // 网页界面 is how the home looks rather than a fourth mode: one row
+                  // under them, so the drawer needs no key of its own for it.
+                  SheetGroup(
+                    margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                    children: [
+                      SettingsTile(
+                        key: const ValueKey('mode-web'),
+                        icon: AppIcons.web,
+                        tinted: false,
+                        title: l10n.webSwitchToWeb,
+                        subtitle: l10n.hubInterfaceWebHint,
+                        onTap: () {
+                          Navigator.of(context).popUntil((route) => route.isFirst);
+                          unawaited(ref.read(uiModeProvider.notifier).set(UiMode.web));
+                        },
+                      ),
+                    ],
+                  ),
+                  SheetGroup(
+                    margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                    children: [
+                      SettingsSegmentTile<AppMode>(
+                        key: const ValueKey('mode-startup'),
+                        title: l10n.modeStartup,
+                        tinted: false,
+                        segments: [for (final mode in AppMode.values) PillSegment(mode, appModeShortLabel(l10n, mode))],
+                        selected: startup,
+                        onChanged: (mode) => unawaited(ref.read(appModeProvider.notifier).setStartup(mode)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                ],
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 4),
         ],
       ),
     );
@@ -161,7 +190,7 @@ String appModeShortLabel(L10n l10n, AppMode mode) => switch (mode) {
   AppMode.tavern => l10n.tavernTitle,
 };
 
-/// The drawer's key to 模式, beside 网页模式.
+/// The drawer's key to 模式 (and from there to 网页界面).
 class ModeKey extends StatelessWidget {
   const ModeKey({super.key, this.current = AppMode.work, this.size = 36, this.tier = GlassTier.pill});
 

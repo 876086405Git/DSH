@@ -19,13 +19,23 @@ internal class PhoneSkillService(
     fun ui(method: String, args: Map<*, *>, store: PhoneSkillStore): Map<String, Any?> = when (method) {
         "skills.list" -> store.list().toMap(learn())
         "skills.get" -> store.get(args.string("name")).toMap()
+        "skills.previewImport" -> store.previewImport(args.string("markdown")).let {
+            mapOf("name" to it.name, "display" to it.display, "description" to it.description,
+                "whenToUse" to it.whenToUse, "apps" to it.apps, "sections" to it.sections)
+        }
+        "skills.importMarkdown" -> store.importMarkdown(args.string("markdown")).toMap()
         "skills.setLearn" -> {
             val on = args["on"] as? Boolean ?: invalidSkill("on")
             setLearn(on)
             if (!on) runs.forgetOffers()
             mapOf("learn" to on)
         }
-        "skills.accept" -> store.accept(args.string("draftId"), args.sections("edited")).toMap()
+        "skills.accept" -> try {
+            store.accept(args.string("draftId"), args.sections("edited"), args.optionalString("acceptedFingerprint")).toMap()
+        } catch (error: AcceptedSkillWriteException) {
+            mapOf("error" to "io", "detail" to "Phone skill storage is unavailable.",
+                "acceptedFingerprint" to error.fingerprint)
+        }
         "skills.discard" -> { store.discard(args.string("draftId")); emptyMap() }
         "skills.save" -> store.save(args.string("name"), args.optionalString("display"),
             args.optionalString("description"), args.optionalString("whenToUse"), args.sections("sections"),

@@ -176,18 +176,33 @@ export function validators(request: Request): Headers | undefined {
   return headers;
 }
 
+export function matchesIfRange(value: string, etag: string | null, modified: string | null, immutable: boolean): boolean {
+  const text = value.trim();
+  if (text.startsWith('"')) return text === etag;
+  // A date is a strong validator only under the caller's immutable-file contract.
+  const date = immutable ? parseHttpDate(text) : null;
+  return date !== null && date === parseHttpDate(modified);
+}
+
 export async function serveObject(request: Request, env: Env, ctx: Ctx, options: ServeOptions): Promise<Response> {
   const { key, name, cacheControl, edgeKey } = options;
   const head = request.method === 'HEAD';
   const edge = edgeKey && typeof caches !== 'undefined' ? caches.default : null;
+  let range = head ? null : parseRange(request.headers.get('Range'));
+  const ifRange = range ? request.headers.get('If-Range') : null;
+  const onlyIf = validators(request);
 
   if (edge && edgeKey && !head) {
-    const lookup = new Headers();
-    for (const h of ['Range', 'If-None-Match', 'If-Modified-Since']) {
-      const v = request.headers.get(h);
-      if (v) lookup.set(h, v);
+    const lookup = new Headers(onlyIf);
+    const rawRange = request.headers.get('Range');
+    if (rawRange && ifRange === null) lookup.set('Range', rawRange);
+    let hit = await edge.match(new Request(edgeKey, { headers: lookup }));
+    if (hit && hit.status !== 304 && ifRange !== null &&
+        matchesIfRange(ifRange, hit.headers.get('ETag'), hit.headers.get('Last-Modified'), true)) {
+      await hit.body?.cancel().catch(() => {});
+      lookup.set('Range', rawRange!);
+      hit = await edge.match(new Request(edgeKey, { headers: lookup }));
     }
-    const hit = await edge.match(new Request(edgeKey, { headers: lookup }));
     if (hit) {
       const res = new Response(hit.body, hit);
       res.headers.set('Cache-Control', cacheControl);
@@ -197,7 +212,6 @@ export async function serveObject(request: Request, env: Env, ctx: Ctx, options:
   }
 
   const headers = new Headers({ ...COMMON, ...fileHeaders(name), 'Cache-Control': cacheControl, 'Accept-Ranges': 'bytes' });
-  const onlyIf = validators(request);
   if (head && !onlyIf) {
     const object = await env.BUCKET.head(key);
     if (!object) return plain(404, 'Not found');
@@ -207,7 +221,6 @@ export async function serveObject(request: Request, env: Env, ctx: Ctx, options:
     return new Response(null, { status: 200, headers });
   }
 
-  const range = head ? null : parseRange(request.headers.get('Range'));
   let object: R2ObjectBody | R2Object | null;
   try {
     object = await env.BUCKET.get(key, { ...(range ? { range } : {}), ...(onlyIf ? { onlyIf } : {}) });
@@ -216,9 +229,20 @@ export async function serveObject(request: Request, env: Env, ctx: Ctx, options:
     if (!range || !(error instanceof Error) || !error.message.endsWith('(10039)')) throw error;
     const meta = await env.BUCKET.head(key);
     if (!meta) return plain(404, 'Not found');
-    return plain(416, 'Range not satisfiable', { 'Content-Range': `bytes */${meta.size}` });
+    if (ifRange === null || matchesIfRange(ifRange, meta.httpEtag, meta.uploaded.toUTCString(), !!edgeKey)) {
+      return plain(416, 'Range not satisfiable', { 'Content-Range': `bytes */${meta.size}` });
+    }
+    range = null;
+    object = await env.BUCKET.get(key, onlyIf ? { onlyIf } : {});
   }
   if (!object) return plain(404, 'Not found');
+  if (range && ifRange !== null && 'body' in object &&
+      !matchesIfRange(ifRange, object.httpEtag, object.uploaded.toUTCString(), !!edgeKey)) {
+    await object.body.cancel().catch(() => {});
+    range = null;
+    object = await env.BUCKET.get(key, onlyIf ? { onlyIf } : {});
+    if (!object) return plain(404, 'Not found');
+  }
   headers.set('ETag', object.httpEtag);
   headers.set('Last-Modified', object.uploaded.toUTCString());
   headers.set('X-Cache', 'MISS');

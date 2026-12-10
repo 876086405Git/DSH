@@ -43,7 +43,39 @@ Finder _input(String key) => find.descendant(of: find.byKey(ValueKey(key)), matc
 
 PreviewTavern _tavern() => PreviewTavern(tick: const Duration(milliseconds: 1));
 
+class _RetryDefault extends PreviewTavern {
+  var fail = true;
+
+  @override
+  Future<void> setDefaultPersona(String? personaId) async {
+    if (fail) {
+      fail = false;
+      throw StateError('selection temporarily unavailable');
+    }
+    await super.setDefaultPersona(personaId);
+  }
+}
+
 void main() {
+  testWidgets('retrying default selection updates the persona created on the first save', (tester) async {
+    final tavern = _RetryDefault();
+    await _open(tester, tavern, const TavernPersonasPage());
+    await tester.tap(find.byKey(const ValueKey('tavern-persona-new')));
+    await tester.pumpAndSettle();
+    await tester.enterText(_input('tavern-persona-name'), 'First');
+    await tester.tap(find.byKey(const ValueKey('tavern-persona-save')));
+    await tester.pumpAndSettle();
+    final first = (await tavern.watchPersonas().first).single;
+    expect(find.byType(TavernPersonaEditPage), findsOneWidget);
+
+    await tester.enterText(_input('tavern-persona-name'), 'Edited on retry');
+    await tester.tap(find.byKey(const ValueKey('tavern-persona-save')));
+    await tester.pumpAndSettle();
+    final personas = await tavern.watchPersonas().first;
+    expect(personas.map((p) => (p.id, p.name)), [(first.id, 'Edited on retry')]);
+    expect((await tavern.personaSelection()).defaultPersonaId, first.id);
+  });
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('the first persona becomes the default', (tester) async {

@@ -278,4 +278,37 @@ void main() {
     }
     check(r'Replaced with $y$.');
   });
+
+  test('non-blank-preceded fence stays incremental and preserves table and Windows target edge cases', () {
+    String whole(String input) => prepareTables(normalizeMath(fenceBareDshUiViews(input), streaming: true));
+    final lengths = <int>[];
+    final cache = StreamingMarkdownPreparation((input) {
+      lengths.add(input.length);
+      return whole(input);
+    });
+    void check(String input) => expect(cache.prepare(input), whole(input), reason: input);
+
+    const head = 'Here is the fix:\n```dart\n';
+    check(head);
+    lengths.clear();
+    check('${head}final x = 1;\n');
+    check('${head}final x = 1;\nfinal y = 2;\n');
+    expect(lengths, isEmpty, reason: 'plain prose before ordinary fence skips per-chunk preparation inside fence');
+    const closed = '${head}final x = 1;\nfinal y = 2;\n```\n\nFirst paragraph.\n\n';
+    check(closed);
+    lengths.clear();
+    check('${closed}Next \$x\$');
+    expect(lengths, [8], reason: 'only the trailing paragraph is prepared after the fence closes');
+
+    // A pipe table flush above a fence without a blank line is still prepared whole.
+    final tableCache = StreamingMarkdownPreparation(whole);
+    const tableFence = 'Header\n| A | B |\n|---|---|\n```dart\ncode\n';
+    expect(tableCache.prepare(tableFence), whole(tableFence));
+    expect(tableCache.prepare('$tableFence```\n\nAfter \$y\$'), whole('$tableFence```\n\nAfter \$y\$'));
+
+    // A Windows drive separator split across chunks (`:` then `\`) is still caught.
+    final winCache = StreamingMarkdownPreparation(whole);
+    expect(winCache.prepare('See [a](C:'), whole('See [a](C:'));
+    expect(winCache.prepare(r'See [a](C:\dir\x.png)'), whole(r'See [a](C:\dir\x.png)'));
+  });
 }

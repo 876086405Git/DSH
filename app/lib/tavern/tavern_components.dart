@@ -5,6 +5,8 @@
 // draws them as Web Components. A dsh- tag of a kind not drawn here reads as
 // its text, as SillyTavern shows an unknown tag.
 
+import 'tavern_code_spans.dart';
+
 /// The components drawn here.
 enum TavernComponentKind { letter, item, clue, phone, roll, notice, game }
 
@@ -72,7 +74,21 @@ List<Object> tavernSplitComponents(String text) {
   final pieces = <Object>[];
   final buffer = StringBuffer();
   var at = 0;
-  for (final m in _tag.allMatches(text)) {
+  var pos = 0;
+  List<({int start, int end})>? spans;
+  var span = 0;
+  while (pos < text.length) {
+    final m = _tag.allMatches(text, pos).firstOrNull;
+    if (m == null) break;
+    final code = spans ??= tavernLiteralRanges(text);
+    while (span < code.length && m.start >= code[span].end) {
+      span++;
+    }
+    if (span < code.length && m.start >= code[span].start) {
+      pos = code[span].end;
+      continue;
+    }
+    pos = m.end;
     buffer.write(text.substring(at, m.start));
     at = m.end;
     final kind = _kindOf(m[1]!);
@@ -90,12 +106,24 @@ List<Object> tavernSplitComponents(String text) {
   return pieces;
 }
 
+final _outTag = RegExp(r'</?dsh-[a-z][^<>]*>', caseSensitive: false);
+final _outTail = RegExp(r'<(?:/?(?:d(?:s(?:h(?:-[^<>]*)?)?)?)?)?$', caseSensitive: false);
+
 /// [text] with its dsh- tags taken out and their words kept, for where
 /// components are not drawn (a reply still being written, 视觉小说). A tag
 /// still being written at the end goes too.
 String tavernComponentTagsOut(String text) {
   if (!text.contains('<')) return text;
-  return text
-      .replaceAll(RegExp(r'</?dsh-[a-z][^<>]*>', caseSensitive: false), '')
-      .replaceAll(RegExp(r'<(?:/?(?:d(?:s(?:h(?:-[^<>]*)?)?)?)?)?$', caseSensitive: false), '');
+  if (!_outTag.hasMatch(text) && !_outTail.hasMatch(text)) return text;
+  final spans = tavernLiteralRanges(text);
+  if (spans.isEmpty) return text.replaceAll(_outTag, '').replaceAll(_outTail, '');
+  final out = StringBuffer();
+  var at = 0;
+  for (final span in spans) {
+    out.write(text.substring(at, span.start).replaceAll(_outTag, ''));
+    out.write(text.substring(span.start, span.end));
+    at = span.end;
+  }
+  out.write(text.substring(at).replaceAll(_outTag, '').replaceAll(_outTail, ''));
+  return out.toString();
 }

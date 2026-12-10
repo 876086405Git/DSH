@@ -7,10 +7,18 @@ import 'dart:convert';
 import 'package:dsh_client/companion.dart';
 import 'package:dsh_client/dsh_client.dart' show DshClosedException;
 import 'package:http/http.dart' as http;
+import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import 'companion_agent_loop.dart';
 import 'companion_agent_tools.dart';
 import 'companion_light.dart';
+
+// A returned receipt can still be journaled while the primary rejects writes.
+bool _canJournalWorkerUsage(SqliteException error) =>
+    error.resultCode == SqlError.SQLITE_BUSY ||
+    error.resultCode == SqlError.SQLITE_LOCKED ||
+    error.resultCode == SqlError.SQLITE_FULL ||
+    error.resultCode == SqlError.SQLITE_READONLY;
 
 enum CompanionMemoryWork { idle, waiting, configuration, stale, committed, invalid }
 
@@ -50,6 +58,7 @@ abstract interface class CompanionMemoryTransport {
 
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
+    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -138,6 +147,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
   @override
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
+    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -155,6 +165,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     try {
       await for (final delta in streamCompanionReply(
         client: client,
+        model: reservedModel,
         apiKey: apiKey(),
         system: system,
         lines: [CompanionLine.user(input)],
@@ -210,10 +221,13 @@ class CompanionMemoryWorker {
   Completer<void>? _cancelled;
   Completer<void>? _finished;
   CompanionAgentModelRequest? _request;
+  void Function()? _retryDrainedReceipt;
   String? _maintenanceTurn;
   int? _maintenanceControl;
 
   bool get busy => _cancelled != null;
+  /// A cancelled request still owns the lane until its physical stream settles.
+  Future<void>? get cancellationDrain => _cancelled?.isCompleted == true ? _finished?.future : null;
 
   /// Checks the current model route without claiming sources or reserving a
   /// request. Availability describes configuration, not the network or quota.
@@ -259,9 +273,19 @@ class CompanionMemoryWorker {
         store.isAgentTurnCurrent(turn);
   }
 
-  Future<void> stop() {
+  Future<void> stop() async {
     cancel();
-    return _finished?.future ?? Future<void>.value();
+    await _finished?.future;
+    try {
+      _settleDrainedReceipt();
+    } on SqliteException {
+      // The owner is closing. A still-locked file keeps its cold-open recovery.
+    }
+  }
+
+  void _settleDrainedReceipt() {
+    _retryDrainedReceipt?.call();
+    _retryDrainedReceipt = null;
   }
 
   /// One selected opportunity, with the same lane and usage journal as
@@ -355,6 +379,7 @@ class CompanionMemoryWorker {
     required bool Function() current,
   }) async {
     if (busy || !current()) return null;
+    _settleDrainedReceipt();
     // A small complete input or silence; do not cut an original qualification
     // or persona to make it fit. These are implementation caps, not billing.
     const inputLimit = 2000;
@@ -367,24 +392,30 @@ class CompanionMemoryWorker {
     final cancelled = _cancelled = Completer<void>();
     final finished = _finished = Completer<void>();
     String? reserved;
+    void Function()? preserveReceipt;
+    Map<String, Object?>? pendingUsage;
+    int? pendingHostSentAt;
     var terminal = 'local_error';
     var dispatched = false;
     var uncertain = false;
     try {
       final route = await transport();
       if (cancelled.isCompleted || !current() || route == null || !route.configured) return null;
+      final requestModel = route.model;
       final requestId = store.reserveRequest(
         category: 'followup',
         provider: route.provider,
-        model: route.model,
+        model: requestModel,
         inputTokens: inputLimit,
         outputTokens: outputLimit,
         batchId: batchId,
       );
       reserved = requestId;
       if (requestId == null) return null;
+      final archiveId = store.archive['id']! as String;
       final reply = await route.call(
         requestId: requestId,
+        reservedModel: requestModel,
         category: 'followup',
         system: system,
         input: input,
@@ -403,10 +434,35 @@ class CompanionMemoryWorker {
           if (!uncertain && (cancelled.isCompleted || !current())) {
             throw const _MemoryRequestStale();
           }
-          store.markRequestSent(requestId);
+          final at = uncertain ? nowMilliseconds() : null;
+          try {
+            store.markRequestSent(requestId, observedAtMs: at);
+          } on SqliteException {
+            if (at == null) {
+              terminal = 'not_sent';
+              rethrow;
+            }
+            pendingHostSentAt = at;
+          }
           dispatched = true;
         },
-        onUsage: (usage) => store.recordUsage(requestId, usage),
+        onUsage: (usage) {
+          preserveReceipt = () => store.deferWordingUsage(
+            archiveId: archiveId,
+            requestId: requestId,
+            batchId: batchId,
+            provider: route.provider,
+            model: requestModel,
+            usage: usage,
+            observedSentAtMs: pendingHostSentAt,
+          );
+          try {
+            store.recordUsage(requestId, usage);
+          } on SqliteException {
+            // Preserve the response and let the transport finish reading it.
+            pendingUsage = usage;
+          }
+        },
       );
       terminal = reply.terminal;
       if (cancelled.isCompleted || !current() || !reply.complete || reply.terminal != 'complete') {
@@ -425,7 +481,29 @@ class CompanionMemoryWorker {
       return null;
     } finally {
       try {
-        if (reserved != null) store.finishRequest(reserved, terminal: terminal);
+        if (reserved case final id?) {
+          void settle() {
+            try {
+              if (pendingHostSentAt case final at?) store.markRequestSent(id, observedAtMs: at);
+              if (pendingUsage case final usage?) store.recordUsage(id, usage);
+              store.finishRequest(id, terminal: terminal);
+            } on SqliteException catch (error) {
+              if (_canJournalWorkerUsage(error)) {
+                preserveReceipt?.call();
+              }
+              rethrow;
+            }
+          }
+
+          try {
+            settle();
+          } on SqliteException {
+            // The receipt is journaled for a later open, but this optional
+            // question still fails so presentation never starts on a locked archive.
+            _retryDrainedReceipt = settle;
+            rethrow;
+          }
+        }
       } finally {
         if (!cancelled.isCompleted) {
           cancelled.complete();
@@ -454,6 +532,7 @@ class CompanionMemoryWorker {
     bool forceTail = false,
   }) async {
     if (busy) return CompanionMemoryWork.idle;
+    _settleDrainedReceipt();
     if (kind == 'organize' && store.mergeAgentExactDuplicates() > 0) {
       onLocalMerge?.call();
       return CompanionMemoryWork.committed;
@@ -467,7 +546,6 @@ class CompanionMemoryWorker {
     String? ownedTurnId;
     CompanionAgentModelTransport? activeRoute;
     CompanionAgentMemoryTools? tools;
-    var complete = false;
     bool current() =>
         identical(_cancelled, cancelled) &&
         !cancelled.isCompleted &&
@@ -556,18 +634,27 @@ class CompanionMemoryWorker {
           }
           activeRoute = route;
           if (!current()) return null;
-          return _maintenanceRequest(route, adapter, turnId, messages, current);
+          return _maintenanceRequest(route, adapter, turnId, turn['archive_id']! as String, messages, current);
         },
       );
       if (!current()) return CompanionMemoryWork.stale;
-      if (message?.stopReason == 'end_turn' && adapter.storageFull && !store.extractionAlreadyChangedMemory(turnId)) {
-        return CompanionMemoryWork.waiting;
-      }
-      complete = message?.stopReason == 'end_turn';
-      return complete ? CompanionMemoryWork.committed : CompanionMemoryWork.invalid;
+      final complete = message?.stopReason == 'end_turn';
+      final settled = store.finishAgentMaintenance(turnId: turnId, complete: complete, storageFullWrites: adapter.storageFullWrites);
+      ownedTurnId = null;
+      if (!complete) return CompanionMemoryWork.invalid;
+      return settled ? CompanionMemoryWork.committed : CompanionMemoryWork.waiting;
     } on _MemoryRequestBudget {
       return CompanionMemoryWork.waiting;
     } on DshClosedException {
+      return CompanionMemoryWork.stale;
+    } on SqliteException catch (error) {
+      if (_retryDrainedReceipt == null || !_canJournalWorkerUsage(error)) rethrow;
+      final retiredUnderLock = error.resultCode != SqlError.SQLITE_READONLY && !current();
+      // The drained receipt owns the eventual close. A second close here can
+      // mask READONLY with a conflict while the request is still open.
+      ownedTurnId = null;
+      tools = null;
+      if (!retiredUnderLock) rethrow;
       return CompanionMemoryWork.stale;
     } on CompanionAuxiliaryError catch (error) {
       if (cancelled.isCompleted) return CompanionMemoryWork.stale;
@@ -584,7 +671,9 @@ class CompanionMemoryWorker {
       try {
         // Each physical request has drained and settled before the claim can
         // close. The adapter's later close(false) cannot reopen or undo it.
-        if (ownedTurnId != null) store.finishAgentMaintenance(turnId: ownedTurnId, complete: complete);
+        if (ownedTurnId != null) {
+          store.finishAgentMaintenance(turnId: ownedTurnId, complete: false);
+        }
       } finally {
         try {
           tools?.close();
@@ -604,6 +693,7 @@ class CompanionMemoryWorker {
     CompanionAgentModelTransport route,
     CompanionAgentMemoryTools tools,
     String turnId,
+    String archiveId,
     List<Map<String, Object?>> messages,
     bool Function() current,
   ) async {
@@ -616,16 +706,27 @@ class CompanionMemoryWorker {
     // The physical request still reserves its full input cost below.
     final budgetTokens = messages.length == 1 ? inputTokens : inputTokens - _inputTokens([messages.first], definitions);
     if (budgetTokens > memoryBatchInputTokens) throw const _MemoryRequestBudget();
+    final requestModel = route.model;
     final id = store.reserveAgentMaintenanceRequest(
       turnId: turnId,
       provider: route.provider,
-      model: route.model,
+      model: requestModel,
       inputTokens: inputTokens,
       outputTokens: memoryBatchOutputTokens,
     );
     if (id == null) throw const _MemoryRequestBudget();
-    final request = _request = CompanionAgentModelRequest(id);
+    final request = _request = CompanionAgentModelRequest(id, lightModel: requestModel);
     Map<String, Object?>? receipt;
+    int? pendingHostSentAt;
+    void finish(Map<String, Object?>? usage, String terminal) {
+      if (pendingHostSentAt case final at?) {
+        store.markRequestSent(id, observedAtMs: at);
+        pendingHostSentAt = null;
+      }
+      if (usage != null) store.recordUsage(id, usage);
+      store.finishRequest(id, terminal: terminal);
+    }
+
     try {
       final message = await route.readAgent(
         request: request,
@@ -641,15 +742,26 @@ class CompanionMemoryWorker {
           request.uncertain = true;
         },
         onSent: () {
-          // A late Host observation still belongs to this physical request.
-          store.markRequestSent(id);
+          // Light calls before HTTP. The Host calls after observing dispatch
+          // and has already durably marked the request uncertain.
+          final at = request.uncertain ? nowMilliseconds() : null;
+          try {
+            store.markRequestSent(id, observedAtMs: at);
+          } on SqliteException {
+            if (at == null) rethrow;
+            pendingHostSentAt = at;
+          }
           request.sent = true;
         },
         onUsage: (usage) {
           receipt = usage;
-          store.recordUsage(id, usage);
-          store.finishRequest(id, terminal: usage['terminal']! as String);
-          request.finalized = true;
+          try {
+            finish(usage, usage['terminal']! as String);
+            request.finalized = true;
+          } on SqliteException {
+            // Let the Host deliver its dispatch verdict. The drained request
+            // below still owns these exact usage bytes and retries their write.
+          }
         },
       );
       return message == null ? null : (message: message, requestId: id);
@@ -668,10 +780,47 @@ class CompanionMemoryWorker {
         await request.drain();
       } finally {
         try {
-          if (request.notSentProven && !request.sent) {
-            store.finishRequest(id, terminal: 'not_sent');
-          } else if (!request.finalized) {
-            store.finishRequest(id, terminal: request.sent || request.uncertain ? 'cancelled' : 'not_sent');
+          final notSent = request.notSentProven && !request.sent;
+          final usage = !request.finalized || notSent ? receipt : null;
+          if (!request.finalized || notSent) {
+            final terminal = notSent
+                ? 'not_sent'
+                : (usage?['terminal'] as String?) ?? (request.sent || request.uncertain ? 'cancelled' : 'not_sent');
+            void settle() {
+              try {
+                if (notSent && usage != null) {
+                  store.recordUnsentUsage(id, usage);
+                } else {
+                  finish(usage, terminal);
+                }
+              } on SqliteException catch (error) {
+                if (usage != null && _canJournalWorkerUsage(error)) {
+                  store.deferAgentMaintenanceUsage(
+                    archiveId: archiveId,
+                    turnId: turnId,
+                    requestId: id,
+                    provider: route.provider,
+                    model: requestModel,
+                    usage: usage,
+                    observedSentAtMs: pendingHostSentAt,
+                    notSent: notSent,
+                  );
+                }
+                rethrow;
+              }
+            }
+
+            try {
+              settle();
+            } on SqliteException {
+              // The failed request stopped this turn before the loop could finish.
+              // Settle its receipt before releasing its sources for another turn.
+              _retryDrainedReceipt = () {
+                settle();
+                store.finishAgentMaintenance(turnId: turnId, complete: false);
+              };
+              rethrow;
+            }
           }
         } finally {
           if (identical(_request, request)) _request = null;
