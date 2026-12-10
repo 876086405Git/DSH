@@ -24,7 +24,49 @@ class _BusyOnce extends FakeSocialController {
   }
 }
 
+Future<void> _openIncoming(WidgetTester tester, FakeSocialController social) async {
+  await tester.pumpWidget(
+    testApp(
+      Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => showIncomingInviteSheet(context, 'https://go.dshtui.com/p#invite'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      overrides: [companionSocialProvider.overrideWith(() => social)],
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('rescanning a saved neighbor waits for their answer instead of showing them as paired', (tester) async {
+    final stranger = sampleStrangers.first;
+    final social = FakeSocialController(
+      CompanionSocialState(
+        ready: true,
+        card: sampleMyCard,
+        neighbors: [...sampleNeighbors, SocialNeighbor(card: stranger, pairedAt: DateTime(2026, 12, 1))],
+      ),
+    );
+    await _openIncoming(tester, social);
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('waiting')), findsOneWidget);
+    expect(find.byKey(const ValueKey('paired')), findsNothing);
+
+    social.refuse(stranger.fishId, SocialFailure.inviteUsed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('refused')), findsOneWidget);
+  });
+
   testWidgets('a store error on confirming a pairing leaves the sheet ready to try again', (tester) async {
     final social = _BusyOnce();
     await tester.pumpWidget(

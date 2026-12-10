@@ -324,8 +324,9 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = ref.watch(companionSocialProvider);
-    final paired = state.neighbors.where((n) => n.card.fishId == _sentTo).firstOrNull;
-    final pending = paired == null ? _pending(state) : null;
+    // A rescan of a saved neighbor (repairing a reinstall) waits for their answer first.
+    final pending = _pending(state);
+    final paired = pending == null ? state.neighbors.where((n) => n.card.fishId == _sentTo).firstOrNull : null;
     final Widget body;
     if (paired != null) {
       body = _Paired(key: const ValueKey('paired'), neighbor: paired);

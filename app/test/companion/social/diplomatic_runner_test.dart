@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:dsh_app/companion/social/diplomatic_runner.dart';
 import 'package:dsh_app/companion/social/social_generation.dart';
@@ -19,6 +20,12 @@ const _last = {
   'reportForGuestOwner': ['我把松针茶搁在他晒线的窗台上。', '他送我的线轴书签还缠着一小圈风筝线。', '我回来就夹在上回没读完的那页了。'],
   'reportForHostOwner': ['我走时那罐茶还在晒太阳。', '要是下午起风，记得给线轴压块石头。'],
 };
+
+const _invalidUtf16Dialogue =
+    r'{"guestGift":"mint tea","hostGift":"bookmark",'
+    r'"rounds":[{"guest":"REJECTED_UTF16\ud800","host":"Come in."}]}';
+const _invalidUtf16Reports =
+    r'{"reportForGuestOwner":["REJECTED_UTF16\udc00"],"reportForHostOwner":["The tea is on the sill."]}';
 
 SocialModel _script(List<Object> replies, List<String> inputs) =>
     ({required system, required input, required maxTokens, cancelled}) async {
@@ -208,6 +215,65 @@ void main() {
       expect(visit.transcript.first.text, '我带了一罐松针茶。');
       expect(visit.reportForGuestOwner, (_last['reportForGuestOwner'] as List).join(locale == 'en' ? ' ' : ''));
       expect(inputs.every((input) => !input.contains(text)), isTrue);
+    }
+  });
+
+  test('unrenderable dialogue and reports correct only their stage and keep renderable Unicode', () async {
+    const spoken = 'Cafe\u0301 tea is warm. 👩🏽‍🌾';
+    final dialogue = {
+      'guestGift': 'cafe\u0301 tea',
+      'hostGift': 'paper crane ❤️',
+      'rounds': [
+        {'guest': spoken, 'host': 'The cups are on the windowsill.'},
+      ],
+    };
+    final reports = {
+      'reportForGuestOwner': [spoken, '', '', '', jsonDecode(r'"\ud800"')],
+      'reportForHostOwner': ['The cups are drying.', '', '', jsonDecode(r'"\udc00"')],
+    };
+    final budgets = <int>[];
+    final inputs = <String>[];
+    final visit = await DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+      final retry = budgets.contains(maxTokens);
+      budgets.add(maxTokens);
+      inputs.add(input);
+      return maxTokens == 1800
+          ? (retry ? jsonEncode(dialogue) : _invalidUtf16Dialogue)
+          : (retry ? jsonEncode(reports) : _invalidUtf16Reports);
+    }, () => 'en').run(guest: _guest, host: _host, gift: VisitGift.tea);
+    expect(budgets, [1800, 1800, 1000, 1000]);
+    expect(inputs.every((input) => !input.contains('REJECTED_UTF16')), isTrue);
+    expect(visit.transcript.first.text, spoken);
+    expect(visit.guestGift, 'cafe\u0301 tea');
+    expect(visit.hostGift, 'paper crane ❤️');
+    expect(visit.reportForGuestOwner, spoken);
+    expect(visit.reportForHostOwner, 'The cups are drying.');
+    for (final text in [
+      ...visit.transcript.map((line) => line.text),
+      visit.guestGift,
+      visit.hostGift,
+      visit.reportForGuestOwner,
+      visit.reportForHostOwner,
+    ]) {
+      final paragraph = (ui.ParagraphBuilder(ui.ParagraphStyle())..addText(text)).build();
+      paragraph.dispose();
+    }
+  });
+
+  test('two unrenderable replies in either visit stage keep the existing failure and request limit', () async {
+    for (final stage in [1800, 1000]) {
+      final budgets = <int>[];
+      final runner = DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+        budgets.add(maxTokens);
+        return maxTokens == 1800
+            ? (stage == 1800 ? _invalidUtf16Dialogue : jsonEncode(_first))
+            : (stage == 1000 ? _invalidUtf16Reports : jsonEncode(_last));
+      }, () => 'en');
+      await expectLater(
+        runner.run(guest: _guest, host: _host, gift: VisitGift.tea),
+        throwsA(isA<SocialException>().having((error) => error.failure, 'failure', SocialFailure.visitFailed)),
+      );
+      expect(budgets, stage == 1800 ? [1800, 1800] : [1800, 1000, 1000]);
     }
   });
 

@@ -285,10 +285,9 @@ void main() {
     expect(store.snapshot(_at).neighbors, hasLength(1));
     expect(store.snapshot(_at).pendingPairs, isEmpty);
     expect(() => store.stagePair(_friend, _wire, _at, _frame, token: 'code'), _failure(SocialFailure.inviteUsed));
-    expect(
-      () => store.stagePair(_friend, _wire, _at, _frame, token: 'other'),
-      _failure(SocialFailure.alreadyNeighbors),
-    );
+    expect(store.stagePair(_friend, _wire, _at, _frame, token: 'other'), isNotNull);
+    expect(store.snapshot(_at).neighbors.single.card.fishId, _friend.fishId);
+    expect(store.snapshot(_at).pendingPairs.single.card.fishId, _friend.fishId);
     store.removeNeighbor('friend');
     final pending = store.stagePair(_friend, _wire, _at, _frame, token: 'fresh')!;
     store.removeNeighbor('friend', block: true);

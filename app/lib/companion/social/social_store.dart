@@ -499,12 +499,18 @@ class SocialStore {
 
   /// Save the verified peer and sealed request together before posting. A
   /// delivered request keeps its original deadline while awaiting confirmation.
+  /// A fresh code can repair the peer's lost local state while this phone keeps
+  /// its confirmed relationship. Both saved public keys must still match.
   int? stagePair(SocialCard card, Map<String, dynamic> wire, DateTime now, Uint8List frame, {required String token}) =>
       _transaction(() {
         _expirePendingPairs(now);
         if (isBlocked(card.fishId)) throw const SocialException(SocialFailure.neighborGone);
         if (scannedInviteUsed(card.fishId, token)) throw const SocialException(SocialFailure.inviteUsed);
-        if (hasNeighbor(card.fishId)) throw const SocialException(SocialFailure.alreadyNeighbors);
+        final confirmed = neighborWire(card.fishId);
+        if (confirmed != null &&
+            (confirmed['signingKey'] != wire['signingKey'] || confirmed['publicKey'] != wire['publicKey'])) {
+          throw const SocialException(SocialFailure.inviteInvalid);
+        }
         final digest = _digest('${card.fishId}\n$token');
         final pending = _db.select('SELECT token_digest FROM pending_pairs WHERE fish=?', [card.fishId]);
         if (pending.isNotEmpty && pending.single['token_digest'] == digest) {

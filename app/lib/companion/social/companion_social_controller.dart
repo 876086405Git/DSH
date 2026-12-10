@@ -429,7 +429,6 @@ class RealCompanionSocialController extends CompanionSocialController {
       if (code.fishId == _self.fishId) throw const SocialException(SocialFailure.ownInvite);
       if (_db.scannedInviteUsed(code.fishId, code.token)) throw const SocialException(SocialFailure.inviteUsed);
       if (_db.isBlocked(code.fishId)) throw const SocialException(SocialFailure.neighborGone);
-      if (_db.hasNeighbor(code.fishId)) throw const SocialException(SocialFailure.alreadyNeighbors);
       final to = await _client.getCard(code.fishId);
       _checkLive(epoch);
       if (to == null) throw const SocialException(SocialFailure.neighborGone);
@@ -875,9 +874,12 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   @override
-  Future<void> removeNeighbor(String fishId, {bool block = false}) => _local(() async {
-    _db.removeNeighbor(fishId, block: block);
-    if (_outing?.neighbor.card.fishId == fishId) _cancelVisit();
-    _render();
-  });
+  Future<void> removeNeighbor(String fishId, {bool block = false}) {
+    _withdrawals.update(fishId, (n) => n + 1, ifAbsent: () => 1);
+    return _local(() async {
+      _db.removeNeighbor(fishId, block: block);
+      if (_outing?.neighbor.card.fishId == fishId) _cancelVisit();
+      _render();
+    });
+  }
 }

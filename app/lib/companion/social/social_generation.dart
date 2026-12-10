@@ -163,6 +163,8 @@ String socialWrittenField(String text, [int? limit]) {
     final masked = shown.replaceAll(_phone, redactionMark);
     if (masked != shown) shown = socialVisibleField(masked);
   }
+  // Flutter rejects unpaired UTF-16; check only the text that survived clipping.
+  if (_unpairedSurrogate.hasMatch(shown)) throw const FormatException('Unrenderable UTF-16 text');
   return _writing.hasMatch(shown) ? shown : '';
 }
 
@@ -175,6 +177,7 @@ final _credentialMarks = RegExp(
 );
 // U+2800 is the zero-dot braille cell. All other braille cells carry visible dots.
 const _invisibleForms = r'\p{Default_Ignorable_Code_Point}\u2800';
+final _unpairedSurrogate = RegExp(r'\p{Cs}', unicode: true);
 final _writing = RegExp('[^\\s\\p{Cc}\\p{Cf}$_invisibleForms]', unicode: true);
 final _visibleCharacter = RegExp('[^\\p{P}\\p{C}\\s$_invisibleForms]', unicode: true);
 
