@@ -40371,13 +40371,13 @@ abstract class L10n {
   /// No description provided for @slimCompanionDetail.
   ///
   /// In zh, this message translates to:
-  /// **'她的房间、「她一直在」和门廊'**
+  /// **'陪你聊天、会记得你的她'**
   String get slimCompanionDetail;
 
   /// No description provided for @slimTavernDetail.
   ///
   /// In zh, this message translates to:
-  /// **'角色卡和故事'**
+  /// **'导入角色卡，开始一段故事'**
   String get slimTavernDetail;
 
   /// No description provided for @slimPetsDetail.
@@ -40389,7 +40389,7 @@ abstract class L10n {
   /// No description provided for @slimWhaleIslandDetail.
   ///
   /// In zh, this message translates to:
-  /// **'设置顶上那张；关于页里的不收'**
+  /// **'独一无二、只属于你的 3D 小岛'**
   String get slimWhaleIslandDetail;
 
   /// No description provided for @slimCommunityDetail.

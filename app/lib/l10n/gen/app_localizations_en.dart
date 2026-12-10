@@ -23161,16 +23161,16 @@ class L10nEn extends L10n {
   String get slimWhaleIsland => 'Whale Island card';
 
   @override
-  String get slimCompanionDetail => 'Her room, Stay with me, and the porch';
+  String get slimCompanionDetail => 'Someone to talk to who remembers you';
 
   @override
-  String get slimTavernDetail => 'Character cards and stories';
+  String get slimTavernDetail => 'Import a character card and start a story';
 
   @override
   String get slimPetsDetail => 'The little pet keeping you company in chats';
 
   @override
-  String get slimWhaleIslandDetail => 'The one atop Settings; About keeps its own';
+  String get slimWhaleIslandDetail => 'A one-of-a-kind 3D island, just yours';
 
   @override
   String get slimCommunityDetail => 'The forum and the groups';

@@ -57,7 +57,7 @@ Shows your DeepSeek account or API key and balance; tap it to open your account.
 <!-- nav: commonSettings,hubSettingsInterface,slimTitle -->
 `Settings › Interface › Simple mode` · [Open](dshgo://open/slim-mode)
 
-Put away what you won't use: **Companion room**, **Tavern**, **Pet**, **Whale Island card** (only the one atop Settings; About keeps its own) and **Community**. Turn one off and it leaves the drawer, Mode, Settings, All features and the tips; in a settings search, Pet and Community settings that are put away are marked **Put away in Simple mode**, and tapping one brings you back here. Its data stays, and it comes back when you turn it on.
+Put away what you won't use: **Companion room**, **Tavern**, **Pet**, **Whale Island card** (the one atop Settings) and **Community**. Turn one off and it leaves the drawer, Mode, Settings, All features and the tips; in a settings search, Pet and Community settings that are put away are marked **Put away in Simple mode**, and tapping one brings you back here. Its data stays, and it comes back when you turn it on.
 
 - On first launch, after you pick **This phone** or **Remote host**, the app asks once: **Keep it simple?** **Everything** changes nothing; **Simple mode** goes on to **What won't you use?**, then **Put these away**.
 - Putting the **Companion room** away also turns off **Stay with me**; her memories and chats stay. Once the room is back, turn it on again in the room if you want it.

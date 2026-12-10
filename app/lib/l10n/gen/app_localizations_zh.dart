@@ -21960,16 +21960,16 @@ class L10nZh extends L10n {
   String get slimWhaleIsland => '鲸屿卡片';
 
   @override
-  String get slimCompanionDetail => '她的房间、「她一直在」和门廊';
+  String get slimCompanionDetail => '陪你聊天、会记得你的她';
 
   @override
-  String get slimTavernDetail => '角色卡和故事';
+  String get slimTavernDetail => '导入角色卡，开始一段故事';
 
   @override
   String get slimPetsDetail => '聊天页里陪你干活的小宠物';
 
   @override
-  String get slimWhaleIslandDetail => '设置顶上那张；关于页里的不收';
+  String get slimWhaleIslandDetail => '独一无二、只属于你的 3D 小岛';
 
   @override
   String get slimCommunityDetail => '论坛和交流群';
