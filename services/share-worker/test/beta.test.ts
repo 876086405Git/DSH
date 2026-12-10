@@ -102,6 +102,12 @@ describe('the page', () => {
     const slash = await fetchWorker(env, req('/beta/'));
     expect(slash.status).toBe(301);
     expect(slash.headers.get('Location')).toBe('/beta');
+    const headers = { 'Accept-Language': 'zh-CN' };
+    const englishSlash = await fetchWorker(env, req('/beta/?lang=en', { headers }));
+    expect(englishSlash.status).toBe(301);
+    expect(englishSlash.headers.get('Location')).toBe('/beta?lang=en');
+    const englishPage = await fetchWorker(env, req(englishSlash.headers.get('Location')!, { headers }));
+    expect(await englishPage.text()).toContain('<html lang="en">');
     const script = await fetchWorker(env, req('/beta/beta.js'));
     expect(script.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8');
     expect(await script.text()).toContain('/beta/api/unlock');

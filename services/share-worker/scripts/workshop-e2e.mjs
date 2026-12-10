@@ -177,7 +177,7 @@ export async function run({ skipDart = false, log = console.log } = {}) {
       value.account?.origin === ACCOUNT_ORIGIN && value.account?.clientId === REHEARSAL_CLIENT_ID,
       'capabilities_do_not_match_local_configuration');
     check(value.preview && Object.entries(REHEARSAL_PREVIEW).filter(([key]) => key !== 'sources').every(([key, expected]) => value.preview[key] === expected) &&
-      Array.isArray(value.preview.sources) && value.preview.sources.length === 2 && REHEARSAL_PREVIEW.sources.every(source => value.preview.sources.includes(source)),
+      Array.isArray(value.preview.sources) && value.preview.sources.length === REHEARSAL_PREVIEW.sources.length && REHEARSAL_PREVIEW.sources.every(source => value.preview.sources.includes(source)),
     'public_preview_capabilities_missing_or_changed');
   };
   const catalog = async (options = {}) => {

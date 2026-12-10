@@ -198,6 +198,7 @@ class FakeElement {
   readonly listeners = new Map<string, Listener[]>();
   readonly attributes = new Map<string, string>();
   value = ''; className = ''; type = ''; isConnected = true;
+  files: { type: string; size: number }[] | null = null;
   onload: null | (() => void) = null; onerror: null | (() => void) = null;
   naturalWidth = 0; naturalHeight = 0;
   private content = ''; private invisible = false; private inactive = false; private source = '';
@@ -271,6 +272,7 @@ function loadedPublicImage(f: ReturnType<typeof browser>, width = 1, height = 1)
 function browser(handler: (path: string, init: any) => Promise<any> | any) {
   const document = new FakeDocument(), windowEvents = new Map<string, Listener>(), calls: { path: string; init: any }[] = [];
   const tasks: Promise<unknown>[] = [], timers = new Map<number, () => void>(), urls: string[] = [], revoked: string[] = [];
+  const fileReads: { result: string; onload: null | (() => void) }[] = [];
   // Include numbered HTML headings (especially h2#confirm-title). The fixture
   // maps this fixed document; it is not a general-purpose HTML parser.
   for (const match of WORKSHOP_ADMIN_HTML.matchAll(/<([a-z][a-z0-9]*)\b([^>]*\bid="([^"]+)"[^>]*)>/g)) {
@@ -279,6 +281,10 @@ function browser(handler: (path: string, init: any) => Promise<any> | any) {
   let timerId = 0;
   runInNewContext(delivered, { document, window: { addEventListener: (name: string, listener: Listener) => windowEvents.set(name, listener) },
     location: { origin: 'https://worker.example' }, Uint8Array, Blob, AbortController, crypto: webcrypto,
+    FileReader: class {
+      result = ''; onload: null | (() => void) = null; onerror: null | (() => void) = null;
+      readAsDataURL() { fileReads.push(this); }
+    },
     URL: { createObjectURL: () => { const url = 'blob:synthetic-' + urls.length; urls.push(url); return url; }, revokeObjectURL: (url: string) => revoked.push(url) },
     setTimeout: (callback: () => void) => { timers.set(++timerId, callback); return timerId; }, clearTimeout: (id: number) => timers.delete(id),
     fetch: (path: string, init: any) => {
@@ -287,7 +293,7 @@ function browser(handler: (path: string, init: any) => Promise<any> | any) {
     },
   });
   const byId = (id: string) => document.getElementById(id);
-  return { document, byId, calls, urls, revoked, timers, windowEvents,
+  return { document, byId, calls, urls, revoked, timers, windowEvents, fileReads,
     async login() { byId('admin-key').value = KEY; await byId('connect').fire('click'); },
     async open(id = SID) {
       const buttons = byId('submissions-rows').querySelectorAll('button');
@@ -300,6 +306,49 @@ function browser(handler: (path: string, init: any) => Promise<any> | any) {
 }
 
 describe('same delivered script with controlled DOM and fetch', () => {
+  it.each(['refresh', 'reconnect'])('drops a rework preview read after %s of the same submission', async change => {
+    const f = browser((path, init) => response(init.method === 'POST'
+      ? { submission: submission() }
+      : path.includes('?status=') ? { submissions: [submission()], nextCursor: null } : detail()));
+    try {
+      await f.login(); await f.open();
+      f.byId('review-reason').value = 'Replace the preview';
+      f.byId('rework-preview').files = [{ type: 'image/png', size: publicPng.length }];
+      const pending = f.byId('rework').fire('click');
+      expect(f.fileReads).toHaveLength(1);
+      if (change === 'refresh') await f.byId('submission-refresh').fire('click');
+      else { await f.byId('logout').fire('click'); await f.login(); await f.open(); }
+      f.byId('review-reason').value = 'Current review reason';
+      f.fileReads[0]!.result = 'data:image/png;base64,' + Buffer.from(publicPng).toString('base64');
+      f.fileReads[0]!.onload!(); await pending;
+      const visible = !f.byId('confirm').hidden;
+      if (visible) await f.byId('confirm-send').fire('click');
+      expect(f.calls.filter(call => call.init.method === 'POST')).toHaveLength(0);
+      expect(visible).toBe(false);
+    } finally { await f.cleanup(); }
+  });
+  it('keeps a current rework preview in the explicitly confirmed request', async () => {
+    const f = browser((path, init) => response(init.method === 'POST'
+      ? { submission: submission() }
+      : path.includes('?status=') ? { submissions: [submission()], nextCursor: null } : detail()));
+    try {
+      await f.login(); await f.open();
+      f.byId('review-reason').value = 'Replace the preview';
+      f.byId('rework-version').value = '1.0.1';
+      f.byId('rework-preview').files = [{ type: 'image/png', size: publicPng.length }];
+      const pending = f.byId('rework').fire('click');
+      const preview = Buffer.from(publicPng).toString('base64');
+      f.fileReads[0]!.result = 'data:image/png;base64,' + preview;
+      f.fileReads[0]!.onload!(); await pending;
+      expect(f.byId('confirm').hidden).toBe(false);
+      expect(f.calls.filter(call => call.init.method === 'POST')).toHaveLength(0);
+      await f.byId('confirm-send').fire('click');
+      const writes = f.calls.filter(call => call.init.method === 'POST');
+      expect(writes).toHaveLength(1);
+      expect(writes[0]!.path).toBe(`/api/workshop/v1/admin/submissions/${SID}/rework`);
+      expect(JSON.parse(writes[0]!.init.body)).toEqual({ reason: 'Replace the preview', version: '1.0.1', preview });
+    } finally { await f.cleanup(); }
+  });
   it('starts publicly without a data request and clears private state after an invalid key response', async () => {
     const f = browser(() => response({ error: 'workshop_admin_auth_required' }, 401));
     try {

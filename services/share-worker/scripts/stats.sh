@@ -90,8 +90,9 @@ for name in downloads checks usage; do
     -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$CF_TOKEN_FILE")") \
     --data-binary "${SQL[$name]}" "$API/accounts/$ACCOUNT/analytics_engine/sql") || die "can't reach $API"
   if [[ "$code" != 200 ]]; then
-    # A dataset nobody has written to yet doesn't exist: no rows.
-    if grep -qi 'unknown table\|does not exist\|not found' "$TMP/$name.json"; then echo '{"data":[]}' >"$TMP/$name.json"
+    # Only SQL errors identifying a missing table/dataset mean no rows.
+    if [[ "$code" == 400 || "$code" == 422 ]] &&
+      grep -Eqi 'unknown table|(table|dataset) [^[:space:]]+ (does not exist|not found)' "$TMP/$name.json"; then echo '{"data":[]}' >"$TMP/$name.json"
     else die "$name: HTTP $code: $(head -c 300 "$TMP/$name.json")"
     fi
   fi

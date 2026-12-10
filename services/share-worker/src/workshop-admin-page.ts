@@ -750,9 +750,11 @@ const adminLogic = (() => {
       const item = submissionDetail.submission;
       if (!item.submittedAt) return;
       const nextVersion = byId('rework-version').value.trim();
+      readTicket = submissionTicket;
       let preview;
       try { preview = await previewFile(); } catch (error) { notice('global-notice', errorText(error), true); return; }
-      id = item.submissionId; target = 'submission:' + id; view = 'submissions'; readTicket = submissionTicket;
+      if (!current(readTicket, item.submissionId) || activeView !== 'submissions' || mutation) return;
+      id = item.submissionId; target = 'submission:' + id; view = 'submissions';
       params = { id, reason: byId('review-reason').value, ...(nextVersion ? { version: nextVersion } : {}), ...(preview ? { preview } : {}) };
       title = item.metadata.title.zh + ' · ' + item.metadata.kind + ' / ' + item.metadata.id + ' / ' + item.metadata.version + '\n投稿 ' + id
         + (nextVersion ? '\n新版本：' + nextVersion : '');

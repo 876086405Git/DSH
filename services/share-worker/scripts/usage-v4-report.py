@@ -29,6 +29,12 @@ READY = "has_base = 1 AND has_counts = 1 AND has_values = 1"
 
 
 def daily_query(first, last, span, source="chat_log"):
+    lower, upper = {"chat_log": (1, 2), "tavern": (2, 4),
+                    "companion": (4, 6), "engine": (27, 29)}[source]
+    # Missing expected bits prove a source unavailable. Historic engine bits
+    # overlapped crash/anr, so present bits alone cannot prove it was expected.
+    unavailable = (f"has_base = 1 AND mask != 1 AND has_counts = 0 AND has_values = 0 "
+                   f"AND mask % {1 << upper} < {(1 << upper) - (1 << lower)}")
     fields = [
         "max(if(blob3 = 'base', 1, 0)) AS has_base",
         f"max(if(blob3 = '{source}_counts', 1, 0)) AS has_counts",
@@ -46,6 +52,7 @@ def daily_query(first, last, span, source="chat_log"):
                             for name in COUNTS + VALUES)
     return f"""SELECT day, count() AS install_days_seen, sum(active) AS dau,
   sum(if(mask = 1, 1, 0)) AS daily_only_install_days,
+  sum(if({unavailable}, 1, 0)) AS unavailable_install_days,
   sum(active * model_known) AS active_with_model, sum(active * rom_known) AS active_with_rom,
   sum(if({READY}, 1, 0)) AS complete_install_days,
   max(sample_step) AS max_sample_interval,
@@ -103,6 +110,7 @@ def summarize_daily(day, row, today):
         "day": str(day), "mature": (today - day).days > 7, **row,
         "incomplete_install_days": (
             row["install_days_seen"] - row["complete_install_days"] - row["daily_only_install_days"]
+            - row["unavailable_install_days"]
         ),
         "model_coverage": ratio(row["active_with_model"], active),
         "rom_coverage": ratio(row["active_with_rom"], active),

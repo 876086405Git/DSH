@@ -656,6 +656,7 @@ if [[ $GITHUB == 1 ]]; then
       name=$(basename "$path")
       have=$(jq -r --arg n "$name" '[.assets[] | select(.name == $n) | .size][0] // empty' <<<"$info")
       digest=$(jq -r --arg n "$name" '[.assets[] | select(.name == $n) | .digest][0] // empty' <<<"$info")
+      want_digest="sha256:${SHA[$name]:-$(sha256sum "$path" | cut -d' ' -f1)}"
       if [[ -z "$have" ]]; then missing+=("$path")
       elif [[ $GH_DRAFT == 0 && -n "${SHA[$name]:-}" && -z "$digest" ]]; then
         die "$TAG: no digest for the published $name, so it can't be checked before update.json is replaced (older gh such as 2.65 leaves asset digests out of \`release view --json assets\`: upgrade gh)"
@@ -663,7 +664,8 @@ if [[ $GITHUB == 1 ]]; then
         # update.json only carries metadata (notes, routes): a published release always takes the current one.
         replace+=("$path")
       elif [[ "$have" != "$(stat -c %s "$path")" ]] ||
-           [[ $GH_DRAFT == 0 && -n "${SHA[$name]:-}" && -n "$digest" && "$digest" != "sha256:${SHA[$name]}" ]]; then
+           [[ $GH_DRAFT == 1 && -z "$digest" ]] ||
+           [[ -n "$digest" && "$digest" != "$want_digest" ]]; then
         [[ $GH_DRAFT == 1 ]] || die "$TAG is published with another $name; publish a new version"
         replace+=("$path")
       else note "already there: $name"
