@@ -808,10 +808,9 @@ class EngineSettingsController extends AsyncNotifier<EngineSettings?> {
     var ok = false;
     final base = _confirmed[ns];
     if (!write.retried && base != null && !_holds(base, write)) {
-      // Made on top of something the Host doesn't confirm: an earlier edit of
-      // the field, still in flight then, was refused, or a read since brought
-      // someone else's value. Not sent on a revision it never saw (CR-e0b8ece
-      // B1); the field shows what the Host has, with the earlier reason.
+      // Made on top of unconfirmed state: an earlier in-flight edit was
+      // refused, or a newer read brought someone else's value. Do not send
+      // against an unseen revision; surface the Host's value and earlier reason.
       final current = _current;
       errors = {for (final f in write.fields) f.key: current?.errors[f.key] ?? appL10n.stateSettingsRefreshed};
     } else {

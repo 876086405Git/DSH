@@ -1,5 +1,5 @@
-// What a card's script asks of the engine (P2 B1, Tavern.scripts) over its
-// page's channel, and what it is told back: one JSON request
+// Wire protocol between a card's script and the engine (Tavern.scripts) over
+// its page's channel: one JSON request
 //   {"id": …, "method": "getVariables", "params": {…}}
 // and one JSON reply
 //   {"id": …, "ok": true, "result": …} or {"id": …, "ok": false, "error": {…}}.
@@ -267,9 +267,9 @@ class TavernScriptWire {
                 if (r.source == source) tavernHelperRegexJson(r),
             ],
         };
-      // Stage 4 (STAGE4-APP-INTEGRATION §2): MVU, world info, books and their
-      // bindings, presets, regex sources, a script's buttons, a character's
-      // picture. Each answer is the engine's snapshot as it gives it.
+      // Extended host helpers: MVU, world info, books and their bindings,
+      // presets, regex sources, a script's buttons, and character pictures.
+      // Each answer is the engine's snapshot as returned.
       case 'setMvuEnabled':
         final init = await bridge.setMvuEnabled(p.string('contextId'), p.boolean('enabled'));
         return {

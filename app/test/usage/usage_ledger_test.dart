@@ -158,7 +158,7 @@ void main() {
     expect(ledger.due(now), [for (var d = 22; d <= 27; d++) '2026-10-$d']);
   });
 
-  group('the share host\'s rules (docs/design/share-links.md §15)', () {
+  group('the share host\'s rules (docs/design/sharing.md)', () {
     // 09:00 on the 30th in UTC+8, whatever zone the test runs in.
     final now = DateTime.utc(2026, 10, 30, 1);
     Map<String, Object?> good() => usagePayload(

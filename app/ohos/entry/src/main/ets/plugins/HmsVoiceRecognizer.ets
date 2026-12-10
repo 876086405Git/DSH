@@ -1,4 +1,4 @@
-// UNCOMPILED_HMS：普通听写使用 CoreSpeechKit，与外部 PCM 字幕共用 ASR 引擎准入。
+// Dictation via CoreSpeechKit (compiled via --hms-stubs), sharing ASR engine admission with external PCM captions.
 // 使用 short / zh-CN / offline；境外行为与 isFinal/isLast 的真机时序仍未核实。
 import type { speechRecognizer } from '@kit.CoreSpeechKit';
 import { loadSpeechKit, SpeechKit } from './HmsKits';

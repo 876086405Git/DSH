@@ -1,4 +1,4 @@
-/// The lightweight companion's local host-shaped object (ADDENDUM-02).
+/// Local host-shaped store for lightweight companion mode.
 /// Pass CompanionPackStore.root. This file uses no Flutter or engine APIs.
 library;
 

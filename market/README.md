@@ -182,4 +182,4 @@ npm run watch                               # 查询 dist-tags.latest 并检查�
 - 默认分支 `main` 启用严格分支保护、auto-merge 与 squash，要求来自 GitHub Actions 的 `market/catalog` 状态检查。由于 `GITHUB_TOKEN` 无法读取仓库分支保护规则，`check.yml` 校验仓库允许 auto-merge、PR 目标为 `main` 且 head 未变更；分支保护由仓库设置持续强制执行。
 - 单条插件 PR 通过 `pull_request_target` 运行可信 base 的代码，按固定 `base...head` SHA 读取唯一常规 JSON blob，绝不 checkout 或执行 PR 代码；涉及脚本/策略/多文件的维护性 PR 不走自动合并，需维护者审查后合并。
 - 每日 `watch.yml` 扫描 `dist-tags.latest`，为通过检查的新版开单文件升级 PR 并 dispatch `check.yml`。
-- 暂未收录的候选及原因见 `candidates/README.md`。
+- 暂未收录的候选条目放在 `candidates/`，不参与正式索引生成；待满足全部检查条件后再移入 `plugins/`。

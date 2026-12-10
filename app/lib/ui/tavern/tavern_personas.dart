@@ -1,4 +1,4 @@
-// 人设 (docs/design/roleplay-ui.md §1, §6): who you are in the tavern. A
+// 人设 (docs/design/roleplay.md): who you are in the tavern. A
 // persona is a name and a description the model reads. One can be the
 // default; a chat can pick its own. The composer's left key shows whose
 // voice you are writing in and switches it.

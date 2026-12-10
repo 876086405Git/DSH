@@ -1,5 +1,4 @@
-// Shared fakes for the set-up-while-unpacking tests
-// (docs/design/onboarding-parallel-setup.md): a runtime that unpacks on
+// Shared fakes for the set-up-while-unpacking tests: a runtime that unpacks on
 // command, an account that records sign-in requests, and the root gate on a
 // phone without the runtime.
 

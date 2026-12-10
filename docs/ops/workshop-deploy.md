@@ -18,7 +18,7 @@
 | 管理密钥文件 | 首次开通脚本自动生成；默认 `~/.config/keys/dshgo-share-admin.txt` | 文件路径可用 `ADMIN_FILE` 改，正文采用默认路径 |
 | KV ID | 首次 `apply` 发现或创建后写入 `~/keys/dshgo-cloudflare-kv-quota-id` | 不要填随机值；已有同名 KV 时必须核对其真实 ID |
 
-不要把本文的 `example.com`、仓库的 `dshtui.com` 或任何全零 ID 当成自己的配置。如果你正维护仓库默认账号和域名，可保留经你确认的默认域名；新账号必须填自己的值。
+不要把本文的 `example.com`、仓库的 `chimneys.ai` 或任何全零 ID 当成自己的配置。如果你正维护仓库默认账号和域名，可保留经你确认的默认域名；新账号必须填自己的值。
 
 账号 ID / KV ID 的真实值通过环境变量或仓库外的文件传入。**不要把公开 `wrangler.jsonc` 中的两个全零占位符直接拿去部署。** 现有脚本（`services/share-worker/scripts/cloudflare.sh`）用临时配置副本填真实 ID，退出时删除副本。
 
@@ -49,7 +49,7 @@
 | Cron | 每 10 分钟同步既有插件/宠物市场 | 随配置部署；它不是工坊审批器 |
 | zone Redirect Rule | 既有插件市场两条路径转公开下载桶 | `apply/deploy` 在镜像一致后创建或更新指定描述的规则 |
 
-`dshgo-share` 的现有生命周期只让 `7d/`、`30d/` 对象到期，并中止未完成的 multipart 上传。**不能给 `workshop/` 前缀添加 7 天、30 天或其他自动删除规则。** 工坊撤回记录、作者绑定、永久版本绑定和审计需要保留。`apply` 会把这个私有桶的生命周期规则替换为脚本的固定规则；如果该桶已有自己维护的其他规则，先请维护者核对，不直接运行。设计说明见 `docs/design/workshop-worker.md`。
+`dshgo-share` 的现有生命周期只让 `7d/`、`30d/` 对象到期，并中止未完成的 multipart 上传。**不能给 `workshop/` 前缀添加 7 天、30 天或其他自动删除规则。** 工坊撤回记录、作者绑定、永久版本绑定和审计需要保留。`apply` 会把这个私有桶的生命周期规则替换为脚本的固定规则；如果该桶已有自己维护的其他规则，先请维护者核对，不直接运行。设计说明见 `docs/design/workshop.md`。
 
 ### 1.3 配置项和密钥
 
@@ -66,11 +66,11 @@
 | `UPLOADS_PER_HOUR` | 既有分享链接的每客户端小时额度，当前 `20` | **不能用它关闭工坊投稿**；工坊按操作把计数值设为自己的 5/20 |
 | `MAX_BYTES` | 既有分享 API 大小上限，当前 20 MiB | 不改变工坊固定 50 MiB ZIP 上限 |
 | `DOWNLOAD_ACCESS` | 既有 App 安装包下载方式，当前 `public` | 保持部署方原政策；不是工坊审核/下载开关 |
-| `DL_BASE_URL` | 公开下载桶的 HTTPS 基址，当前 `https://dl.dshtui.com/` | 与你已创建的公开桶域名一致 |
+| `DL_BASE_URL` | 公开下载桶的 HTTPS 基址，当前 `https://dl.chimneys.ai/` | 与你已创建的公开桶域名一致 |
 | `CN_BASE_URL` | 可选香港下载桶基址，当前空 | 未配置该下载线路时保持空 |
 | `BETA_SECRET` | 既有内测密钥哈希/下载签名 secret | 工坊不使用它；已有 beta 服务按原政策保留，生成由 `scripts/beta-keys.sh init` 完成，见 `docs/release.md` |
 | `USAGE_SECRET` | 既有 App 使用统计的哈希 secret | 工坊不使用它；开启统计时按 `docs/release.md` 的“统计”一节用 32 个随机字节生成、保存私有文件并上传 secret，不放进 `vars` |
-| `GITHUB_TOKEN` | 可选首页 Star 查询 secret | 工坊不使用它；仓库只消费、不生成 GitHub 令牌（`docs/design/share-links.md` 称无需任何权限的 fine-grained token 即可）。若另启用该可选项，由维护者在自己的 GitHub 账号创建；不为工坊临时填一个其他用途的 token。（待确认：账号/组织允许的令牌类型、有效期与后台创建流程，以 GitHub 账号设置页为准） |
+| `GITHUB_TOKEN` | 可选首页 Star 查询 secret | 工坊不使用它；仓库只消费、不生成 GitHub 令牌（见 `docs/design/sharing.md`，无需任何权限的 fine-grained token 即可）。若另启用该可选项，由维护者在自己的 GitHub 账号创建；不为工坊临时填一个其他用途的 token。（待确认：账号/组织允许的令牌类型、有效期与后台创建流程，以 GitHub 账号设置页为准） |
 
 脚本输入与 Worker 配置不同：`CF_TOKEN_FILE` 是 Cloudflare API token 的文件路径；`CF_ACCOUNT_ID` / `CF_ACCOUNT_ID_FILE` 是账号 ID 或其文件；`CF_KV_QUOTA_ID` / `CF_KV_QUOTA_ID_FILE` 是 QUOTA ID 或其文件；`ZONE_NAME` 是自己 zone；`ADMIN_FILE` 是管理员密钥文件；`DSH_ANALYTICS=0` 与 `--no-analytics` 作用相同。这些都在 `provision.sh` 与 `cloudflare.sh` 开头定义。不要设置测试用 `CF_API`，也不要为了跳过占用检查随手设置 `ALLOW_EXISTING_WORKER=1`。
 
@@ -91,7 +91,7 @@ App 只申请空 scope，令牌只能读公开资料。作者请求必须带 `Au
 
 先在 Cloudflare 开通 R2，创建上表的 **公开下载桶 `dshgo-dl`** 并连接自己的 `dl.<zone>` 域名；私有投稿桶保持私有。确认账号与域名均归自己控制，且第 1.1 节没有旧工坊状态。
 
-API token 至少需能调用脚本实际涉及的 Workers、R2、KV、zone 查询、Custom Domain/DNS 与单条重定向规则接口。仓库的权限说明在 `docs/design/share-links.md`（创建 token 一节）；脚本还会操作 zone 的 `http_request_dynamic_redirect` ruleset（见 `provision.sh` 末段）。**（待确认：你账号中单条重定向规则权限的具体显示名和授权范围，`docs/design/share-links.md` 的权限列表没有列出它，以 Cloudflare 的 Rulesets API 文档与创建 token 页面为准。）** 仅有 Workers Scripts 写权限不等于有该规则写权限。把权限限定到自己的账号和 zone，不使用别人的 token。
+API token 至少需能调用脚本实际涉及的 Workers、R2、KV、zone 查询、Custom Domain/DNS 与单条重定向规则接口。仓库的权限说明在 `docs/design/sharing.md`；脚本还会操作 zone 的 `http_request_dynamic_redirect` ruleset（见 `provision.sh` 末段）。**（待确认：你账号中单条重定向规则权限的具体显示名和授权范围，以 Cloudflare 的 Rulesets API 文档与创建 token 页面为准。）** 仅有 Workers Scripts 写权限不等于有该规则写权限。把权限限定到自己的账号和 zone，不使用别人的 token。
 
 将 API token 用本地编辑器保存到仓库外的私有文件；不要放进聊天、截图、终端历史或 Git。以下命令只含**文件路径和非秘密 ID**。替换大写中文占位文字后再运行；每个框是一条命令。
 
@@ -165,7 +165,7 @@ export CF_ACCOUNT_ID='替换成自己的32位十六进制账号ID'
 export ZONE_NAME='替换成自己的域名'
 ```
 
-例如填 `example.com`，不是 `https://example.com/`。脚本会核对 zone 与账号是否一致。不设置时脚本默认用 `dshtui.com`，所以新账号必须设置。
+例如填 `example.com`，不是 `https://example.com/`。脚本会核对 zone 与账号是否一致。不设置时脚本默认用 `chimneys.ai`，所以新账号必须设置。
 
 **C10 — 固定管理员密钥文件路径。**
 
@@ -197,7 +197,7 @@ scripts/provision.sh apply --no-analytics
 
 已明确开启 Analytics Engine、并要保留原统计服务的账号，去掉 `--no-analytics`；不要两条轮流试到“看起来成功”。这个选择需与后面的常规 redeploy 保持一致。
 
-本步会真正改 Cloudflare：创建缺失的私有 R2 桶/KV，设置上述生命周期，生成并上传 `ADMIN_KEY`，部署 Worker/绑定/域名/Cron，执行线上分享链接 e2e（`scripts/e2e.mjs`，范围见 `docs/design/share-links.md`），并在满足条件后设置指定的插件市场重定向规则。**它不是只做工坊健康检查。** 不会替你创建 `dshgo-dl`；也不会替你建 GitHub OAuth App 或完成人工审稿。
+本步会真正改 Cloudflare：创建缺失的私有 R2 桶/KV，设置上述生命周期，生成并上传 `ADMIN_KEY`，部署 Worker/绑定/域名/Cron，执行线上分享链接 e2e（`scripts/e2e.mjs`，范围见 `docs/design/sharing.md`），并在满足条件后设置指定的插件市场重定向规则。**它不是只做工坊健康检查。** 不会替你创建 `dshgo-dl`；也不会替你建 GitHub OAuth App 或完成人工审稿。
 
 预期可见 `created bucket` / 已有资源信息、`admin key written to …`（仅首次生成时）、Wrangler 部署结果、e2e 成功和市场重定向成功，最终退出 0。不要分享完整终端输出，先人工检查是否含自己账号或密钥信息。
 
@@ -283,11 +283,11 @@ curl -i "https://$WORKSHOP_HOST/market/companions.json"
 5. 选择通过或拒绝，填写理由，再检查确认框里的**同一作品、版本和操作**后确认。接口的理由上限是 2000 码点，且审核操作要求非空理由。拒绝必须解释原因。
 6. 等页面刷新这一条，再查看其实际状态与审计。不要只凭上传/按钮动画结束就认为已经发布。`approved` 是这条稿件的审核状态；详情的“当前发布指向”也只是状态里 `current` 列表的指向，实际公开可用性还受功能开关影响。批准新版会替换同 kind/id 的当前行，旧稿仍可能保持 approved。
 
-“通过”操作不等于安装、渲染或运行模型。伙伴素材的完整 Core/模型检查和真机效果仍需采用项目允许的固定运行时及设备流程完成，见 `docs/design/workshop-worker.md` 的“包验证与 App 的关系”。审核页本身不提供模型执行入口。
+“通过”操作不等于安装、渲染或运行模型。伙伴素材的完整 Core/模型检查和真机效果仍需采用项目允许的固定运行时及设备流程完成，见 `docs/design/workshop.md`。审核页本身不提供模型执行入口。
 
 ### 5.2 撤回一个已经发布的版本
 
-在详情中确认 kind、作品 id、version 与当前发布指向，选择撤回并填写原因，经过二次确认后等待刷新。撤回的是那个 **release 版本**：同一个版本的多个已批准投稿会一起受影响。撤回旧版不会隐藏当前新版；撤回当前版不会自动把旧版重新上架。被撤回版本会写入永久撤回记录，不能用同版本换包绕过。规则见 `docs/design/workshop-worker.md`，接口为 `POST /api/workshop/v1/admin/releases/withdraw`。
+在详情中确认 kind、作品 id、version 与当前发布指向，选择撤回并填写原因，经过二次确认后等待刷新。撤回的是那个 **release 版本**：同一个版本的多个已批准投稿会一起受影响。撤回旧版不会隐藏当前新版；撤回当前版不会自动把旧版重新上架。被撤回版本会写入永久撤回记录，不能用同版本换包绕过。规则见 `docs/design/workshop.md`，接口为 `POST /api/workshop/v1/admin/releases/withdraw`。
 
 如果网络断开、响应解析失败或返回存储错误，页面可能不知道写入是否已经发生。此时先刷新同一条详情/当前目录/审计，按服务端实际状态继续；不要连续重复点击，不把之后观察到的状态错误归因给某一次失败的请求。
 
@@ -436,7 +436,7 @@ chmod 600 "$ADMIN_FILE"
 
 ### 8.1 先判断能否回滚
 
-Cloudflare 的 Worker 回滚改变代码/版本，**不会把 R2 状态、ZIP、KV 或 Durable Object 数据一起退回**。`docs/design/share-links.md` 已说明回滚不影响 R2 数据；平台行为另见 Cloudflare [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)。因此不能把“上一个版本”自动当成“与当前数据兼容的版本”。
+Cloudflare 的 Worker 回滚改变代码/版本，**不会把 R2 状态、ZIP、KV 或 Durable Object 数据一起退回**。回滚不影响 R2 数据；平台行为另见 Cloudflare [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)。因此不能把“上一个版本”自动当成“与当前数据兼容的版本”。
 
 当前状态格式包含举报的 `resolution` 字段和审计动作 `resolve_report`。只要已经处理过举报，不认识这个动作的旧版 Worker 在校验审计时会拒绝它，可能返回 `503 / workshop_state_invalid`。**不要回滚到没有举报处理状态支持的 Worker，也不要让这种旧 writer 和新 writer 分流写同一个状态对象。**
 
@@ -460,7 +460,7 @@ wr deployments list
 wr rollback '替换成已确认兼容的Cloudflare-Version-ID'
 ```
 
-只替换引号中的值，确认提示中是自己的 `dshgo-share` 及预定版本后再确认。预期产生一个使用该版本的新部署。`docs/design/share-links.md` 记录的是不带参数的 `wrangler rollback`（回到上一个版本）；这里显式给出版本参数（见 [Wrangler rollback 规范](https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback)），避免省略参数后自动选中不兼容的上一版本。不能使用 `--yes`、忽略错误或任意挑一个能部署的历史版本来代替兼容性核对。
+只替换引号中的值，确认提示中是自己的 `dshgo-share` 及预定版本后再确认。预期产生一个使用该版本的新部署。这里显式给出版本参数（见 [Wrangler rollback 规范](https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback)），避免省略参数后自动选中不兼容的上一版本。不能使用 `--yes`、忽略错误或任意挑一个能部署的历史版本来代替兼容性核对。
 
 回滚后再次核对线上普通变量和管理密钥是否符合当前维护要求，执行 C15–C19，再进审核台读取状态。目标版本原有开关可能是开启的；若 uploads 被恢复为 true，按第 7.1 节重新关闭并验证。等问题得到确认修复后才恢复投稿。R2/KV/DO 绑定已不存在或迁移不兼容时，平台可能拒绝回滚；保留错误和版本信息交维护者，不重建空桶假装恢复了历史数据。
 

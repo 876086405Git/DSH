@@ -4,7 +4,7 @@
 // The state layer (lib/state/workshop_*.dart) only hands out codes; every
 // sentence a page shows comes from here, so one code reads the same on every
 // page. A code this file doesn't know gets the generic line, never a guess
-// from its name (docs/design/workshop-app.md).
+// from its name (docs/design/workshop.md).
 
 import '../../l10n/l10n.dart';
 import '../../state/workshop_catalog_state.dart' show workshopCategoryLabelForL10n;

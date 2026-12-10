@@ -103,7 +103,7 @@ class _PetOverlaySettingsSectionState extends ConsumerState<PetOverlaySettingsSe
 }
 
 /// 「悬浮窗里显示」: the pixel pet, or the companion from her room
-/// (docs/design/companion-floating.md). She can't be picked while her pack
+/// (docs/design/companion.md). She can't be picked while her pack
 /// is missing or broken, and the row says why; a choice already made can
 /// always be taken back.
 class _OverlayRendererTile extends ConsumerWidget {

@@ -10,8 +10,7 @@ import '../update/update_http.dart';
 
 /// The 社区 hub's content: picked plugins, prompt ideas, group links and
 /// news, curated by the maintainers in `community.json` at the root of the
-/// project repository (docs/design/community.md). Nothing here is
-/// written by users and nothing is uploaded.
+/// project repository. Nothing here is written by users and nothing is uploaded.
 ///
 /// Offline-safe: the copy bundled in `assets/community/community.json` is
 /// there from the first launch, the last good download is cached, and a

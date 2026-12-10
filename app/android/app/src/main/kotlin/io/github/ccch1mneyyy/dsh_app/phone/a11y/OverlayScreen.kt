@@ -33,7 +33,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The background screen, shown (docs/design/phone-overlay.md §13): while a task runs on the
+ * The background screen, shown (docs/design/phone-control.md): while a task runs on the
  * background screen and 实时查看后台屏 is on, this small window takes the capsule's place — a live,
  * view-only picture of the background screen in the island's dark frame, what DSH does under it,
  * 暂停 (held a second: 停止) and 回到 DSH Go. A beam runs round it while DSH works.

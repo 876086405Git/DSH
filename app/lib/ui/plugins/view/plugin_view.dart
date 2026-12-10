@@ -203,7 +203,7 @@ class PluginViewError extends StatelessWidget {
 
 /// 署名外框：玻璃卡片（圆角 20、内边距 16），顶部一行插件图标 + 插件名
 /// （次要色），[trailing] 在这一行末尾。插件界面一律套它，防止冒充系统
-/// 界面（`native-plugins-views.md` §7、`native-plugins.md` §3.7）。
+/// 界面（`docs/design/native-plugins-views.md`）。
 ///
 /// [icon] 是 ui.json 图标名；缺省画插件名的首字。[surface] 为 false 时
 /// 只画署名行和内容（已经在卡片或弹层里时用）。

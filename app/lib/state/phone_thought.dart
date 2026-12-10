@@ -1,7 +1,7 @@
 // What DSH thinks while it drives the phone: the card of the phone-control
 // island shows its newest words from the chat next to the steps it takes, so
-// the person can follow why it does what it does (docs/design/phone-overlay.md
-// §6). Read off the transcript of each conversation driving the phone and sent
+// the person can follow why it does what it does (docs/design/phone-control.md).
+// Read off the transcript of each conversation driving the phone and sent
 // to native (`setPhoneThought`) at most every [PhoneThoughtsController.gap].
 
 import 'dart:async';

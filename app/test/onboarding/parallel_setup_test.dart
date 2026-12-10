@@ -1,5 +1,4 @@
-// First run on this phone sets up while the runtime unpacks
-// (docs/design/onboarding-parallel-setup.md): 本机 starts the unpack once and
+// First run on this phone sets up while the runtime unpacks: 本机 starts the unpack once and
 // moves on; 精简模式, 外观 and 连接 DeepSeek follow with the unpack in a capsule; done
 // early waits on its own page; a sign-in waits for the runtime; failures,
 // resuming after the app went away, and the remote way.

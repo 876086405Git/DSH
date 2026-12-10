@@ -1,6 +1,5 @@
-// Stage one's tools in a chat (STAGE1-APP-INTEGRATION §3, §5, §9): what each
-// reply's logical turn did — the dice the model rolled, what it proposed to
-// remember — as the engine has it, never made up from the reply's text.
+// Chat tool turns: what each reply's logical turn did — dice rolled, memory
+// proposals — as reported by the engine, never inferred from reply text.
 
 import 'dart:convert';
 import 'dart:math';

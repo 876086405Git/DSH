@@ -1,5 +1,4 @@
-// 酒馆设置 › 工具 (STAGE1-APP-INTEGRATION §6): whether characters may roll
-// dice and keep memories, and whether a memory is asked about first. The
+// 酒馆设置 › 工具: whether characters may roll dice and keep memories, and whether a memory is asked about first. The
 // engine's own scope setting, read back after each change: what is shown is
 // what it has, also when a change failed after it was taken.
 

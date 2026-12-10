@@ -1,5 +1,5 @@
 // The download page: DSH Go, the latest build and the routes it can be
-// fetched from (docs/design/share-links.md §14).
+// fetched from (docs/design/sharing.md).
 //
 //  - key mode, /beta: an access key in; /beta/api/unlock answers with the
 //    release card rendered here, and beta.js puts it on the page.
@@ -44,7 +44,7 @@ interface Text {
   notes: string;
   openInBrowser: string;
   footer: string;
-  /** What is counted and what isn't (docs/design/share-links.md §15). */
+  /** What is counted and what isn't (docs/design/sharing.md). */
   privacy: string;
   other: { lang: Lang; label: string };
 }

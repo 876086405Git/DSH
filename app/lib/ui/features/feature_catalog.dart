@@ -1,7 +1,6 @@
-// Every user-facing surface of the official DSH Web client (0.2.1-rc.2) and
-// where it lives in the app: a native page, the official page inside the app
-// (DSH Web with a deep link), or both. The parity table behind it is
-// `docs/official-parity.md`.
+// Every user-facing surface of the official DSH Web client and where it lives
+// in the app: a native page, the official page inside the app (DSH Web with a
+// deep link), or both.
 
 import 'dart:async';
 
@@ -187,7 +186,7 @@ const cotTranslationBundle = '@deepseek-ai/dsh-experimental-cot-translation-bund
 const settingsFeatureSection = 'settings';
 
 /// What 全部功能 holds: things to do now. Settings live in 设置; the last
-/// group is a few shortcuts there (docs/design/settings-ia.md §4.6).
+/// group is a few shortcuts there.
 final featureSections = <FeatureSection>[
   FeatureSection.localized((l10n) => l10n.catalogCurrentChat, [
     FeatureItem.localized(

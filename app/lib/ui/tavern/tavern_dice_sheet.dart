@@ -1,4 +1,4 @@
-// 掷骰 (docs/design/roleplay-ui.md §6, §11): pick the dice, roll, and put
+// 掷骰 (docs/design/roleplay.md): pick the dice, roll, and put
 // what came up into the composer. The number tumbles a moment before it
 // settles (not with reduced motion), with a light tap when it does.
 
@@ -39,8 +39,7 @@ String tavernRollLine(L10n l10n, TavernRoll roll) =>
 class TavernDiceSheet extends ConsumerStatefulWidget {
   const TavernDiceSheet({super.key, this.chatId});
 
-  /// The chat the roll is for: the engine rolls it (STAGE1-APP-INTEGRATION
-  /// §4). None, or the preview: rolled here, as before.
+  /// The chat the roll is for: the engine rolls it; null or preview rolls locally.
   final String? chatId;
 
   /// How long the number tumbles before it settles.

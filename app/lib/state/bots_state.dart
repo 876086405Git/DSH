@@ -1,5 +1,4 @@
-// DS Bot on the active host (docs/design/dsbot.md): whether the plugin is
-// there and speaks our API, the team and what its Bots are doing, the live
+// DS Bot on the active host: whether the plugin is there and speaks our API, the team and what its Bots are doing, the live
 // feed, each chat and group chat, unread counts, and Bot notifications.
 
 import 'dart:async';

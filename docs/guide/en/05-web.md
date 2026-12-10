@@ -7,7 +7,7 @@ Use the full DSH Web interface inside the app, and switch back to the native int
 <!-- nav: commonSettings,hubSettingsInterface -->
 `Settings › Interface` · [Open](dshgo://open/interface)
 
-Under **Home**, choose **Native** or **Web** to switch right away. You can also tap the button next to New chat at the top of the chat list to go straight to Web.
+Under **Home**, choose **Native** or **Web** to switch right away. You can also tap **Switch mode** at the top of the chat list and choose **Switch to Web**.
 
 Going to Web brings the current chat along, or starts a new one in Web if none is open. Coming back brings the chat you were viewing in Web. DSH Web on a DSH Remote host is the exception: it opens on its home page without the chat, and switching back doesn't bring back the chat you viewed there.
 

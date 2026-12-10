@@ -1,7 +1,7 @@
 // dsh-go 分享链接的解析与解码（不依赖 Discourse，可单独测试）。
 //
 // 格式与 App 一致（app/lib/share_code/share_link.dart、share_codec.dart，
-// 规范见 docs/design/share-codes.md）：
+// 规范见 docs/design/sharing.md）：
 //
 //   dshgo://share/<kind>?p=<code>              kind = plugin | profile
 //   dshgo://share/profile?gist=<id>&c=<sum>    放不进链接的大配置

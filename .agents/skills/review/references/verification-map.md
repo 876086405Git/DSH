@@ -14,10 +14,14 @@
 | app 界面文案 ARB | `python3 app/tool/l10n_merge.py --check` |
 | packages/dsh_client 协议/API | `(cd packages/dsh_client && dart analyze && dart test)` |
 | packages/dsh_remote 传输 | `(cd packages/dsh_remote && dart analyze && dart test)` |
+| packages/dsh_tavern 酒馆引擎 | `(cd packages/dsh_tavern && dart analyze && dart test)` |
 | runtime/bridge 路由与删除逻辑 | `node --test runtime/tests/*.test.mjs` |
-| runtime/patches | pins 同步检查、补丁仍可应用、对应 node 测试 |
+| runtime/patches | pins（含 `targetSets`）同步检查、`python3 -I runtime/tests/test_patch_dsh.py`、对应 node 测试 |
 | sdk/plugin-kit | `(cd sdk/plugin-kit && npm test)` + `node sdk/plugin-kit/scripts/sync-skill.mjs --check` |
 | docs/guide 用户指南 | `python3 app/tool/guide_sync.py --check` |
+| 文档入口、设计稿登记与注释链接 | `python3 tooling/check_docs_hygiene.py` |
+| iOS 平台通道与工程归属 | `python3 -B tooling/ios/test-channel-contract.py` |
+| 鸿蒙 ArkTS / 运行时门禁 | `tooling/ohos/check-arkts.sh --sdk <SDK> --hms-stubs` / `bash tooling/ohos/run-gates.sh` |
 | tooling/ 构建脚本 | `tooling/build-apk.sh`（环境允许时）或静态复核 |
 | .github/workflows、pr-intake | permissions、fork 信任、fail-open、路径过滤、动作版本 |
 | 维护技能 .agents/skills/ | frontmatter、相对引用、脚本 self-test |

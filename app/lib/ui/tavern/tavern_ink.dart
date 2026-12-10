@@ -1,4 +1,4 @@
-// The story's colours (docs/design/roleplay-ui.md §10, the colours an ST theme
+// The story's colours (docs/design/roleplay.md, the colours an ST theme
 // sets most): what is said in quotes, and what is done in *italics*, each in a
 // colour of its own; the narration stays the page's text. A few sets to pick
 // from in 酒馆设置; 素 leaves the text as the app draws it.
@@ -122,7 +122,7 @@ final tavernInkPattern = InlinePattern(
 const _nameColorsLight = [0xFF0F7A6B, 0xFF7A4BB8, 0xFFB03A6E, 0xFF9A5508, 0xFF3D7A1E, 0xFF2B63B0];
 const _nameColorsDark = [0xFF6FD3C2, 0xFFC0A3F2, 0xFFF29BC0, 0xFFF0B868, 0xFFA6D98A, 0xFF8CC2F5];
 
-/// The colour [speaker]'s name is drawn in (docs/design/roleplay-ui.md §10):
+/// The colour [speaker]'s name is drawn in (docs/design/roleplay.md):
 /// the chat's own character ([lead]) in the accent; anyone else (a guest, a
 /// narrator by name, the others of a group) in a colour of their own, the same
 /// every time.

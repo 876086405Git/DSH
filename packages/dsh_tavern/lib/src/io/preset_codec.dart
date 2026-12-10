@@ -26,8 +26,8 @@ final class DecodedPreset {
 /// Reads native ST JSON and the MIT dsh-preset-enhance version 1 envelope.
 /// Format reference: bychv/dsh-preset-enhance commit
 /// a7717ddc76f3985cf6a71ac6ee463911886b15a5, PRESET_FORMAT.md.
-/// ADDENDUM-04 requires our default target to be content; the reference
-/// plugin's implicit reasoning target is deliberately not inherited.
+/// Default target is `content`; the reference plugin's implicit `reasoning`
+/// target is deliberately not inherited.
 final class PresetCodec {
   const PresetCodec();
 

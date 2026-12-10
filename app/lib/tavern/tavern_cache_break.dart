@@ -1,4 +1,4 @@
-/// 检视 › 缓存 (docs/design/roleplay-compat.md §3.5): DeepSeek caches a prompt
+/// 检视 › 缓存 (docs/design/roleplay.md): DeepSeek caches a prompt
 /// by its prefix, so the first part that differs from the previous turn's
 /// prompt, and every part after it, misses the cache. A lorebook entry that
 /// comes and goes near the top is the usual cause.

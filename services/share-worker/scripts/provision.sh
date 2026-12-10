@@ -188,7 +188,7 @@ node scripts/e2e.mjs "https://$HOST" --admin-key-file "$ADMIN_FILE"
 
 # ── The plugin market off the Worker ─────────────────────────────────────
 # The cron puts the market's files on the public bucket every 10 minutes
-# (src/market.ts); apps read them there (docs/design/plugin-market.md §3).
+# (src/market.ts); apps read them there (docs/design/plugin-seams.md).
 # Apps that ask go.<zone>/market/… get a 302 there from one zone Redirect
 # Rule, created once the bucket serves what the Worker does. A request with
 # an Origin header (a web page's fetch, which needs the Worker's CORS header)

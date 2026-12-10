@@ -82,7 +82,7 @@ abstract final class SettingsHues {
 
 /// Settings hub: search, the overview card (account, balance, engine), then
 /// six groups by what people come to do — AI, 能力, 外观, 通用, 主机, 帮助与
-/// 关于 (docs/design/settings-ia.md §4.2). Every row that opens a page says
+/// 关于. Every row that opens a page says
 /// where it stands; nothing here loosens a safeguard or deletes anything:
 /// those live on their own pages.
 class SettingsScreen extends ConsumerWidget {

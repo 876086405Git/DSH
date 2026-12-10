@@ -1,5 +1,4 @@
-// The star prompt (docs/design/star-prompt.md): after half an hour with the
-// app in front, the whale girl asks for a star on GitHub, in a dialog, when
+// The star prompt: after half an hour with the app in front, the whale girl asks for a star on GitHub, in a dialog, when
 // the person is idle in the chat; 「下次再说」 asks again at 2, 5, 10 and 20
 // hours of use, each time in other words (the last says it is the last), and
 // that is all. Apart from those, the public beta's first month is marked once

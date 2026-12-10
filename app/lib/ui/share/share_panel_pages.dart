@@ -1,6 +1,6 @@
 // The share panel's pages: the first one (what to share, then where it goes),
 // 「链接」 and 「文件」. 「图片」 is share_image_page.dart; 「选中消息」 the message
-// picker. docs/design/share-redesign.md §4.
+// picker.
 //
 //   分享
 //   (( 这条回复 )  选中消息   整段对话 )

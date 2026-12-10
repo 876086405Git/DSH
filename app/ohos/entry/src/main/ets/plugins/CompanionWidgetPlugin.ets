@@ -1,4 +1,4 @@
-// 未经目标 SDK / 真机核实。仅数据后端，不代表桌面页面/profile 已注册。
+// Data backend for the companion desktop widget (FormAbility & profile registration live separately).
 import common from '@ohos.app.ability.common';
 import { FlutterPlugin, FlutterPluginBinding, MethodCall, MethodCallHandler, MethodChannel, MethodResult } from '@ohos/flutter_ohos';
 import { WidgetValue, WidgetValues, widgetPatch } from '../companion/CompanionWidgetData';

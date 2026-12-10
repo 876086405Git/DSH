@@ -4,7 +4,8 @@ dsh-go connects to three kinds of host: the on-device engine, SSH hosts and rela
 
 | | Tool cards | Capsules · menu · strip · panels | Web plugins (web islands) |
 |---|---|---|---|
-| On-device engine | ✅ | ✅ the bridge ships with the app's runtime | ✅ |
+| On-device engine (Android) | ✅ | ✅ the bridge ships with the app's runtime | ✅ |
+| On-device engine (HarmonyOS) | ✅ | ✅ bridge ships bundled; **on-device install/update/remove of third-party plugins is unsupported** (toggle bundled plugins or connect to a desktop host) | ✅ |
 | SSH host | ✅ | Phase 2 (the bridge cannot be installed on SSH hosts yet) | ✅ |
 | Relay host | ✅ (with the log) | ❌ the relay does not pass `/dsh-go/*` | ❌ |
 
@@ -21,7 +22,7 @@ dsh plugin --profile web add /absolute/path/to/my-plugin
 | On-device engine | The app's Terminal (a shell in the on-device environment) | `web` (the app starts the engine with it) |
 | Remote host | The host's own shell | The profile that host's `dsh` uses, usually `web` |
 
-- Takes effect at once, no restart (measured on DSH 0.2.1-rc.2: `add` while `dsh web` runs, the app has the new manifest within seconds).
+- Takes effect at once, no restart (measured on DSH 0.2.2-rc.1 / 0.2.1-rc.2: `add` while `dsh web` runs, the app has the new manifest within seconds).
 - What gets installed is **a link to the directory**: keep the directory.
 - Changed the `dshGo` manifest: the bridge re-reads `package.json` by modification time.
 - Changed code under `lib/`: restart the engine (on-device: the app's Engine page; dev machine: restart `dsh web`). Removing and re-adding does not reload code already loaded.

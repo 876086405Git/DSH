@@ -176,8 +176,8 @@ struct PetOverlayPolicy {
   private(set) var wantsRestore = false
   private var lastTaskID = -1
 
-  // ADDENDUM-01: task-only unless alwaysShow was separately chosen. End has
-  // no five-minute grace and a Dart `active` push cannot extend the lease.
+  // Task-only unless alwaysShow was separately chosen. Task end has no
+  // five-minute grace and a Dart `active` push cannot extend the lease.
   var hasDemand: Bool { enabled && !snoozed && (task != nil || alwaysShow) }
   // alwaysShow can use a real embedded source, but must not leave a temporary
   // native preview over unrelated Flutter screens after the phone task ends.

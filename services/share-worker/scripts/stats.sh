@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The numbers (docs/design/share-links.md §15), read from Workers Analytics
+# The numbers (docs/design/sharing.md), read from Workers Analytics
 # Engine's SQL API with an API token. There is no public endpoint for them.
 #
 #   CF_TOKEN_FILE=<file> scripts/stats.sh              the last 14 days (UTC+8)

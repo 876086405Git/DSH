@@ -186,7 +186,7 @@
     legs: { emotion: 'confused', hold: 1500, action: 'tilt' },
   };
 
-  // ── Fitting any model (docs/design/companion-adapt.md) ──────────────────
+  // ── Fitting any model (docs/design/companion.md) ────────────────────────
 
   /** The parameters her life moves, each with the range it writes in. */
   const STANDARD = {

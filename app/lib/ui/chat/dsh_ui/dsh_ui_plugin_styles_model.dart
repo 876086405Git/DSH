@@ -44,7 +44,7 @@ abstract final class DshUiPluginPalette {
 }
 
 /// The person's accent (设置 › 主题) for a view that asks for `accent: "app"`
-/// (docs/design/plugin-ui-v3.md §4.3): the light seed of the palette; the
+/// (docs/design/plugin-seams.md): the light seed of the palette; the
 /// dark side is derived like any requested colour, by the contrast search.
 /// The app sets it whenever the palette changes; the plugin-view parse cache
 /// starts over when [revision] moves. The default is 雾蓝, the app's default.

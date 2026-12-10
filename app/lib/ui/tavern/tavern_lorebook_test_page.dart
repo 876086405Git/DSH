@@ -1,5 +1,4 @@
-// 世界书 › 测一下 (docs/design/roleplay-ui §9, engine T16): one line tried
-// against the card's own book without a model call. The engine runs the same
+// 世界书 › 测一下 (docs/design/roleplay.md): one line tried against the card's own book without a model call. The engine runs the same
 // world-info stage a turn would (keywords, secondary keys, regex, budget) and
 // says which entries would go into the prompt and why; a row opens that entry
 // to edit, and coming back tries the line again.

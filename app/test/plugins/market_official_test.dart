@@ -1,4 +1,4 @@
-// The official plugin market (docs/design/plugin-market.md): the sidecar read
+// The official plugin market (docs/design/plugin-seams.md): the sidecar read
 // leniently, the official entry winning over dshfind's, the three sections,
 // risk tags and the confirm before a risky install, the integrity check, the
 // minimum app version, 有更新 and withdrawn versions, and 提交插件. Fixtures

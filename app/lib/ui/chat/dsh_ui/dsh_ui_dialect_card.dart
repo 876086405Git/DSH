@@ -1,5 +1,5 @@
 // A ```dsh-ui block written in another plugin's format (genui), drawn as a
-// read-only plugin view (docs/design/plugin-ui-v3.md §3.2). Nothing in it can
+// read-only plugin view (docs/design/plugin-seams.md). Nothing in it can
 // be tapped: what has no native counterpart already reads
 // 「… · 在网页版查看」.
 //

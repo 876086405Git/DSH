@@ -1,4 +1,4 @@
-// The places added after the first four (docs/design/plugin-platform.md §2): the ＋ panel's tools,
+// Extended native plugin surfaces: the ＋ panel's tools,
 // a conversation's actions in 信息, per-turn notes, a panel on the plugin's own page and a panel
 // that opens as a sheet. Older bridges send none of them.
 

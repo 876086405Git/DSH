@@ -1,5 +1,5 @@
 // 「我的投稿」: what this GitHub account sent to the workshop, each with its
-// review status, and the way in to 投稿 (docs/design/workshop-app.md).
+// review status, and the way in to 投稿 (docs/design/workshop.md).
 //
 // Every row comes from workshopSubmissionsProvider, which starts over when
 // the account or the workshop changes; nothing here keeps rows of its own, so

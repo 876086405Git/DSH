@@ -1,6 +1,6 @@
 # 创意工坊 v1 数据合同
 
-2026-11-12。**未在真机上验证**，也尚未部署。实现说明见 [workshop-worker.md](../../../docs/design/workshop-worker.md)，App 一侧见 [workshop-app.md](../../../docs/design/workshop-app.md)。
+设计总纲见 [docs/design/workshop.md](../../../docs/design/workshop.md)，本地联调与 Worker 服务概览见 [../README.md](../README.md)。App 模型对齐 `app/lib/workshop/workshop_models.dart`。
 
 时间戳均由服务器生成，为 UTC ISO-8601。投稿者以 GitHub 账号为身份：App 自己走 GitHub 设备授权（device flow）取得令牌，每次作者请求带 `Authorization: Bearer <令牌>`。令牌只能是 1..255 位 ASCII 字母、数字或 `_`，缺失或不合形状返回 `401 / workshop_account_auth_required`。令牌仅随本次请求发送，Worker 用它向 GitHub 查一次身份，不出现在响应、日志或持久记录里。管理员沿用 `X-Admin-Key`。
 

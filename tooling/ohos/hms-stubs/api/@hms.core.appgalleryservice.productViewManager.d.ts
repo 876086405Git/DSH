@@ -1,4 +1,4 @@
-// 非官方最小逻辑声明；不是 HMS SDK。来源见 picture-shortcut.md 的官方 API/API-diff。
+// 非官方最小逻辑声明；不是 HMS SDK。边界说明见 docs/design/harmonyos/platform-channels.md。
 import common from '@ohos.app.ability.common';
 import Want from '@ohos.app.ability.Want';
 declare namespace productViewManager {

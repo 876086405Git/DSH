@@ -1,4 +1,4 @@
-// The genui dialect of the ```dsh-ui fence (docs/design/plugin-ui-v3.md §3.2).
+// The genui dialect of the ```dsh-ui fence (docs/design/plugin-seams.md).
 //
 // `@changfenhuang/dsh-genui` teaches the model a JSON of its own under the
 // same fence name: a root `{title?, items}` without `type`, and components

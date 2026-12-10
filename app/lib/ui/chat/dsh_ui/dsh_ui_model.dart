@@ -380,8 +380,8 @@ DshUiParse parseDshUi(String source) => _cache.get(source);
 DshUiParse parseDshUiUncached(String source) {
   final bytes = utf8.encode(source).length;
   if (bytes > DshUiLimits.hardBytes) {
-    // Only a genui block may use the larger panel budget (§3.2 of
-    // plugin-ui-v3.md); anything else is too big exactly as before.
+    // Only a genui block may use the larger panel budget (docs/design/plugin-seams.md);
+    // anything else is too big exactly as before.
     if (bytes <= DshUiProfile.panel.bytes) {
       Object? big;
       try {
@@ -430,7 +430,7 @@ DshUiParse parseDshUiUncached(String source) {
   return dshUiFromJson(json, bytes: bytes, issues: repairs);
 }
 
-/// A genui block (docs/design/plugin-ui-v3.md §3.2): mapped to a read-only
+/// A genui block (docs/design/plugin-seams.md): mapped to a read-only
 /// plugin view under the panel budget. Never offers a resend.
 DshUiParse _parseGenui(Object? json) {
   final mapping = genuiToPluginView(json);

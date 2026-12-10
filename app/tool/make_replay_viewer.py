@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the conversation viewer pages from one source (docs/design/share-codes.md).
+"""Builds the conversation viewer pages from one source (docs/design/sharing.md).
 
 Sources (site/share/): viewer.js, viewer.css, viewer.html (the page skeleton).
 
@@ -96,10 +96,10 @@ def main():
             sys.exit(f'{DART.relative_to(ROOT)} is stale: run app/tool/make_replay_viewer.py')
         print('up to date')
         return
-    DART.write_text(generated, encoding='utf-8')
+    DART.write_text(generated, encoding='utf-8', newline='\n')
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    (out / 'c.html').write_text(page(src, connect="'self'", title='dsh-go 对话', data=''), encoding='utf-8')
+    (out / 'c.html').write_text(page(src, connect="'self'", title='dsh-go 对话', data=''), encoding='utf-8', newline='\n')
     for name in LANDING:
         shutil.copyfile(SITE / name, out / name)
     print(f'wrote {DART.relative_to(ROOT)} and {out}')

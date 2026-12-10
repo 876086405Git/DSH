@@ -184,7 +184,7 @@ final emptyOfficialMarket = MarketCatalog(
 
 /// The official fixtures (`fixtures/official-index.json` and
 /// `fixtures/dsh-go.json`), written to the contract in
-/// docs/design/plugin-market.md §3.
+/// docs/design/plugin-seams.md.
 Map<String, Object?> officialIndexJson() =>
     jsonDecode(File('test/plugins/fixtures/official-index.json').readAsStringSync()) as Map<String, Object?>;
 Map<String, Object?> officialSidecarJson() =>

@@ -1,32 +1,7 @@
-// dshgo-share: hosted conversation links for dsh-go (docs/design/share-links.md).
-//
-//   POST   /api/v1/c?ttl=7d|30d|forever   store a ciphertext → {id, deleteToken, expiresAt}
-//   GET    /api/v1/c/<id>                 the ciphertext
-//   DELETE /api/v1/c/<id>                 Bearer <deleteToken>, or X-Admin-Key
-//   GET    /c/<id>                        the viewer page (decrypts with #k=…)
-//   GET    /                              the home page (site/home/), its files
-//                                         at /app.js, /assets/…, and the landing
-//                                         page at /share/: static files, served
-//                                         without the Worker (src/site.ts)
-//   GET    /beta, /beta/…                 beta builds behind an access key (src/beta.ts)
-//   GET    /download, /download/…         the same builds for anyone, once
-//                                         DOWNLOAD_ACCESS=public (src/download.ts)
-//   POST   /api/usage/v1                  the app's anonymous usage report (src/usage.ts)
-//   GET    /api/github/stars              the repository's star count, for the home page
-//                                         (src/github.ts)
-//   POST   /api/island/claim              claim a numbered Whale Island after GitHub star
-//                                         verification (src/whale-island.ts)
-//   GET    /api/island/stats              public count of claimed Whale Islands (src/whale-island.ts)
-//   GET    /market/index.json, /market/dsh-go.json, /p/<package>
-//                                         the official plugin market (src/market.ts),
-//                                         also put on the public bucket every 10
-//                                         minutes (the cron, below)
-//
-// Downloads, update checks and usage reports are counted in Analytics Engine
-// without keeping IPs (src/stats.ts); scripts/stats.sh reads them.
-//
-// /update.json (a retired public mirror) is 404, and so is /download until
-// DOWNLOAD_ACCESS=public.
+// Cloudflare Worker entry for dshgo-share: hosted conversation links, market,
+// workshop, downloads, telemetry, and companion social/island APIs.
+// Route table is defined directly in route() below; static site assets are
+// served via wrangler.jsonc before hitting this Worker.
 
 import { fetchBlob, json, remove, upload } from './api';
 import type { Env } from './env';

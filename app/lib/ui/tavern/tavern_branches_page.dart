@@ -1,6 +1,5 @@
-// 舞台 › 本局 › 分支 (docs/design/roleplay-ui §7, engine T16): a chat's whole
-// message tree as its branches. A stretch of messages with no fork is one
-// row; where the story forks, the way it is going now carries on unindented
+// 舞台 › 本局 › 分支 (docs/design/roleplay.md): a chat's whole message tree
+// as its branches. A stretch of messages with no fork is one row; where the story forks, the way it is going now carries on unindented
 // and every other way hangs indented under the fork. The current path is
 // marked. A row switches the story to that branch (its remembered path below
 // comes along), takes a name, or — one the story is not on — goes, for a few

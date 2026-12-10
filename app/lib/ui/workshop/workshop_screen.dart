@@ -1,10 +1,9 @@
 // 创意工坊: pets and companions other people made (发现), what came from
 // there onto this phone (已安装), and what this person sent in (我的投稿).
 //
-// A list page with a detail sheet, like the plugin market
-// (docs/design/page-design.md §1 C, §3 插件). Every state it shows comes from
-// lib/state/workshop_*.dart; nothing here decides what may be installed,
-// removed or sent (docs/design/workshop-app.md).
+// A list page with a detail sheet, like the plugin market. Every state it shows
+// comes from lib/state/workshop_*.dart; nothing here decides what may be
+// installed, removed or sent (docs/design/workshop.md).
 
 import 'dart:async';
 

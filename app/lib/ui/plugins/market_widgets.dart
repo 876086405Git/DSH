@@ -1,5 +1,5 @@
 // What the official market adds to a plugin's card and detail
-// (docs/design/plugin-market.md §5, §6): the section tag, the risk tag, the
+// (docs/design/plugin-seams.md): the section tag, the risk tag, the
 // checks' flags in plain words, and the screenshots.
 
 import 'package:flutter/material.dart';

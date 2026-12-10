@@ -1,23 +1,26 @@
 # Automations
 
-Let a conversation receive an instruction at a set time: once, daily, or on a recurring rule. Automations run on the host, and times follow the host's time zone.
+Send an instruction to a conversation automatically on a schedule — once, daily, or on a recurring rule. Automations run on the host and follow the host's time zone.
 
 <!-- nav: catalogAllFeatures,catalogSchedules -->
-`All features › Automations`
+`All features › Automations` · [Open](dshgo://open/schedules)
 
-[Open](dshgo://open/schedules)
+Filter the list by **Active** or **Ended**, or search by name, instruction or rule. Each row shows its rule and next run (or last run once ended).
 
-Filter the list by **Active** or **Ended**, and search task names, instructions and rules. Each row shows its rule and the next run; ended tasks show when they last ran.
+## Creating and editing
 
-## Creating
+Tap **New** and enter the name, instruction and schedule (requires an open conversation; some conversations such as subagents cannot receive automations). Open a task to inspect its rule, instruction and run history, or to **Edit**, **Run now** or delete it; ended tasks cannot be edited.
 
-Tap **New** and fill in the name, the instruction and the run time. The task is created by the open conversation's host, so open a conversation first; some conversations (such as a subagent's) can't receive automations.
+## Separate authorization
 
-## Details
+With the patched bundled engine, creating a task or changing its name, instructions or timing always requires separate confirmation:
 
-Open a task to see its rule, instruction and run history; you can also **Edit**, **Run now** or delete it. Ended tasks can't be changed.
+- The confirmation card shows the full instruction, rule, time zone and resolved trigger time; review it, select "授权 / Authorize", and submit. **Full access**, **Auto review** and chat-wide auto-approval cannot bypass this check.
+- Saving from the editor shows the card there; tasks proposed by the AI in chat are confirmed in that chat.
+- Rejection, a 2-minute timeout, an unavailable confirmation UI or a trigger time already in the past leaves the change unsaved and the existing task intact. Leaving the editor or switching hosts tries to reject pending requests (it cannot undo an operation already confirmed by another client).
+- Authorization applies only to the displayed task, does not change the target chat's permissions, and does not retroactively authorize older tasks (review and delete unrecognized tasks). Remote hosts need the same engine fix to enforce this check.
 
 ## Notes
 
-- A due task is sent into the conversation that created it. If that conversation is deleted, or the host no longer supports it, the task doesn't run.
-- Times are stored in the host's time zone; after switching hosts, tasks stay with their original host.
+- A due task runs in the conversation that created it; if that conversation is deleted or the host no longer supports it, it will not run.
+- Times follow the host's time zone; tasks remain on the host where they were created.

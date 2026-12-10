@@ -83,7 +83,7 @@ import java.util.concurrent.TimeUnit
  * (no SYSTEM_ALERT_WINDOW). Blocking calls come from the bridge worker; all views live on
  * the main thread.
  *
- * While a task runs the person sees one control, in three forms (docs/design/phone-overlay.md):
+ * While a task runs the person sees one control, in three forms (docs/design/phone-control.md):
  * the capsule with the line, 暂停 and 回到 DSH Go ([OverlayCapsule]), an island at the top centre
  * until the person drags it elsewhere, the card it grows into (what DSH thinks and its steps), and
  * the ball it folds into ([OverlayBall]), with a band of light round the screen's edge

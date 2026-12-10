@@ -1,6 +1,6 @@
-// 做卡草稿 (Pro 阶段二, STAGE2-IMPLEMENTATION-R3 §6): a card or a book copied
-// into a draft, changed there by the player's AI or by hand, and applied to
-// the real one only when the player picks which changes go in.
+// 做卡草稿: a card or a book copied into a draft, changed there by the player's
+// AI or by hand, and applied to the real one only when the player picks which
+// changes go in.
 
 import 'dart:convert';
 

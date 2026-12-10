@@ -1,6 +1,5 @@
-// 舞台 › 会话 › 这局的工具 (STAGE1-APP-INTEGRATION §6): the chat's own say on
-// dice and memories, over 酒馆设置 › 工具. Each follows the settings, or is on
-// or off here; what the chat ends up with is shown as the engine works it
+// 舞台 › 会话 › 这局的工具: the chat's own override on dice and memories over
+// 酒馆设置 › 工具. Each follows the settings, or is on or off here; what the chat ends up with is shown as the engine works it
 // out, since a chat cannot turn on what the settings turned off.
 
 import 'dart:async';

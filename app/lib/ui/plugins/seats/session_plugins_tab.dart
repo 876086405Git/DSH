@@ -1,7 +1,6 @@
-// 对话详情 › 插件: the conversation's plugin tabs (`sidebar.right.pane.tab`,
-// docs/design/plugin-seams.md §3) and its plugin views (`conversation.view`,
-// docs/design/plugin-ui-v3.md §3.3). One fills the page under its name;
-// several are a list, each opening a page of its own.
+// 对话详情 › 插件 (docs/design/plugin-seams.md): the conversation's plugin tabs
+// (`sidebar.right.pane.tab`) and plugin views (`conversation.view`). One fills
+// the page under its name; several are a list, each opening a page of its own.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

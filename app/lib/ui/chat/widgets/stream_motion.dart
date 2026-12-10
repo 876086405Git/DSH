@@ -1,6 +1,3 @@
-// TODO: replace [StreamFadeIn] with the shared FadeSlideIn (`ui/common/`)
-// and delete this file.
-
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';

@@ -1,5 +1,5 @@
 // Counting downloads and update checks without keeping anyone's IP
-// (docs/design/share-links.md §15). Everything goes to Workers Analytics
+// (docs/design/sharing.md). Everything goes to Workers Analytics
 // Engine; it is read only through scripts/stats.sh with an API token, never
 // through a public endpoint.
 //

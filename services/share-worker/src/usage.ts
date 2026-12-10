@@ -1,32 +1,12 @@
-// The app's anonymous usage report (0.9.9 on; the person can turn it off):
+// Anonymous daily usage ingestion (`POST /api/usage/v1`, JSON <= 2 KB).
+// Accepts schema v1, v2 (+model/rom), and v3 (+tavern/room/call/tok_in/tok_out);
+// clients fall back v3 -> v2 -> v1 on 400. Returns 204 on success; 404 when
+// USAGE_SECRET or the dshgo_usage dataset is unconfigured (signals app to pause
+// reporting for the day).
 //
-//   POST /api/usage/v1   application/json, at most 2 KB, exactly these fields:
-//   {"v":1,"iid":"<random 128-bit base64url>","day":"YYYY-MM-DD","app":"0.9.9",
-//    "build":10301000,"sdk":34,"abi":"arm64-v8a","maker":"vivo","lang":"zh",
-//    "engine":"direct|proot|none",
-//    "counts":{"turns":0,"voice":0,"phone":0,"share":0,"gen":0,"plugins":0}}
-//
-//   v2 (1.0.15 on) is the same with "v":2 and two more fields: "model"
-//   (Build.MODEL, "v2405a") and "rom" (the maker's system and its version,
-//   "originos 5.0"). Both are taken on this same path; a phone whose v2 is
-//   refused with a 400 sends its v1 body again.
-//
-//   v3 (1.0.17 on) is v2 with "v":3 and five more keys in "counts": "tavern"
-//   (messages sent in the tavern), "room" (times the companion room was
-//   opened), "call" (voice calls started), "tok_in" and "tok_out" (input and
-//   output tokens that model replies reported that day; a channel that
-//   reports none adds nothing, nothing is estimated). A phone whose v3 is
-//   refused with a 400 sends v2, and if that is refused too, v1.
-//   → 204; 400 {error, field} for anything else; 413, 415, 429.
-//
-// Nothing about the sender is kept: no IP (it only keys the per-minute limit,
-// which forgets it within the minute), and the install id only as
-// HMAC(USAGE_SECRET, iid) — enough to count devices per day and see who
-// comes back, not to recover the id. One point per report goes to the
-// dshgo_usage dataset; a device's repeats on the same day are dropped here
-// when this isolate has seen them, and always by scripts/stats.sh.
-// Without USAGE_SECRET or the dshgo_usage dataset the endpoint is 404, which
-// the app takes as "not collecting": it stops sending for the day.
+// Privacy: client IP is only used for transient per-minute rate limiting and
+// never persisted; install IDs are stored as HMAC(USAGE_SECRET, iid). Duplicate
+// same-day reports are dropped per isolate and deduplicated in scripts/stats.sh.
 
 import { json, readCapped } from './api';
 import type { Env } from './env';

@@ -1,4 +1,4 @@
-// 资源库 › 世界书 › one book (docs/design/roleplay-ui.md §9): its entries by
+// 资源库 › 世界书 › one book (docs/design/roleplay.md): its entries by
 // order, a switch each, one opened in the same editor a card's book uses, a
 // new one added, an old one deleted. The book is read whole (lorebook) and
 // written whole (putLorebook); a book kept in ST's own world-info shape is

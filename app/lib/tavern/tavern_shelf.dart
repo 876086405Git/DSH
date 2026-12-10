@@ -1,5 +1,4 @@
-// 书架 (docs/design/roleplay-roadmap.md P1): how the characters are ordered
-// and which are kept at the front. Kept on this phone, not in the tavern.
+// 书架: how the characters are ordered and which are kept at the front. Kept on this phone, not in the tavern.
 
 import 'dart:async';
 

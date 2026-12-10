@@ -1,5 +1,4 @@
-// 试玩 (Pro 阶段二 C7): the draft played for one to four lines in a chat of
-// its own, with the real model, so the card can be tried before it is
+// 试玩: the draft played for one to four lines in an isolated chat with the real model, so the card can be tried before it is
 // applied. The real chats are not touched; the model is asked for real and
 // what it used is shown.
 

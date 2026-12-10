@@ -4,4 +4,4 @@
 
 OHOS rg 修改：Unicode 16 shorthand/word 分类；UTF-8 continuation 位置的零宽上下文与有效标量判断。修改由相邻最小 source diff 和 UnicodeGroups.js 表达；它们只进入 OHOS rg 私有构建，不替换其他消费者的模块。
 
-构建器从原包 LICENSE 逐字读取完整 MIT 文本，并把它和修改说明保留在生成物头部。产物仅在 build/ 生成，不作为源码提交。具体源、工具和输出 SHA256 见 ../M4-1.md 及构建 proof。
+构建器从原包 LICENSE 逐字读取完整 MIT 文本，并把它和修改说明保留在生成物头部。产物仅在 build/ 生成，不作为源码提交。构建入口与 rg 范围说明见 ../README.md。

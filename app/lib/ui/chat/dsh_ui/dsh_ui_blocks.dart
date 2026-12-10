@@ -2,7 +2,7 @@
 // (docs/design/native-plugins-views.md §2.2, §4): list, keyValue, progress,
 // table, actions, image, the empty state, restricted text, and the options /
 // confirm variants that invoke the plugin instead of sending a reply; and the
-// v2 emptyState and gallery (docs/design/plugin-ui-v3.md §4.2).
+// v2 emptyState and gallery (docs/design/plugin-seams.md).
 
 import 'dart:async';
 import 'dart:typed_data';

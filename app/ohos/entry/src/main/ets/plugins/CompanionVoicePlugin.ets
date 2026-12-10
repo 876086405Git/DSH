@@ -1,5 +1,5 @@
-// dsh/companion_voice matches Android's system voice channel. 未在真机核实。
-// Core Speech Kit API 11+, offline zh-CN; no microphone or background permission.
+// dsh/companion_voice: matches Android's system voice channel (Core Speech Kit
+// API 11+, offline zh-CN; no mic/background permission; HMS stub-compiled).
 import UIAbility from '@ohos.app.ability.UIAbility';
 import type { textToSpeech } from '@kit.CoreSpeechKit';
 import {

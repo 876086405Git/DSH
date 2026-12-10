@@ -12,8 +12,8 @@ import '../../../state/phone_state.dart';
 import '../../common/brief_notice.dart';
 import '../../phone/phone_skills_page.dart';
 
-/// Above the composer of the chat a phone task ran in (docs/design/phone-skills.md
-/// §6.4): the skill DSH drafted from it, to accept, edit or discard; and a
+/// Above the composer of the chat a phone task ran in (docs/design/phone-control.md):
+/// the skill DSH drafted from it, to accept, edit or discard; and a
 /// short note when one of its skills is promoted or turned off. Draws nothing
 /// off Android or without a draft from this chat.
 class PhoneSkillBanner extends ConsumerStatefulWidget {

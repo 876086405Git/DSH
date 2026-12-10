@@ -1,5 +1,5 @@
 // A plugin's View of a conversation (`conversation.view`, rc.4;
-// docs/design/plugin-ui-v3.md §3.3) opens in 对话详情 › 插件 as a page
+// docs/design/plugin-seams.md) opens in 对话详情 › 插件 as a page
 // island: only with the bridge's occupancy (it is found by the name the
 // occupancy reports), the route guard on this phone's engine, and room in
 // the island budget. Every way it can't — no guard, no room, no bridge, no

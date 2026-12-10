@@ -1,5 +1,4 @@
-// 舞台 › 本局 › 在对话里搜索 (docs/design/roleplay-roadmap.md P1, engine T24):
-// a line or a word across every branch of this chat, newest first, each hit
+// 舞台 › 本局 › 在对话里搜索: a line or a word across every branch of this chat, newest first, each hit
 // with the words around it. A hit opens whole, to read or copy, or to go to
 // in the story: its branch becomes the current one and the chat scrolls there.
 

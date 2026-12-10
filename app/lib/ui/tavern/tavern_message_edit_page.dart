@@ -1,4 +1,4 @@
-// 编辑消息 (docs/design/roleplay-ui.md §7): a whole page for one message, so
+// 编辑消息 (docs/design/roleplay.md): a whole page for one message, so
 // a long reply can be read and changed comfortably. Pops the new text, or
 // nothing when left unchanged; leaving with changes asks first.
 

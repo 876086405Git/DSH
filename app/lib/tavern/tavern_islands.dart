@@ -1,5 +1,4 @@
-// 岛屿 (docs/design/roleplay-roadmap.md §1, level 1): a message that carries
-// HTML — an ```html block, or raw <style>, <div>, <table>… — shows that part
+// 岛屿 (level 1): a message that carries HTML — an ```html block, or raw <style>, <div>, <table>… — shows that part
 // in a sandboxed web view of its own, as tall as its content; the rest of the
 // message stays native Markdown. Cards' status bars and styled panels live
 // here. Whole-page canvases (level 2) are another matter. Component tags

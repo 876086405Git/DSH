@@ -1,4 +1,4 @@
-// dsh-go share landing page (docs/design/share-codes.md). Reads the share
+// dsh-go share landing page (docs/design/sharing.md). Reads the share
 // code from the URL fragment — which browsers never send to the server —
 // decodes it here, shows what it holds and hands it to the app as a
 // dshgo:// link. Nothing is uploaded; only a Gist link fetches its Gist.

@@ -127,8 +127,7 @@ class _RootGateState extends ConsumerState<RootGate> {
   /// The host list is open over the setup step.
   bool _pickingRemote = false;
 
-  /// First run on this phone, setting up while the runtime unpacks
-  /// (docs/design/onboarding-parallel-setup.md).
+  /// First run on this phone, setting up while the runtime unpacks.
   bool _beside = false;
 
   /// The engine was asked to start for it, once.

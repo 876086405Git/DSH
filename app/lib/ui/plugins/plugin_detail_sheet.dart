@@ -604,10 +604,9 @@ class BundleSheet extends ConsumerWidget {
                   margin: EdgeInsets.zero,
                   children: [
                     for (final row in configurable)
-                      // A plugin's form on a bridge R7 Host: named and marked
-                      // as everywhere else it is listed. A curated page, and
-                      // any Host that does not say who carries the entry
-                      // (no bridge, an older one): as before.
+                      // Non-curated plugin forms with Host ownership metadata
+                      // use bundle-based naming; curated pages and older Hosts
+                      // fall through to the legacy rows below.
                       if (!curatedNamespaces.contains(row.rowId) && pluginConfigNamedByBundle(config, row.rowId))
                         ListPageRow(
                           icon: AppIcons.configure,

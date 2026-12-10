@@ -1,5 +1,5 @@
-// The App's TavernScriptHost (P2 B1): what the engine delivers to a script
-// context goes to the page holding that context.
+// The App's TavernScriptHost: routes engine deliveries for a script context
+// to the page holding that context.
 //
 // - cache: the change (variables, messages, revisions) is put into the page
 //   for its own copy, at once; it never waits on any script's handler, as the

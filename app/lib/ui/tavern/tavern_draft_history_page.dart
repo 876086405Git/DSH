@@ -1,5 +1,4 @@
-// 历史版本 (STAGE2-IMPLEMENTATION-R3 §4.3): the versions a card or book had,
-// newest first. Going back to one saves it again as a new version; nothing
+// 历史版本: the versions a card or book had, newest first. Going back to one saves it again as a new version; nothing
 // after it is lost, and media or chats are not touched.
 
 import 'dart:async';

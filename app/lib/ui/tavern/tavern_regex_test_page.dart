@@ -1,5 +1,4 @@
-// 资源库 › 正则 › 试一下 (docs/design/roleplay-ui §9): one rule tried on a
-// piece of text, its result shown before and after. It runs through the
+// 资源库 › 正则 › 试一下 (docs/design/roleplay.md): one rule tried on a piece of text, its result shown before and after. It runs through the
 // engine's protected display path (its own worker, with the engine's time
 // and size limits), so a pattern that never ends cannot hang the page.
 

@@ -1,5 +1,5 @@
 // One installed row, opened: what this phone knows about it, what is wrong
-// with it in plain words, and 更新 / 卸载 (docs/design/workshop-app.md).
+// with it in plain words, and 更新 / 卸载 (docs/design/workshop.md).
 //
 // Everything shown comes from the local record (the receipt) plus whatever
 // the public catalogue added to the row; a row without a trusted receipt

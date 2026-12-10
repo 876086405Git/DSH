@@ -1,6 +1,5 @@
-// 世界书: the entries a card carries in its own V3 character_book (engine
-// T16), listed by order with a switch each; one opens to edit, a new one is
-// added, an old one deleted. Each edit goes to the card by the entry's place
+// 世界书: the entries a card carries in its own V3 character_book, listed by order
+// with a switch each; one opens to edit, a new one is added, an old one deleted. Each edit goes to the card by the entry's place
 // in the book (its index), so entries keep their identity.
 
 import 'dart:async';
@@ -534,7 +533,7 @@ class _TavernLorebookEntryPageState extends ConsumerState<TavernLorebookEntryPag
           ],
         ],
       ),
-      // 更多 (docs/design/roleplay-ui.md §9): the rest of ST's entry, as it
+      // 更多 (docs/design/roleplay.md): the rest of ST's entry, as it
       // counts the keys and how often it fires.
       SettingsSection(
         key: const ValueKey('tavern-lore-more'),

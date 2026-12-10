@@ -1,6 +1,5 @@
-// The plugins' items in a reply's long-press menu
-// (docs/design/native-plugins.md §3.3 `message.actions`): one group per plugin,
-// under its name, after the menu's own rows. A tap goes to the plugin with the
+// The plugins' items in a reply's long-press menu (`message.actions`): one
+// group per plugin, under its name, after the menu's own rows. A tap goes to the plugin with the
 // reply's id; what comes back runs within 3 s.
 
 import 'dart:async';

@@ -5,10 +5,9 @@
 // to a reference.
 //
 // Two Hosts implement it: the dsh-go bridge's `/dsh-go/v1/plugin-config`
-// routes (BridgePluginConfigApi, PLUGIN-CONFIG-CONTRACT R1), and where those
-// are missing DSH 0.2.1's own `settings/describe` + `settings/mutate`, which
-// serve `.volatile()` fields only (EngineSettingsPluginConfigApi).
-// MemoryPluginConfigApi holds the complete interface in memory for tests.
+// routes (BridgePluginConfigApi), and where those are missing DSH's own
+// `settings/describe` + `settings/mutate`, which serve `.volatile()` fields
+// only (EngineSettingsPluginConfigApi). MemoryPluginConfigApi is for tests.
 
 import 'dart:async';
 
@@ -130,8 +129,8 @@ class PluginConfigEntry {
   final String entryId;
   final String? package;
 
-  /// Bridge R7: the declaring bundle's title (every entry of a bundle shares
-  /// it); older: the entry id.
+  /// Declaring bundle's title (shared across entries in a bundle), or entry id
+  /// on older bridges.
   final LocalizedText? label;
 
   /// `active`, `inactive`, `failed`, `unsupported`.
@@ -141,29 +140,28 @@ class PluginConfigEntry {
   final bool configurable;
 
   /// Why not (`no-schema`, `not-active`, `ambiguous-id`, `nested-include`,
-  /// `unsupported-schema`, R7 `entry-unavailable`); why a configurable
-  /// entry is not [writable] (R7 `overridden`, `host-unavailable`).
+  /// `unsupported-schema`, `entry-unavailable`), or why a configurable entry
+  /// is not [writable] (`overridden`, `host-unavailable`).
   final String? reason;
 
-  /// Bridge R7, null before: `core`, `optional`, `installed`, `overlay`
-  /// ([PluginConfigEntrySummary.owner]).
+  /// Entry owner (`core`, `optional`, `installed`, `overlay`), or null on
+  /// older bridges ([PluginConfigEntrySummary.owner]).
   final String? owner;
 
-  /// Bridge R7: the enabled bundle that declares it (null: none proven).
+  /// Enabled bundle that declares this entry (null when unproven or omitted).
   final String? bundle;
 
-  /// Bridge R7: `plugin`, `core`, `overlay`.
+  /// `plugin`, `core`, `overlay` (null when omitted by older bridges).
   final String? kind;
 
-  /// Bridge R7: `official-optional-bundle`, `installed-bundle`, `unverified`.
+  /// `official-optional-bundle`, `installed-bundle`, `unverified` (null when omitted).
   final String? source;
 
-  /// Bridge R7: a write would be taken. Null where the Host does not say
-  /// in its list (an older bridge, DSH's own `settings/describe`).
+  /// Whether a write would be accepted; null when omitted (older bridge or
+  /// `settings/describe` fallback).
   final bool? writable;
 
-  /// Can be read here but not changed: the Host's list says so up front
-  /// (R7), before the form is read.
+  /// Readable here but not writable as declared up front by the Host's list.
   bool get readOnly => configurable && writable == false;
 
   /// [readOnly] because a host or command-line overlay sets its whole

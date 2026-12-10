@@ -4,7 +4,7 @@
 <resources>
     <string name="phone_a11y_label">DSH 手机操控</string>
     <string name="phone_a11y_description">只在你让 DSH 做手机上的事时工作：读取当前屏幕上的文字（必要时截图），并按你的要求点击、输入、滑动。屏幕内容会发送给你在 DSH 里选择的 DeepSeek 模型。操作时屏幕上方有悬浮条，可以随时暂停、停止或插话；发送、付款、删除这类动作会先问你。DSH 不会代填密码和验证码，不会替你付款，也不会改系统设置和权限。</string>
-    <!-- 悬浮条的小球、胶囊和卡片（phone/a11y/OverlayBall.kt、OverlayCapsule.kt），见 docs/design/phone-overlay.md。 -->
+    <!-- 悬浮条的小球、胶囊和卡片（phone/a11y/OverlayBall.kt、OverlayCapsule.kt），见 docs/design/phone-control.md。 -->
     <string name="overlay_ball_running">DSH 正在操作手机，点按展开，按住停止</string>
     <string name="overlay_ball_paused">已暂停，点按展开，按住停止</string>
     <string name="overlay_ball_waiting">DSH 在等你确认，点按展开</string>

@@ -1,6 +1,5 @@
-// The active host's native plugin contributions (docs/design/native-plugins.md
-// §3.6): read once the host is connected, read again when a plugin is turned on
-// or off (the bridge's revisions key a cache, so an unchanged answer changes
+// The active host's native plugin contributions: read once the host is
+// connected, read again when a plugin is turned on or off (the bridge's revisions key a cache, so an unchanged answer changes
 // nothing on screen), and one multiplexed stream that sleeps 60 s after the app
 // leaves the foreground. Also what the person decided: surfaces switched off
 // per plugin, and the one-time 「要读取剪贴板」 notice. Nothing here runs until a

@@ -1,7 +1,7 @@
 // The 「问 AI」 entries: a glass key for page bars ([AskAiButton]), the quiet
 // link under a risk notice ([AskAiLink]), and [askAi], which both call. The
 // question goes into a new conversation's composer and waits for the person
-// to send it (lib/state/ask_ai.dart; docs/design/risk-notices-and-ask-ai.md).
+// to send it (lib/state/ask_ai.dart).
 
 import 'dart:async';
 

@@ -1,7 +1,7 @@
 # dsh-go 宠物系统设计
 
 > 2026-10-25。本文是宠物系统实现规格的正式版，相对规格改过的地方集中列在 §12。
-> 素材：Deepy 小鲸鱼（Clawd on Desk 主题包）、鲸娘（dshtui.com 序列帧），源文件在 `app/tool/pet_src/`，作者与授权见仓库根目录的 `ASSETS.md`。
+> 素材：Deepy 小鲸鱼（Clawd on Desk 主题包）、鲸娘（序列帧），源文件在 `app/tool/pet_src/`，作者与授权见仓库根目录的 `ASSETS.md`。
 
 ## 0. 结论
 
@@ -244,7 +244,7 @@ app/assets/pets/<id>/<anim>.png     # 序列帧图，默认单行横条；帧多
     "idle": ["idle"], "thinking": ["thinking"], "working": ["typing"], "juggling": ["music"],
     "error": ["error"], "attention": ["happy"], "notification": ["notification"],
     "sweeping": ["compacting"], "carrying": ["carrying"],
-    "sleeping": ["sleeping"], "waking": ["waking"], "roam": ["roam-hop"]
+    "sleeping": ["sleeping"], "waking": ["waking"]
   },
   "bonus": {},
   "tiers": {

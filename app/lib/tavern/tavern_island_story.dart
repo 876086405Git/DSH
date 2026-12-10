@@ -1,5 +1,5 @@
-// What a card's HTML in an island may read of the story (docs/design/
-// roleplay-compat.md §5.3): a status bar asks its floor's variables
+// What a card's HTML in an island may read of the story (docs/design/roleplay.md):
+// a status bar asks its floor's variables
 // (getVariables, getAllVariables, MVU's Mvu.getMvuData) to draw them, a
 // styled story reads its floor's words (getChatMessages, SillyTavern's
 // chat). Islands do not run the card's scripts or write anything — that is

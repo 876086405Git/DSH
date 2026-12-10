@@ -1,8 +1,7 @@
-// 酒馆助手's interfaces that stage 4 of the engine answers
-// (STAGE4-APP-INTEGRATION): world books and their bindings, world info
-// settings, presets, regexes to write, a script's buttons, the character's
-// card and picture, the synchronous macro and regex helpers, initializeGlobal,
-// and MVU's Mvu as a local module the engine's native MVU answers. A piece of
+// 酒馆助手 host interfaces answered by the engine: world books and their
+// bindings, world info settings, presets, regexes to write, a script's buttons,
+// the character's card and picture, the synchronous macro and regex helpers,
+// initializeGlobal, and MVU's Mvu as a local module the engine's native MVU answers. A piece of
 // the canvas page's script (tavern_canvas.dart), spliced in where its own
 // helpers are defined, so it uses theirs: call, track, attempt, clone, msgs,
 // getVariables, replaceVariables, card, cardId, callerScript…

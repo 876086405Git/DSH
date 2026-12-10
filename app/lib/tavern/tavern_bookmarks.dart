@@ -1,5 +1,4 @@
-// 书签 (docs/design/roleplay-roadmap.md P1, 分支树和书签): lines of a chat you
-// want to find again, kept on this phone per chat. Going to one switches to
+// 书签: lines of a chat you want to find again, kept on this phone per chat. Going to one switches to
 // its branch and scrolls there (tavern_jump.dart).
 
 import 'dart:convert';

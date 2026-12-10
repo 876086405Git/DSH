@@ -1,5 +1,4 @@
-// The star prompt's dialog (docs/design/star-prompt.md §3): the whale girl
-// holding out her star, how long she has kept the person company, why a star
+// The star prompt's dialog: the whale girl holding out her star, how long she has kept the person company, why a star
 // helps, then 「去 GitHub 点 Star」 and, quieter under it, 「已经点过啦」 and
 // 「下次再说」. Back or a tap outside is 「下次再说」.
 //

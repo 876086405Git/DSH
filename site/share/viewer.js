@@ -1,4 +1,4 @@
-// dsh-go conversation viewer (docs/design/share-codes.md). One source,
+// dsh-go conversation viewer (docs/design/sharing.md). One source,
 // three ways a conversation arrives ([boot]):
 //
 //   - a `.dshgo` file picked or dropped on the landing page (site/share/);

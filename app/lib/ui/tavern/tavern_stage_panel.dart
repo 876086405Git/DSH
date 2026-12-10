@@ -1,5 +1,4 @@
-// 舞台: the chat's side panel (docs/design/roleplay-ui.md §2 layer 4, §8;
-// roleplay-agent.md §2–3; roleplay-roadmap.md §2). Four pages: 本局 (what
+// 舞台: the chat's side panel (docs/design/roleplay.md). Four pages: 本局 (what
 // this chat runs on and looks like, and where else to go from it), 状态 (the
 // card's state: relations, numbers, things, the time and place), 导演 (the
 // director's notes and next beat) and 本回合 (what went into this turn:
@@ -162,7 +161,7 @@ class _TavernStagePanelState extends ConsumerState<TavernStagePanel> with Single
               name: widget.name,
               busy: widget.busy,
             ),
-            // The card's state (engine T17), or what an older card's macros saved.
+            // The card's state, or what an older card's macros saved.
             TavernStageTab.state => _StateView(
               key: const ValueKey('tavern-stage-state-view'),
               chatId: widget.chatId,
@@ -457,11 +456,11 @@ Future<void> chooseTavernBackground(BuildContext context, WidgetRef ref, String 
   if (text != null) messenger?.showBriefNotice(text);
 }
 
-/// 状态 (engine T17): the card's state as of the current message, or, for a
-/// card without one, what its macros saved. Each top-level value is a row;
-/// what changed this turn carries a mark (「+5」), what the card keeps from the
-/// model is folded like a spoiler, and a tap shows one whole and lets it be
-/// changed (docs/design/roleplay-ui.md §8).
+/// 状态: the card's state as of the current message, or, for a card without
+/// one, what its macros saved. Each top-level value is a row; what changed this
+/// turn carries a mark (「+5」), what the card keeps from the model is folded
+/// like a spoiler, and a tap shows one whole and lets it be changed
+/// (docs/design/roleplay.md).
 /// The scripts [chosen] runs, in order, each with where it comes from; and
 /// what the engine passed over, as it says it.
 Future<void> _showChatScripts(BuildContext context, TavernChatScripts chosen) => showAppSheet<void>(
@@ -1149,8 +1148,7 @@ class _StateEntries extends StatelessWidget {
   }
 }
 
-/// 导演 (engine T18; docs/design/roleplay-agent.md §3): the director's latest
-/// word on this chat, followed live. Its beat for the next turn, three things
+/// 导演 (docs/design/roleplay.md): the director's latest word on this chat, followed live. Its beat for the next turn, three things
 /// you might do (a tap puts one in the box, never sends it), and its notes,
 /// folded as spoilers. It runs on its own every few turns once turned on for
 /// this chat, or once now on asking; either is one more model request.

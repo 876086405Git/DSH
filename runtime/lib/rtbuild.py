@@ -877,8 +877,8 @@ def base_drop(path):
     return False
 
 
-# Packages whose runtime entry points all resolve outside these directories; the .ts
-# sources only feed their own builds (docs/maintenance/engine-typescript-source-pruning-contract.md).
+# Packages whose runtime entry points all resolve outside these directories;
+# their .ts sources are build-only and safe to prune from packaged runtimes.
 TS_SOURCE_DIRS = ("node_modules/openai/src/", "node_modules/@anthropic-ai/sdk/src/",
                   "node_modules/@js-temporal/polyfill/lib/", "node_modules/minisearch/src/")
 

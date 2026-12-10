@@ -11,9 +11,9 @@
 
 | 项 | 结论 | 依据 |
 |---|---|---|
-| 运行库 | 官方 **Cubism Web Framework 5-r.5 + Core 6.0.1**，随素材包/App 下发，作者不能替换、也不能自带 | `docs/design/companion.md` §3、`app/assets/companion/stage.js` |
+| 运行库 | 官方 **Cubism Web Framework 5-r.5 + Core 6.0.1**，随素材包/App 下发，作者不能替换、也不能自带 | `docs/design/companion.md`、`app/assets/companion/stage.js` |
 | 模型格式 | 只认 **.moc3**；Cubism 3 及以后编辑器导出的模型都走这条路 | `app/lib/companion/companion_pack.dart` |
-| moc 版本 | moc3 格式枚举 **1–6**（官方 Core 6.0.1 的 latestMocVersion = 6）；更高的版本加载时提示「版本太新，最高只认到 N」 | `stage.js` 版本头检查、`tooling/companion/fixtures/live2d-core-sources-v1.json`、`docs/design/workshop-worker.md` |
+| moc 版本 | moc3 格式枚举 **1–6**（官方 Core 6.0.1 的 latestMocVersion = 6）；更高的版本加载时提示「版本太新，最高只认到 N」 | `stage.js` 版本头检查、`tooling/companion/fixtures/live2d-core-sources-v1.json`、`docs/design/workshop.md` |
 | Cubism 2 | **不支持**。`.moc` + `model.json` 会被拒，提示用 Cubism Editor 打开后导出成 moc3 | `companion_zh.arb` `companionPackLegacyModel` |
 | 换肤/换装 | 属于模型自身参数；AI 适配不会自动驱动服装、水印、显隐这类开关 | 适配契约与 `stage.js` 保护项 |
 | 多模型 | 一个包可以放多个模型，舞台只用 `character.json` 的 `model` 指定的那个；缺省取第一个 `.model3.json` | `stage.js` `resolveModelFile` |
@@ -214,7 +214,7 @@ App 只在「需要判断」时提议适配，任一条件成立即可：缺 4 �
 - **工坊里的伙伴包只有 `character/`**：不含 runtime；安装方必须已有本机 runtime（缺了报错，不自动下载）。服务端限制：≤1000 个文件、单文件 ≤32 MiB、单个 JSON ≤8 MiB、贴图单边 ≤8192、展开 ≤256 MiB、压缩包 ≤50 MiB；moc3 必须是 `MOC3` 头且枚举 1–6；`character.json` 的 `name`/`model` 必需，`author`/`license`/`source` 元数据要一致；所有 model3 引用的文件必须真的在角色目录里。
 - **工坊导出会重建数据**：只带模型引用到的文件、已知字段；未知配置、UserData、动作事件文本、声音和 Sound 引用不导出；明确命名的 `LICENSE`/`COPYING`/`NOTICE` 文本会保留。适配表保留 params/emotions/actions/zones/tail/pose/framing。
 - **直接分享 zip** 也可以：对方在 App 里手动导入。但模型的版权、授权和 Live2D 条款由分享者负责。
-- **现状提醒**：工坊已部署在 `go.dshtui.com`，App 默认就接它，但还没在真机上走过一遍投稿。看不到「创意工坊」说明这个版本早于默认接入，或构建时把 `DSH_WORKSHOP_ORIGIN` 设成了空串。
+- **接入说明**：工坊默认部署在 `go.chimneys.ai`。看不到「创意工坊」说明构建时把 `DSH_WORKSHOP_ORIGIN` 设成了空串。
 - **Live2D 条款**：允许用户加载任意模型的应用属于 Live2D 的 Expandable Application，官方写明完全免费的应用原则上不批；随包鲸娘是单独取得作者授权分发的。第三方模型公开分发/上架前，需要先与 Live2D 确认条款（仓库设计文档里仍是待确认项）。
 
 ## 8. 明确不支持 / 会被拒

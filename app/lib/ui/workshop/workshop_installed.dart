@@ -2,7 +2,7 @@
 // records. The public catalogue only adds to a row (an update, a withdrawal);
 // it never decides whether a row is listed, so the list stays as it is
 // offline, with no workshop configured, and after an item is taken down
-// (docs/design/workshop-app.md).
+// (docs/design/workshop.md).
 //
 // 卸载 is confirmed in the row's sheet, then handed to
 // workshopInstalledProvider with the row's own object. How it went is read

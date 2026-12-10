@@ -1,5 +1,5 @@
 // The room's WebView shares its renderer with the floating window's
-// (docs/design/companion-floating.md, 小屋接线合同): the real CompanionStage
+// (docs/design/companion.md, 小屋接线合同): the real CompanionStage
 // guards it before loading, leaves for good when the renderer dies or the
 // pack is about to change, and closes its server before the store moves on.
 // The WebView platform is a fake; the server and the store are real.

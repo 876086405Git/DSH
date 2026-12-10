@@ -1,7 +1,7 @@
 // Things that turn up in the story's chrome after the page is open — the
 // director's suggestions in the capsule row, a state value's 「+5」 — fade in
-// and rise a little as they come, siblings 30ms apart (docs/design/
-// roleplay-ui.md §11). FadeSlideIn only plays in a list's first moments; these
+// and rise a little as they come, siblings 30ms apart (docs/design/roleplay.md).
+// FadeSlideIn only plays in a list's first moments; these
 // come later, whenever the engine has them.
 
 import 'package:flutter/widgets.dart';

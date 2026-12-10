@@ -1,4 +1,4 @@
-// dshgo-share (docs/design/share-links.md). No secrets here: ADMIN_KEY,
+// dshgo-share (docs/design/sharing.md). No secrets here: ADMIN_KEY,
 // BETA_SECRET and USAGE_SECRET are Worker secrets (provision.sh, beta-keys.sh
 // init, docs/release.md「统计」), and so is the optional GITHUB_TOKEN (the home
 // page's star count, src/github.ts); the API token is passed in by the scripts.
@@ -76,7 +76,7 @@
   // Download clicks, update checks, the app's usage reports (src/stats.ts,
   // src/usage.ts). provision.sh deploys them unless --no-analytics (or
   // DSH_ANALYTICS=0), for an account without Analytics Engine: then nothing
-  // is counted and /api/usage/v1 is 404. docs/design/share-links.md §15.
+  // is counted and /api/usage/v1 is 404. See docs/design/sharing.md.
   "analytics_engine_datasets": [
     { "binding": "DOWNLOADS", "dataset": "dshgo_downloads" },
     { "binding": "CHECKS", "dataset": "dshgo_checks" },

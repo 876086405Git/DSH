@@ -289,11 +289,9 @@ class VoiceModelController extends Notifier<VoiceModelState> {
   int _run = 0;
   VoiceDownloadRun? _download;
 
-  /// Every mirror download that may still write: each from before its
-  /// isolate is spawned until it reports that it ended (however it ended). A
-  /// newer one never stands for an older one: a cancelled run can return
-  /// while its download is still stopping (the handle came back after the
-  /// cancel), and a retry starts the next (CR-7881a22 S1).
+  /// Every mirror download that may still write: tracked from before its
+  /// isolate is spawned until it ends. A newer download never stands in for an
+  /// older one: a cancelled run may still be stopping when a retry starts.
   final _writers = <Completer<void>>{};
 
   /// How long [cancel] waits for the download to stop writing. Running out
