@@ -331,7 +331,7 @@ void main() {
       await _frames(tester);
     }
 
-    testWidgets('远程主机 → pick a host → home, nothing installed', (tester) async {
+    testWidgets('远程主机 → pick a host → 要精简一点吗 → home, nothing installed', (tester) async {
       final (runtime, container) = await pumpGate(tester);
       expect(find.text('想怎么用 dsh-Go？'), findsOneWidget);
       await chooseRemote(tester);
@@ -340,6 +340,9 @@ void main() {
       await tester.tap(find.text('电脑'));
       await _frames(tester);
       expect(find.byType(RemoteScreen), findsNothing);
+      expect(find.text('要精简一点吗？'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('slim-continue')));
+      await _frames(tester);
       expect(find.text('home'), findsOneWidget);
       expect(container.read(activeHostProvider), HostRef.ssh(sampleSsh.id));
       expect(container.read(onboardingPrefsProvider).localDeclined, isTrue);

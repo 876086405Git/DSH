@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_mode_state.dart';
+import '../../state/slim_mode_state.dart';
 import '../../state/ui_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
@@ -102,6 +103,8 @@ class ModeSheet extends ConsumerWidget {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final startup = ref.watch(appModeProvider.select((s) => s.startup));
+    // 精简模式 leaves out the modes put away; a launch into one of them opens 工作.
+    final modes = ref.watch(slimModeProvider.select((s) => s.modes));
     String subtitle(AppMode mode) => switch (mode) {
       AppMode.work => l10n.modeWorkSubtitle,
       AppMode.companion => l10n.companionEntrySubtitle,
@@ -123,7 +126,7 @@ class ModeSheet extends ConsumerWidget {
                   SheetGroup(
                     margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                     children: [
-                      for (final mode in AppMode.values)
+                      for (final mode in modes)
                         Semantics(
                           key: ValueKey('mode-row-${mode.name}'),
                           selected: mode == current,
@@ -166,8 +169,12 @@ class ModeSheet extends ConsumerWidget {
                         key: const ValueKey('mode-startup'),
                         title: l10n.modeStartup,
                         tinted: false,
-                        segments: [for (final mode in AppMode.values) PillSegment(mode, appModeShortLabel(l10n, mode))],
-                        selected: startup,
+                        segments: [for (final mode in modes) PillSegment(mode, appModeShortLabel(l10n, mode))],
+                        selected: modes.contains(startup) ? startup : AppMode.work,
+                        // 工作 stands in for a mode put away: tapping it makes it the choice.
+                        onReselect: modes.contains(startup)
+                            ? null
+                            : (m) => unawaited(ref.read(appModeProvider.notifier).setStartup(m)),
                         onChanged: (mode) => unawaited(ref.read(appModeProvider.notifier).setStartup(mode)),
                       ),
                     ],
@@ -236,8 +243,12 @@ class _ModeLaunchState extends ConsumerState<ModeLaunch> {
     final mode = ref.watch(appModeProvider);
     final launched = ref.watch(modeLaunchedProvider);
     if (launched) return widget.child;
-    if (!mode.loaded) return const AppBackdrop(child: SizedBox.expand());
-    if (mode.startup == AppMode.work) {
+    // 精简模式 too, so nothing put away shows for a frame.
+    final slim = ref.watch(slimModeProvider);
+    if (!mode.loaded || !slim.loaded) return const AppBackdrop(child: SizedBox.expand());
+    // A mode put away opens 工作 instead (the choice stays for when it is back).
+    final startup = slim.showsMode(mode.startup) ? mode.startup : AppMode.work;
+    if (startup == AppMode.work) {
       WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(modeLaunchedProvider.notifier).mark());
       return widget.child;
     }
@@ -246,8 +257,8 @@ class _ModeLaunchState extends ConsumerState<ModeLaunch> {
       unawaited(
         Navigator.of(context).push(
           _InstantRoute<void>(
-            settings: RouteSettings(name: '$_modeRoutePrefix${mode.startup.name}'),
-            builder: (_) => appModePage(mode.startup),
+            settings: RouteSettings(name: '$_modeRoutePrefix${startup.name}'),
+            builder: (_) => appModePage(startup),
           ),
         ),
       );

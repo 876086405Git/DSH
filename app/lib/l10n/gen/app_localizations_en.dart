@@ -21774,6 +21774,13 @@ class L10nEn extends L10n {
   String get searchKwQuickPanel => 'swipe,left swipe,shortcuts,gesture,quick panel,quick access';
 
   @override
+  String get searchNeedsSlimShown => 'Put away in Simple mode';
+
+  @override
+  String get searchKwSlimMode =>
+      'simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,pet,whale island,community,forum';
+
+  @override
   String get selfUpdateTransport => 'Installation route';
 
   @override
@@ -23134,6 +23141,65 @@ class L10nEn extends L10n {
   String shellQuickPanelHint(String path) {
     return 'Change these in $path';
   }
+
+  @override
+  String get slimTitle => 'Simple mode';
+
+  @override
+  String get slimFooter =>
+      'Only what\'s on shows up; anything off leaves the drawer, Settings and the tips. Its data stays, and it comes back when you turn it on. Putting the companion room away also turns off Stay with me.';
+
+  @override
+  String slimInterfaceValue(String mode) {
+    return '$mode · Simple';
+  }
+
+  @override
+  String get slimPets => 'Pet';
+
+  @override
+  String get slimWhaleIsland => 'Whale Island card';
+
+  @override
+  String get slimCompanionDetail => 'Her room, Stay with me, and the porch';
+
+  @override
+  String get slimTavernDetail => 'Character cards and stories';
+
+  @override
+  String get slimPetsDetail => 'The little pet keeping you company in chats';
+
+  @override
+  String get slimWhaleIslandDetail => 'The one atop Settings; About keeps its own';
+
+  @override
+  String get slimCommunityDetail => 'The forum and the groups';
+
+  @override
+  String get slimStepTitle => 'Keep it simple?';
+
+  @override
+  String get slimStepMessage =>
+      'DSH Go does a lot. Put away what you won\'t use; change it anytime in Settings › Interface.';
+
+  @override
+  String get slimStepFull => 'Everything';
+
+  @override
+  String get slimStepFullDetail => 'Every feature stays';
+
+  @override
+  String get slimStepSlimDetail => 'Leave out what you won\'t use';
+
+  @override
+  String get slimPickTitle => 'What won\'t you use?';
+
+  @override
+  String get slimPickMessage =>
+      'Ticked ones are put away with their data kept. Bring them back anytime in Settings › Interface.';
+
+  @override
+  String get slimPickConfirm => 'Put these away';
 
   @override
   String get porchTab => 'Porch';

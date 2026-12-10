@@ -39,7 +39,7 @@ Shows your DeepSeek account or API key and balance; tap it to open your account.
 
 ## General
 
-- **Interface**: the **Mode** group at the top sets **Open on launch** (Work, Companion or Tavern). Below it, choose whether the app opens to **Native** or **Web**, and DSH Web's options; see [Web mode](05-web.md).
+- **Interface**: **Simple mode** comes first, see below; the **Mode** group sets **Open on launch** (Work, Companion or Tavern). Below it, choose whether the app opens to **Native** or **Web**, and DSH Web's options; see [Web mode](05-web.md).
   - **Sounds & haptics**: **Haptic feedback** (a light tap when you press or switch; a finished reply, something waiting for your OK, a question and an error each have their own rhythm) and **Haptics while replying** (a light tick as the reply comes in, a little firmer at each new paragraph), both on by default. The HarmonyOS version has no UI sounds or launch sound yet.
 - **Language**: **System**, **简体中文** or **English**.
 - **Notifications**: turn on **Allow notifications**, then choose **Turn complete**, **Error or stopped**, **Needs approval** and **Questions for you**. Alerts need the app running, and none go out once the system suspends it; alerts from remote hosts also need the connection online. **Progress notification** shows a chat's status in the notification bar; it's a plain notification and stops updating once the system suspends the app. Sound, banners and the lock screen are set in system settings; banners are off by default.
@@ -52,6 +52,17 @@ Shows your DeepSeek account or API key and balance; tap it to open your account.
   - **Share configuration**: select the current host's settings, plugins, skills and personal preferences to share, and share them as a link, QR code or file.
   - **Send anonymous usage stats**: usage statistics aren't sent on HarmonyOS for now, so this switch is off and locked.
   - **Upload chat logs to DeepSeek**: shown when the current host has it.
+
+## Simple mode
+
+<!-- nav: commonSettings,hubSettingsInterface,slimTitle -->
+`Settings › Interface › Simple mode` · [Open](dshgo://open/slim-mode)
+
+Put away what you won't use: **Companion room**, **Tavern**, **Pet**, **Whale Island card** (only the one atop Settings; About keeps its own) and **Community**. Turn one off and it leaves the drawer, Mode, Settings, All features and the tips; in a settings search, Pet and Community settings that are put away are marked **Put away in Simple mode**, and tapping one brings you back here. Its data stays, and it comes back when you turn it on.
+
+- On first launch, after you pick **This phone** or **Remote host**, the app asks once: **Keep it simple?** **Everything** changes nothing; **Simple mode** goes on to **What won't you use?**, then **Put these away**.
+- Putting the **Companion room** away also turns off **Stay with me**; her memories and chats stay. Once the room is back, turn it on again in the room if you want it.
+- With both the Companion room and the Tavern put away, the drawer drops its Mode button and Web is switched on the Interface page; if the mode you open on launch is put away, the app opens in Work.
 
 ## Hosts
 

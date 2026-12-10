@@ -20705,6 +20705,12 @@ class L10nZh extends L10n {
   String get searchKwQuickPanel => '左滑,快捷入口,手势,滑动,目录,自定义目录,快捷,常用入口';
 
   @override
+  String get searchNeedsSlimShown => '已在精简模式里收起';
+
+  @override
+  String get searchKwSlimMode => '精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛';
+
+  @override
   String get selfUpdateTransport => '安装路线';
 
   @override
@@ -21935,6 +21941,62 @@ class L10nZh extends L10n {
   String shellQuickPanelHint(String path) {
     return '在「$path」里调整';
   }
+
+  @override
+  String get slimTitle => '精简模式';
+
+  @override
+  String get slimFooter => '开着的才会出现；关掉的会从侧栏、设置和小技巧里收起。数据都留着，再打开就回来。收起伙伴小屋时，「她一直在」会一起关掉。';
+
+  @override
+  String slimInterfaceValue(String mode) {
+    return '$mode · 精简';
+  }
+
+  @override
+  String get slimPets => '桌宠';
+
+  @override
+  String get slimWhaleIsland => '鲸屿卡片';
+
+  @override
+  String get slimCompanionDetail => '她的房间、「她一直在」和门廊';
+
+  @override
+  String get slimTavernDetail => '角色卡和故事';
+
+  @override
+  String get slimPetsDetail => '聊天页里陪你干活的小宠物';
+
+  @override
+  String get slimWhaleIslandDetail => '设置顶上那张；关于页里的不收';
+
+  @override
+  String get slimCommunityDetail => '论坛和交流群';
+
+  @override
+  String get slimStepTitle => '要精简一点吗？';
+
+  @override
+  String get slimStepMessage => 'DSH Go 能做的事不少，用不上的可以先收起来，随时能在 设置 › 界面 里改。';
+
+  @override
+  String get slimStepFull => '完整';
+
+  @override
+  String get slimStepFullDetail => '所有功能都在';
+
+  @override
+  String get slimStepSlimDetail => '挑掉用不上的功能';
+
+  @override
+  String get slimPickTitle => '哪些用不上？';
+
+  @override
+  String get slimPickMessage => '勾上的会先收起来，数据都留着，随时能在 设置 › 界面 里打开。';
+
+  @override
+  String get slimPickConfirm => '收起所选';
 
   @override
   String get porchTab => '门廊';

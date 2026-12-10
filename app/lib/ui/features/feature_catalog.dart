@@ -15,6 +15,7 @@ import '../../plugins/native/native_state.dart';
 import '../../plugins/seams/seams.dart';
 import '../../state/android_features.dart';
 import '../../state/plugins_state.dart';
+import '../../state/slim_mode_state.dart';
 import '../common/feature_tile.dart';
 import '../agents/team_page.dart';
 import '../bots/bots_page.dart';
@@ -448,10 +449,33 @@ final _sectionsWithoutAndroid = <FeatureSection>[
 /// The section the host's plugin panels join.
 String get pluginFeatureSection => appL10n.catalogPlugins;
 
+/// What 精简模式's 社区 takes out of 全部功能.
+const _communityItems = {'forum', 'community'};
+
+/// [sections] without the forum and the groups.
+List<FeatureSection> _withoutCommunity(List<FeatureSection> sections) => [
+  for (final section in sections)
+    if (section.items.any((item) => _communityItems.contains(item.id)))
+      FeatureSection.localized(
+        section.titleIn,
+        [
+          for (final item in section.items)
+            if (!_communityItems.contains(item.id)) item,
+        ],
+        note: section.note,
+        id: section.id,
+      )
+    else
+      section,
+];
+
 /// 全部功能's sections, with an entry per plugin panel the host has (`main`)
-/// at the end of 插件. Exactly [featureSections] without one (on Android).
+/// at the end of 插件, and without 社区 when 精简模式 put it away. Exactly
+/// [featureSections] without either (on Android).
 final featureSectionsProvider = Provider.autoDispose<List<FeatureSection>>((ref) {
-  final sections = ref.watch(androidSystemFeaturesProvider) ? featureSections : _sectionsWithoutAndroid;
+  final base = ref.watch(androidSystemFeaturesProvider) ? featureSections : _sectionsWithoutAndroid;
+  final community = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.community)));
+  final sections = community ? base : _withoutCommunity(base);
   final plan = ref.watch(seatPlanProvider(const SeatRequest(slot: Slots.main, placement: SeatPlacement.page)));
   final items = plan.visible;
   if (items.isEmpty) return sections;

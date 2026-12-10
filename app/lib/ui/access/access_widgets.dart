@@ -89,8 +89,7 @@ class AccessHeader extends StatelessWidget {
 /// One line under a feature's name: what it needs, or what it costs.
 typedef AccessLine = ({String text, Color? color});
 
-/// A feature to pick: line icon · name over what it needs · checkbox. The
-/// checkbox ends 16 in, as far in as the icon starts.
+/// A feature to pick: line icon · name over what it needs · checkbox.
 class AccessFeatureRow extends StatelessWidget {
   const AccessFeatureRow({
     super.key,
@@ -107,20 +106,55 @@ class AccessFeatureRow extends StatelessWidget {
   /// Under the name; empty: [AccessFeatureText.needs].
   final List<AccessLine> lines;
 
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return CheckRow(
+      inkKey: ValueKey('access-feature-${feature.name}'),
+      checkKey: ValueKey('access-check-${feature.name}'),
+      icon: feature.icon,
+      title: feature.title(l10n),
+      lines: lines.isEmpty ? [(text: feature.needs(l10n), color: null)] : lines,
+      selected: selected,
+      onTap: onTap,
+    );
+  }
+}
+
+/// Something to tick: line icon · name over its [lines] · checkbox. The
+/// checkbox ends 16 in, as far in as the icon starts.
+class CheckRow extends StatelessWidget {
+  const CheckRow({
+    super.key,
+    this.inkKey,
+    this.checkKey,
+    required this.icon,
+    required this.title,
+    required this.lines,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Key? inkKey;
+  final Key? checkKey;
+  final IconData icon;
+  final String title;
+  final List<AccessLine> lines;
+  final bool selected;
+  final VoidCallback? onTap;
+
   static const box = 22.0;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
-    final under = lines.isEmpty ? [(text: feature.needs(l10n), color: null)] : lines;
     return MergeSemantics(
       child: Semantics(
         checked: selected,
         child: InkWell(
-          key: ValueKey('access-feature-${feature.name}'),
+          key: inkKey,
           onTap: onTap,
           splashFactory: rowSplash(context),
           highlightColor: scheme.onSurface.withValues(alpha: 0.05),
@@ -130,15 +164,15 @@ class AccessFeatureRow extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 10, SettingsMetrics.inset, 10),
               child: Row(
                 children: [
-                  SettingsLineIcon(feature.icon),
+                  SettingsLineIcon(icon),
                   const SizedBox(width: SettingsMetrics.iconGap),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(feature.title(l10n), style: settingsTitleStyle(context)?.copyWith(color: scheme.onSurface)),
-                        for (final line in under) ...[
+                        Text(title, style: settingsTitleStyle(context)?.copyWith(color: scheme.onSurface)),
+                        for (final line in lines) ...[
                           const SizedBox(height: 1),
                           Text(
                             line.text,
@@ -150,7 +184,7 @@ class AccessFeatureRow extends StatelessWidget {
                   ),
                   const SizedBox(width: SettingsMetrics.iconGap),
                   SizedBox.square(
-                    key: ValueKey('access-check-${feature.name}'),
+                    key: checkKey,
                     dimension: box,
                     child: AnimatedSwitcher(
                       duration: AppMotion.of(context, AppMotion.quick),

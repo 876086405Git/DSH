@@ -46,7 +46,13 @@ enum SpotCondition {
   animationsOn,
 
   /// Only in builds that come with a Workshop.
-  workshopBuilt;
+  workshopBuilt,
+
+  /// Only while 精简模式 hasn't put the pet away.
+  petsShown,
+
+  /// Only while 精简模式 hasn't put 社区 away.
+  communityShown;
 
   String label(L10n l10n) => switch (this) {
     localHost => l10n.searchNeedsLocal,
@@ -56,6 +62,7 @@ enum SpotCondition {
     openChat => l10n.searchNeedsChat,
     animationsOn => l10n.searchNeedsAnimations,
     workshopBuilt => l10n.searchNeedsWorkshop,
+    petsShown || communityShown => l10n.searchNeedsSlimShown,
   };
 }
 
@@ -528,6 +535,7 @@ final _pages = <SettingsPageMeta>[
     ohosKeywords: (l) => l.harmonyKwPets,
     freq: Freq.medium,
     links: const ['pets'],
+    condition: SpotCondition.petsShown,
   ),
   // 通用
   SettingsPageMeta(
@@ -725,6 +733,7 @@ abstract final class Spots {
     group: _help,
     title: (l) => l.hubSettingsCommunity,
     keywords: (l) => l.searchKwCommunity,
+    condition: SpotCondition.communityShown,
   );
 
   // 模型.
@@ -954,6 +963,13 @@ abstract final class Spots {
   );
 
   // 界面.
+  static final slimMode = SettingSpot(
+    'slim-mode',
+    page: SettingsPageId.interface,
+    title: (l) => l.slimTitle,
+    keywords: (l) => l.searchKwSlimMode,
+    link: 'slim-mode',
+  );
   static final uiMode = SettingSpot(
     'ui-mode',
     page: SettingsPageId.interface,
@@ -1370,6 +1386,7 @@ final _rows = <SettingSpot>[
   Spots.petOverlayFraming,
   Spots.petMake,
   Spots.workshop,
+  Spots.slimMode,
   Spots.uiMode,
   Spots.hardwareEnterSends,
   Spots.chatSuggestions,

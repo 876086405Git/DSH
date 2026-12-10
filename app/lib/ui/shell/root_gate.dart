@@ -67,6 +67,7 @@ OnboardingStep? initialOnboardingStep({
       when !prefs.localDeclined && (installedCurrent || status.installedVersion == null)) {
     final connected = hasApiKey || hasCustomProvider || prefs.keySkipped;
     return switch (resume) {
+      SetupStep.slim => OnboardingStep.slim,
       SetupStep.appearance => OnboardingStep.appearance,
       SetupStep.access => OnboardingStep.access,
       SetupStep.connect when !connected => OnboardingStep.apiKey,
@@ -187,10 +188,18 @@ class _RootGateState extends ConsumerState<RootGate> {
   void _chooseLocal() {
     _observeSetup(UsageOperation.onboardingLocal);
     _beside = true;
-    unawaited(_prefs.setSetupStep(SetupStep.appearance));
+    unawaited(_prefs.setSetupStep(SetupStep.slim));
     _startUnpack();
-    _goTo(OnboardingStep.appearance);
+    _goTo(OnboardingStep.slim);
     unawaited(showUsagePrivacyNotice(context, platform: ref.read(operatingSystemProvider)));
+  }
+
+  /// Past 要精简一点吗: on with the setup beside the unpack, or home from a
+  /// remote host.
+  void _afterSlim() {
+    if (!_beside) return _goTo(null);
+    unawaited(_prefs.setSetupStep(SetupStep.appearance));
+    _goTo(OnboardingStep.appearance);
   }
 
   void _afterAppearance() {
@@ -236,6 +245,8 @@ class _RootGateState extends ConsumerState<RootGate> {
   /// without one returns to the choice.
   Future<void> _useRemote() async {
     if (_pickingRemote) return;
+    // Picked on first run's choice: 要精简一点吗 follows, as it does for 本机.
+    final fromChoice = _chooseRuntime && !_beside && _step == OnboardingStep.runtime;
     _pickingRemote = true;
     _observeSetup(UsageOperation.onboardingRemote);
     try {
@@ -254,7 +265,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     // notifications once the channels exist, before the first reply lands.
     unawaited(ref.read(notifyChannelProvider).status().then<void>((_) {}, onError: (_) {}));
     _autoStartDone = true;
-    _goTo(null);
+    _goTo(fromChoice ? OnboardingStep.slim : null);
   }
 
   /// 「和角色聊天」: 酒馆 talks to the model itself, so it needs neither the
@@ -299,7 +310,11 @@ class _RootGateState extends ConsumerState<RootGate> {
   void _resumeBeside(SetupStep? saved, RuntimeStatus status) {
     if (saved == null) return;
     _beside = switch (_step) {
-      OnboardingStep.appearance || OnboardingStep.access || OnboardingStep.apiKey || OnboardingStep.finishing => true,
+      OnboardingStep.slim ||
+      OnboardingStep.appearance ||
+      OnboardingStep.access ||
+      OnboardingStep.apiKey ||
+      OnboardingStep.finishing => true,
       _ => false,
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -401,6 +416,7 @@ class _RootGateState extends ConsumerState<RootGate> {
           beside: _beside,
           onLocal: _chooseRuntime ? _chooseLocal : null,
           onTavern: _chooseRuntime ? _chooseTavern : null,
+          onSlimDone: _afterSlim,
           onAppearanceDone: _afterAppearance,
           onAccessDone: _afterAccess,
           onFinished: _afterFinishing,

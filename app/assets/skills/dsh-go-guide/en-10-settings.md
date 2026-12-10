@@ -38,7 +38,7 @@ Shows your DeepSeek account or API key and balance; tap it to open your account.
 
 ## General
 
-- **Interface**: the **Mode** group at the top sets **Open on launch** (Work, Companion or Tavern). Below it, choose whether the app opens to **Native** or **Web**, and DSH Web's options; see [Web mode](05-web.md).
+- **Interface**: **Simple mode** comes first, see below; the **Mode** group sets **Open on launch** (Work, Companion or Tavern). Below it, choose whether the app opens to **Native** or **Web**, and DSH Web's options; see [Web mode](05-web.md).
   - **Sounds & haptics**: **Haptic feedback** (a light tap when you press or switch; a finished reply, something waiting for your OK, a question and an error each have their own rhythm: done is light then firm, waiting for your OK is two even knocks, a question's second knock lifts, an error falls three times), **Haptics while replying** (words faintly, a new paragraph a little firmer, code crisper, a tap as each tool starts and returns), **UI sounds** (when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, press-and-hold confirmations, voice and switching between Work, Companion and Tavern; a short reply finishing in the conversation you're looking at is just one soft note) and **Launch sound** (a short sound with the launch screen), all on by default. Most sounds land on the same beats as their vibration. On Android the sounds and the launch sound follow the media volume, so the volume keys set them while the app is open; on iPhone they follow the ringer volume. None play while the phone is on silent or vibrate. Phones with a linear motor get the motor's own crisp taps; with touch vibration off in the system settings, the app's haptics are usually off too.
 - **Language**: **System**, **简体中文** or **English**.
 - **Notifications**: turn on **Allow notifications**, then choose **Turn complete**, **Error or stopped**, **Needs approval** and **Questions for you**. Alerts from remote hosts need the app running and the connection online. Sound, banners and the lock screen are set in system settings.
@@ -51,6 +51,17 @@ Shows your DeepSeek account or API key and balance; tap it to open your account.
   - **Share configuration**: select the current host's settings, plugins, skills and personal preferences to share, and share them as a link, QR code or file.
   - **Send anonymous usage stats**: on by default, off anytime; see [FAQ](11-faq.md).
   - **Upload chat logs to DeepSeek**: shown when the current host has it.
+
+## Simple mode
+
+<!-- nav: commonSettings,hubSettingsInterface,slimTitle -->
+`Settings › Interface › Simple mode` · [Open](dshgo://open/slim-mode)
+
+Put away what you won't use: **Companion room**, **Tavern**, **Pet**, **Whale Island card** (only the one atop Settings; About keeps its own) and **Community**. Turn one off and it leaves the drawer, Mode, Settings, All features and the tips; in a settings search, Pet and Community settings that are put away are marked **Put away in Simple mode**, and tapping one brings you back here. Its data stays, and it comes back when you turn it on.
+
+- On first launch, after you pick **This phone** or **Remote host**, the app asks once: **Keep it simple?** **Everything** changes nothing; **Simple mode** goes on to **What won't you use?**, then **Put these away**.
+- Putting the **Companion room** away also turns off **Stay with me**; her memories and chats stay. Once the room is back, turn it on again in the room if you want it.
+- With both the Companion room and the Tavern put away, the drawer drops its Mode button and Web is switched on the Interface page; if the mode you open on launch is put away, the app opens in Work.
 
 ## Hosts
 
