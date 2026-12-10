@@ -455,6 +455,65 @@ void main() {
     return invite;
   }
 
+  Future<String> hostUnusableExchangeKey() async {
+    final identity = await host.container.read(socialIdentityProvider.future);
+    final wire = jsonDecode(utf8.decode(worker.cards[host.id]!)) as Map<String, dynamic>;
+    wire.remove('signature');
+    final publicKey = encodeSocialBase64(Uint8List(32));
+    wire['publicKey'] = publicKey;
+    wire['updatedAtMs'] = (wire['updatedAtMs'] as int) + 1;
+    final payload = utf8.encode(canonicalSocialJson(wire));
+    final signature = await identity.sign(payload);
+    expect(await SocialIdentity.verify(payload, signature: signature, signingKey: identity.signingKey), isTrue);
+    wire['signature'] = signature;
+    worker.cards[host.id] = utf8.encode(canonicalSocialJson(wire));
+    return publicKey;
+  }
+
+  test('a signed but unusable exchange key is rejected before staging a pair', () async {
+    final invite = (await host.actions.createInvite())!;
+    final original = worker.cards[host.id]!;
+    final publicKey = await hostUnusableExchangeKey();
+    final fields = invite.link.fragment.split('.')..[2] = publicKey;
+    final link = invite.link.replace(fragment: fields.join('.'));
+    await expectLater(guest.actions.acceptInvite(link.toString()), _failsWith(SocialFailure.neighborGone));
+    final store = await guest.container.read(socialStoreProvider.future);
+    expect(guest.state.pendingPairs, isEmpty);
+    expect(guest.state.neighbors, isEmpty);
+    expect(store.pendingMail(), isEmpty);
+    expect(worker.mail[host.id], isEmpty);
+
+    worker.cards[host.id] = original;
+    await guest.actions.acceptInvite(invite.link.toString());
+    await host.actions.sync();
+    await guest.actions.sync();
+    expect(guest.state.neighbors.single.card.fishId, host.id);
+  });
+
+  test('a signed but unusable exchange key cannot replace a neighbor during a visit', () async {
+    await pair();
+    final store = await guest.container.read(socialStoreProvider.future);
+    final original = canonicalSocialJson(store.neighborWire(host.id));
+    await hostUnusableExchangeKey();
+    Object? failure;
+    try {
+      await guest.actions.sendVisit(host.id, gift: VisitGift.tea);
+    } catch (error) {
+      failure = error;
+    }
+    expect(canonicalSocialJson(store.neighborWire(host.id)), original);
+    expect(failure, isA<SocialException>().having((e) => e.failure, 'failure', SocialFailure.neighborGone));
+    expect(guest.runner.calls, isEmpty);
+    expect(guest.state.outing, isNull);
+    expect(guest.state.neighbors.single.visitsToday, 0);
+
+    await guest.actions.publishCard(guest.state.card!.copyWith(fishName: '小鱼的新名片'));
+    final published = await guest.codec.verify(jsonDecode(utf8.decode(worker.cards[guest.id]!)));
+    expect(published.card.fishName, '小鱼的新名片');
+    await host.actions.sync();
+    expect(host.state.neighbors.single.card.fishName, '小鱼的新名片');
+  });
+
   test('a visit verifies the unchanged hosted neighbor card once before departure', () async {
     await pair();
     final hostId = host.id;

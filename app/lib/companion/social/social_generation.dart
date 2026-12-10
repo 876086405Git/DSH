@@ -196,8 +196,10 @@ Map<String, dynamic> socialJson(String text) {
   if (thought != null) trimmed = trimmed.substring(thought.end).trim();
   // Allow prose around one answer block without selecting among multiple objects or fences.
   // Excluding LF here prevents retrying the body from each opening blank line.
+  // Inline backticks are prose; a longer closing fence must not split into prose.
   final fenced = RegExp(
-    r'^[^`<>{}\[\]]*```(?:json)?[^\S\n]*\n([\s\S]*?)\n[ \t]*```[^`<>{}\[\]]*$',
+    r'^(?:(?!```)[^<>{}\[\]])*```(?:json)?[^\S\n]*\n'
+    r'([\s\S]*?)\n[ \t]*```(?!`)(?:(?!```)[^<>{}\[\]])*$',
     caseSensitive: false,
   ).firstMatch(trimmed);
   final value = jsonDecode(fenced?.group(1)?.trim() ?? trimmed);

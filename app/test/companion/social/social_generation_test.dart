@@ -32,6 +32,10 @@ void main() {
     ('explanation before a fence', (s) => 'Here it is.\n```json\n$s\n```', 1),
     ('explanation after a fence', (s) => '```json\n$s\n```\nAll done.', 1),
     ('explanations around a fence', (s) => 'Here it is.\n```json\n$s\n```\nAll done.', 1),
+    ('inline code before a fence', (s) => 'Here is the `JSON`:\n```json\n$s\n```', 1),
+    ('inline code after a fence', (s) => '```json\n$s\n```\nThe `JSON` is ready.', 1),
+    ('double backticks before a fence', (s) => 'Here is the ``JSON``:\n```json\n$s\n```', 1),
+    ('double backticks after a fence', (s) => '```json\n$s\n```\nThe ``JSON`` is ready.', 1),
     ('leading thought with its own JSON example', (s) => '<think>{"draft":"discard me"}</think>\n$s', 1),
     (
       'leading thought before an explained fence',
@@ -71,8 +75,32 @@ void main() {
   test('answer wrappers leave JSON string contents intact', () {
     const fields = {'text': 'The sign says <think>tea</think> and ```.'};
     final encoded = jsonEncode(fields);
-    for (final reply in [encoded, '```json\n$encoded\n```', 'Here it is.\n```json\n$encoded\n```\nAll done.']) {
+    for (final reply in [
+      encoded,
+      '```json\n$encoded\n```',
+      'Here it is.\n```json\n$encoded\n```\nAll done.',
+      'Here is the `JSON`:\n```json\n$encoded\n```\nThe ``text`` is ready.',
+    ]) {
       expect(socialJson(reply), fields);
+    }
+  });
+
+  test('inline prose keeps fence and JSON rejection boundaries', () {
+    final encoded = jsonEncode(response);
+    for (final (name, reply) in [
+      ('four opening backticks', '````json\n$encoded\n```'),
+      ('five opening backticks', '`````json\n$encoded\n```'),
+      ('four closing backticks', '```json\n$encoded\n````'),
+      ('five closing backticks', '```json\n$encoded\n`````'),
+      ('text fence before JSON', '```\nA short explanation.\n```\n```json\n$encoded\n```'),
+      ('text fence after JSON', '```json\n$encoded\n```\n```\nA short explanation.\n```'),
+      ('second object after a fence', 'Here is `JSON`:\n```json\n$encoded\n```\n$encoded'),
+      ('unfenced object with prose', 'Here is `JSON`:\n$encoded'),
+      ('array container', 'Here is ``JSON``:\n```json\n[$encoded]\n```'),
+      ('truncated object', 'Here is `JSON`:\n```json\n${encoded.substring(0, encoded.length - 1)}\n```'),
+      ('unclosed thought', '<think>Considering `JSON`.\n```json\n$encoded\n```'),
+    ]) {
+      expect(() => socialJson(reply), throwsFormatException, reason: name);
     }
   });
 
