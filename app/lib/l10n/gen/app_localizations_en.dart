@@ -22449,6 +22449,30 @@ class L10nEn extends L10n {
   String get shellGetStarted => 'Start';
 
   @override
+  String get shellOfficialChannelsTitle => 'Download only from official channels';
+
+  @override
+  String get shellOfficialChannelsMessage =>
+      'Unofficial websites and modified builds posing as DSH Go have appeared and may contain malware. Download only from the official channels below, never from third-party sources.';
+
+  @override
+  String get shellOfficialDownloadSection => 'Official download channels';
+
+  @override
+  String get shellOfficialGithubRepo => 'GitHub repository';
+
+  @override
+  String get shellOfficialWebsite => 'Official website';
+
+  @override
+  String shellOfficialAuthorSection(String author) {
+    return 'Author profiles · $author';
+  }
+
+  @override
+  String get shellOfficialChannelsContinue => 'I understand, continue';
+
+  @override
   String get shellUsagePrivacyNotice => 'Use and privacy notice';
 
   @override

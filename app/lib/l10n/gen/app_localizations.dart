@@ -39252,6 +39252,48 @@ abstract class L10n {
   /// **'开始'**
   String get shellGetStarted;
 
+  /// No description provided for @shellOfficialChannelsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'认准官方下载渠道'**
+  String get shellOfficialChannelsTitle;
+
+  /// No description provided for @shellOfficialChannelsMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'近期出现冒充 DSH Go 的盗版网站和改版安装包，存在投毒风险。请仅通过下方唯一官方渠道下载，切勿从第三方获取。'**
+  String get shellOfficialChannelsMessage;
+
+  /// No description provided for @shellOfficialDownloadSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'唯一官方下载渠道'**
+  String get shellOfficialDownloadSection;
+
+  /// No description provided for @shellOfficialGithubRepo.
+  ///
+  /// In zh, this message translates to:
+  /// **'GitHub 仓库'**
+  String get shellOfficialGithubRepo;
+
+  /// No description provided for @shellOfficialWebsite.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方网站'**
+  String get shellOfficialWebsite;
+
+  /// No description provided for @shellOfficialAuthorSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'作者本人主页 · {author}'**
+  String shellOfficialAuthorSection(String author);
+
+  /// No description provided for @shellOfficialChannelsContinue.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已了解，继续'**
+  String get shellOfficialChannelsContinue;
+
   /// No description provided for @shellUsagePrivacyNotice.
   ///
   /// In zh, this message translates to:

@@ -21323,6 +21323,29 @@ class L10nZh extends L10n {
   String get shellGetStarted => '开始';
 
   @override
+  String get shellOfficialChannelsTitle => '认准官方下载渠道';
+
+  @override
+  String get shellOfficialChannelsMessage => '近期出现冒充 DSH Go 的盗版网站和改版安装包，存在投毒风险。请仅通过下方唯一官方渠道下载，切勿从第三方获取。';
+
+  @override
+  String get shellOfficialDownloadSection => '唯一官方下载渠道';
+
+  @override
+  String get shellOfficialGithubRepo => 'GitHub 仓库';
+
+  @override
+  String get shellOfficialWebsite => '官方网站';
+
+  @override
+  String shellOfficialAuthorSection(String author) {
+    return '作者本人主页 · $author';
+  }
+
+  @override
+  String get shellOfficialChannelsContinue => '我已了解，继续';
+
+  @override
   String get shellUsagePrivacyNotice => '使用与隐私说明';
 
   @override

@@ -54,7 +54,13 @@ Future<void> showScreen(WidgetTester tester, RecordingLocalRuntime runtime, Stri
     goldenApp(
       home: const RootGate(home: EngineScreen()),
       brightness: Brightness.light,
-      prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, keySkipped: true, localDeclined: true),
+      prefs: const OnboardingPrefs(
+        loaded: true,
+        welcomeSeen: true,
+        officialChannelsSeen: true,
+        keySkipped: true,
+        localDeclined: true,
+      ),
       overrides: [
         operatingSystemProvider.overrideWithValue(os),
         localRuntimeProvider.overrideWith(() => runtime),
