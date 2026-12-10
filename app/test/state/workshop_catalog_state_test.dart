@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dsh_app/state/market_stats.dart';
 import 'package:dsh_app/state/workshop_catalog_state.dart';
 import 'package:dsh_app/workshop/workshop_client.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
@@ -237,6 +238,215 @@ void main() {
       if (!gate.isCompleted) gate.complete(stateSnapshot());
       if (one != null) await stateSettled(one);
       if (two != null) await stateSettled(two);
+      container.dispose();
+    }
+  });
+
+  test('category/tag filtering, kind switch resets, and expanded search over tags/description/category/id', () async {
+    WorkshopEntry richEntry({
+      required String kind,
+      required String id,
+      required String zh,
+      required String en,
+      required String author,
+      String? category,
+      String description = '',
+      List<String> tags = const [],
+      int size = 4,
+      String? publishedAt,
+      String? updatedAt,
+    }) {
+      final hash = 'a' * 64;
+      return WorkshopEntry.fromJson({
+        'kind': kind,
+        'id': id,
+        'version': '1.0.0',
+        'minApp': '1.0.0',
+        'title': {'zh': zh, 'en': en},
+        'author': author,
+        'license': 'CC0-1.0',
+        'source': 'https://source.example/$id',
+        'sha256': hash,
+        'size': size,
+        'category': ?category,
+        if (description.isNotEmpty) 'description': description,
+        if (tags.isNotEmpty) 'tags': tags,
+        'url': '/market/workshop/$kind/$id/1.0.0/$hash.zip',
+        'blockedVersions': <String>[],
+        'publishedAt': ?publishedAt,
+        'updatedAt': ?updatedAt,
+      });
+    }
+
+    final cat = richEntry(
+      kind: 'pet',
+      id: 'pixel-neko',
+      zh: '小橘猫',
+      en: 'Orange Neko',
+      author: 'Alice',
+      category: 'animal',
+      description: '一只会打呼噜的橘猫',
+      tags: ['治愈', '猫'],
+    );
+    final theme = richEntry(
+      kind: 'theme',
+      id: 'cobalt-codex',
+      zh: '钴蓝手稿',
+      en: 'Cobalt Codex',
+      author: 'Bob',
+      category: 'minimal',
+      description: 'Paper ink serif layout for long reading',
+      tags: ['纸墨', '衬线'],
+    );
+    final companion = richEntry(
+      kind: 'companion',
+      id: 'starlight-live2d',
+      zh: '星野',
+      en: 'Starlight',
+      author: 'Carol',
+      category: 'fandom',
+      description: '星际旅行伙伴',
+      tags: ['治愈', 'Live2D'],
+    );
+
+    final packages = StatePackages();
+    final client = StateClient()..network = stateSnapshot(entries: [cat, theme, companion]);
+    final container = stateContainer(packages: packages, sources: [StateSource(client, StateRepository(client, packages))]);
+    try {
+      final controller = container.read(workshopCatalogProvider.notifier);
+      await controller.ready;
+
+      // Search hits tags, description, id, and localized category names.
+      controller.setQuery('纸墨');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['cobalt-codex']);
+      controller.setQuery('打呼噜');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['pixel-neko']);
+      controller.setQuery('starlight-live2d');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['starlight-live2d']);
+      controller.setQuery('极简');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['cobalt-codex']);
+      controller.setQuery('Animals');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['pixel-neko']);
+
+      // Category & tag filtering + resetting mismatched category/tag on kind switch.
+      controller.resetFilters();
+      controller.setKind(WorkshopKindFilter.pet);
+      controller.setCategory('animal');
+      controller.setTag('猫');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['pixel-neko']);
+
+      controller.setKind(WorkshopKindFilter.theme);
+      final afterSwitch = container.read(workshopCatalogProvider);
+      expect(afterSwitch.category, isNull, reason: 'animal category is invalid for theme');
+      expect(afterSwitch.tag, isNull, reason: 'no theme carries tag 猫');
+      expect(afterSwitch.visibleItems.map((e) => e.entry.metadata.id), ['cobalt-codex']);
+
+      // Detail-sheet tag tap clears narrower filters and filters globally by tag.
+      controller.selectTagFromDetail('治愈');
+      final byTag = container.read(workshopCatalogProvider);
+      expect(byTag.kind, WorkshopKindFilter.all);
+      expect(byTag.tag, '治愈');
+      expect(byTag.visibleItems.map((e) => e.entry.metadata.id).toList(), ['pixel-neko', 'starlight-live2d']);
+    } finally {
+      container.dispose();
+    }
+  });
+
+  test('all 4 engagement sorts include largeEntries (>20 MiB) without sinking them to the bottom', () async {
+    final hash = 'b' * 64;
+    Map<String, Object?> makeJson({
+      required String kind,
+      required String id,
+      required int size,
+      required String publishedAt,
+      String updatedAt = '2026-12-10T12:00:00.000Z',
+    }) => {
+      'kind': kind,
+      'id': id,
+      'version': '1.0.0',
+      'minApp': '1.0.0',
+      'title': {'zh': id, 'en': id},
+      'author': 'Author',
+      'license': 'CC0-1.0',
+      'source': 'https://source.example/$id',
+      'sha256': hash,
+      'size': size,
+      'url': '/market/workshop/$kind/$id/1.0.0/$hash.zip',
+      'blockedVersions': <String>[],
+      'publishedAt': publishedAt,
+      // Simulate bulk patch-meta backfill bumping updatedAt to the same timestamp.
+      'updatedAt': updatedAt,
+    };
+
+    final catalogJson = {
+      'schema': 1,
+      'generatedAt': '2026-12-10T00:00:00.000Z',
+      'features': {'uploads': true, 'companion': true},
+      'entries': [
+        makeJson(kind: 'pet', id: 'small-alpha', size: 1024, publishedAt: '2026-12-01T00:00:00.000Z'),
+        makeJson(kind: 'theme', id: 'small-beta', size: 2048, publishedAt: '2026-12-05T00:00:00.000Z'),
+      ],
+      'largeEntries': [
+        makeJson(kind: 'companion', id: 'big-star', size: 32 * 1024 * 1024, publishedAt: '2026-12-09T00:00:00.000Z'),
+      ],
+      'withdrawn': <Object?>[],
+    };
+    final snapshot = WorkshopCatalogSnapshot(
+      catalog: WorkshopCatalog.fromJson(catalogJson),
+      fetchedAt: DateTime.utc(2026, 12, 10),
+      stale: false,
+    );
+    final stats = MarketStatsSnapshot(
+      generatedAt: DateTime.utc(2026, 12, 10),
+      workshop: const {
+        'pet/small-alpha': ItemEngagementStats(downloads: 500, likes: 10, recentScore: 20),
+        'theme/small-beta': ItemEngagementStats(downloads: 100, likes: 80, recentScore: 50),
+        'companion/big-star': ItemEngagementStats(downloads: 300, likes: 120, recentScore: 200),
+      },
+    );
+
+    final packages = StatePackages();
+    final client = StateClient()..network = snapshot;
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+      extraOverrides: [marketStatsProvider.overrideWith((ref) async => stats)],
+    );
+    try {
+      final controller = container.read(workshopCatalogProvider.notifier);
+      await controller.ready;
+      await container.read(marketStatsProvider.future);
+
+      // Default order already interleaves companion/big-star before pet/small-alpha (not sunk to bottom!).
+      expect(
+        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
+        ['big-star', 'small-alpha', 'small-beta'],
+      );
+
+      controller.setSort(MarketSort.trending);
+      expect(
+        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
+        ['big-star', 'small-beta', 'small-alpha'],
+      );
+
+      controller.setSort(MarketSort.downloads);
+      expect(
+        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
+        ['small-alpha', 'big-star', 'small-beta'],
+      );
+
+      controller.setSort(MarketSort.likes);
+      expect(
+        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
+        ['big-star', 'small-beta', 'small-alpha'],
+      );
+
+      controller.setSort(MarketSort.newest);
+      expect(
+        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
+        ['big-star', 'small-beta', 'small-alpha'],
+      );
+    } finally {
       container.dispose();
     }
   });

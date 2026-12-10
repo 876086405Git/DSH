@@ -1,6 +1,6 @@
 # 创意工坊 Worker：投稿、审核与公开下载
 
-2026-11-12。**未在真机上验证**，没有用真实 GitHub 账号走过投稿；下面的行为依据源码和本地测试，上线前要做的事在文末。
+2026-11-12，2026-12 更新（受控分类与时间投影、`patch-meta` 批量补改、被动下载兜底、创作者鲸屿编号映射与历史回填运维脚本）。**未在真机上验证**，没有用真实 GitHub 账号走过投稿；下面的行为依据源码和本地测试，上线前要做的事在文末。
 
 权威入口是 `/market/workshop.json`，`/market/companions.json` 是它的过滤投影；既有的 `/market/pets.json`、适配表和定时同步保留原发布路径。权威对象与旧宠物市场分开，是因为原 Cron 会从维护者的上游目录同步宠物：把用户投稿直接写到旧对象，会被后一次同步覆盖。
 
@@ -18,11 +18,26 @@ ZIP 先完整验证，再以 `workshop/blobs/<sha>.zip` 创建一次；R2 还核
 
 管理员可用 `POST /api/workshop/v1/admin/submissions/<sid>/rework` 从一条已有投稿的 ZIP 与原作者身份生成新的修正记录：只允许替换 version（ZIP 内的 manifest 绑定作品 id，换 id 必须由作者重投），可选上传 ≤512×512 PNG 作为公开预览，否则按新 metadata 的 `previewSource` 从包内重新派生（宠物取 idle 首帧）。新记录直接批准为当前版本，原 pending 记录被撤回取代；approved / rejected / withdrawn 原记录保留为历史。审计 actor 为 `admin`。目标版本已进撤回账本、同版本换字节、id 已归其他作者时分别返回 409，不绕过既有绑定。
 
+管理员批量补改展示元数据使用 `POST /api/workshop/v1/admin/submissions/patch-meta`（`X-Admin-Key` 鉴权，正文上限 512 KiB，格式 `{reason, patches: [{submissionId, category?, tags?, description?, title?}]}`）：单次接受 1..200 条不重复 `submissionId`，每条须至少含一个可补改字段，严格限定只改 `category` / `tags` / `description` / `title`（`category` 传 `null` 或空串清除，`tags` / `description` 传 `null` 清除），**拒绝任何包身份、版本、SHA、大小、作者或预览声明字段**；每条补改后都重新过 `metadata()` 校验，在同一次 R2 原子 CAS 中提交并只写入 1 条 `action: "patch_meta"` 审计事件，更新 `submission.updatedAt`。与 `rework` 不同，`patch-meta` **不新增投稿行、不重验 ZIP、不消耗额外撤回容量预留**，适合批量补齐历史分类或修正展示文字。
+
 撤回未获批准的 draft / pending / rejected 只终止该记录，不新增版本封禁。撤回曾获批准的投稿会撤回整个 release，并更新同 release 的全部已批准记录。撤回旧版本不隐藏当前新版，但其 `blockedVersions` 永久携带旧版本；撤回当前版本不会自动回退到旧版。没有当前条目时，目录仍保留 withdrawn 账本。举报针对曾获批准发布的版本，不会自动下架；管理员先查证再撤回。
 
 公开下载授权来自当前条目。仅知道 SHA，或持有 draft / pending / rejected 投稿记录，不会新增授权。若另一投稿已使同 kind / id / version、同 SHA / size 的资源成为当前条目，后来同资源的待审或拒绝记录不撤销既有授权；共享 blob 也不因此变成另一版本的公开下载凭据。
 
 每次公开的 GET、HEAD、Range、条件请求都先读当前权威状态。ZIP 下载必须精确匹配当前行和永久绑定；真实 R2 GET / HEAD 的 checksum 也须匹配。ZIP 的 Range / 条件语义复用既有的 `serveObject`，并补充 If-Range 检查。客户端下载响应为 `private, no-store`，目录为 `no-cache, must-revalidate`；ETag 覆盖实际目录和开关投影。关闭 companion 后，旧 ETag、HEAD 或 Range 均不能绕过 503。主目录继续返回 pet 及全部撤回记录，companion 投影和对应下载一起关闭。审核用的私有下载仍可用，便于处置存量问题。
+
+### 目录投影、被动下载兜底与创作者鲸屿编号
+
+- **受控分类与时间投影**（`workshop-common.ts`、`workshop-state.ts`、`market/schema/workshop.schema.json`）：
+  - `SubmissionMeta` 支持可选受控分类 `category`，按 `kind` 严格校验白名单：`pet` 为 `ai / game / animal / anime / original / other`；`companion` 为 `dsh / fandom / original / other`；`theme` 为 `minimal / glass / retro / fandom / other`。省略或空串表示未分类并在规范 metadata 中省略；显式 `null` 或跨品类非法值返回 `400 / workshop_bad_metadata`。`GET /api/workshop/v1/capabilities` 同步公布 `categories` 映射（以及 `theme` 品类与 `theme-preview`）。
+  - `catalog()` 投影公开目录条目时除保留既有字段外，输出可选 `category`，并向后兼容地附加 `publishedAt`（取永久 `release.approvedAt`，兜底 `review.at` / `createdAt`）和 `updatedAt`（取当前投稿 `updatedAt`），供客户端「最新」排序使用；旧版 App 忽略未知字段保持兼容。`market/schema/workshop.schema.json` 已同步覆盖 50 MiB 上限、`largeEntries`、分品类 `category` 约束与 `publishedAt` / `updatedAt`。
+- **旧端公开 ZIP 被动下载兜底**（`workshop.ts` + `market-stats.ts`）：
+  - 新版 App 安装工坊作品后走签名接口 `POST /api/market/v1/install` 主动上报，并在拉取公开 ZIP 时附带 `X-Market-Client-Telemetry: 1` 声明已由客户端自报，避免重复记次。
+  - 当公开 `GET /market/workshop/<kind>/<id>/<version>/<sha>.zip` 返回 `200` 或 `206`、无 `Range` 头或为初始分段 `Range: bytes=0-`、且未携带 `X-Market-Client-Telemetry: 1` 时，Worker 通过 `ctx.waitUntil(recordPassiveWorkshopDownload(env, request, kind, id))` 异步写入 `MarketStats /install`。去重键使用 `USAGE_SECRET` 对当日 `deviceCode` 与客户端 IP 分别做 HMAC（`mpd\n${today}\n${code}` 与 `mip\n${today}\n${client}`），不存原始 IP；任何错误或缺少 `USAGE_SECRET` 时静默跳过，绝不阻断或拖慢 ZIP 下载。
+- **创作者鲸屿编号映射（`WhaleIslandRegistry /lookup` → `stats.json` `is`）**（`whale-island.ts` + `market-stats.ts`）：
+  - `WhaleIslandRegistry` DO 提供内部 `POST /lookup`（请求 `{githubIds: number[]}`，上限 2000，SQL 按 500 分片查 `islands` 表，返回 `{islands: Record<string, number>, totalClaimed}`）。
+  - 10 分钟 Cron `publishMarketStats(env)` 读取 `workshop/state-v1.json` 中当前公开作品对应的作者 `owner.accountId`（GitHub 数值 ID），向 `WhaleIslandRegistry /lookup` 批量反查其已认领的全球顺号 `serial_no`，将正整数编号写入公开快照 `dl.chimneys.ai/market/stats.json` 的 `workshop["<kind>/<id>"].is`（完整互动统计设计见 [plugin-market.md](plugin-market.md) §7）。
+  - 公开快照仅输出顺号 `is`，**绝不暴露作者 `githubId`**；`publishMarketStats` 把 `workshopRev:islandCount` 计入脏检查签名，若鲸屿查询发生瞬时失败（`islandCount < 0`）则不更新 `published_sig`，确保下一轮 Cron 自动重试补齐；状态不可读时降级为空映射，不阻断主统计发布。
 
 If-Range 的日期按 [RFC 9110 §13.1.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.5) 与 Last-Modified 精确匹配，R2 的 `uploaded` 按 HTTP 秒精度比较。强验证的前提来自不可变内容对象及实际摘要检查；较早或较晚的日期均忽略 Range 并返回完整 200，不能使用 If-Unmodified-Since 的 ≤ 比较。强 ETag 精确匹配可返回 206，弱 ETag 不能匹配，没有 Range 时忽略 If-Range。
 
@@ -68,7 +83,7 @@ App 自己向 GitHub 走设备码登录，只要公开资料（scope 为空）�
 
 metadata 强制中英文 title、author、固定的 license 列表、HTTPS source、`rightsConfirmed=true`，以及 SHA 和 size。服务器 `createdAt` 记录确认时间；create / submit / approve / reject / withdraw / report 的状态变更及其操作者、原因都与审计一起 CAS 提交。审计至少保留 186 天，覆盖六个日历月；只在后续写入时清理更老的事件。永久版本绑定、作者归属、撤回和投稿元数据不自动清理。`workshop` 前缀不能配置 7d / 30d 的生命周期。
 
-展示字段 `description` 与 `tags` 可省略，分别默认空字符串和空列表。非空简介最多 512 码点；标签最多 8 条，每条最多 32 码点、非空白、按原字符串唯一；非空值沿用同一个文本门，不修剪、不归一化，标签顺序保留。空字段在新投稿的规范 metadata 中省略，保持既有默认形状。它们随投稿及公开目录保存，也属于同 requestId 的元数据一致性比较，但不要求写入 ZIP。现有 16 KiB 投稿 JSON 与 8 MiB 权威状态上限不变。
+展示字段 `category`、`description` 与 `tags` 可省略，分别默认未分类、空字符串和空列表。`category` 须命中当前 `kind` 的受控白名单；非空简介最多 512 码点；标签最多 8 条，每条最多 32 码点、非空白、按原字符串唯一；非空值沿用同一个文本门，不修剪、不归一化，标签顺序保留。空字段在新投稿的规范 metadata 中省略，保持既有默认形状。它们随投稿及公开目录保存，也属于同 requestId 的元数据一致性比较，但不要求写入 ZIP。现有 16 KiB 投稿 JSON 与 8 MiB 权威状态上限不变。
 
 权威对象上限 8 MiB，当前条目最多 1000、永久绑定最多 10000、撤回 4000、投稿 / 举报各 10000、审计 20000；它们都是硬上限而非容量保证。每个未撤回的投稿另预留 24 KiB、每个未撤回的发布另预留 12 KiB，含最坏 UTF-8 撤回原因 / 审计字节及名额，避免普通投稿或举报填满后无法撤回已有内容。实际容量会较早触顶，返回 `workshop_capacity`；不丢弃六个月内的审计或历史来腾空间。管理员可通过 `admin/submissions/<id>/withdraw` 终止废弃的 draft / pending / rejected，释放预留但保留记录；不会让无人完成的 draft 永久占住预留。规模化前需由维护者设计带校验的历史归档 / 分片迁移，不能手删 binding。当前没有声称能承载万级活跃投稿。
 
@@ -107,6 +122,15 @@ moc 上限 6 来自 `tooling/companion/fixtures/live2d-core-sources-v1.json` 里
 - `workshop-runtime.test.ts`：本地 workerd 对同一生产 bundle 运行 44 项 App PNG 语料、合法 pet、deflate 的尾随 / 截断 / 输出上限；2048 × 2048、16 bit RGBA 的正常 PNG（33,556,480 字节 scanline，4,194,304 像素）验证成功。没有测量进程峰值，也没有穷举最大压缩包、元数据、并发的叠加。
 - `workshop-r2-runtime.test.ts`：本地 workerd 的原生 R2 绑定与合成 GitHub 响应，走完审核与撤回的全流程（R2 checksum、CAS、Range）。
 - `workshop-preview.test.ts`：公开 PNG 的 opt-in、首个 idle 格、裁剪像素、色型 / 位深 / Adam7、静态格式及输出门；`workshop-public-preview.test.ts`：登记与 CAS、管理员读取、批准时重验、current / Release / 撤回、开关、GET / HEAD、条件头和同内容多版本的授权。
+- `workshop-patch-meta.test.ts`：`POST /api/workshop/v1/admin/submissions/patch-meta` 的批量原子 CAS、`category`/`tags`/`description`/`title` 补改与清除、拒改不可变身份字段、1 条 `patch_meta` 审计与零新增预留验证。
+- `market-stats.test.ts` 与 `whale-island.test.ts`：`MarketStats` SQLite DO 验签/防刷/趋势分/Alarm 清理、工坊公开 ZIP 被动下载去重兜底（含 `X-Market-Client-Telemetry: 1` 跳过），以及 `WhaleIslandRegistry /lookup` 到 `stats.json` 创作者鲸屿编号 `is` 的端到端导出与脏检查。
+
+## 历史回填与缺图补齐运维脚本
+
+脚本位于 `services/share-worker/scripts/`，均**默认 `--dry-run`（只读校验不写入）**，仅在显式传入 `--apply` 与环境变量 `WORKSHOP_ADMIN_KEY` 时发写请求，不内嵌、不打印任何密钥：
+
+- **历史受控分类与主题元数据回填**：`workshop-backfill-135.json`（基于线上 `workshop.json` 人工核对的 137 条清单：125 pet + 7 companion + 5 theme，含从原始 ZIP `theme.json` 找回的 4 个主题包标签与 `catppuccin-mocha-blue` 简介）配合 `workshop-backfill-taxonomy.mjs`。支持 `--dry-run --offline` 本地 Schema/分类枚举自检、`--dry-run --origin https://go.chimneys.ai` 比对线上公开目录、带 `WORKSHOP_ADMIN_KEY` 预览精确 `submissionId` 映射；`--apply` 按 ≤200 条/批调用 `POST /api/workshop/v1/admin/submissions/patch-meta` 原子回填。
+- **早期缺图伙伴补图**：`workshop-backfill-previews.mjs`，面向历史上缺公开预览图的 2 个早期伙伴（`companion/companion-6b03fd`「小肥鱼」与 `companion/companion-e0deac`「大肥鱼-小体型」；后者与同模型已有公开预览的 `companion/companion-b92a2e`「大肥鱼-标准体型」共享贴图，脚本干跑时会输出参考预览链接）。本地严格校验每张 `--item <id>=<path>` 的 PNG 魔数、IHDR 尺寸（1..512、像素 ≤262144）、字节上限（≤2 MiB）并拒绝 APNG（`acTL/fcTL/fdAT`）；`--apply` 调用既有 `POST /api/workshop/v1/admin/submissions/<sid>/rework` 补齐公开预览。
 
 这些都不是 Cloudflare R2 或 Discourse 的联机验收。
 

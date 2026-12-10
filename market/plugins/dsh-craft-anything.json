@@ -1,0 +1,24 @@
+{
+  "name": "dsh-craft-anything",
+  "version": "0.6.1",
+  "title": {
+    "zh": "DSH Craft Anything",
+    "en": "DSH Craft Anything"
+  },
+  "summary": {
+    "zh": "把 Craft Anything 逆向研究引擎接进 DSH：mcp__craft__* 工具研究网站/应用/游戏，带状态页、命令运行器、CLI 安装器与净室/深度模式切换",
+    "en": "Bridge the Craft Anything reverse-engineering engine into DSH: mcp__craft__* tools to study websites, apps and games, plus status page, CLI runner, installer and clean-room/deep mode switch"
+  },
+  "category": "tools",
+  "tags": [
+    "dev",
+    "mcp"
+  ],
+  "keywords": [
+    "逆向",
+    "Craft Anything",
+    "reverse engineering"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/Fanqi89/dsh-craft-anything"
+}

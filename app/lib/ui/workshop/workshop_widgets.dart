@@ -2,12 +2,19 @@
 // the end of a row, and the quiet line that says something went wrong without
 // taking the page over.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/market_stats.dart';
 import '../../state/workshop_dependencies.dart';
+import '../../state/workshop_install_state.dart';
+import '../../whale_island/whale_island_dna.dart' show formatWhaleIslandSerial;
 import '../../workshop/workshop_models.dart';
+import '../../workshop/workshop_repository.dart';
+import '../plugins/engagement_widgets.dart';
 import '../plugins/plugin_widgets.dart' show PluginAvatar;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -278,6 +285,294 @@ class WorkshopNote extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Restrained monochrome Whale Island owner mark shown next to a creator's name
+/// when they have claimed a numbered Whale Island (`✦ NO. 00042`).
+class WorkshopWhaleIslandMark extends StatelessWidget {
+  const WorkshopWhaleIslandMark(this.serialNo, {super.key});
+
+  final int serialNo;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshColors.of(context);
+    final ink = colors.textTertiary;
+    final serial = formatWhaleIslandSerial(serialNo);
+    return Semantics(
+      label: '✦ $serial',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: ink.withValues(alpha: 0.45), width: 0.75),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(5, 2, 6, 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CustomPaint(size: const Size.square(8.5), painter: _WhaleStarPainter(ink)),
+              const SizedBox(width: 4),
+              Text(
+                serial,
+                maxLines: 1,
+                softWrap: false,
+                style: AppType.mono(size: 10.5, color: ink, height: 1.05),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WhaleStarPainter extends CustomPainter {
+  const _WhaleStarPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2;
+    final c = Offset(r, size.height / 2);
+    const waist = 0.22;
+    final star = Path()..moveTo(c.dx, c.dy - r);
+    for (var i = 1; i < 8; i++) {
+      final angle = -math.pi / 2 + i * math.pi / 4;
+      final d = i.isOdd ? r * waist : r;
+      star.lineTo(c.dx + d * math.cos(angle), c.dy + d * math.sin(angle));
+    }
+    canvas.drawPath(star..close(), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_WhaleStarPainter old) => old.color != color;
+}
+
+/// Visual card for the 2-column Workshop browse grid.
+/// Keeps container nesting restrained (<= 3 layers): large upper preview,
+/// top-right status/category pill, title, author/category, and quiet bottom
+/// engagement counts + status dot.
+class WorkshopGridCard extends ConsumerWidget {
+  const WorkshopGridCard({
+    super.key,
+    required this.item,
+    required this.previewHeight,
+    required this.onTap,
+  });
+
+  final WorkshopItemState item;
+  final double previewHeight;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = DshColors.of(context);
+    final surfaces = DshSurfaces.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final locale = Localizations.localeOf(context).languageCode;
+    final meta = item.entry.metadata;
+    final target = workshopStatsTarget(meta.kind, meta.id);
+    final stats = ref.watch(marketItemStatsProvider(target));
+    final liked = ref.watch(marketEngagementProvider.select((e) => e.isLiked(target)));
+    final running = ref.watch(
+      workshopInstallProvider.select((s) => s.busy && s.entry?.metadata.identity == meta.identity),
+    );
+
+    final previewUri = workshopPreviewUri(ref, item.entry);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final fallback = Center(child: WorkshopAvatar(meta, size: 52));
+
+    Widget previewChild;
+    if (previewUri == null) {
+      previewChild = fallback;
+    } else if (meta.kind == 'pet') {
+      previewChild = Padding(
+        padding: const EdgeInsets.all(14),
+        child: WorkshopPreviewImage(
+          uri: previewUri,
+          kind: meta.kind,
+          fit: BoxFit.contain,
+          fallback: fallback,
+        ),
+      );
+    } else {
+      previewChild = WorkshopPreviewImage(
+        uri: previewUri,
+        kind: meta.kind,
+        fit: BoxFit.cover,
+        fallback: fallback,
+        cacheExtent: (previewHeight * 1.4 * dpr).ceil(),
+      );
+    }
+
+    // One top-right lightweight capsule: install status takes precedence over category.
+    Widget? cornerPill;
+    if (running) {
+      cornerPill = _CardCornerPill(
+        label: l10n.pluginsInstalling,
+        bg: scheme.primaryContainer.withValues(alpha: 0.94),
+        fg: scheme.onPrimaryContainer,
+        spinning: true,
+      );
+    } else if (item.updateAvailable) {
+      cornerPill = _CardCornerPill(
+        label: l10n.commonUpdate,
+        bg: scheme.primaryContainer.withValues(alpha: 0.94),
+        fg: scheme.onPrimaryContainer,
+      );
+    } else if (item.installed != null) {
+      cornerPill = _CardCornerPill(
+        label: l10n.commonInstalled,
+        bg: scheme.surface.withValues(alpha: dark ? 0.84 : 0.88),
+        fg: colors.textTertiary,
+      );
+    } else if (meta.category case final cat?) {
+      cornerPill = _CardCornerPill(
+        label: workshopCategoryText(l10n, cat),
+        bg: scheme.surface.withValues(alpha: dark ? 0.80 : 0.86),
+        fg: scheme.onSurfaceVariant,
+      );
+    }
+
+    final Color? statusDotColor = running || item.updateAvailable
+        ? scheme.primary
+        : item.installedWithdrawn || item.unavailable != null
+        ? colors.warning
+        : item.installed != null
+        ? colors.success
+        : null;
+
+    final subtitle = [
+      meta.author,
+      if (meta.category case final cat?) workshopCategoryText(l10n, cat) else workshopKindText(l10n, meta.kind),
+    ].join(' · ');
+
+    return Material(
+      color: surfaces.card.fill,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: AppShape.radiusLg,
+        side: BorderSide(color: surfaces.card.hairline, width: 0.5),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: previewHeight,
+              child: ColoredBox(
+                color: scheme.onSurface.withValues(alpha: dark ? 0.05 : 0.035),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    previewChild,
+                    if (cornerPill != null)
+                      Positioned(top: 8, right: 8, child: cornerPill),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      workshopTitleOf(meta, locale),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(fontSize: 13.5, height: 1.28),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, fontSize: 11.5, height: 1.25),
+                    ),
+                    const Spacer(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: EngagementInlineRow(
+                            downloads: stats.downloads,
+                            likes: stats.likes,
+                            liked: liked,
+                          ),
+                        ),
+                        if (statusDotColor != null)
+                          SizedBox.square(
+                            dimension: 6,
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(color: statusDotColor, shape: const CircleBorder()),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CardCornerPill extends StatelessWidget {
+  const _CardCornerPill({
+    required this.label,
+    required this.bg,
+    required this.fg,
+    this.spinning = false,
+  });
+
+  final String label;
+  final Color bg;
+  final Color fg;
+  final bool spinning;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (spinning) ...[
+              SizedBox.square(
+                dimension: 10,
+                child: CircularProgressIndicator(strokeWidth: 1.6, strokeCap: StrokeCap.round, color: fg),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: fg,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

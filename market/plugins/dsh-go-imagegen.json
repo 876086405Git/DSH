@@ -1,0 +1,25 @@
+{
+  "name": "dsh-go-imagegen",
+  "version": "0.7.0",
+  "title": {
+    "zh": "AI 画图",
+    "en": "Image generation"
+  },
+  "summary": {
+    "zh": "在对话里统一生图、改图、出视频与语音合成：注册 generate_image / generate_video / generate_audio 工具，并提供输入框「画师」入口与原生面板。自动汇总宿主已配置的供应商：内置火山方舟 Seedream、阿里通义千问/万相，也可接入任意 OpenAI 兼容网关、本地 SD/ComfyUI，并以免 key 的 Pollinations 兜底；WorkBuddy、Trae 等桥接通道同样收进画师自己的工具直连调用，不再借道桥接插件的工具。支持文生图、参考图改图（单图与多图）、文生/图生视频、视频首尾帧与参考图片/视频/音频，设置里的模型别名可直接调用；视频任务有本地账本，中断后可用 task_id 恢复且不重复提交，WorkBuddy 通道完成时播报本轮实际消耗的积分。图片与视频先写入 outDir（默认为用户主目录下的 generated-images）再插入对话，默认关闭水印，并可逐个供应商探测、一键测通。",
+    "en": "Images, edits, videos and speech inside the conversation: generate_image / generate_video / generate_audio tools, a composer action and native panels. It pools host-configured providers — built in for Volcengine Ark Seedream and Alibaba Qwen/Wanx, plus any OpenAI-compatible gateway or local SD/ComfyUI, with keyless Pollinations as fallback — and folds bridge channels such as WorkBuddy and Trae into its own tools with direct gateway calls, not through the bridge plugins' tools. Supports text-to-image, editing from one or several reference images, text/image-to-video, first/last frame control, reference images/videos/audios for video, and settings model aliases. Video tasks live in a local ledger: interrupted tasks resume by task_id without resubmitting, and WorkBuddy calls report actual credits used. Media lands in outDir (default generated-images under the user home) before being attached, watermark-free by default, with per-provider probes and one-click tests."
+  },
+  "category": "media",
+  "tags": [
+    "image",
+    "android"
+  ],
+  "keywords": [
+    "AI 画图",
+    "Seedream",
+    "通义万相",
+    "ComfyUI",
+    "SD"
+  ],
+  "screenshots": []
+}

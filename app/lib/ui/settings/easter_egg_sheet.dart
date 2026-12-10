@@ -540,6 +540,14 @@ class EasterEggCabinetSheet extends ConsumerWidget {
         desc: l10n.easterEggBadgeVoyagerDesc,
         hint: l10n.easterEggBadgeVoyagerHint,
       ),
+      _BadgeSpec(
+        id: EasterEggBadgeId.workshopCreator,
+        icon: AppIcons.workshop,
+        slot: 4,
+        title: l10n.easterEggBadgeWorkshopTitle,
+        desc: l10n.easterEggBadgeWorkshopDesc,
+        hint: l10n.easterEggBadgeWorkshopHint,
+      ),
     ];
 
     return SafeArea(

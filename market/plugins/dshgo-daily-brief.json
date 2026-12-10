@@ -1,0 +1,24 @@
+{
+  "name": "dshgo-daily-brief",
+  "version": "1.0.0",
+  "title": {
+    "zh": "今日简报",
+    "en": "Daily brief"
+  },
+  "summary": {
+    "zh": "点输入框胶囊填一张小表单，在当前会话生成今日简报，卡片回显并可语音播报。需本机引擎（带 dsh-go 桥接），远程主机不显示原生界面。",
+    "en": "Fill a short form from the composer strip, generate a daily brief in the current chat, render it as cards and read it aloud. Needs the on-device engine with the dsh-go bridge; the native UI is hidden over DSH Remote."
+  },
+  "category": "productivity",
+  "tags": [
+    "voice",
+    "android"
+  ],
+  "keywords": [
+    "今日简报",
+    "日报",
+    "语音播报"
+  ],
+  "screenshots": [],
+  "homepage": "https://www.npmjs.com/package/dshgo-daily-brief"
+}

@@ -1,0 +1,997 @@
+{
+  "schema": 1,
+  "snapshotGeneratedAt": "2026-12-10T07:49:13.416Z",
+  "totalEntries": 137,
+  "reason": "创意工坊历史条目受控分类与主题元数据回填",
+  "items": [
+    {
+      "kind": "companion",
+      "id": "946",
+      "version": "1.0.0",
+      "sha256": "f7abbcd25d3cbfd0a40b1e119e516951d961a035a7e4bd3642e6c43099eaf11d",
+      "category": "other"
+    },
+    {
+      "kind": "companion",
+      "id": "chtholly",
+      "version": "1.0.1",
+      "sha256": "086673448c061850da84512f48c4733f556576bbf7287df7e574f7335559ea19",
+      "category": "fandom"
+    },
+    {
+      "kind": "companion",
+      "id": "companion-6b03fd",
+      "version": "1.0.0",
+      "sha256": "7edb160a0f4ba25d25c47cc652333b511e3d6abc2bb6d405ed5f72f211f12165",
+      "category": "dsh"
+    },
+    {
+      "kind": "companion",
+      "id": "companion-b92a2e",
+      "version": "1.0.0",
+      "sha256": "977f6cacc160ecae631b7613fa9abc642e220077abab720368546173a7c9c38d",
+      "category": "dsh"
+    },
+    {
+      "kind": "companion",
+      "id": "companion-cfda7e",
+      "version": "1.0.0",
+      "sha256": "b2d538edddee8b46f1dcde3631fb857334bc5931390808223d6c5979b6972ce1",
+      "category": "original"
+    },
+    {
+      "kind": "companion",
+      "id": "companion-e0deac",
+      "version": "1.0.0",
+      "sha256": "bdf2a3aaaa590e9f80d00444e8ea4a3444eba2d4a69ce412b2732078fb44aae6",
+      "category": "dsh"
+    },
+    {
+      "kind": "companion",
+      "id": "cz-xiwangji",
+      "version": "1.0.0",
+      "sha256": "25af655daa0e2c24b766de0ab7bf9ed02dff84c3faca1a213c26c7abc2ca5485",
+      "category": "dsh"
+    },
+    {
+      "kind": "pet",
+      "id": "3-33",
+      "version": "0.0.1",
+      "sha256": "39436708dbf969857eba67db5c319240ea1c6cfb33d87f0a5404e07f3bf654e0",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "airui-pixel",
+      "version": "1.0.0",
+      "sha256": "922259ada5d9bb182e5f2c0c1939239cd20b18ca3cdae6256996c2e5d4b69a5c",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "ajing9",
+      "version": "1.0.0",
+      "sha256": "76b6d32e89fc01cdf3205b76387ca991eaec201cd12c232585b4628387db4645",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "amiya",
+      "version": "1.0.0",
+      "sha256": "3398cebba4a181ab65e69e65c41ae0e72858de82d90e5c888a89415153c2d48d",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "assist-touch",
+      "version": "1.0.0",
+      "sha256": "5fddb0542e21f0a908aeef1a7a4cc16da68a210cecaafd1e3971e7be233c9c16",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "astral-pixel",
+      "version": "1.0.5",
+      "sha256": "7d446d4d4ea5001e8e524956a3501171acbecefebfae3e15830374004e8be547",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "asuka",
+      "version": "1.0.0",
+      "sha256": "239aee7b0dced9f5e129287aeef176484bbcafacc97863a9819b4ef6e543996f",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "beila",
+      "version": "2.0.0",
+      "sha256": "6ba8ab3d38e241674a442f19bc5d03e3cac433eed0600eb9c2cb23e6236a95d7",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "blue-fish",
+      "version": "1.0.0",
+      "sha256": "4d6d26aa08daa840418ac597f677e5b53f365807a51c15e3f4075005a2c7304d",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "blue-friend",
+      "version": "1.0.0",
+      "sha256": "5228b144287d149aafda57f35f31d08feeb250a67d396b167a939fd8c2b45096",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "bmpt",
+      "version": "1.0.0",
+      "sha256": "5716d25586e53d7f57683ebf1ea6d753beda8a1a1c4a40bfca8058081d956ed1",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "bocchi-pink",
+      "version": "1.0.1",
+      "sha256": "c55a8f4766ce106b6fa8cb8842954e1c8025f70932f4c05de78c13ea1ce890fa",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "calico",
+      "version": "1.0.0",
+      "sha256": "8f50bfd8a481372d9bbb1fc3bb3a7e606dcde56af8e0646a7257572011a30db4",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "cat-witch",
+      "version": "1.0.0",
+      "sha256": "d03c8f6a62d894fff5caaf03741f3e6266144c2be16304ce418c1182b9642102",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "cc-clawd",
+      "version": "1.0.0",
+      "sha256": "1329f2f3fb0d759d3019b7fba250da6725966bc569a6d65d750abdcb65ea613d",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "chatgpt-white-dragon",
+      "version": "1.0.0",
+      "sha256": "7e6036227fa67576913985410e0f9cc803765ea5a1d5809c086edf81cae94303",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "citlali-zaytsevzy-eb874707",
+      "version": "1.0.1",
+      "sha256": "11d1af81329b69afe61fb0a5bca86cdcd3bc203f03c6d8fe06db9d8339f7c9cf",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "claude-tan",
+      "version": "1.0.0",
+      "sha256": "10dccf966de8bd4024efe9443cc7ff1c67b31d156dfbb71264027a8a4f77e853",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "clawd",
+      "version": "1.0.0",
+      "sha256": "dea0bd115e6fd9994438b616fcdf6822278975b17b76e6cc816110d740388ee1",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "closure-chibi",
+      "version": "1.0.0",
+      "sha256": "159303945998caa90cb1154669f432b463f874b80b0940855f4fa5ea67ddeda6",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "closure-pet",
+      "version": "1.0.0",
+      "sha256": "51545b1c78f519593a12ed7f36f3c12eb8fb43e9092f4972b02a3609ae41bd39",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "corgi-buddy",
+      "version": "1.0.0",
+      "sha256": "1840dd43476b0fa908327668b3f2aa9fdb18cc614d710ac96845848cbd81ba38",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "creeper",
+      "version": "1.0.0",
+      "sha256": "2bac1890fa6967573fe6068b526a8aa70e52a209c474329eb70016eaffc6ed20",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "cursor-girl",
+      "version": "1.0.0",
+      "sha256": "b5053e3bb1d370c4df09a003476f6de570260a241cdf8709cd3d92cbee301f5d",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "dafeiyu",
+      "version": "1.0.0",
+      "sha256": "4de7c0bfcd777f087ee9c1b12bc600091329122a863fd9594c9931c69c52da91",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "dafeiyu-linxm",
+      "version": "1.0.6",
+      "sha256": "e4924860dced7b50b3721b55fffcc8f275b7064ab67243287dde37759fb38c03",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "dayufish",
+      "version": "1.0.0",
+      "sha256": "7a09c9fbb3e4d16c65f0a98cc2fbd631e3e7275c973276a9fef9d2adc2f550c9",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "doubao",
+      "version": "1.0.0",
+      "sha256": "e558859d5adb1f4dd9bff426a14bb8fd1b86e3f29d2eab4c02a01bb9941e7036",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "doudou",
+      "version": "1.0.1",
+      "sha256": "470c899f650e48ede22b0544cbc4d2f4cd8f690bdf3c278f08118a5feaf58b7e",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "dsh-changezheng",
+      "version": "1.0.1",
+      "sha256": "77168e30e4b50fdfb654ebf225eb8de45dc2f8343d5ce53d60e6b3f9f8c123b5",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "dsh-pet",
+      "version": "2.2.0",
+      "sha256": "12d3fbed2af89a1f3101e26f63a8994d12154100b17479216d0d75feb905f96d",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "dshpet-lanmao-show",
+      "version": "1.1.0",
+      "sha256": "c3806df34b2f6cbab975f875693de38dfe11a51350bfc82cf4bbd05a13c17b5a",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "fei-gou",
+      "version": "1.0.0",
+      "sha256": "fbb48c1a57f30e023c761d3521ec1a306dc5db811295cd21388a5ed0d8897267",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "firefly",
+      "version": "1.0.0",
+      "sha256": "70d5dc05f477533903782e755b908996a6148a83af439dd31aabec9d69a96760",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "fish",
+      "version": "1.0.0",
+      "sha256": "8ac874327db93178c7d6566911db9c57a03c764e96135c0d5ccbd406725de32e",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "fishhead-human",
+      "version": "1.0.0",
+      "sha256": "71b20775e72876d9100542b374b4a77fe7214ef061615e97180012e55e643efa",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "funuonuo",
+      "version": "1.0.0",
+      "sha256": "310e0f3565e147afca56efa4bfbe80f3f4d5fb0a818559d615583d5c7aa22883",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "ghcat-001",
+      "version": "1.0.1",
+      "sha256": "c4e73be610d7dc7b4f1d78621dd69d14afd1da79694b83c495908a58d80c3e9d",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "graywind-chibi",
+      "version": "0.0.2",
+      "sha256": "94ce55f6e5808dc952abf9110bbbc78c7ba0400d7a2b457fdb72c040015c688b",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "grokbot-blob",
+      "version": "1.0.0",
+      "sha256": "6f64b64737e62df9fa9b17785d4e61151ba591102fdf2751442f3dac203ce14c",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "hehe-cat",
+      "version": "1.0.0",
+      "sha256": "75057ea45bdc6fc0bc0daca3f705df7fdefecf56fbec1541e933ce2bddbb9442",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "heidan-realistic",
+      "version": "1.0.0",
+      "sha256": "e60b9dd8cc458461f3fcc489fcea6368a500abbdf639f1eeb4352729eda1edba",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "holo",
+      "version": "1.1.0",
+      "sha256": "e17c9514f54a2d12bfc0bfc1f239f934badc0aa1eedd12ed2ca8c586fe4d4fdc",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "hongkong-legend",
+      "version": "1.0.1",
+      "sha256": "9cae767440a491120ea7d4084e15f5c61afb8012f1f30400d428638efd093dcd",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "hongkong-legend2",
+      "version": "1.0.1",
+      "sha256": "20abf203de91fdd1c288cad0e876b6e98bc98e0a421ca0f2da075f2fa97cfa18",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "hongkong-temptation",
+      "version": "1.0.1",
+      "sha256": "faae28705d6c27e3ba896e097722b073783368718381b545eee8568ef32ee1ae",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "ichigo",
+      "version": "1.0.0",
+      "sha256": "632774a9fcc7005d58de38aae562c6497d3fc7b51857af4b4dab1a32c770f716",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "jiaran",
+      "version": "2.0.0",
+      "sha256": "0102c710a157003f299aa855eb068598ac9b2c2e193af5adf2221caadc0826fe",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "kaoyan-study-buddy",
+      "version": "1.0.1",
+      "sha256": "c960863d25cc6824bd3ea457697286aef8790a8e25b36b23f9de685702b5d75a",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "kimi-assistant",
+      "version": "1.0.0",
+      "sha256": "0d7af4757d6ccd3055862a724a4ff30c7f976f49cf012b8d72cd41cfc11c80c8",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "kongkonger-sticker",
+      "version": "1.0.0",
+      "sha256": "b067d049d381c1875bf88df5ba41e83d652838818feb55d40790838931edd9dc",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "krueger",
+      "version": "1.0.1",
+      "sha256": "6e27600e1e6cd399118e9cdfcf1afefecbbd983600cfab4e697bf6a998665839",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "kun-dance-full",
+      "version": "1.3.0",
+      "sha256": "993d89eb8b01064a3d0478da74855908ba08c8aec309b11389aaa4dcea446615",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "kunkun",
+      "version": "1.0.2",
+      "sha256": "d7b7af7ada9dab330a8bfdc8c2c6f4475418ac1c50eb179b8cc91a8e9fc21e64",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "kurisu",
+      "version": "1.0.0",
+      "sha256": "e758d41c12cbc290127c2920f28699f351b39624de556903e7d2a259565d9413",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "kurocat-scene-orange",
+      "version": "1.0.0",
+      "sha256": "9fd0f0614afa1a065fd52412cafbf329b8b334a064391aade7387766a535b746",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "laffey2-by-dantlura",
+      "version": "1.0.0",
+      "sha256": "9ef2d0f2d3aa56013e83713c2f35a836cb066f29ca9766f9ed0020e4a470bb53",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "lan-tuan",
+      "version": "1.0.0",
+      "sha256": "bee268861741b5ae2d346f6aa344ea4a949454c891f11960331a60d130446b02",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "lavender-dragon",
+      "version": "1.0.0",
+      "sha256": "9b820a32d24d08a5ca2fc8cadd2cb53a82925df59318975592d7be2791911667",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "longniang",
+      "version": "1.0.0",
+      "sha256": "a2476d3e157390f33fa7be97b8f11f404f609c66050051ebe5fb0e23be41a499",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "luo-xiaohei",
+      "version": "1.0.1",
+      "sha256": "3ea79bb3efd8e4181631377377f69692794a04dbc0312293b53ec0361e3e492c",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "luo-xiaoyi",
+      "version": "1.1.0",
+      "sha256": "97bad7422cb0400566555d96e7a4c201300c265505a8c6b36119ec2ffb88ddcd",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "mantou-jiaran",
+      "version": "1.0.0",
+      "sha256": "fb560766aef01c50de76a7c00724a2d267d8d8a03250498b2903ffd52326fc7b",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "maodie",
+      "version": "1.0.3",
+      "sha256": "4003a2edb4a8a9752bb576abe78473817b101bd9b3a3aa3637a9187d2acfaf41",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "mephisto-20",
+      "version": "2.0.0",
+      "sha256": "e3e90dbc2d6788f1e9a76712f74e2799a3ca642b20c30a255bc38a6cc4d33e50",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "mephisto-5",
+      "version": "1.0.0",
+      "sha256": "8b9356c63bc31b717bf7bc1ec71a180948e084d5383c5a3d578ee270bf159be1",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "mit3uri",
+      "version": "1.0.1",
+      "sha256": "fa65f0cbefbc42d60a80b9a7349e6af241a87c15164f43dd848be0620e2ccab5",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "mixueer",
+      "version": "1.0.0",
+      "sha256": "df6c54f382b8c2fd23510f3f05f1d0bda3daccf99b6d6803595686decf5fd5f8",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "mixueer-pet",
+      "version": "1.0.0",
+      "sha256": "94448ec9fdb4cdbf3df71cdd9e8056954c823c92d4230bd232416af3f5f480c3",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "miyuki-qipao-6x",
+      "version": "1.0.0",
+      "sha256": "e1397b1ecdf7ea3869be3b6d31b063dbbc1949a2d51dda42817f4316ee43b94a",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "mkspulangke",
+      "version": "1.0.0",
+      "sha256": "776c5b25966cdcb4b2126c8ac3bb16985e8c9eb58a1b0ea68903fc1a0d3899bb",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "monika-chibi-emote-hop",
+      "version": "1.0.0",
+      "sha256": "ce6758b60da957ba68b0766dd3dac3e804c84cadf41a9fbec378e1fcb614eccf",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "mumu",
+      "version": "1.0.0",
+      "sha256": "3ae51c1458a6406339e7267801b53d7681dc442f6cfb8e5423e94835a19508ac",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "nafrog",
+      "version": "1.0.0",
+      "sha256": "37ae78de97e8c726a85ba6851fbdb9795af4885c0027f9b3f62241a62483b3b3",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "naidou",
+      "version": "1.0.0",
+      "sha256": "f3fb1f3c7c9f96f7a47b52d7d25d84fefd0e0bec1ebe1e4f449d9443e6684abf",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "naijing",
+      "version": "1.0.1",
+      "sha256": "5d82cfcd9ab685e0237f529bc5594af567e605d9b5245039e39b9f05145be970",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "nailin",
+      "version": "2.0.0",
+      "sha256": "c6150a200c9919f466a0a4fa6276f4655396f1a8f65a8dc21e4be5e806c72f10",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "nangongyu-pixel",
+      "version": "1.0.0",
+      "sha256": "7258811b0f9abb3dbc6186a42d59ba95d82f5251f85b882f82703644c7eca756",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "naughty-gemini",
+      "version": "1.0.3",
+      "sha256": "e63aeac096ddb77e978f3e811f2a338388c3a9ffb227019c7b84927e9d56671d",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "neko-scaled-43102-76fd576d",
+      "version": "1.0.0",
+      "sha256": "a5356f2b9c63b03b7399e3760b9c79b03576aea6dab49833952b809a458b7479",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "ojj",
+      "version": "1.0.0",
+      "sha256": "037d3f81fb237280bb96eeba00edf9243d3f36f65ce3bbf775df89d51339af95",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "onetwo",
+      "version": "1.0.0",
+      "sha256": "03d2a522b9177e9954c6a8c8a7c84923d899da27bcd10511b356dfa7248046c5",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "orange-chibi",
+      "version": "1.0.0",
+      "sha256": "93da2ca18d7ccf16aa45379c0c6467ba41d0447301da9e52215f4c5669b23aa4",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "owhalewhale",
+      "version": "2.0.0",
+      "sha256": "ec7b857a3cb94c64de4aa5270e8a0ad9a46e143c53335fe2d1a5ae2608bf4a15",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "pet-2a36d0",
+      "version": "1.0.0",
+      "sha256": "9d261367251d929321d540bd0981e6dfe37a4191ee8c6cbd0d010d3595622e83",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "pet-67933",
+      "version": "1.0.0",
+      "sha256": "4e07aaf088880778e373b85fa357160e10f6119cdd519f57f9cb61dfb2c6eedb",
+      "category": "other"
+    },
+    {
+      "kind": "pet",
+      "id": "pet-c91c2d",
+      "version": "1.0.0",
+      "sha256": "9ce277d3a4d686c1c8ff6b368f066bdb73a0c7e5501d5b641d134fd9f5fad733",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "phoebe",
+      "version": "1.0.0",
+      "sha256": "77ff77f6dee68efb0adc4aafbe57276d3f7db7f838cdb5db0eed8154db6fef9f",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "pink-claw",
+      "version": "1.0.0",
+      "sha256": "2b6b81d63b2ff5d4a32639ca53d93cfd775425b974c54198ae918145303bc02b",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "pink-neko",
+      "version": "1.0.0",
+      "sha256": "ef028c5693c4bf21cd92d2b7e4e4c940b2a0b7e6daa7d525fba71ac598b83787",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "pixel-naiwa",
+      "version": "1.1.1",
+      "sha256": "0a4880591da6425d42d6b7d4420cf9f5ed9af0fbb5b53628317b06bc45e7d55c",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "prince-slime",
+      "version": "1.0.0",
+      "sha256": "3e88714f89d7b1bae59a2ead1f2771013441d9ee3e4d1c799cfdfe42cc88b06b",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "q-girl-green",
+      "version": "1.0.0",
+      "sha256": "92be5896028fe2eadd5c1a912ff64a18d5c453f20b3a4b21dedd0738fad6cf1d",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "qianqian",
+      "version": "1.0.0",
+      "sha256": "bb95e9410dbcf3a597c42b8e290bfcde295d1b6e92b3495ffe04fcf7c6f68ba8",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "qianxia-pixel",
+      "version": "1.0.1",
+      "sha256": "8c98e94569440207eb8a51056d074086ee48cc1aa9d15154a5da721c31c549f1",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "reimu",
+      "version": "1.0.0",
+      "sha256": "e08b5c884a27d1bc1cdcc8c3457021c78c6574dd8d8131d8ac49c1c18c35a4ac",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "round-neko",
+      "version": "1.0.0",
+      "sha256": "0152ca220caacd5c6dd00f527ce246ef7bdc507931b06ca8a8e188ca3f0caa86",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "santa-seagull",
+      "version": "1.0.0",
+      "sha256": "9f361efbe4dd134c98ebaed3fe8f8ab7a38b08bc982d1ea6f5ed6e242f72fe1f",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "scaled-2978-animated-4",
+      "version": "1.4.0",
+      "sha256": "2a8651287b0dc182516f6f4e766b490d60b606ea4a1e28990fe448cd8cc9025d",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "shizuku",
+      "version": "1.0.0",
+      "sha256": "9955cd78d16985686c4af996e400b527785f9e70e411dd6de03d1a90f18501b1",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "shorekeeper",
+      "version": "1.0.0",
+      "sha256": "8a3095a4c0c91044b54adcf18af7f80f14b585c7ba989f017d37647abe44903a",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "silver-wolf",
+      "version": "1.0.0",
+      "sha256": "a658d028139f92a9e2cd0e726b16c427067afd49ad8cdff7965d55228d52c51c",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "smug-doge3",
+      "version": "1.0.1",
+      "sha256": "5e906b3c97880d372d82f32567fde66ca6496626728624227a60783ace10dd52",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "snowpuff",
+      "version": "1.0.0",
+      "sha256": "926820d2c09ec91889adf73ecbcec21233ee4620ced10cb86db9d83db8bf5c6d",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "spongebob-squarepants",
+      "version": "1.0.0",
+      "sha256": "d9993d74e0426d69e77968e7918e48befaec56fbeed168a08465d047477338f6",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "sunquan",
+      "version": "4.0.0",
+      "sha256": "2000210c8135ce3d3f827b6a235a3c3843507e93c10bc64093ae4a1fd6fcd330",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "theresa-battle-chibi",
+      "version": "1.0.0",
+      "sha256": "0c984b1ef32c175ea603564a3a8cb3ffd528382e22de3b98881fec1ae142f8e8",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "twin-turbo",
+      "version": "1.0.0",
+      "sha256": "df80b706db68083c196aaa6843008bbe85240d7624d1ae5d4c16d33e43e9a770",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "w",
+      "version": "1.0.1",
+      "sha256": "8d881e60d55d06aae00bceb20e65e246b4cabfa163d6a5e3bae2b01322b4abd2",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "waguri-kaoruko",
+      "version": "1.0.0",
+      "sha256": "da468186a333bb8fcdc5093e8462520ef7ca0f3f13611b2b9a3ddf873361950b",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "wangxiang-tianshi",
+      "version": "1.0.0",
+      "sha256": "6199f0e76601c2a020fe725b1f532abceee575116fd1babc64a0c8df7684c9a2",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "whale-girl",
+      "version": "1.0.0",
+      "sha256": "5fc143344a00ccfcef3b5afd1b51e6a45ebb480a18c3a4f236bc1cb99037905f",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "whale-maid",
+      "version": "1.0.2",
+      "sha256": "e4d54e14ff04f56b67649b40945e4c4b9bf157599698518a4dfc0cb37491b763",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "wool-sheep",
+      "version": "1.0.0",
+      "sha256": "f74fc3af338bfd3332d3fc47119b7eadf6aba2ad9d6cee36d3de13cd01d68dc0",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "xiao-ba",
+      "version": "1.0.0",
+      "sha256": "9320bbf17f3c35a586491290235d2b49d6d3b7767a16f25798836b772bdbabc9",
+      "category": "anime"
+    },
+    {
+      "kind": "pet",
+      "id": "xiaoai",
+      "version": "1.0.0",
+      "sha256": "8740483452fbbaba42733c1268a03da802f3ff88807ccef62e935daedb13a7d3",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "xiaobai",
+      "version": "1.0.0",
+      "sha256": "0681920541955ead4ef14ee9476aa075dd792536de41c0133d76340718ddf89c",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "xiaodouni",
+      "version": "1.0.0",
+      "sha256": "2d15958e62a3e68e29577b8b8eb90c03faf4a4a47e6692b64beeec86d45a1bf0",
+      "category": "original"
+    },
+    {
+      "kind": "pet",
+      "id": "xiaofeiyu-emoji",
+      "version": "1.0.0",
+      "sha256": "74851e6afc845ab3c942e32cdc53ee37e08bf58d61d1b1e1546d0c9fe281bad0",
+      "category": "ai"
+    },
+    {
+      "kind": "pet",
+      "id": "xilian",
+      "version": "1.0.0",
+      "sha256": "aae7ae4f27133f939336d8429628676ad692e101375afe056676d8d155f34d61",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "xiong-miaomiao-pixel",
+      "version": "1.0.0",
+      "sha256": "851797236d4e467bb577ddcc8fd7fb09685cee91e8c00f3bb13134867feafe05",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "xiong-miaomiao-pixel-watermelon",
+      "version": "1.0.0",
+      "sha256": "dfb139c4b30651164cf6c5f13a3ea27546ae2522f4bab298b8fe4b1ba770c9fe",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "yellow-naiwa",
+      "version": "1.0.0",
+      "sha256": "5f62b9943da4985b7f962616800f1ce6cc426855259af4a81cd612f246eaa8eb",
+      "category": "animal"
+    },
+    {
+      "kind": "pet",
+      "id": "yeshunguang-sticker",
+      "version": "1.0.0",
+      "sha256": "554b6c321cdc3c12220dd30d2a2a3d9db5107a875a24d4c103ee789867f89595",
+      "category": "game"
+    },
+    {
+      "kind": "pet",
+      "id": "zi-ye",
+      "version": "1.0.0",
+      "sha256": "312624f6dd290704fbd338e6ff7fb44ec2d4c133a9cbf3e29e5cdd3f8a1fb454",
+      "category": "original"
+    },
+    {
+      "kind": "theme",
+      "id": "catppuccin-mocha-blue",
+      "version": "1.0.0",
+      "sha256": "98e919bffa51b44bf82a34c76eadd6f973ede30167c0327b342b6e18ddfea7c7",
+      "category": "minimal",
+      "tags": [
+        "catppuccin",
+        "mocha",
+        "latte",
+        "blue",
+        "浅色",
+        "深色"
+      ],
+      "description": "Catppuccin 蓝色主题：深色用 Mocha（blue #89B4FA），浅色用 Latte（blue #1E66F5）。含聊天气泡、代码高亮与状态色。"
+    },
+    {
+      "kind": "theme",
+      "id": "claude-paper",
+      "version": "1.0.0",
+      "sha256": "e2678e360f497706d6bd7b830da1ab539c87e520750264c055356db3cec1f823",
+      "category": "minimal"
+    },
+    {
+      "kind": "theme",
+      "id": "cobalt-codex",
+      "version": "1.0.0",
+      "sha256": "dc93d44823cd38642c676bb3a73599eb48412e6e6c88606e64f124e785747cc6",
+      "category": "minimal",
+      "tags": [
+        "纸墨",
+        "钴蓝",
+        "衬线",
+        "图纸",
+        "极简"
+      ]
+    },
+    {
+      "kind": "theme",
+      "id": "gslj-1",
+      "version": "1.0.0",
+      "sha256": "a82463e1b8aa0da74ad64e08e2c25ea52274c9be7fb00f34b0409c16ca16a7ee",
+      "category": "other",
+      "tags": [
+        "公式",
+        "逻辑",
+        "学术"
+      ]
+    },
+    {
+      "kind": "theme",
+      "id": "jugram-haschwalth",
+      "version": "1.0.0",
+      "sha256": "7a3d5b38fcee4e0c2d5aee3bfeabb4fbbfca8da2fed520943873e5451a6f223e",
+      "category": "fandom",
+      "tags": [
+        "死神",
+        "哈斯沃德",
+        "灭却师",
+        "神圣灭矢",
+        "天平",
+        "夜色",
+        "银"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "dshgo-delete-archived",
+  "version": "1.0.1",
+  "title": {
+    "en": "Delete All Archived",
+    "zh": "删除全部归档"
+  },
+  "summary": {
+    "en": "A DSH-Go plugin to delete all archived sessions with confirmation",
+    "zh": "删除全部归档会话的 DSH-Go 插件"
+  },
+  "category": "tools",
+  "tags": [
+    "android"
+  ],
+  "keywords": [
+    "删除归档",
+    "会话清理"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/Zixuiu/dshgo-delete-archived"
+}

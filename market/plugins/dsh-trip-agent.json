@@ -1,0 +1,29 @@
+{
+  "name": "dsh-trip-agent",
+  "version": "1.0.1",
+  "title": {
+    "zh": "旅行贴身管家",
+    "en": "Trip Agent"
+  },
+  "summary": {
+    "zh": "真实 POI、真实路网耗时、实时机酒票与离线攻略导出",
+    "en": "Real POIs and route times, live travel prices, offline itinerary export."
+  },
+  "category": "productivity",
+  "tags": [
+    "web-search"
+  ],
+  "keywords": [
+    "旅行",
+    "攻略",
+    "POI",
+    "机票酒店",
+    "行程"
+  ],
+  "screenshots": [
+    "https://cdn.jsdelivr.net/gh/Lukeluoluo/dsh-trip-agent@main/screenshots/01-budget-and-flights.png",
+    "https://cdn.jsdelivr.net/gh/Lukeluoluo/dsh-trip-agent@main/screenshots/02-daily-itinerary.png",
+    "https://cdn.jsdelivr.net/gh/Lukeluoluo/dsh-trip-agent@main/screenshots/03-budget-summary.png"
+  ],
+  "homepage": "https://github.com/Lukeluoluo/dsh-trip-agent"
+}

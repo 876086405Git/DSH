@@ -1,0 +1,26 @@
+{
+  "name": "dsh-go-usageorb",
+  "version": "0.5.1",
+  "title": {
+    "zh": "Mistral 用量浮标",
+    "en": "Usage orb"
+  },
+  "summary": {
+    "zh": "界面上悬浮一个可拖动的圆球，显示 Mistral 订阅额度，点开看 API / Vibe 预算与本机 token 消耗；凭据走主机服务解析，数据不出本机。",
+    "en": "A draggable floating orb showing the Mistral plan budget; tap for both budgets and local token totals. Credentials resolve through the host service and nothing leaves the machine."
+  },
+  "category": "usage",
+  "tags": [
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "Mistral",
+    "用量浮标",
+    "订阅额度",
+    "Vibe",
+    "token"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/xingxue-ux/dsh-go-usageorb"
+}

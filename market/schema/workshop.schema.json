@@ -10,6 +10,7 @@
     "generatedAt": {"type": "string", "format": "date-time"},
     "features": {"type": "object", "required": ["uploads", "companion"], "additionalProperties": false, "properties": {"uploads": {"type": "boolean"}, "companion": {"type": "boolean"}}},
     "entries": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/entry"}},
+    "largeEntries": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/entry"}},
     "withdrawn": {"type": "array", "maxItems": 4000, "items": {"$ref": "#/$defs/withdrawal"}}
   },
   "$defs": {
@@ -32,14 +33,15 @@
       "required": ["kind", "id", "version", "minApp", "title", "author", "license", "source", "url", "sha256", "size", "blockedVersions"],
       "dependentRequired": {"preview": ["previewSource"]},
       "allOf": [
-        {"if": {"properties": {"kind": {"const": "pet"}}}, "then": {"properties": {"previewSource": {"const": "pet-idle"}}}},
-        {"if": {"properties": {"kind": {"const": "companion"}}}, "then": {"properties": {"previewSource": {"const": "companion-preview"}}}},
-        {"if": {"properties": {"kind": {"const": "theme"}}}, "then": {"properties": {"previewSource": {"const": "theme-preview"}}}}
+        {"if": {"properties": {"kind": {"const": "pet"}}}, "then": {"properties": {"previewSource": {"const": "pet-idle"}, "category": {"enum": ["ai", "game", "animal", "anime", "original", "other"]}}}},
+        {"if": {"properties": {"kind": {"const": "companion"}}}, "then": {"properties": {"previewSource": {"const": "companion-preview"}, "category": {"enum": ["dsh", "fandom", "original", "other"]}}}},
+        {"if": {"properties": {"kind": {"const": "theme"}}}, "then": {"properties": {"previewSource": {"const": "theme-preview"}, "category": {"enum": ["minimal", "glass", "retro", "fandom", "other"]}}}}
       ],
       "properties": {
         "kind": {"$ref": "#/$defs/kind"}, "id": {"$ref": "#/$defs/id"}, "version": {"$ref": "#/$defs/version"}, "minApp": {"$ref": "#/$defs/version"},
         "title": {"type": "object", "additionalProperties": false, "required": ["zh", "en"], "properties": {"zh": {"$ref": "#/$defs/text", "maxLength": 120}, "en": {"$ref": "#/$defs/text", "maxLength": 120}}},
         "author": {"$ref": "#/$defs/text", "maxLength": 256},
+        "category": {"type": "string"},
         "description": {"type": "string", "maxLength": 512, "anyOf": [{"const": ""}, {"$ref": "#/$defs/text", "not": {"pattern": "^[\\s\\u0085]*$"}}]},
         "tags": {"type": "array", "maxItems": 8, "uniqueItems": true, "items": {"$ref": "#/$defs/text", "maxLength": 32, "not": {"pattern": "^[\\s\\u0085]*$"}}},
         "previewSource": {"enum": ["pet-idle", "companion-preview", "theme-preview"]},
@@ -48,8 +50,10 @@
         "source": {"type": "string", "format": "uri", "maxLength": 2048, "pattern": "^[hH][tT][tT][pP][sS]://"},
         "url": {"type": "string", "pattern": "^/market/workshop/(pet|companion|theme)/[^/]+/[^/]+/[a-f0-9]{64}\\.zip$"},
         "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
-        "size": {"type": "integer", "minimum": 1, "maximum": 20971520},
-        "blockedVersions": {"type": "array", "uniqueItems": true, "maxItems": 4000, "items": {"$ref": "#/$defs/version"}}
+        "size": {"type": "integer", "minimum": 1, "maximum": 52428800},
+        "blockedVersions": {"type": "array", "uniqueItems": true, "maxItems": 4000, "items": {"$ref": "#/$defs/version"}},
+        "publishedAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
       }
     },
     "withdrawal": {
@@ -57,5 +61,5 @@
       "properties": {"kind": {"$ref": "#/$defs/kind"}, "id": {"$ref": "#/$defs/id"}, "version": {"$ref": "#/$defs/version"}, "reason": {"$ref": "#/$defs/text", "maxLength": 2000}, "at": {"type": "string", "format": "date-time"}}
     }
   },
-  "$comment": "Worker validation additionally enforces exact URL/id/version/SHA binding (including preview path and archive SHA), matching kind/previewSource, static PNG and 262144 preview pixels, HTTPS with no credentials, Unicode scalar/control checks, per-kind identity uniqueness, permanent blocked-version history, and nonblank text. JSON Schema alone is not publication authority."
+  "$comment": "Worker validation additionally enforces exact URL/id/version/SHA binding (including preview path and archive SHA), matching kind/previewSource and kind/category, static PNG and 262144 preview pixels, HTTPS with no credentials, Unicode scalar/control checks, per-kind identity uniqueness, permanent blocked-version history, and nonblank text. JSON Schema alone is not publication authority."
 }

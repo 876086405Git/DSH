@@ -1,0 +1,24 @@
+{
+  "name": "local-cost-strip",
+  "version": "1.1.4",
+  "title": {
+    "zh": "费用",
+    "en": "Cost"
+  },
+  "summary": {
+    "zh": "每轮对话结束后在状态条显示本轮、本会话、今天与余额费用，点一下收起；「费用」面板里有四项明细和 7 天 / 30 天图表，未安装 dsh-cost-meter 时可一键安装。",
+    "en": "Shows the per-turn, per-session, today and remaining cost on the status strip after each turn; tap to collapse. A Cost panel holds the four figures plus 7-day and 30-day charts, and can install dsh-cost-meter when it is missing."
+  },
+  "category": "usage",
+  "tags": [
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "费用",
+    "状态条",
+    "余额",
+    "成本统计"
+  ],
+  "screenshots": []
+}

@@ -41,6 +41,47 @@ class MarketRiskChip extends StatelessWidget {
       : PluginBadge(context.l10n.marketRiskMedium, tone: PluginBadgeTone.warning);
 }
 
+/// Localized label for a `dshGo.features` entry on the detail sheet.
+String marketFeatureText(L10n l10n, String feature) => switch (feature) {
+  'native-slots' => l10n.marketFeatureNativeSlots,
+  'native-cards' => l10n.marketFeatureNativeCards,
+  'media' => l10n.marketFeatureMedia,
+  'settings-page' => l10n.marketFeatureSettingsPage,
+  _ => feature,
+};
+
+/// A quiet titled group of badges in the detail sheet (tags or native features).
+class MarketMetaChips extends StatelessWidget {
+  const MarketMetaChips({
+    super.key,
+    required this.title,
+    required this.labels,
+    this.tone = PluginBadgeTone.neutral,
+  });
+
+  final String title;
+  final List<String> labels;
+  final PluginBadgeTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [for (final label in labels) PluginBadge(label, tone: tone)],
+        ),
+      ],
+    );
+  }
+}
+
 /// A flag in a few words, and what the check saw (§5).
 (String title, String explanation) marketFlagText(L10n l10n, String flag) => switch (flag) {
   'install-scripts' => (l10n.marketFlagInstallScripts, l10n.marketFlagInstallScriptsBody),

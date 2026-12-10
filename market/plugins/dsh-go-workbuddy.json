@@ -1,0 +1,26 @@
+{
+  "name": "dsh-go-workbuddy",
+  "version": "1.9.4",
+  "title": {
+    "zh": "WorkBuddy",
+    "en": "WorkBuddy"
+  },
+  "summary": {
+    "zh": "在 dsh-go 手机原生界面里用上 WorkBuddy：输入框上方一条积分胶囊随时看今日消耗与轮次，一个登录胶囊，另有「积分」「自动任务」「模型」三个原生面板。一个包带齐，上游服务端已并入包内，网页版设置卡与手机面板共用同一份配置，装完不需要任何外部依赖。宿主模块位置自动探测，装在任意目录都能用，只按单个包建软链、不会波及宿主。支持国内版 / 国际版切换，区域选择重启后保持，用量按区域隔离，重新登录后账号 id 自动同步。自动任务一次批量写入，可直接开关每日签到（仅国内版）、成长奖励与今日活跃（两区都支持），改完立即生效。模型面板显示上下文长度与积分倍率，点一行启用或关闭，可单独控制看图模型与思考深度。多账号切号后今日消耗、轮次、柱状图都只看当前账号；每次请求由 provider 自己记账并写入本地账本。",
+    "en": "WorkBuddy natively in dsh-go: a composer credit pill for today's spend and turns, a sign-in pill, and Credits, Automation and Models panels. One self-contained package with the upstream provider merged in; the web card and phone panels share one config, no external dependency. Host modules are auto-detected so any install path works, with per-package links that never touch the host. Switch between CN and Global regions with persisted choice and region-isolated usage; account ids auto-sync after re-login. Automation writes in one batch: daily check-in (CN only), growth rewards and daily activity (both regions). The Models panel shows context size and credit multiplier, toggles models, vision and thinking effort. Per-account usage and a local ledger keep every request counted."
+  },
+  "category": "models",
+  "tags": [
+    "provider",
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "WorkBuddy",
+    "签到",
+    "积分",
+    "多账号"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/aploses/dsh-go-workbuddy"
+}

@@ -5,10 +5,14 @@
 //
 //   flutter test --update-goldens test/community/community_page_test.dart
 
+import 'dart:convert';
+
 import 'package:dsh_app/state/community_state.dart';
+import 'package:dsh_app/state/market_stats.dart';
 import 'package:dsh_app/state/safe_mode_state.dart';
 import 'package:dsh_app/ui/community/community_page.dart';
 import 'package:dsh_app/ui/community/community_widgets.dart';
+import 'package:dsh_app/ui/plugins/engagement_widgets.dart';
 import 'package:dsh_app/ui/share/qr_code.dart';
 import 'package:dsh_app/ui/shell/brand_mark.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -172,5 +176,62 @@ void main() {
     final now = DateTime(2026, 10, 24);
     expect(communityDate(DateTime(2026, 3, 5), now: now), '3月5日');
     expect(communityDate(DateTime(2025, 12, 1), now: now), '2025年12月');
+  });
+
+  testWidgets('picked plugins enrich with stats.json counts and rank hotter picks first', (tester) async {
+    usePhoneView(tester);
+    final stats = MarketStatsSnapshot(
+      generatedAt: DateTime.utc(2026, 12, 10, 8, 0),
+      plugins: const {
+        'novel-writer': ItemEngagementStats(downloads: 320, likes: 45, recentScore: 20),
+        'dsh-approval-gate': ItemEngagementStats(downloads: 1800, likes: 210, recentScore: 150),
+      },
+    );
+    await tester.pumpWidget(
+      testApp(
+        const CommunityPage(),
+        overrides: [
+          ...pluginOverrides(fakeHost(client), marketStats: stats),
+          communityHttpProvider.overrideWithValue(ScriptedHttp({})),
+          communitySourcesProvider.overrideWithValue(const []),
+          communityBundleProvider.overrideWithValue(() async => sampleFeed()),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final rows = tester.widgetList<CommunityPluginRow>(find.byType(CommunityPluginRow)).toList();
+    expect(rows.map((r) => r.pick.name).toList(), ['dsh-approval-gate', 'novel-writer']);
+    expect(find.byType(EngagementInlineRow), findsNWidgets(2));
+    expect(find.text('1.8k'), findsOneWidget);
+    expect(find.text('210'), findsOneWidget);
+  });
+
+  testWidgets('trending plugins from stats.json populate when community picks list is empty', (tester) async {
+    usePhoneView(tester);
+    final stats = MarketStatsSnapshot(
+      generatedAt: DateTime.utc(2026, 12, 10, 8, 0),
+      plugins: const {
+        'dsh-approval-gate': ItemEngagementStats(downloads: 640, likes: 92, recentScore: 88),
+      },
+    );
+    await tester.pumpWidget(
+      testApp(
+        const CommunityPage(),
+        overrides: [
+          ...pluginOverrides(fakeHost(client), marketStats: stats),
+          communityHttpProvider.overrideWithValue(ScriptedHttp({})),
+          communitySourcesProvider.overrideWithValue(const []),
+          communityBundleProvider.overrideWithValue(
+            () async => jsonEncode({'schema': 1, 'revision': 1, 'plugins': <Object?>[]}),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(CommunityPluginRow, 'Approval Gate'), findsOneWidget);
+    expect(find.text('640'), findsOneWidget);
+    expect(find.text('92'), findsOneWidget);
   });
 }

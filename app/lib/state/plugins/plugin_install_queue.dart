@@ -420,6 +420,9 @@ class PluginInstallsController extends Notifier<Map<String, PluginInstallJob>> {
         );
       }
       if (result.succeeded) {
+        if (!job.request.replaceInstalled && !job.request.finishesUpdate && !job.request.localArchive && ref.mounted) {
+          unawaited(ref.read(marketEngagementProvider.notifier).reportInstall(pluginStatsTarget(name)));
+        }
         return finish((j) => j.copyWith(phase: PluginInstallPhase.succeeded, result: result));
       }
       final failure = describeOperationFailure(result, isLocal: host.isLocal, published: job.request.published);

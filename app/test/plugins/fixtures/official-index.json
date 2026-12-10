@@ -6,6 +6,11 @@
     "categories": {
       "media": { "title": { "en": "Media", "zh": "媒体" } },
       "tools": { "title": { "en": "Tools & Integrations", "zh": "工具集成" } }
+    },
+    "labels": {
+      "image": { "title": { "en": "Image & Vision", "zh": "图像与视觉" } },
+      "video": { "title": { "en": "Video", "zh": "视频" } },
+      "dev": { "title": { "en": "Dev & Debug", "zh": "开发与调试" } }
     }
   },
   "plugins": [
@@ -16,7 +21,7 @@
       "author": "DSH Go",
       "homepage": "https://go.dshtui.com/p/%40dsh-go%2Fmedia",
       "repository": { "url": "https://github.com/ccch1mneyyy/dsh-media" },
-      "metadata": { "category": "media", "keywords": ["生图", "视频", "image", "video"] },
+      "metadata": { "category": "media", "labels": ["image", "video"], "keywords": ["生图", "视频", "image", "video"] },
       "versions": [
         { "version": "0.2.0", "publishTimestamp": 1793350000, "source": { "type": "npm" }, "engines": { "dsh": ">=0.2.1" } }
       ]
@@ -38,7 +43,7 @@
       "author": "someone",
       "homepage": "https://github.com/someone/dsh-weather",
       "repository": { "url": "https://github.com/someone/dsh-weather" },
-      "metadata": { "category": "tools" },
+      "metadata": { "category": "tools", "labels": ["dev"] },
       "versions": [
         { "version": "1.2.0", "publishTimestamp": 1793263600, "source": { "type": "npm" } }
       ]

@@ -1,6 +1,6 @@
 # App 创意工坊：数据层、导出与页面
 
-2026-11-12。**未在真机上验证**，下面的行为依据源码和单元测试，真机要看的步骤在文末。接口以 [Worker v1 合同](../../services/share-worker/docs/workshop-api.md) 为准，Worker 一侧的实现见 [workshop-worker.md](workshop-worker.md)。本文记录 App 侧数据层（`app/lib/workshop/`）、伙伴包的完整性检查与换包门、导出和投稿的约定，以及页面（`app/lib/ui/workshop/`）怎么用它们。
+2026-11-12，2026-12 更新（三品类受控分类/标签、双列视觉网格与 4 种排序、免登录点赞与口碑短签、作者鲸屿印记、主题包零持久化临时预览、桌搭合集分享码、创作者战绩与伙伴报喜/彩蛋徽章）。**未在真机上验证**，下面的行为依据源码和单元测试，真机要看的步骤在文末。接口以 [Worker v1 合同](../../services/share-worker/docs/workshop-api.md) 为准，Worker 一侧的实现见 [workshop-worker.md](workshop-worker.md)，共用互动统计底座见 [plugin-market.md](plugin-market.md) §7。本文记录 App 侧数据层（`app/lib/workshop/`）、伙伴包的完整性检查与换包门、导出和投稿的约定，以及页面（`app/lib/ui/workshop/`）怎么用它们。
 
 ## 目录与缓存
 
@@ -12,7 +12,9 @@
 
 首次读缓存遇到存储错误且尚无健康内存副本时，下一次串行目录事务可以重试磁盘读取；同规范路径的新客户端也能重试，成功读取会清除旧的 `cache_storage`。若网络已取得较新目录，即使随后保存失败，也保留该内存副本和已知撤回，不再从旧磁盘覆盖它。离线读取恢复只供标记为 `stale` 的浏览，`requireFresh` 的安装门继续拒绝离线。
 
-公开预览的私有缓存格式标记为 `previewSchema: 1`，公共 catalog schema 仍为 1。旧客户端可能丢掉自己不认识的 preview 字段，却保留同一响应的 ETag；因此读取缺少有效新标记的磁盘缓存时，仍保留可用的 stale 文本、fetchedAt 与撤回历史，但丢弃旧 ETag，下次刷新请求完整 200。没有有效本地 ETag 的 304 返回 `workshop_bad_catalog`，不能把不完整副本标为已经迁移。新格式中本来就无图的条目继续正常使用 304；不能把“preview 为空”当作旧缓存判断条件，也不重置已知撤回集合。
+公开预览的私有缓存格式标记为 `previewSchema: 1`，扩展元数据（`category`、`publishedAt`、`updatedAt`）的私有缓存版本位同样做升级迁移（`metaSchema: 1`），公共 catalog schema 仍为 1。旧客户端可能丢掉自己不认识的 preview 或分类/时间字段，却保留同一响应的 ETag；因此读取缺少有效新标记的磁盘缓存时，仍保留可用的 stale 文本、fetchedAt 与撤回历史，但丢弃旧 ETag，下次刷新请求完整 200。没有有效本地 ETag 的 304 返回 `workshop_bad_catalog`，不能把不完整副本标为已经迁移。新格式中本来就无图或未分类的条目继续正常使用 304；不能把“preview 或 category 为空”当作旧缓存判断条件，也不重置已知撤回集合。
+
+目录解析合并 `entries` 与 `largeEntries`（>20 MiB 大包）统一参与品类/分类/标签筛选与排序，不再把大包固定沉底。`WorkshopMetadata` 与 `WorkshopEntry` 支持可选 `category`（三品类受控枚举：`pet` 为 `ai/game/animal/anime/original/other`；`companion` 为 `dsh/fandom/original/other`；`theme` 为 `minimal/glass/retro/fandom/other`）、`publishedAt` 与 `updatedAt`，兼容旧缓存缺省值。
 
 ## 数据层入口
 
@@ -36,7 +38,7 @@
 
 ## 下载、安装与本地版本
 
-下载复用 `ApkDownloader`，沿用 Range 续传、取消、重试与 SHA-256。包装传输只接受本次固定的内容寻址 URL，禁止跳转，严格校验 Content-Range 和总长；没有 Content-Length 时也在超过目录 `size` 前中止流。有界正文使用保留上游取消传播的 `Stream.map`，避免额外的异步生成器在等待下一块时阻碍取消；这不承诺网络或文件系统立即完成清理。
+下载复用 `ApkDownloader`，沿用 Range 续传、取消、重试与 SHA-256。公开工坊 ZIP 下载请求附带 `X-Market-Client-Telemetry: 1`（`marketClientTelemetryHeader`），告知 Worker 跳过旧端被动下载计次；App 侧在安装成功后以 fire-and-forget 调用 `MarketEngagementController.reportInstall(workshopStatsTarget(kind, id))` 上报去重安装数（遵守「发送匿名使用统计」开关，异常静默不阻断安装）。包装传输只接受本次固定的内容寻址 URL，禁止跳转，严格校验 Content-Range 和总长；没有 Content-Length 时也在超过目录 `size` 前中止流。有界正文使用保留上游取消传播的 `Stream.map`，避免额外的异步生成器在等待下一块时阻碍取消；这不承诺网络或文件系统立即完成清理。
 
 空间预检的预算为 ZIP、256 MiB staging、伙伴 runtime 的复制量和 4 MiB 余量。Android 既有的 update info 提供 `cacheDir` 可用空间；调用方可注入与目标目录同文件系统的更精确探针。预检不预留磁盘空间，未知剩余空间也不表示「足够」。本层直接取得的存储错误数字码 28、122 映射成 `workshop_no_space`，其他或未知码为 `workshop_storage`。既有下载器把写入失败归并为 storage，丢失原 errno，因此本层在该失败后再查空间：预算不足返回 `workshop_no_space`，探针不可用或预算足够仍返回 `workshop_storage`。该探针只说明查询时预算是否够用，不能证明刚才的写入失败原因，也不能排除已经丢失的配额错误。
 
@@ -57,6 +59,22 @@
 Companion 槽位的列表读取将预期的收据、存储和恢复错误经既有映射保留为无可信 receipt 的 `WorkshopInstallationIssue`，不阻止已读取的健康 Pet 行返回。这包括底层已转换为 `CompanionPackException` 的停止读者失败；未被底层转换而直接逸出的程序错误仍由 repository 整体映射，使整次查询失败。成功收据还须 `kind == 'companion'`，否则报 `workshop_install_record`。此隔离只用于列表，不改 store 的恢复、严格安装 / 卸载围栏，也不增加全 pack 完整性扫描。
 
 工坊伙伴包只有 character，必须先有本机钉死摘要的 runtime；缺失返回 `workshop_runtime_missing`，本层不自动下载。来自工坊的角色经现有安装器及完整性门；原有的本地导入仍保留其调用方式。
+
+### 主题包零持久化临时预览
+
+主题包（`kind == 'theme'`）在详情页支持「临时预览」，全程零持久化、不污染任何已装主题或用户外观偏好：
+
+- **下载与校验准备**（`WorkshopRepository.prepareThemePreview` → `WorkshopThemePreviewSession`）：若本机已安装同版本主题包，直接复用本地包（`tempDir` 与 `tempFontId` 为 null，`dispose()` 不触碰已装文件）；未安装时走目录鲜度核验、下载、长度与 SHA-256 校验，以及 `ThemePackValidator.validateThemeArchive` 完整校验（核对 `theme.json` 存在且包内 `id` 匹配），仅解压至隔离临时目录（`workshop-theme-preview-*`），并按独立临时字体 ID（`preview-<stamp>`）加载包内字体。**绝不写入 `<appSupport>/themes/`、`.workshop-source.json` 或 `SharedPreferences`**。
+- **纯内存全 App 预览覆写**（`app/lib/state/appearance_state.dart` 的 `themePreviewOverrideProvider`）：非空时临时覆写 `activeThemePackProvider` 与 `activeThemeFontsProvider`，同时 `accentProvider` 在预览态严格跳过 `_publishNotifyColor`，确保不改写 `appearance.notify_color`。
+- **退出必还原**：预览弹层内支持真实示例对话预览（复用 `ThemeStudioPreview` 含**对话 / 新对话**与**浅色 / 深色**切换）与「应用到全 App 试看」开关，并提供「直接安装」入口；关闭弹层、点「结束预览」或路由 `dispose` 时保证调用 `clearThemePreview()` 与 `session.dispose()`，自动恢复原主题、遗忘临时字体、逐出图片缓存并递归清理临时目录。
+
+### 桌搭合集分享码
+
+工坊已装作品可与可选的已装插件一并打包为标准配置分享码（兼容既有 v1 `ProfileShare` 契约，不破坏旧版客户端）：
+
+- **数据模型**（`app/lib/share_code/share_models.dart`）：`ProfileShare` 新增可选 `workshop: List<SharedWorkshopItem>`（仅含 `kind` 限 `pet/companion/theme`、`id`、可选 `version`/`title`/`author`，严禁外链 URL 或哈希；上限 32 条去重；空时序列化省略键，非空计入 `isEmpty` 判定）。
+- **导出与导入**（`profile_export.dart`、`share_import.dart`、`share_code_state.dart`、`profile_share_sheet.dart`）：`ExportSection.workshop` 与 `ImportSection.workshop` 纳入标准配置分享与导入流程（`profileExportProvider` 即使在未连引擎主机时，只要本机有已装工坊作品也可导出桌搭）；「已安装」页签一键入口收集 `loadInstalledWorkshopShareItems(ref)` 与可选当前已装插件，打开 `showWorkshopSetupShareSheet` 生成链接、二维码或 `.dshgo` 文件。导入端 `ImportTarget` 可空——即使当前未连引擎主机或在鸿蒙端无法安装第三方插件，工坊作品条目仍可独立勾选并经 `DefaultWorkshopRunner` 从工坊安装，插件项清晰提示需连接可装插件的主机。
+- **静态落地页**（`site/share/share.js`）：`kind === 'profile'` 且 `body.workshop` 非空时展示中英文「创意工坊 / Workshop」分组（作品名、品类标签与作者），未携带 `workshop` 时行为完全不变。
 
 ### 本机诊断分类与移除结果
 
@@ -91,7 +109,7 @@ Companion 槽位的列表读取将预期的收据、存储和恢复错误经既�
 
 `preparePet` / `prepareCompanion` 接受 `WorkshopPublication`，导出后返回 `WorkshopPreparedUpload(file, metadata, files)`，其中 `files` 是实际 ZIP 成员清单。目标文件已存在时拒绝覆盖。
 
-公共 metadata 可含 `description` 与 `tags`：简介省略时为空字符串，非空时最多 512 码点；标签省略时为空列表，最多 8 条，每条最多 32 码点且非空白，原字符串必须唯一，不做大小写或 Unicode 归一化。非空值沿用既有文本门，保留原文字及标签顺序；null 和错误类型拒绝。`WorkshopMetadata` 持有不可变的标签副本，`WorkshopPublication.withArchive`、目录、缓存和投稿保留这两个字段，空值序列化时省略。它们是展示元数据，不嵌入导出的 ZIP；导出器仍只接收原有的明确字段。
+公共 metadata 可含 `category`、`description` 与 `tags`：`category` 省略时为未分类，非空时须匹配当前 `kind` 的受控枚举；简介省略时为空字符串，非空时最多 512 码点；标签省略时为空列表，最多 8 条，每条最多 32 码点且非空白，原字符串必须唯一，不做大小写或 Unicode 归一化。非空值沿用既有文本门，保留原文字及标签顺序；null、错类型与跨品类非法分类拒绝。`WorkshopMetadata` 持有不可变的标签副本，`WorkshopPublication.withArchive`、目录、缓存和投稿保留这些展示字段，空值序列化时省略。它们是展示元数据，不嵌入导出的 ZIP；导出器仍只接收原有的明确字段。主题包投稿来源（`workshop_publish_sources.dart`）初始化表单时从包内 `theme.json` 自动预填双语 `title`、`description` 与 `tags`，并按包特征给出推荐受控分类与标签胶囊，避免主题包投稿丢失元数据。
 
 导出在 App 拥有者 isolate 里先解析目标父目录的真实路径；宠物和伙伴资源库随后共享一个串行导出队列，所有目标都排队，不按 URI 拼写拆分。队列覆盖 `compute`、最终提交及私有 staging 的清理，因此文件系统视为同一目标的不同大小写拼写也不会同时提交。完成 staging 后再次检查目标不存在，冲突返回 `workshop_export_exists`；失败不会阻塞之后的队列项。
 
@@ -168,13 +186,15 @@ token 的本地格式门与 Worker 一致，为 1–255 个 `[A-Za-z0-9_]` 字�
 
 ## 页面
 
-页面在 `app/lib/ui/workshop/`，只画 `app/lib/state/workshop_*.dart` 给出的状态，不自己判断能不能装、能不能卸、能不能投。入口有两处：宠物设置页和伙伴小屋菜单各一行「创意工坊」。工坊地址默认是 `https://go.dshtui.com`，构建时用 `--dart-define=DSH_WORKSHOP_ORIGIN=<地址>` 换成别的部署；设成空串时 `workshopAvailableProvider` 为假，两行都不出现。
+页面在 `app/lib/ui/workshop/`，只画 `app/lib/state/workshop_*.dart` 给出的状态，不自己判断能不能装、能不能卸、能不能投。入口有三处：主题设置的「主题创意工坊」、宠物设置页和伙伴小屋菜单各一行「创意工坊」。工坊地址默认是 `https://go.chimneys.ai`，构建时用 `--dart-define=DSH_WORKSHOP_ORIGIN=<地址>` 换成别的部署；设成空串时 `workshopAvailableProvider` 为假，入口都不出现。
 
-`WorkshopScreen` 是一个列表页，三个页签：
+`WorkshopScreen` 含三个页签：
 
-- 发现（`workshop_browse.dart`、`workshop_item_sheet.dart`）：搜索、按种类筛选；先画缓存，再刷新，刷新失败保留旧行并在上方说明。详情弹层里安装，进度按真实字节画，可以取消。要覆盖本机已有资源时先问，回答时交回状态层给的那个请求对象。控制器拒绝受理（已有别的安装在跑）时给一句提示。
-- 已安装（`workshop_installed.dart`、`workshop_installed_sheet.dart`）：列表来自本机记录，目录只往行上加「有更新」「已撤回」之类的状态，不决定某一行在不在。离线、没有配置工坊、作品下架后列表照旧。下拉刷新先读目录，再让本机行取目录带来的变化。卸载的结果从控制器的移除状态读，不看调用的返回值。
-- 我的投稿（`workshop_mine.dart`、`workshop_mine_sheet.dart`）：本人投稿及审核状态，撤回要写原因并二次确认。撤回结果未知时只提供「查询结果」，查到确实没撤回才允许再撤一次。
+- 发现（`workshop_browse.dart`、`workshop_item_sheet.dart`、`workshop_widgets.dart`）：
+  - **双列视觉卡片网格与全面筛选/排序**：列表从单列文字行升级为克制的双列视觉卡片网格（`SliverGrid`）——卡片上半部展示大预览区（`pet` 保持 `FilterQuality.none` 像素锐利，`companion` / `theme` 用 `BoxFit.cover`，缺图用柔和字母方块兜底）与轻量状态角标，下半部展示标题、作者/分类与单行 `EngagementInlineRow`（累计安装与点赞数，0 值隐藏）。顶栏支持搜索（覆盖中英标题、作者、简介、标签、分类及 ID）、三品类芯片、**4 种排序（加默认共 5 项）**（复用 `MarketSortBar`：热门 / 最多安装 / 最多赞 / 最新，合并 `entries` 与 `largeEntries` 一同排序）、按品类动态展示的受控分类芯片行、热门标签芯片行，以及空态重置筛选按钮。先画缓存再刷新，刷新失败保留旧列表并在上方说明。
+  - **详情弹层互动与主题预览**：顶栏集成免登录 `EngagementLikeButton`；若 `stats?.authorIslandNo` 存在，在作者旁展示克制单色鲸屿岛主印记（`✦ NO. 00001` 风格，与鲸屿页编号对齐）；统计区展示安装数 / 版本 / 大小 / 更新时间；中部嵌入 `EngagementReactionsSection(isWorkshop: true)` 6 枚口碑短签（最多选 2 枚）；作品原有 `tags` 均为可点芯片，点击即关闭详情并按该标签筛选发现页。主题包条目提供零持久化临时预览入口（见上文「主题包零持久化临时预览」）。安装进度按真实字节画、可取消；覆盖本机已有资源前先确认，控制器拒绝受理（已有别的安装在跑）时提示。
+- 已安装（`workshop_installed.dart`、`workshop_installed_sheet.dart`）：列表来自本机记录，目录只往行上加「有更新」「已撤回」之类的状态，不决定某一行在不在。离线、没有配置工坊、作品下架后列表照旧。下拉刷新先读目录，再让本机行取目录带来的变化。卸载的结果从控制器的移除状态读，不看调用的返回值。页面顶部提供「分享我的桌搭」入口，收集已装工坊条目（及可选的已装插件）打开 `showWorkshopSetupShareSheet`（弹层标题「分享桌搭」）生成合集分享码。
+- 我的投稿（`workshop_mine.dart`、`workshop_mine_sheet.dart`）：本人投稿及审核状态，撤回要写原因并二次确认。撤回结果未知时只提供「查询结果」，查到确实没撤回才允许再撤一次。顶部展示创作者作品数据汇总卡片（聚合 `marketStatsProvider` 计算已通过作品数、总安装数、总获赞数），并调用 `EasterEggController.recordWorkshopCreatorProgress`（`app/lib/state/easter_egg_state.dart`）：有已通过作品时解锁 `EasterEggBadgeId.workshopCreator`（「工坊创作者」藏品徽章，陈列于 `easter_egg_sheet.dart`）；累计获赞跨过 `[1, 10, 50, 100, 500]` 或累计安装跨过 `[10, 50, 200, 1000]` 单调水位线时排队一次 `WorkshopMilestoneEcho`（同轮同时跨过两者时优先报喜获赞里程碑），由伙伴小屋 `CompanionPage` 的 `_greet` 在 `takeCompanionEcho` 之后原子消费 `takeWorkshopEcho` 并以 `happy` + `hop` 轻声报喜。
 
 投稿页（`workshop_publish_page.dart`、`workshop_publish_form.dart`）是一个随状态换步骤的表单页，顺序为：工坊暂不收稿 → 用 GitHub 登录 → 凭据说明 → 有没有没交完的投稿 → 选来源 → 填资料 → 查看打好的包并勾选权利声明 → 发送 → 结果。没交完的投稿总是先于新投稿显示；结果未知时只能就同一个请求再问一次，页面上没有办法另发一份顶替它。只有一种情况可以放下没交完的投稿回到表单：状态层确认创建请求从未发出（`canDiscardUnsentSubmission`）。这时页面提供「回去修改」，只清本机记录，不向工坊发任何请求；之前可能发出过、或是重启后恢复出来的投稿没有这个选项；它们在本机记录用不了时可以走下面的「放下用不了的本机记录」。
 
@@ -205,7 +225,8 @@ token 的本地格式门与 Worker 一致，为 1–255 个 `[A-Za-z0-9_]` 字�
 - `app/test/pets/pet_workshop_export_test.dart`：宠物导出。
 - `app/test/companion/companion_workshop_test.dart`：伙伴的完整性门、解压写入失败时的存储错误映射（部分写入、errno 28 / 5、主错误加 close 失败、仅 close 失败、归档错误，并核对旧包与收据逐字节不变、staging 清理）、导出往返与隐私哨兵、换包门（停止读取者、中断恢复、同 root 共享队列与 revision）。这几项使用实际 `ArchiveFile`、真实临时 ZIP / 文件及 `FileHandle` 委托；注入失败不是实盘耗尽测量。
 - `app/test/workshop/workshop_export_contract_test.dart` 的三项 App 测试覆盖普通导出、Unicode 路径和公开预览准备。显式设置 `DSH_WORKSHOP_CONTRACT_OUT` 到空目录时，保存真实 App 导出的 pet、companion、pet-unicode、companion-unicode、pet-idle、companion-preview 六份 ZIP 和各自 metadata；未设置时仍执行 App 往返和准备断言，不留下文件。随后 `services/share-worker/test/workshop-export-contract.test.ts` 的六项测试从同一个 `DSH_WORKSHOP_CONTRACT_OUT` 目录消费这六份原字节，核对 metadata、ZIP 身份、包校验和声明的预览。Worker 未设置该环境变量时六项都 skip，不算跨运行时验收；显式设置后缺文件或校验不符必须失败。Unicode 用例保留引用路径及原始资源字节。合成 MOC 仅用于格式合同，不能运行 Core。跨运行时往返需要「同一份 App 导出字节被 Worker 接受」的记录才算证据，Node 自行生成的 ZIP 不算。
-- `app/test/ui/workshop/`：`workshop_browse_test.dart`（目录各状态、刷新失败保留旧行、安装与覆盖确认）、`workshop_installed_test.dart`（各行状态、更新、卸载及其结果）、`workshop_mine_test.dart`（登录与同意两道门、列表、撤回及结果未知）、`workshop_report_test.dart`（举报表单与结果未知）、`workshop_publish_test.dart`（投稿页每一步、未完成投稿、结果未知、360dp 宽 1.3 倍字号不溢出）。控制器用状态层自己的替身，不开网络、不写文件。
+- `app/test/ui/workshop/`：`workshop_browse_test.dart`（双列视觉卡片网格、目录各状态、刷新失败保留旧行、分类/标签筛选、4 种排序与大包融合、安装与覆盖确认）、`workshop_installed_test.dart`（各行状态、更新、卸载及其结果、桌搭分享入口）、`workshop_mine_test.dart`（登录与同意两道门、列表、创作者战绩汇总卡片与 `recordWorkshopCreatorProgress` 触发、撤回及结果未知）、`workshop_report_test.dart`（举报表单与结果未知）、`workshop_publish_test.dart`（投稿页每一步、主题包 `theme.json` 预填与受控分类选择、未完成投稿、结果未知、360dp 宽 1.3 倍字号不溢出）。控制器用状态层自己的替身，不开网络、不写文件。
+- `app/test/workshop/workshop_theme_preview_test.dart`、`app/test/share_code/workshop_setup_share_test.dart`、`app/test/state/easter_egg_state_test.dart`、`app/test/companion/companion_easter_egg_test.dart`：分别覆盖主题包零持久化临时预览（隔离临时目录、不写偏好/通知色、退出完整清理）、桌搭合集分享码编解码与离线/无主机导入、`workshopCreator` 徽章与单调水位线，以及伙伴小屋 `takeWorkshopEcho` 报喜回响。
 - `app/test/companion/companion_room_guard_test.dart`：从工坊返回、素材包已换时小屋重建舞台。
 
 ## 真机上要看的

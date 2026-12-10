@@ -1,0 +1,25 @@
+{
+  "name": "solopup-memory",
+  "version": "0.30.0",
+  "title": {
+    "zh": "SoloPup 项目记忆",
+    "en": "SoloPup Memory"
+  },
+  "summary": {
+    "zh": "为 DeepSeek Harness 提供可追溯来源的跨会话项目记忆、例外规则和交付复核。",
+    "en": "Source-linked project memory for DeepSeek Harness, with cross-session recall, exceptions, and delivery review."
+  },
+  "category": "memory",
+  "tags": [
+    "long-memory",
+    "research"
+  ],
+  "keywords": [
+    "项目记忆",
+    "SoloPup",
+    "交付复核",
+    "规则"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/OakcoderX/solopup-memory"
+}

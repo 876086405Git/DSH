@@ -1,0 +1,24 @@
+{
+  "name": "dsh-plugin-jetbrains-mono",
+  "version": "1.1.1",
+  "title": {
+    "zh": "JetBrains Mono 代码字体",
+    "en": "JetBrains Mono for Code"
+  },
+  "summary": {
+    "zh": "让网页版的代码用 JetBrains Mono 渲染：代码块、行内代码、diff 与代码编辑器统一使用该字体，正文和界面文字不变。字体文件打包在插件内。",
+    "en": "Renders code in the JetBrains Mono font across the DSH Web UI — code blocks, inline code, diffs and code editors. Body text keeps its own typeface. The font files ship inside the package."
+  },
+  "category": "tools",
+  "tags": [
+    "dev",
+    "desktop"
+  ],
+  "keywords": [
+    "JetBrains Mono",
+    "代码字体",
+    "字体"
+  ],
+  "screenshots": [],
+  "homepage": "https://www.npmjs.com/package/dsh-plugin-jetbrains-mono"
+}

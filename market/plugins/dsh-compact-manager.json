@@ -1,0 +1,24 @@
+{
+  "name": "dsh-compact-manager",
+  "version": "1.0.6",
+  "title": {
+    "zh": "压缩管理",
+    "en": "Compaction"
+  },
+  "summary": {
+    "zh": "接管上下文压缩，可选模型压缩或本地机械折页",
+    "en": "Take over context compaction with a model or a local fold"
+  },
+  "category": "memory",
+  "tags": [
+    "context"
+  ],
+  "keywords": [
+    "压缩管理",
+    "上下文压缩",
+    "折页",
+    "compaction"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/tony92921/dsh-compact-manager"
+}

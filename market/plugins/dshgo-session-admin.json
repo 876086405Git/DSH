@@ -1,0 +1,22 @@
+{
+  "name": "dshgo-session-admin",
+  "version": "0.1.2",
+  "title": {
+    "zh": "会话管理（列出/删除）",
+    "en": "Session Admin (list / delete)"
+  },
+  "summary": {
+    "zh": "在本机引擎里列出并永久删除 DSH 会话（只删会话记录，不动工作区文件）。需要 dsh-Go 引擎暴露 dshGoDeletion 接口。",
+    "en": "List and permanently delete DSH sessions on the device (session records only, workspace files untouched). Requires the dsh-Go engine dshGoDeletion seam."
+  },
+  "category": "tools",
+  "tags": [
+    "android"
+  ],
+  "keywords": [
+    "会话管理",
+    "删除会话"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/xuduanfeng/dshgo-session-admin"
+}

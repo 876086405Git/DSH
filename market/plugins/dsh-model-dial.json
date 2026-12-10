@@ -1,0 +1,27 @@
+{
+  "name": "dsh-model-dial",
+  "version": "0.2.0",
+  "title": {
+    "zh": "上下文大小调节",
+    "en": "Context size"
+  },
+  "summary": {
+    "zh": "两个滑块调节当前模型的上下文窗口与思考强度，并可一键压缩上下文",
+    "en": "Sliders for the model's context window and reasoning effort, plus one-tap compaction"
+  },
+  "category": "memory",
+  "tags": [
+    "context",
+    "android"
+  ],
+  "keywords": [
+    "上下文窗口",
+    "思考强度",
+    "滑块",
+    "压缩"
+  ],
+  "screenshots": [
+    "https://cdn.jsdelivr.net/gh/FROZZEENN/dsh-model-dial@main/assets/panel.jpg"
+  ],
+  "homepage": "https://github.com/FROZZEENN/dsh-model-dial"
+}

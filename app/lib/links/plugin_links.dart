@@ -37,13 +37,13 @@ String? marketPluginLinkName(Uri uri) {
   return _packageName.hasMatch(name) && name.length <= 214 ? name : null;
 }
 
-/// [name]'s market entry: the official market's, else dshfind's. Null when
-/// neither lists it.
+/// [name]'s market entry: the official market's, else the active community
+/// source's. Null when neither lists it.
 Future<MarketEntry?> findMarketEntry(ProviderContainer container, String name) async {
   try {
     if ((await container.read(officialMarketProvider.future)).byName[name] case final entry?) return entry;
   } on MarketFetchException {
-    // dshfind may still list it.
+    // The community directory may still list it.
   } on MarketIndexException {
     // Same.
   }

@@ -1,6 +1,6 @@
 {
   "name": "@liustack/modlens",
-  "version": "3.27.2",
+  "version": "3.28.1",
   "title": {
     "zh": "图片理解",
     "en": "Vision"
@@ -9,6 +9,15 @@
     "zh": "让纯文本模型看懂图片",
     "en": "Vision for text-only models"
   },
-  "category": "tools",
+  "category": "media",
+  "tags": [
+    "image"
+  ],
+  "keywords": [
+    "图片理解",
+    "视觉",
+    "OCR",
+    "vision"
+  ],
   "screenshots": []
 }

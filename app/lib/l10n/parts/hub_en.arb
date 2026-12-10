@@ -76,7 +76,7 @@
   "hubSettingsOrApiKey": "Or add an API key",
   "hubPluginShare": "Share plugin",
   "hubPluginDetails": "Plugin details",
-  "hubPluginFeatured": "Featured on dshfind",
+  "hubPluginFeatured": "Editor’s pick",
   "hubPluginWebOnly": "Web only",
   "hubPluginStars": "Stars",
   "hubPluginSource": "Source",
@@ -228,6 +228,9 @@
   "easterEggBadgeVoyagerTitle": "Horizon Voyager",
   "easterEggBadgeVoyagerDesc": "Visited the chimneys.ai shore or linked a distant host",
   "easterEggBadgeVoyagerHint": "Clue: Visit chimneys.ai above, or add a remote host",
+  "easterEggBadgeWorkshopTitle": "Workshop Creator",
+  "easterEggBadgeWorkshopDesc": "Your creation is live in the Workshop for other captains to enjoy",
+  "easterEggBadgeWorkshopHint": "Clue: Publish an approved creation in the Workshop",
   "stargazerBadgeTitle": "Stargazer",
   "stargazerBadgeDesc": "Lit a star for DSH Go on GitHub · Engraved for @{login}",
   "@stargazerBadgeDesc": {

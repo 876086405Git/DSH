@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -7,7 +8,11 @@ import 'package:flutter/services.dart';
 
 import '../companion/companion_pack.dart';
 import '../pets/pet_library.dart';
+import '../pets/pet_pack_validator.dart' show PetArchive, PetValidationException;
+import '../state/market_stats.dart' show marketClientTelemetryHeader;
 import '../themes/theme_library.dart';
+import '../themes/theme_pack.dart';
+import '../themes/theme_pack_validator.dart';
 import '../update/downloader.dart';
 import '../update/installer.dart';
 import '../update/update_config.dart' show DownloadUrl;
@@ -197,6 +202,7 @@ class WorkshopPublication {
   String get author => _value.author;
   String get license => _value.license;
   String get source => _value.source;
+  String? get category => _value.category;
   String? get previewSource => _value.previewSource;
   WorkshopMetadata withArchive(String sha256, int size) => WorkshopMetadata.fromJson({..._value.toJson(), 'sha256': sha256, 'size': size});
 }
@@ -207,6 +213,55 @@ class WorkshopPreparedUpload {
   final WorkshopMetadata metadata;
   /// The UI can show exactly which archive members will be submitted.
   final List<String> files;
+}
+
+/// A verified, zero-persistence theme pack ready for live preview.
+///
+/// For already-installed themes, [tempDir] and [tempFontId] are null so
+/// [dispose] leaves the installed theme intact. For downloaded previews,
+/// [dispose] forgets temporary fonts, evicts cached preview images, and deletes
+/// [tempDir].
+class WorkshopThemePreviewSession {
+  WorkshopThemePreviewSession({
+    required this.pack,
+    required this.fonts,
+    this.tempFontId,
+    this.tempDir,
+  });
+
+  final ThemePack pack;
+  final Map<String, String> fonts;
+  final String? tempFontId;
+  final Directory? tempDir;
+
+  bool _disposed = false;
+  bool get disposed => _disposed;
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    if (tempFontId case final id?) {
+      ThemeFonts.instance.forget(id);
+    }
+    final dir = tempDir;
+    if (dir == null) return;
+    try {
+      if (await dir.exists()) {
+        await for (final entity in dir.list(followLinks: false)) {
+          if (entity is File && themeImageExtensions.any(entity.path.toLowerCase().endsWith)) {
+            try {
+              evictThemeImage(entity);
+            } on Object {
+              // Pure Dart tests without PaintingBinding initialized.
+            }
+          }
+        }
+        await dir.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // Best-effort cleanup of the isolated temp preview folder.
+    }
+  }
 }
 
 class WorkshopRepository {
@@ -350,6 +405,134 @@ class WorkshopRepository {
   Future<void> uninstall(WorkshopLocalEntry installed) => _exclusive(() {
     if (installed is! WorkshopInstalled) workshopInvalid('workshop_install_record');
     return packages.remove(installed);
+  });
+
+  /// Prepares a Workshop theme pack for live zero-persistence preview.
+  ///
+  /// - If the exact same `(origin, id, version, sha256)` theme is already
+  ///   installed locally without issues, loads it directly without touching disk.
+  /// - Otherwise downloads and verifies the archive against the current catalog
+  ///   (SHA-256, size, [ThemePackValidator.validateThemeArchive]), extracts only
+  ///   referenced assets into an isolated temp directory (never `<appSupport>/themes/`
+  ///   or `.workshop-source.json`), and loads bundled fonts under a disposable id.
+  Future<WorkshopThemePreviewSession> prepareThemePreview(
+    WorkshopEntry requested, {
+    CancelToken? cancel,
+    void Function(DownloadProgress)? onProgress,
+    void Function()? onVerifying,
+    Directory? previewTempRoot,
+  }) => _exclusive(() async {
+    void cancelled() { if (cancel?.isCancelled ?? false) workshopInvalid('workshop_cancelled'); }
+    cancelled();
+    if (requested.metadata.kind != 'theme') workshopInvalid('workshop_unsupported_kind');
+
+    // Fast path: reuse an already-installed identical Workshop theme without downloading.
+    final reqMeta = requested.metadata;
+    final pkgs = packages;
+    if (pkgs is LocalWorkshopPackages && pkgs.themes != null) {
+      final installed = await pkgs.installed();
+      final match = installed.whereType<WorkshopInstalled>().where((item) =>
+        item.issue == null &&
+        item.receipt.matchesOrigin(client.origin) &&
+        item.receipt.kind == 'theme' &&
+        item.receipt.id == reqMeta.id &&
+        item.receipt.version == reqMeta.version &&
+        item.receipt.sha256 == reqMeta.sha256,
+      ).firstOrNull;
+      if (match != null) {
+        try {
+          final pack = await pkgs.themes!.load(match.localId);
+          final fonts = await ThemeFonts.instance.loadFor(pack);
+          return WorkshopThemePreviewSession(pack: pack, fonts: fonts);
+        } on Object {
+          // Local copy unreadable: fall through to fresh isolated download.
+        }
+      }
+    }
+
+    final entry = await _current(requested), meta = entry.metadata;
+    await _keepDownload(meta.sha256);
+    final previewSpace = themeTotalAssetByteCap + 4 * 1024 * 1024;
+    await _space(meta.size + previewSpace);
+    cancelled();
+    final transport = _WorkshopDownloadHttp(client.http, client.origin.resolve(meta.archivePath), meta.size);
+    final downloader = ApkDownloader(http: transport, directory: downloadDirectory, hasher: _hasher);
+    final outcome = await downloader.download(
+      fileName: '${meta.sha256}.zip',
+      sha256: meta.sha256,
+      urls: [DownloadUrl(client.origin.resolve(meta.archivePath), mirrorId: null, label: 'Workshop')],
+      expectedSize: meta.size,
+      cancel: cancel,
+      onProgress: onProgress,
+      onVerifying: onVerifying,
+    );
+    cancelled();
+    final File archiveFile;
+    switch (outcome) {
+      case DownloadCancelled(): workshopInvalid('workshop_cancelled');
+      case DownloadFailed(:final failure):
+        if (transport.failure case final error?) throw error;
+        if (failure == DownloadFailure.storage) await _space(previewSpace);
+        workshopInvalid(switch (failure) {
+          DownloadFailure.network => 'workshop_network',
+          DownloadFailure.unavailable => 'workshop_download_unavailable',
+          DownloadFailure.checksum => 'workshop_sha_mismatch',
+          DownloadFailure.storage => 'workshop_storage',
+        });
+      case DownloadDone(:final file):
+        archiveFile = file;
+    }
+    if (await archiveFile.length() != meta.size) workshopInvalid('workshop_size_mismatch');
+    await _current(entry);
+    cancelled();
+
+    final bytes = await workshopArchiveSnapshot(archiveFile, meta);
+    final ValidatedThemePack validated;
+    try {
+      final archive = PetArchive.read(bytes);
+      if (archive.manifestPaths('theme.json').isEmpty) {
+        workshopInvalid('workshop_theme_no_pack');
+      }
+      validated = ThemePackValidator.validateThemeArchive(archive);
+    } on ThemeValidationException catch (error) {
+      throw WorkshopException(_mapThemeValidationCode(error.code));
+    } on PetValidationException catch (error) {
+      throw WorkshopException(_mapThemeValidationCode(error.code));
+    }
+    if (validated.pack.id != meta.id) workshopInvalid('workshop_theme_bad_pack');
+    cancelled();
+
+    final baseTemp = previewTempRoot ?? Directory.systemTemp;
+    await baseTemp.create(recursive: true);
+    final tempDir = await baseTemp.createTemp('workshop-theme-preview-');
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final tempFontId = 'preview-$stamp';
+    try {
+      for (final asset in validated.assets.entries) {
+        await File('${tempDir.path}/${asset.key}').writeAsBytes(asset.value, flush: true);
+      }
+      await File('${tempDir.path}/theme.json').writeAsString(jsonEncode(validated.json), flush: true);
+      final pack = ThemePack.parse(validated.json, folderPath: tempDir.path).copyWith(
+        id: tempFontId,
+        assetRevision: stamp,
+      );
+      final fonts = await ThemeFonts.instance.loadFor(pack);
+      cancelled();
+      return WorkshopThemePreviewSession(
+        pack: pack,
+        fonts: fonts,
+        tempFontId: tempFontId,
+        tempDir: tempDir,
+      );
+    } on Object {
+      ThemeFonts.instance.forget(tempFontId);
+      try {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      } on FileSystemException {
+        // Best-effort cleanup after failure.
+      }
+      rethrow;
+    }
   });
 
   /// Exporting is explicit; no account settings or personal state are read.
@@ -549,6 +732,34 @@ WorkshopException workshopLocalError(Object error) {
 
 String _problemName(String name) => name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
+String _mapThemeValidationCode(String code) {
+  if (const {
+    'archive-size',
+    'archive-entries',
+    'archive-expanded-size',
+    'archive-member-size',
+    'theme-size',
+    'theme-asset-too-large',
+    'theme-asset-total-size',
+  }.contains(code)) {
+    return 'workshop_theme_too_large';
+  }
+  if (code == 'theme-asset-missing' || code == 'archive-member-missing') {
+    return 'workshop_theme_missing_asset';
+  }
+  if (code == 'archive-path' ||
+      code == 'theme-asset-alias' ||
+      code.startsWith('theme-png-') ||
+      code.startsWith('theme-image-') ||
+      code.startsWith('theme-font-') ||
+      code.startsWith('png-')) {
+    return 'workshop_theme_bad_asset';
+  }
+  if (code == 'archive-theme-count') return 'workshop_theme_no_pack';
+  if (code.startsWith('json-') || code.startsWith('theme-')) return 'workshop_theme_bad_pack';
+  return 'workshop_theme_not_a_zip';
+}
+
 class _WorkshopDownloadHttp implements UpdateHttp {
   _WorkshopDownloadHttp(this.inner, this.url, this.size);
   final WorkshopHttp inner;
@@ -564,7 +775,11 @@ class _WorkshopDownloadHttp implements UpdateHttp {
   @override
   Future<UpdateHttpResponse> get(Uri requested, {Map<String, String> headers = const {}, Duration timeout = const Duration(seconds: 15)}) async {
     if (requested != url) _fail('workshop_untrusted_origin');
-    final response = await inner.get(requested, headers: headers, timeout: timeout);
+    final response = await inner.get(
+      requested,
+      headers: {...headers, marketClientTelemetryHeader: '1'},
+      timeout: timeout,
+    );
     if (response.status != 200 && response.status != 206 && response.status != 416) {
       failure = await workshopResponseError(response);
       throw failure!;

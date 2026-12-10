@@ -115,7 +115,11 @@ export function scanOhos(files, pkg) {
     }
   }
   const required = runtimeDependencies(pkg);
-  const optional = Object.keys(pkg.optionalDependencies ?? {}).sort();
+  const requiredNames = new Set(required.map(row => row.name));
+  const optionalPeers = Object.keys(pkg.peerDependencies ?? {}).filter(
+    name => pkg.peerDependenciesMeta?.[name]?.optional && !requiredNames.has(name),
+  );
+  const optional = [...new Set([...Object.keys(pkg.optionalDependencies ?? {}), ...optionalPeers])].sort();
   if (optional.length) add('optional-dependencies', 'package.json', optional.join(', '));
   const ownStatus = evidence.has('platform-excluded') || evidence.has('binary-main') ? 'unavailable' : evidence.size ? 'partial' : 'usable';
   if (required.length) add('unresolved-dependencies', 'package.json', required.map(row => row.name).join(', '));

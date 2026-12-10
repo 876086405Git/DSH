@@ -1,0 +1,25 @@
+{
+  "name": "dsh-draw",
+  "version": "0.2.31",
+  "title": {
+    "zh": "多引擎文生图",
+    "en": "Multi-engine image generation"
+  },
+  "summary": {
+    "zh": "静态图片生成路由：单一 image_generate 工具，按配置路由到 OpenAI Images、智谱 CogView 或兼容端点，带健康感知回退与会话配额。",
+    "en": "Static image generation router: one image_generate tool with config-driven routing to OpenAI Images, Zhipu CogView or any compatible endpoint, health-aware fallback and per-session quota."
+  },
+  "category": "media",
+  "tags": [
+    "image",
+    "provider"
+  ],
+  "keywords": [
+    "文生图",
+    "OpenAI Images",
+    "CogView",
+    "AI 绘画"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/PerryLink/dsh-draw"
+}

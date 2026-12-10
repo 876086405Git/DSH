@@ -1,0 +1,25 @@
+{
+  "name": "dsh-go-browse-use",
+  "version": "1.13.0",
+  "title": {
+    "zh": "浏览器桥接",
+    "en": "Browser bridge"
+  },
+  "summary": {
+    "zh": "把桥接服务内置进 dsh-go 引擎并注册 browser 工具，让助手直接驱动手机浏览器（Firefox 或支持扩展的 Chromium 系）。可读取页面正文与链接、截图、点击、填写、按键、下拉选择、等待条件、前进后退、接管原生弹窗；snapshot 只返回带 aria-ref 的可交互元素清单以节省上下文。桥接默认关闭，面板或工具内一键开关，端口 8790；扩展用一次性配对码换取各安装实例独立令牌，可逐个吊销。浏览器扩展已上架 Firefox 附加组件商店与 Microsoft Edge 扩展商店（含 Android 版），在商店搜索 dsh-go-browse-use 即可安装；插件本体随市场安装。完全权限：所有命令直接执行，不再逐次弹审批——cookie 真值只落盘、永不进入上下文，正文超阈值时转发到文件并脱敏。面板底部有操作日志，标出每条命令的排队时长与执行耗时；扩展被系统挂起时立刻失败而不是干等。",
+    "en": "Embeds the browser bridge in the dsh-go engine and registers a browser tool so the assistant can drive the phone browser directly (Firefox or extension-capable Chromium): read page text and links, screenshot, click, fill, press keys, select options, wait for conditions, navigate, and handle native dialogs; snapshot returns only interactive elements with aria-ref to save context. Off by default, toggled in the panel or tool on port 8790; the extension trades a one-time pairing code for a revocable per-install token. The extension is on Firefox Add-ons and the Microsoft Edge Add-ons store (incl. Android) — search dsh-go-browse-use there to install; the plugin itself installs from this market. Full permissions: commands run without approval prompts; cookie values stay on disk, never in context; long page text is redacted to a file. The panel log shows queue and run time per command, and a suspended extension fails fast."
+  },
+  "category": "tools",
+  "tags": [
+    "android",
+    "web-search"
+  ],
+  "keywords": [
+    "浏览器自动化",
+    "Firefox",
+    "Edge",
+    "网页控制"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/YOUNG-FELIX/dsh-go-browse-use"
+}

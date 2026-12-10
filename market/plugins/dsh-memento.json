@@ -1,0 +1,23 @@
+{
+  "name": "dsh-memento",
+  "version": "0.5.35",
+  "title": {
+    "zh": "跨会话记忆",
+    "en": "Cross-session memory"
+  },
+  "summary": {
+    "zh": "有界、带审批门的跨会话记忆：ctx.memory 服务、零依赖 SQLite 存储、memory 工具与冻结快照注入。",
+    "en": "Bounded, approval-gated cross-session memory: a ctx.memory seam with a zero-dependency SQLite provider, a memory tool, and frozen snapshot injection."
+  },
+  "category": "memory",
+  "tags": [
+    "long-memory"
+  ],
+  "keywords": [
+    "跨会话记忆",
+    "SQLite",
+    "快照"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/PerryLink/dsh-memento"
+}

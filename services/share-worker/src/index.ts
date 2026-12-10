@@ -45,6 +45,8 @@ import { githubStars } from './github';
 import { claimWhaleIsland, whaleIslandAttestKey, whaleIslandStats } from './whale-island';
 export { WhaleIslandRegistry } from './whale-island';
 import { isMarketPath, market, publishMarket } from './market';
+import { isMarketStatsPath, marketStats, publishMarketStats } from './market-stats';
+export { MarketStats } from './market-stats';
 import { isPetMarketPath, petMarket, publishPetMarket } from './pet-market';
 import type { Ctx } from './files';
 import { isWorkshopPath, workshop } from './workshop';
@@ -63,6 +65,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   const method = request.method;
 
   if (isWorkshopPath(path)) return workshop(request, env, ctx);
+  if (isMarketStatsPath(path)) return marketStats(request, env, ctx);
   if (path.startsWith('/api/')) {
     if (path === '/api/ocean/v1/pulse') return oceanPulse(request, env);
     if (path.startsWith('/api/fish/v1/')) return fishMailbox(request, env);
@@ -108,10 +111,12 @@ export default {
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    if (env.PET_MARKET_ENABLED !== '1') return publishMarket(env);
-    // A plugin publication failure must not settle the scheduled handler while
-    // the independently started companion publication is still in flight.
-    const results = await Promise.allSettled([publishMarket(env), publishPetMarket(env)]);
+    const tasks: Promise<void>[] = [publishMarket(env)];
+    if (env.PET_MARKET_ENABLED === '1') tasks.push(publishPetMarket(env));
+    if (env.MARKET_STATS) tasks.push(publishMarketStats(env));
+    // Independent publication failures must not settle the scheduled handler
+    // while sibling publications are still in flight.
+    const results = await Promise.allSettled(tasks);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   },
 } satisfies ExportedHandler<Env>;

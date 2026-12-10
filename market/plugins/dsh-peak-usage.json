@@ -1,0 +1,25 @@
+{
+  "name": "dsh-peak-usage",
+  "version": "0.2.2",
+  "title": {
+    "zh": "峰谷与用量",
+    "en": "Rates & usage"
+  },
+  "summary": {
+    "zh": "显示 DeepSeek 峰谷时段、本会话估算费用与 tokens",
+    "en": "DeepSeek peak / off-peak pricing and session usage in the composer"
+  },
+  "category": "usage",
+  "tags": [
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "DeepSeek",
+    "峰谷时段",
+    "费用",
+    "token"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/dskeyue/dsh-peak-usage"
+}

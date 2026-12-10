@@ -7,6 +7,7 @@
 // from its name (docs/design/workshop-app.md).
 
 import '../../l10n/l10n.dart';
+import '../../state/workshop_catalog_state.dart' show workshopCategoryLabelForL10n;
 import '../../workshop/workshop_models.dart';
 
 /// What [code] means, in a sentence. Null in, null out.
@@ -76,13 +77,16 @@ String workshopTitleOf(WorkshopMetadata metadata, String languageCode) {
   return metadata.id;
 }
 
-/// 「像素宠物」 / 「伙伴」; an unknown kind shows as written.
+/// 「像素宠物」 / 「伙伴」 / 「主题包」; an unknown kind shows as written.
 String workshopKindText(L10n l10n, String kind) => switch (kind) {
   'pet' => l10n.workshopKindPet,
   'companion' => l10n.workshopKindCompanion,
-  'theme' => AppLocale.isEnglish ? 'Theme' : '主题包',
+  'theme' => l10n.workshopKindTheme,
   _ => kind,
 };
+
+/// Localized display label for a controlled Workshop category ID.
+String workshopCategoryText(L10n l10n, String category) => workshopCategoryLabelForL10n(l10n, category);
 
 /// The address as the person would recognise it: the host, with its port
 /// when it has one. An IPv6 host keeps its brackets, so the port cannot be

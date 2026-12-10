@@ -1,0 +1,25 @@
+{
+  "name": "dsh-go-exam-helper",
+  "version": "1.7.15",
+  "title": {
+    "zh": "答题助手 · 考试刷题",
+    "en": "Exam helper — quiz & exam"
+  },
+  "summary": {
+    "zh": "答题助手：插件自动盯住答题页面，把答案弹成顶部通知——本地题库优先（可导入 csv/xlsx/json/tsv），没有就调模型。适配 DSH Go 的原生界面与网页端；自动识别需安卓手机 + 手机操控开启并保持亮屏，iOS、PC 端不支持。\n插件作者：JLTT\nDSH Go 官网：https://go.dshtui.com",
+    "en": "Exam helper: the plugin watches the question page automatically and pops each answer as a heads-up notification — local bank first (import CSV, XLSX, JSON or TSV), model fallback. Works with the DSH Go native UI and the web UI; automatic recognition requires an Android phone with phone control enabled and the screen kept on. iOS and PC are not supported.\nPlugin author: JLTT\nDSH Go official site: https://go.dshtui.com"
+  },
+  "category": "productivity",
+  "tags": [
+    "android",
+    "research"
+  ],
+  "keywords": [
+    "答题助手",
+    "考试",
+    "刷题",
+    "题库"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/aishenkiki/dsh-go-exam-helper"
+}

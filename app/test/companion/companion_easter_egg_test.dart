@@ -180,4 +180,76 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });
+
+  testWidgets('companion greets with Workshop creator milestone echo once', (tester) async {
+    AppLocale.use(AppLocale.zhCN);
+    addTearDown(() => AppLocale.use(AppLocale.zhCN));
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+
+    final root = Directory.systemTemp.createTempSync('companion-workshop-echo-test');
+    addTearDown(() => root.deleteSync(recursive: true));
+    Directory('${root.path}/pack/runtime').createSync(recursive: true);
+    Directory('${root.path}/pack/character').createSync(recursive: true);
+    File('${root.path}/pack/runtime/live2dcubismcore.min.js').writeAsStringSync('core');
+    File('${root.path}/pack/character/index.json').writeAsStringSync('[]');
+    File('${root.path}/pack/character/character.json').writeAsStringSync(jsonEncode({'name': '鲸鱼娘'}));
+
+    const initialEgg = EasterEggState(
+      badges: {EasterEggBadgeId.workshopCreator: 1796083200000},
+      workshopLikeMilestone: 50,
+      pendingWorkshopEcho: WorkshopMilestoneEcho(
+        kind: WorkshopMilestoneKind.likes,
+        milestone: 50,
+        total: 53,
+        topWorkTitle: '深蓝手稿',
+      ),
+    );
+    SharedPreferences.setMockInitialValues({
+      'companion_touch_hint_done': true,
+      'companion_home_hint_done': true,
+      easterEggStorageKey: jsonEncode(initialEgg.toJson()),
+    });
+
+    CompanionStageEvents? events;
+    final container = ProviderContainer(
+      overrides: [
+        activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null)),
+        companionPhoneKeeperProvider.overrideWithValue((_) => FakePhoneKeeper()),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: withTestFonts(buildDarkTheme()),
+          localizationsDelegates: L10n.localizationsDelegates,
+          supportedLocales: L10n.supportedLocales,
+          locale: const Locale('zh'),
+          home: CompanionPage(
+            storeOverride: CompanionPackStore(root),
+            sections: true,
+            stageBuilder: (_, e) {
+              events = e;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 60 && events == null; i++) {
+      await _settle(tester);
+    }
+    events!.onReady();
+    await _settle(tester, 8);
+
+    expect(find.text('好消息呀！你的「深蓝手稿」已经收获 53 个喜欢啦，大家都挺喜欢的呢。'), findsOneWidget);
+    expect(container.read(easterEggProvider).pendingWorkshopEcho, isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
 }

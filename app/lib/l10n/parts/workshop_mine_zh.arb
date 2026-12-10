@@ -1,6 +1,10 @@
 {
   "workshopMinePublish": "投稿",
   "workshopMinePublishHint": "审核通过后出现在「发现」里",
+  "workshopMineCreatorStats": "作品数据",
+  "workshopMineCreatorWorks": "已通过作品",
+  "workshopMineCreatorDownloads": "总安装",
+  "workshopMineCreatorLikes": "总获赞",
   "workshopMineSignInTitle": "投稿记在 GitHub 账号上",
   "workshopMineSignInMessage": "登录后就能看到自己发过的作品。",
   "workshopMineConsentTitle": "还差一步确认",

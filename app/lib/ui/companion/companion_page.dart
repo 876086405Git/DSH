@@ -1011,6 +1011,21 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _say(l10n.companionGreetEasterEgg);
       return;
     }
+    if (easterEgg.takeWorkshopEcho(now: now) case final echo?) {
+      _stage.command('emotion', {'name': 'happy', 'hold': 3800});
+      _stage.command('action', {'name': 'hop'});
+      _say(switch (echo.kind) {
+        WorkshopMilestoneKind.likes =>
+          echo.topWorkTitle != null
+              ? l10n.companionGreetWorkshopLikesWork(echo.topWorkTitle!, echo.total)
+              : l10n.companionGreetWorkshopLikes(echo.total),
+        WorkshopMilestoneKind.downloads =>
+          echo.topWorkTitle != null
+              ? l10n.companionGreetWorkshopDownloadsWork(echo.topWorkTitle!, echo.total)
+              : l10n.companionGreetWorkshopDownloads(echo.total),
+      });
+      return;
+    }
     easterEgg.syncAmbientBadges(now: now, hasCompanion: true);
     final (line, emotion, action) = switch (greeting) {
       CompanionGreeting.firstTime => (_firstHello(l10n), 'shy', 'wave'),

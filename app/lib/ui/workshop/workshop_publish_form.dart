@@ -326,8 +326,11 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
   late final _source = TextEditingController(text: widget.seed.source);
   late final _description = TextEditingController(text: widget.seed.description);
   late final _tags = TextEditingController(text: workshopTagsLine(widget.seed.tags));
-  // A licence the workshop does not offer is not kept behind the chips.
+  // A licence or category the workshop does not offer is not kept behind the chips.
   late final _license = ValueNotifier(_offered().contains(widget.seed.license) ? widget.seed.license : '');
+  late final _category = ValueNotifier(
+    _offeredCategories().contains(widget.seed.category) ? widget.seed.category : '',
+  );
   late final _minApp = widget.seed.minApp;
   late final _edits = Listenable.merge([
     _titleZh,
@@ -336,6 +339,7 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
     _version,
     _author,
     _source,
+    _category,
     _description,
     _tags,
     _license,
@@ -351,6 +355,7 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
       controller.dispose();
     }
     _license.dispose();
+    _category.dispose();
     super.dispose();
   }
 
@@ -362,6 +367,30 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
       for (final license in workshopLicenses)
         if (allowed.contains(license)) license,
     ];
+  }
+
+  /// Controlled categories offered for this submission's kind.
+  List<String> _offeredCategories() {
+    final caps = ref.read(workshopAccessProvider).capabilities;
+    return caps?.categoriesFor(widget.source.kind) ?? workshopCategoriesByKind[widget.source.kind] ?? const [];
+  }
+
+  void _toggleRecommendedTag(String tag) {
+    final existing = workshopTagsOf(_tags.text);
+    final key = tag.toLowerCase();
+    final idx = existing.indexWhere((item) => item.toLowerCase() == key);
+    final List<String> next;
+    if (idx >= 0) {
+      next = [...existing]..removeAt(idx);
+    } else if (existing.length >= 8) {
+      showBriefNotice(context, context.l10n.workshopPublishBadTags);
+      return;
+    } else {
+      next = [...existing, tag];
+    }
+    final text = workshopTagsLine(next);
+    _tags.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    _edited(PublishField.tags);
   }
 
   static final _lineBreaks = RegExp(r'[\u0000-\u001f]');
@@ -386,6 +415,7 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
     author: _author.text,
     license: _license.value,
     source: _source.text,
+    category: _category.value,
     description: _description.text,
     tags: workshopTagsOf(_tags.text),
   );
@@ -414,7 +444,7 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
     FocusManager.instance.primaryFocus?.unfocus();
     final draft = _draft();
     // The state layer's own rules, before anything is packed or sent.
-    final errors = draft.errors(includeRights: false);
+    final errors = draft.errors(includeRights: false, kind: widget.source.kind);
     if (errors.isNotEmpty) {
       _showErrors(errors);
       return;
@@ -624,6 +654,31 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
                   children: [
                     FormFieldGroup(
                       children: [
+                        if (_offeredCategories() case final categories when categories.isNotEmpty)
+                          FormFieldBlock(
+                            key: _fieldKeys[PublishField.category],
+                            label: l10n.workshopPublishCategory,
+                            error: error(PublishField.category),
+                            helper: l10n.workshopPublishCategoryHelper,
+                            child: ValueListenableBuilder<String>(
+                              valueListenable: _category,
+                              builder: (context, selected, _) => Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final cat in categories)
+                                    CapsuleChoiceChip(
+                                      label: workshopCategoryText(l10n, cat),
+                                      selected: selected == cat,
+                                      onSelected: () {
+                                        _category.value = selected == cat ? '' : cat;
+                                        _edited(PublishField.category);
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
                         FormFieldBlock(
                           key: _fieldKeys[PublishField.description],
                           label: l10n.workshopAbout,
@@ -648,12 +703,45 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
                           label: l10n.workshopPublishTags,
                           error: error(PublishField.tags),
                           helper: l10n.workshopPublishTagsHelper,
-                          child: TextField(
-                            key: const ValueKey('workshop-publish-tags'),
-                            controller: _tags,
-                            textInputAction: TextInputAction.done,
-                            onChanged: (_) => _edited(PublishField.tags),
-                            decoration: decoration(PublishField.tags),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              TextField(
+                                key: const ValueKey('workshop-publish-tags'),
+                                controller: _tags,
+                                textInputAction: TextInputAction.done,
+                                onChanged: (_) => _edited(PublishField.tags),
+                                decoration: decoration(PublishField.tags),
+                              ),
+                              if (widget.source.recommendedTags case final suggested when suggested.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  l10n.workshopPublishRecommendedTags,
+                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: DshColors.of(context).textTertiary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: _tags,
+                                  builder: (context, value, _) {
+                                    final active = workshopTagsOf(value.text).map((t) => t.toLowerCase()).toSet();
+                                    return Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final tag in suggested)
+                                          CapsuleChoiceChip(
+                                            label: tag,
+                                            selected: active.contains(tag.toLowerCase()),
+                                            onSelected: () => _toggleRecommendedTag(tag),
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
@@ -817,7 +905,10 @@ class WorkshopPublishReview extends ConsumerWidget {
             avatar: WorkshopAvatar(meta, size: 64),
             title: workshopTitleOf(meta, Localizations.localeOf(context).languageCode),
             subtitle: l10n.workshopByAuthor(meta.author),
-            badges: [PluginBadge(workshopKindText(l10n, meta.kind))],
+            badges: [
+              PluginBadge(workshopKindText(l10n, meta.kind)),
+              if (meta.category case final cat?) PluginBadge(workshopCategoryText(l10n, cat)),
+            ],
           ),
         ),
         Padding(

@@ -1,0 +1,24 @@
+{
+  "name": "dsh-go-memo",
+  "version": "0.11.0",
+  "title": {
+    "zh": "记忆本",
+    "en": "Memory Book"
+  },
+  "summary": {
+    "zh": "本地长期记忆：手写记忆本 + 分池检索 + 取代机制 + 事件卡 + 本机语义召回，数据是纯文本，默认不联网、不需要 API Key。",
+    "en": "Local-first long-term memory for dsh-go: a curated memory book with fact/event pooling, supersede history, event cards and on-device semantic recall. Plain text files, no network, no API key."
+  },
+  "category": "memory",
+  "tags": [
+    "long-memory",
+    "android"
+  ],
+  "keywords": [
+    "记忆本",
+    "语义召回",
+    "离线记忆"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/Theicecold/dsh-go-memo"
+}

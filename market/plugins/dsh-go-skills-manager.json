@@ -1,0 +1,24 @@
+{
+  "name": "dsh-go-skills-manager",
+  "version": "1.0.8",
+  "title": {
+    "zh": "技能管理",
+    "en": "Skills manager"
+  },
+  "summary": {
+    "zh": "管理 dsh-go 技能：面板开关、按工作区固定、安装更新体检",
+    "en": "Manage dsh-go skills: panel toggles, per-workspace pinning, install, update and doctor"
+  },
+  "category": "tools",
+  "tags": [
+    "android",
+    "dev"
+  ],
+  "keywords": [
+    "技能管理",
+    "skills",
+    "工作区"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/xiroic-x/dsh-go-skills-manager"
+}

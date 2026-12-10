@@ -1,0 +1,25 @@
+{
+  "name": "dsh-forge-pack",
+  "version": "0.2.0",
+  "title": {
+    "zh": "MetaForge + GameForge 工具箱",
+    "en": "MetaForge + GameForge toolkit"
+  },
+  "summary": {
+    "zh": "把元方法工具链 MetaForge 与零依赖 Canvas 游戏套件 GameForge 打包成一个 DSH 插件：两套技能、Lab OS、引擎、资产与生产线一起装。",
+    "en": "Packages the MetaForge meta-methodology toolkit and the zero-dependency GameForge canvas game kit as one DSH plugin: both skills, Lab OS, engine, assets and production line in a single install."
+  },
+  "category": "tools",
+  "tags": [
+    "dev",
+    "game"
+  ],
+  "keywords": [
+    "MetaForge",
+    "GameForge",
+    "Canvas",
+    "游戏开发"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/TheTouYu/dsh-forge-pack"
+}

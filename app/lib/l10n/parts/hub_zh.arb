@@ -76,7 +76,7 @@
   "hubSettingsOrApiKey": "或填写 API Key",
   "hubPluginShare": "分享插件",
   "hubPluginDetails": "插件详情",
-  "hubPluginFeatured": "dshfind 推荐",
+  "hubPluginFeatured": "编辑推荐",
   "hubPluginWebOnly": "仅网页版",
   "hubPluginStars": "星标",
   "hubPluginSource": "来源",
@@ -383,6 +383,9 @@
   "easterEggBadgeVoyagerTitle": "远海造访者",
   "easterEggBadgeVoyagerDesc": "造访过 chimneys.ai 海岸，或连接过远方主机",
   "easterEggBadgeVoyagerHint": "线索：点开上方 chimneys.ai 逛逛，或连接一台远程主机",
+  "easterEggBadgeWorkshopTitle": "工坊创作者",
+  "easterEggBadgeWorkshopDesc": "你的创意工坊作品已上架，分享给更多船长了",
+  "easterEggBadgeWorkshopHint": "线索：在「创意工坊」投稿并通过审核，点亮创作者印记",
   "stargazerBadgeTitle": "星海同行者",
   "stargazerBadgeDesc": "在 GitHub 为 DSH Go 点亮星光 · 已镌刻 @{login}",
   "@stargazerBadgeDesc": {

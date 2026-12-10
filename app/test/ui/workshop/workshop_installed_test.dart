@@ -4,7 +4,10 @@
 // says, and that no code or exception text reaches the screen.
 
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/share_code/share_code_state.dart';
+import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/state/workshop_catalog_state.dart';
+import 'package:dsh_app/state/workshop_dependencies.dart';
 import 'package:dsh_app/state/workshop_install_state.dart';
 import 'package:dsh_app/state/workshop_installed_state.dart';
 import 'package:dsh_app/ui/common/empty_view.dart';
@@ -15,8 +18,10 @@ import 'package:dsh_app/ui/workshop/workshop_installed_sheet.dart';
 import 'package:dsh_app/ui/workshop/workshop_item_sheet.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:dsh_app/workshop/workshop_repository.dart';
+import 'package:dsh_client/dsh_client.dart' show PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../state/workshop_state_support.dart';
@@ -78,6 +83,15 @@ class _Install extends WorkshopInstallController {
   WorkshopInstallState build() => const WorkshopInstallState();
 }
 
+class _FixedPlugins extends InstalledPluginsController {
+  _FixedPlugins(this._bundles);
+
+  final List<PluginBundle> _bundles;
+
+  @override
+  Future<List<PluginBundle>?> build() async => _bundles;
+}
+
 class _Bench {
   _Bench(this.installed, this.catalog);
 
@@ -94,6 +108,7 @@ Future<_Bench> _pump(
   double scale = 1,
   Locale locale = const Locale('zh', 'CN'),
   bool wholePage = false,
+  List<Override> overrides = const [],
 }) async {
   tester.view.devicePixelRatio = 2;
   tester.view.physicalSize = Size(width * 2, 844 * 2);
@@ -106,6 +121,7 @@ Future<_Bench> _pump(
         workshopInstalledProvider.overrideWith(() => bench.installed),
         workshopCatalogProvider.overrideWith(() => bench.catalog),
         workshopInstallProvider.overrideWith(_Install.new),
+        ...overrides,
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -736,6 +752,52 @@ void main() {
 
       expect(find.text('已卸载'), findsNothing);
       expect(find.text('像素宠物 · 1.0.0'), findsOneWidget);
+    });
+
+    testWidgets('share my setup button opens workshop setup share sheet with installed items and plugins', (tester) async {
+      final pet = stateInstalled(kind: 'pet', id: 'cat', version: '1.0.0');
+      final theme = stateInstalled(kind: 'theme', id: 'cobalt-codex', version: '1.2.0');
+      final thirdPartyBundle = PluginBundle.fromJson({
+        'name': 'dsh-plugin-weather',
+        'official': false,
+        'installed': true,
+        'enabled': true,
+        'source': 'npm:dsh-plugin-weather@1.0.0',
+        'version': '1.0.0',
+        'meta': {'title': {'zh': '天气助手', 'en': 'Weather'}},
+      });
+      final packages = StatePackages()..rows = [pet, theme];
+      final repo = StateRepository(StateClient(), packages);
+      await _pump(
+        tester,
+        _list([
+          WorkshopInstalledRow(
+            local: pet,
+            remote: WorkshopInstalledState(installed: pet, entry: stateEntry(kind: 'pet', id: 'cat', zh: '小猫')),
+          ),
+          WorkshopInstalledRow(
+            local: theme,
+            remote: WorkshopInstalledState(installed: theme, entry: stateEntry(kind: 'theme', id: 'cobalt-codex', zh: '钴蓝手稿')),
+          ),
+        ]),
+        overrides: [
+          workshopOriginProvider.overrideWithValue(stateOrigin),
+          workshopRepositoryProvider.overrideWith((ref) async => repo),
+          installedPluginsProvider.overrideWith(() => _FixedPlugins([thirdPartyBundle])),
+          profileExportProvider.overrideWith((ref) async => null),
+        ],
+      );
+
+      expect(find.byKey(const ValueKey('workshop-installed-share-setup')), findsOneWidget);
+      expect(find.text('分享我的桌搭'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('workshop-installed-share-setup')));
+      await tester.pumpAndSettle();
+
+      // Setup share sheet lists preselected workshop creations and third-party plugin.
+      expect(find.byKey(const ValueKey('share-workshop-setup-name')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-setup-item-workshop:pet/cat')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-setup-item-workshop:theme/cobalt-codex')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-setup-item-plugin:dsh-plugin-weather')), findsOneWidget);
     });
   });
 }

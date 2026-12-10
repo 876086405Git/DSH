@@ -124,6 +124,44 @@
   "companionGreetBack": "Hm? Back again.",
   "companionGreetEasterEgg": "I heard ten knocks over on the About page... did you find the hidden pass?",
   "companionGreetStargazer": "Whoa, I saw the star you lit for DSH Go! With your light ahead, the deep sea isn't dark at all.",
+  "companionGreetWorkshopLikes": "Good news! Your Workshop creations have reached {total} likes — people really love them.",
+  "@companionGreetWorkshopLikes": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopLikesWork": "Good news! Your “{title}” has reached {total} likes — people really love it.",
+  "@companionGreetWorkshopLikesWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopDownloads": "Whoa, your Workshop creations have been installed {total} times already!",
+  "@companionGreetWorkshopDownloads": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopDownloadsWork": "Whoa, your “{title}” has been installed {total} times already!",
+  "@companionGreetWorkshopDownloadsWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "companionWake": "Mm... I wasn't asleep. Just resting my eyes.",
   "companionPat1": "Hehe... you can keep going a little longer.",
   "companionPat2": "Mmm, that's nice.",

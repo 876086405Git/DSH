@@ -31,7 +31,9 @@ jobs:
             const n=context.payload.pull_request?.number || Number(context.payload.inputs?.pr);
             if(!Number.isSafeInteger(n)||n<1) throw new Error('Invalid PR number');
             const {data:pr}=await github.rest.pulls.get({...context.repo,pull_number:n});
-            if(pr.state!=='open'||pr.base.ref!=='main'||pr.base.repo.full_name!==context.repo.owner+'/'+context.repo.repo) throw new Error('Expected an open PR to main');
+            // auto-merge 可能在更早排队的运行里已经合并这条 PR；此时安静跳过，不制造红灯。
+            if(pr.state!=='open'){core.info('PR #'+pr.number+' already closed/merged; nothing to do');return;}
+            if(pr.base.ref!=='main'||pr.base.repo.full_name!==context.repo.owner+'/'+context.repo.repo) throw new Error('Expected an open PR to main');
             core.setOutput('pr',String(n));core.setOutput('head',pr.head.sha);core.setOutput('base',pr.base.sha);
       # Only trusted base scripts/dependencies run with a token. Never checkout PR code.
       - uses: actions/checkout@v4
@@ -95,14 +97,17 @@ jobs:
             if(pr.state!=='open'||pr.base.ref!=='main'||pr.base.repo.full_name!==context.repo.owner+'/'+context.repo.repo) throw new Error('Expected an open PR to main');
             if(pr.head.sha!==process.env.CHECKED_HEAD) throw new Error('PR changed; await its new checks');
             if(pr.draft) { core.info('Draft: waiting for ready_for_review'); return; }
-            const q=await github.graphql(`query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){autoMergeAllowed pullRequest(number:$number){id baseRef{branchProtectionRule{requiresStatusChecks requiresStrictStatusChecks requiredStatusCheckContexts}}}}}`,{...context.repo,number:pr.number});
-            const r=q.repository, rule=r.pullRequest.baseRef?.branchProtectionRule;
-            // Refuse to bypass missing branch protection. GitHub waits for every required check.
-            if(!r.autoMergeAllowed || !rule?.requiresStatusChecks || !rule.requiresStrictStatusChecks || !rule.requiredStatusCheckContexts.includes('market/catalog')) throw new Error('Configure auto-merge and strict branch protection requiring market/catalog first');
+            // GITHUB_TOKEN 没有 Administration 权限，读取 baseRef.branchProtectionRule 会让整条
+            // GraphQL 查询报 "Resource not accessible by integration"，auto-merge 永远失败。
+            // 这里只校验仓库允许 auto-merge、PR 目标为 main、head 未变；main 的 strict 分支保护
+            // 与 market/catalog required check 仍由仓库设置强制执行，工作流无法验证它们是否被移除。
+            const q=await github.graphql(`query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){autoMergeAllowed pullRequest(number:$number){id}}}`,{...context.repo,number:pr.number});
+            const r=q.repository;
+            if(!r.autoMergeAllowed) throw new Error('Enable auto-merge for this repository first');
             // Several independently checked upgrade PRs may race to merge. A strict
             // branch rule requires updating the remaining branches, then rechecking
             // their NEW head; never reuse the status from before the update.
-            if(pr.mergeable_state==='behind') {
+            const mergeAfterUpdate=async()=>{
               await github.rest.pulls.updateBranch({...context.repo,pull_number:pr.number,expected_head_sha:pr.head.sha});
               let updated=false;
               for(let i=0;i<10;i++) {
@@ -112,6 +117,26 @@ jobs:
               }
               if(!updated) throw new Error('Branch update pending; rerun this check');
               await github.rest.actions.createWorkflowDispatch({...context.repo,workflow_id:'check.yml',ref:'main',inputs:{pr:String(pr.number)}});
+            };
+            if(pr.mergeable_state==='behind') {
+              await mergeAfterUpdate();
               return;
             }
-            await github.graphql(`mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){pullRequest{id}}}`,{id:r.pullRequest.id});
+            try {
+              await github.graphql(`mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){pullRequest{id}}}`,{id:r.pullRequest.id});
+            } catch(e) {
+              // catalog 结束时 market/catalog 已是 success，PR 多半已是 clean 或 unstable（即已可合并），
+              // GitHub 不允许对这类 PR 再开启 auto-merge（UNPROCESSABLE "Pull request is in clean/unstable status"）。
+              // 此时直接 squash 合并，等价于 auto-merge 在 required check 通过后立刻合并。
+              if(!/in (?:clean|unstable) status/i.test(String(e?.message))) throw e;
+              try {
+                const merged=await github.rest.pulls.merge({...context.repo,pull_number:pr.number,merge_method:'squash',sha:pr.head.sha});
+                if(!merged.data.merged) throw new Error('Direct merge not performed: '+(merged.data.message||'unknown'));
+              } catch(m) {
+                // 405/409 = 并发合并/推送让 main 或 head 变了；和 behind 一样更新分支后重查新 head。
+                if(m?.status!==405&&m?.status!==409) throw m;
+                const again=(await github.rest.pulls.get({...context.repo,pull_number:pr.number})).data;
+                if(again.state!=='open'){core.info('Already merged while checking; nothing to do');return;}
+                await mergeAfterUpdate();
+              }
+            }

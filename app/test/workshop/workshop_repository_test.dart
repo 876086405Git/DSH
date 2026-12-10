@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/pets/pet_library.dart' show PetImportException, PetImportProblem;
+import 'package:dsh_app/state/market_stats.dart' show marketClientTelemetryHeader;
 import 'package:dsh_app/update/update_http.dart';
 import 'package:dsh_app/workshop/workshop_client.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
@@ -551,5 +552,18 @@ void main() {
     expect(prepared.files, contains('character/texture.png'));
     expect(prepared.metadata.sha256, isNotEmpty);
     expect(http.requests, isEmpty);
+  });
+
+  test('public archive downloads send X-Market-Client-Telemetry: 1 to prevent passive double-counting', () async {
+    await repository.install(entry);
+    final archiveRequests = http.requests.where((r) => r.url.path == entry.metadata.archivePath).toList();
+    expect(archiveRequests, isNotEmpty);
+    for (final req in archiveRequests) {
+      expect(req.headers[marketClientTelemetryHeader], '1');
+    }
+    final catalogRequests = http.requests.where((r) => r.url.path.endsWith('/workshop.json')).toList();
+    for (final req in catalogRequests) {
+      expect(req.headers.containsKey(marketClientTelemetryHeader), isFalse);
+    }
   });
 }

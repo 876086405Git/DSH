@@ -39,9 +39,26 @@ Future<void> showProfileSharePreview(BuildContext context, ProfileShare share) =
   builder: (_) => SheetNavigator(root: (_) => ProfileSharePreview(share: share)),
 );
 
-/// `3 个插件 · 5 项设置 · 2 个技能 · AGENTS.md`.
+/// 「分享我的桌搭」: share installed Workshop creations (pet / companion / theme)
+/// optionally combined with installed plugins, reusing the standard profile
+/// share code (QR / link / `.dshgo` file / Gist).
+Future<void> showWorkshopSetupShareSheet(
+  BuildContext context, {
+  List<SharedWorkshopItem> preselected = const [],
+  List<SharedPlugin> plugins = const [],
+}) => showAppSheet<void>(
+  context,
+  dismissal: SheetDismissal.drag,
+  heightFactor: 0.88,
+  builder: (_) => SheetNavigator(
+    root: (_) => _WorkshopSetupShareSheet(preselected: preselected, plugins: plugins),
+  ),
+);
+
+/// `3 个插件 · 2 件工坊作品 · 5 项设置 · 2 个技能 · AGENTS.md`.
 String profileSummary(ProfileShare p) => [
   if (p.plugins.isNotEmpty) appL10n.pluginsPluginCount(p.plugins.length),
+  if (p.workshop.isNotEmpty) appL10n.pluginsWorkshopCount(p.workshop.length),
   if (p.settings.isNotEmpty) appL10n.pluginsSettingsCount(p.settings.length),
   if (p.presets.isNotEmpty) appL10n.pluginsPresetCount(p.presets.length),
   if (p.skills.isNotEmpty) appL10n.pluginsSkillCount(p.skills.length),
@@ -51,6 +68,7 @@ String profileSummary(ProfileShare p) => [
 Map<ExportSection, String> get _sectionTitles => {
   ExportSection.settings: appL10n.commonSettings,
   ExportSection.plugins: appL10n.pluginsTitle,
+  ExportSection.workshop: appL10n.pluginsWorkshopSection,
   ExportSection.skills: appL10n.pluginsSkills,
   ExportSection.agentsMd: appL10n.pluginsPersonalPreferences,
 };
@@ -243,6 +261,18 @@ class ProfileSharePreview extends StatelessWidget {
                         ),
                     ],
                   ),
+                if (share.workshop.isNotEmpty)
+                  SheetGroup(
+                    title: l10n.pluginsWorkshopSection,
+                    children: [
+                      for (final w in share.workshop)
+                        ListPageRow(
+                          title: w.displayTitle,
+                          subtitle: w.author,
+                          value: [workshopShareKindLabel(w.kind), ?w.version].join(' · '),
+                        ),
+                    ],
+                  ),
                 if (share.settings.isNotEmpty)
                   SheetGroup(
                     title: l10n.commonSettings,
@@ -281,6 +311,195 @@ class ProfileSharePreview extends StatelessWidget {
             child: ShareCodePanel(payload: share, title: share.name ?? title),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _WorkshopSetupShareSheet extends ConsumerStatefulWidget {
+  const _WorkshopSetupShareSheet({required this.preselected, required this.plugins});
+
+  final List<SharedWorkshopItem> preselected;
+  final List<SharedPlugin> plugins;
+
+  @override
+  ConsumerState<_WorkshopSetupShareSheet> createState() => _WorkshopSetupShareSheetState();
+}
+
+class _WorkshopSetupShareSheetState extends ConsumerState<_WorkshopSetupShareSheet> {
+  final _nameController = TextEditingController();
+  Set<String>? _selected;
+  bool _building = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  ProfileExportSource? _resolveSource(AsyncValue<ProfileExportSource?> remote) {
+    final loaded = remote.value;
+    final workshop = <String, SharedWorkshopItem>{
+      for (final item in widget.preselected) item.identity: item,
+      if (loaded != null)
+        for (final entry in loaded.workshop.entries) entry.key: entry.value,
+    };
+    final plugins = <String, SharedPlugin>{
+      for (final plugin in widget.plugins) plugin.name: plugin,
+      if (loaded != null)
+        for (final entry in loaded.plugins.entries) entry.key: entry.value,
+    };
+    if (workshop.isEmpty && plugins.isEmpty) {
+      return remote.isLoading ? null : buildWorkshopSetupExportSource(workshop: const [], plugins: const []);
+    }
+    return buildWorkshopSetupExportSource(
+      workshop: workshop.values.toList(),
+      plugins: plugins.values.toList(),
+      hostLabel: loaded?.hostLabel ?? '',
+      isLocal: loaded?.isLocal ?? true,
+    );
+  }
+
+  Set<String> _initialSelection(ProfileExportSource source) {
+    if (widget.preselected.isEmpty && widget.plugins.isEmpty) {
+      return source.defaultSelection;
+    }
+    return {
+      for (final item in widget.preselected) 'workshop:${item.identity}',
+      for (final plugin in widget.plugins) 'plugin:${plugin.name}',
+    }.intersection(source.defaultSelection);
+  }
+
+  Future<void> _next(ProfileExportSource source, Set<String> selected) async {
+    if (_building) return;
+    setState(() => _building = true);
+    final typedName = _nameController.text.trim();
+    final name = typedName.isNotEmpty ? typedName : context.l10n.pluginsWorkshopShareDefaultName;
+    var share = source.build(selected, name: name);
+    try {
+      share = await withProfileNpmFacts(ref.read(shareNetProvider), share).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Shared without integrity.
+    }
+    if (!mounted) return;
+    setState(() => _building = false);
+    SheetNavigator.of(context).push((_) => ProfileSharePreview(share: share));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final remote = ref.watch(profileExportProvider);
+    final resolved = _resolveSource(remote);
+    final Widget body;
+    Widget? footer;
+
+    if (resolved == null) {
+      body = Center(
+        child: SizedBox.square(
+          dimension: 22,
+          child: CircularProgressIndicator(strokeWidth: 2, strokeCap: StrokeCap.round, color: colors.textTertiary),
+        ),
+      );
+    } else if (resolved.items.isEmpty) {
+      body = _Quiet(icon: AppIcons.shareBundle, text: l10n.pluginsNothingToShare);
+    } else {
+      final selected = _selected ??= _initialSelection(resolved);
+      final typedName = _nameController.text.trim();
+      final share = resolved.build(
+        selected,
+        name: typedName.isNotEmpty ? typedName : l10n.pluginsWorkshopShareDefaultName,
+        now: DateTime.utc(2026),
+      );
+      final bytes = share.isEmpty ? 0 : ShareLink.inline(ShareKind.profile, encodeShareCode(share)).webLink.length;
+      body = ScrollEdgeFade(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(kSheetGutter, 4, kSheetGutter, 12),
+              child: TextField(
+                key: const ValueKey('share-workshop-setup-name'),
+                controller: _nameController,
+                maxLength: 40,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  hintText: l10n.pluginsWorkshopShareNameHint,
+                  counterText: '',
+                  isDense: true,
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            for (final section in const [ExportSection.workshop, ExportSection.plugins])
+              if (resolved.section(section).isNotEmpty)
+                SheetGroup(
+                  title: _sectionTitles[section],
+                  children: [
+                    for (final item in resolved.section(section))
+                      ListPageRow(
+                        key: ValueKey('share-setup-item-${item.id}'),
+                        title: item.title,
+                        subtitle: item.subtitle,
+                        meta: item.available ? formatShareBytes(item.bytes) : null,
+                        trailing: ShareCheck(value: selected.contains(item.id), enabled: item.available),
+                        onTap: item.available
+                            ? () => setState(() {
+                                final next = {...selected};
+                                if (!next.remove(item.id)) next.add(item.id);
+                                _selected = next;
+                              })
+                            : null,
+                      ),
+                  ],
+                ),
+          ],
+        ),
+      );
+      footer = Padding(
+        padding: const EdgeInsets.fromLTRB(kSheetGutter, 8, kSheetGutter, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                share.isEmpty
+                    ? l10n.pluginsNothingSelected
+                    : bytes <= maxInlineLinkChars
+                    ? l10n.pluginsSelectedQrCount(selected.length)
+                    : l10n.pluginsSelectedFileCount(selected.length),
+                key: const ValueKey('share-workshop-setup-summary'),
+                style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary)),
+              ),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(
+              key: const ValueKey('share-workshop-setup-next'),
+              style: FilledButton.styleFrom(minimumSize: const Size(112, 44)),
+              onPressed: share.isEmpty || _building ? null : () => _next(resolved, selected),
+              child: _building
+                  ? SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        strokeCap: StrokeCap.round,
+                        color: theme.colorScheme.onPrimary,
+                      ),
+                    )
+                  : Text(l10n.pluginsNext),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SheetHeader(l10n.pluginsWorkshopShareTitle),
+        Expanded(child: body),
+        if (footer != null) SafeArea(top: false, child: footer),
       ],
     );
   }
