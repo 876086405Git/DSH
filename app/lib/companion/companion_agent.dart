@@ -405,11 +405,16 @@ class CompanionAgent extends ChangeNotifier {
       // Without a phone key, legacy auxiliary can still serve no-tool followup.
       return CompanionHostMemoryTransport(client: client, capability: capability, isCurrent: current);
     } on CompanionAuxiliaryFailure catch (error) {
-      return phoneOrFail(CompanionHostError(companionHostFailure(error.code), error.code));
+      return phoneOrFail(
+        CompanionHostError(companionHostFailure(error.code, httpStatus: error.httpStatus), error.code),
+      );
     } on DshClosedException {
       return phoneOrFail(const CompanionHostError(CompanionHostFailure.disconnected));
     } on DshException catch (error) {
-      return phoneOrFail(CompanionHostError(CompanionHostFailure.unavailable, '$error'));
+      final failure = error is DshHttpException && error.statusCode == 429
+          ? CompanionHostFailure.busy
+          : CompanionHostFailure.unavailable;
+      return phoneOrFail(CompanionHostError(failure, '$error'));
     }
   }
 

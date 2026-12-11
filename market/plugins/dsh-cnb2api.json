@@ -1,0 +1,27 @@
+{
+  "name": "dsh-cnb2api",
+  "version": "0.9.18",
+  "title": {
+    "zh": "CNB2API",
+    "en": "CNB2API"
+  },
+  "summary": {
+    "zh": "把自己 CNB 工作区里的 cnb2api 网关变成地址永不变的模型供应商：自动跟随每次重启都会变的地址，工作区被停止时通过 CNB API 拉起，并显示 AI credits 与核时。",
+    "en": "Turns the cnb2api gateway in your own CNB workspace into a model provider with a stable address: follows the address that changes on every restart, restarts a stopped workspace through the CNB API, and shows AI credits and core-hours."
+  },
+  "category": "models",
+  "tags": [
+    "provider",
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "CNB",
+    "cnb2api",
+    "模型网关",
+    "工作区",
+    "核时"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/ikoude/dsh-cnb2api"
+}

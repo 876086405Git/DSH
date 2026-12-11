@@ -1,0 +1,24 @@
+{
+  "name": "local-tone",
+  "version": "0.1.1",
+  "title": {
+    "zh": "文体",
+    "en": "Tone"
+  },
+  "summary": {
+    "zh": "用文体约束改变采样路径，消除 DeepSeek V4.1 flash 的鱼腥味",
+    "en": "Swap the response voice to break the model's default filler loop"
+  },
+  "category": "productivity",
+  "tags": [
+    "preset"
+  ],
+  "keywords": [
+    "文体",
+    "去 AI 味",
+    "采样约束",
+    "DeepSeek"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/Yves11923331/dsh-tone"
+}

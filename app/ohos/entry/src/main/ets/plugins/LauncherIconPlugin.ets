@@ -1,5 +1,5 @@
 // 桌面图标：bundleManager 的备用图标（API 26）。app.json5 的 alternateIcons 按 Dart 的图标名
-// 声明，mist 是应用自己的图标，所以它等于没有备用图标。未在真机核实。
+// 声明，mist 是应用自己的图标，所以它等于没有备用图标。
 import bundleManager from '@ohos.bundle.bundleManager';
 import { BusinessError } from '@ohos.base';
 import {

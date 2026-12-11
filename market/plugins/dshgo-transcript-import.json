@@ -1,0 +1,23 @@
+{
+  "name": "dshgo-transcript-import",
+  "version": "0.1.5",
+  "title": {
+    "zh": "聊天记录导入（修复版）",
+    "en": "Transcript Import (fixed)"
+  },
+  "summary": {
+    "zh": "把已有的聊天记录（JSON/JSONL 导出）导入成一个全新的 DSH 会话，作为真实的会话事件。纯 JS，无安装脚本，任意 DSH 宿主可用。",
+    "en": "Import an existing chat transcript (JSON/JSONL export) into a brand-new DSH session as real session events. Pure JS, no install scripts, works on any DSH host."
+  },
+  "category": "tools",
+  "tags": [
+    "import"
+  ],
+  "keywords": [
+    "聊天记录导入",
+    "JSON",
+    "JSONL"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/xuduanfeng/dshgo-transcript-import"
+}

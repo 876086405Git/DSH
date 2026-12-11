@@ -378,6 +378,7 @@ const adminLogic = (() => {
     L.text(byId('public-preview-caption'), ''); notice('public-preview-status', '');
   }
   function closeConfirmation() {
+    next('confirmation', null);
     offered = null; byId('confirm').hidden = true;
     if (focusBeforeConfirmation && focusBeforeConfirmation.isConnected) focusBeforeConfirmation.focus();
     focusBeforeConfirmation = null;
@@ -448,9 +449,9 @@ const adminLogic = (() => {
       !!submissionDetail.submission.preview && !publicImageReady;
     byId('public-preview-retry').disabled = !!mutation || submissionLoading || !!submissionError || publicImageLoading;
     byId('reject').disabled = subBlocked || status !== 'pending';
-    byId('withdraw').disabled = subBlocked || status !== 'approved';
+    byId('withdraw').disabled = subBlocked || status === 'withdrawn';
     byId('approve').hidden = status !== 'pending'; byId('reject').hidden = status !== 'pending';
-    byId('withdraw').hidden = status !== 'approved'; byId('review-reason').disabled = !!mutation || submissionLoading;
+    byId('withdraw').hidden = !status || status === 'withdrawn'; byId('review-reason').disabled = !!mutation || submissionLoading;
     const reportBlocked = !!mutation || reportLoading || !!reportError || !reportDetail ||
       !!(writes.get('report:' + selectedReport) || {}).requiresRead;
     byId('resolve-handled').disabled = reportBlocked || reportDetail.report.status !== 'open';
@@ -744,15 +745,19 @@ const adminLogic = (() => {
   }
   async function offerAction(operation, decision) {
     if (!connected || mutation) return;
+    const offerTicket = next('confirmation', null);
     let params, title, impact, target, readTicket, view, id;
     if (operation === 'rework') {
       if (activeView !== 'submissions' || !submissionDetail || submissionLoading || submissionError) return;
       const item = submissionDetail.submission;
       if (!item.submittedAt) return;
       const nextVersion = byId('rework-version').value.trim();
-      let preview;
-      try { preview = await previewFile(); } catch (error) { notice('global-notice', errorText(error), true); return; }
-      id = item.submissionId; target = 'submission:' + id; view = 'submissions'; readTicket = submissionTicket;
+      readTicket = submissionTicket;
+      let preview, previewError = null;
+      try { preview = await previewFile(); } catch (error) { previewError = error; }
+      if (!current(offerTicket, null) || !current(readTicket, item.submissionId) || activeView !== 'submissions' || mutation) return;
+      if (previewError) { notice('global-notice', errorText(previewError), true); return; }
+      id = item.submissionId; target = 'submission:' + id; view = 'submissions';
       params = { id, reason: byId('review-reason').value, ...(nextVersion ? { version: nextVersion } : {}), ...(preview ? { preview } : {}) };
       title = item.metadata.title.zh + ' · ' + item.metadata.kind + ' / ' + item.metadata.id + ' / ' + item.metadata.version + '\n投稿 ' + id
         + (nextVersion ? '\n新版本：' + nextVersion : '');
@@ -764,11 +769,13 @@ const adminLogic = (() => {
       const item = submissionDetail.submission;
       if (operation === 'review' && (item.status !== 'pending' || decision === 'approve' &&
           (submissionDetail.inspection.status !== 'valid' || !!item.preview && !publicImageReady)) ||
-          operation === 'withdraw' && item.status !== 'approved') return;
+          operation === 'withdraw' && item.status === 'withdrawn') return;
       id = item.submissionId; target = 'submission:' + id; view = 'submissions'; readTicket = submissionTicket;
       params = { id, ...(decision ? { decision } : {}), reason: byId('review-reason').value };
       title = item.metadata.title.zh + ' · ' + item.metadata.kind + ' / ' + item.metadata.id + ' / ' + item.metadata.version + '\n投稿 ' + id;
-      impact = operation === 'withdraw' ? '撤回此版本的全部已批准记录，停止公开分发；不会自动回退到旧版本。'
+      impact = operation === 'withdraw' ? (item.status === 'approved'
+        ? '撤回此版本的全部已批准记录，停止公开分发；不会自动回退到旧版本。'
+        : '撤回这条投稿并保留记录。若服务器处理时这条投稿已获批准，会撤回同一版本的全部已批准记录并停止公开分发；否则只终止该记录，不影响其他发布。不会自动回退到旧版本。')
         : decision === 'approve' ? '通过审核并将这个版本设为当前发布指向；公开可用性仍受功能开关影响。请确认元数据、许可、文件检查结果与本次公开预览。' +
           (item.preview ? '\n本次图片 SHA-256：' + item.preview.sha256 : '\n本次不发布公开预览图。') : '拒绝这条待审核投稿，并记录下面的理由。';
     } else {
@@ -906,7 +913,7 @@ input,select,textarea{width:100%;min-height:48px;border:1px solid #aebac9;border
 <details><summary>完整元数据</summary><pre id="submission-metadata"></pre></details><h3 class="spaced">包内文件</h3><p id="files-status" class="muted"></p><ul id="submission-files" class="files"></ul><button id="files-more" type="button" hidden>继续加载文件</button>
 <section id="preview" class="preview" hidden><h3>图片预览</h3><p id="preview-caption" class="preview-caption"></p><p id="preview-status" class="notice" role="status" hidden></p><img id="preview-image" alt="所选包内图片的静态预览" decoding="async" hidden><button id="preview-clear" type="button">关闭预览</button></section>
 <hr><label for="review-reason">操作理由（必填，原文写入审计）</label><textarea id="review-reason" rows="3" maxlength="4000" placeholder="请填写通过、拒绝或撤回的理由"></textarea>
-<div class="stack spaced"><button id="approve" class="primary" type="button">通过此投稿</button><button id="reject" class="danger" type="button">拒绝此投稿</button><button id="withdraw" class="danger" type="button">撤回此已批准版本</button></div><p class="muted">撤回曾获批准的投稿会撤回同一版本的全部已批准记录，不会自动回退到旧版本。</p>
+<div class="stack spaced"><button id="approve" class="primary" type="button">通过此投稿</button><button id="reject" class="danger" type="button">拒绝此投稿</button><button id="withdraw" class="danger" type="button">撤回此投稿</button></div><p class="muted">撤回会保留记录；服务器处理时仍未获批准的投稿只终止该记录，已获批准的投稿则撤回同一版本的全部已批准记录，不会自动回退到旧版本。</p>
 <hr><h3>修正并重新发布（管理员）</h3>
 <p class="muted">用这条投稿现有的压缩包生成一条新记录并立即发布，保留作品标识和原作者。可更换版本号或为旧包补充预览图。更换作品标识需要作者重新投稿。操作理由使用上面的输入框。</p>
 <label for="rework-version">新版本号（留空保持不变）</label><input id="rework-version" maxlength="80" autocomplete="off" spellcheck="false">

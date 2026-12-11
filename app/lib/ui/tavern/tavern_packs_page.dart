@@ -1,5 +1,4 @@
-// 玩法包 (STAGE3-APP-INTEGRATION §1, §3): the installed packs, one row per
-// pack with its versions behind it; import a .dshpack, and 全局启用 for the
+// 玩法包: the installed packs, one row per pack with its versions behind it; import a .dshpack, and 全局启用 for the
 // packs every chat uses. Installing never turns a pack on.
 
 import 'dart:async';

@@ -10,13 +10,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../companion/social/social_models.dart';
 import '../../../l10n/l10n.dart';
+import '../../common/brief_notice.dart';
 import '../../common/fade_in.dart';
 import '../../common/pressable.dart';
 import '../../common/status_chip.dart';
+import '../../files/workspace_browser.dart' show WorkspaceSearchField;
 import '../../settings/settings_widgets.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/glass.dart';
+import '../../theme/motion.dart';
 import '../../theme/semantic_colors.dart';
 import '../../theme/shapes.dart';
 import '../../theme/surfaces.dart';
@@ -35,8 +38,42 @@ class PorchPage extends ConsumerStatefulWidget {
   ConsumerState<PorchPage> createState() => _PorchPageState();
 }
 
+/// From this many neighbors on, the list gets a search field.
+const _searchFrom = 6;
+
 class _PorchPageState extends ConsumerState<PorchPage> {
   bool _askedForDraft = false;
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(SocialCard card) {
+    final query = _query.trim().toLowerCase();
+    return query.isEmpty ||
+        [
+          card.fishName,
+          card.ownerAlias,
+          ?card.githubLogin,
+          card.publicPersona,
+          ...card.tags,
+        ].any((text) => text.toLowerCase().contains(query));
+  }
+
+  Future<void> _togglePin(SocialNeighbor neighbor) async {
+    final l10n = context.l10n;
+    final id = neighbor.card.fishId;
+    await runPorchAction(context, () => ref.read(companionSocialProvider.notifier).setPinned(id, pinned: !neighbor.pinned));
+    if (!mounted) return;
+    // A companion switch can cancel the write: say only what the list now shows.
+    final after = ref.read(companionSocialProvider).neighbors.where((n) => n.card.fishId == id).firstOrNull;
+    if (after == null || after.pinned == neighbor.pinned) return;
+    showBriefNotice(context, after.pinned ? l10n.porchNeighborPinned : l10n.porchNeighborUnpinned);
+  }
 
   /// Edits to a draft stay on this page until「就穿这件出门」; a new draft
   /// from the controller replaces them.
@@ -95,7 +132,29 @@ class _PorchPageState extends ConsumerState<PorchPage> {
     // doesn't drop the owner's edits); a redraft is a new one.
     final draft = state.draft != null && identical(state.draft, _editedFrom) ? _editedDraft : state.draft;
 
+    final neighbors = state.neighbors.where((n) => _matches(n.card));
+    final pendingPairs = state.pendingPairs.where((p) => _matches(p.card));
+
     final sections = <Widget>[
+      if (state.hasRetryableVisits)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: _StalledVisit(onRetry: () => porchAction(context, social.retryVisit)),
+        ),
+      if (state.outing case final outing? when outing.visitId != null)
+        _Section(
+          title: l10n.porchVisitNow,
+          note: l10n.porchAwayStatus(
+            outing.neighbor.card.ownerAlias.trim().isEmpty
+                ? outing.neighbor.card.fishName
+                : outing.neighbor.card.ownerAlias,
+          ),
+          child: _LiveVisit(
+            outing: outing,
+            herName: state.card?.fishName ?? widget.herName,
+            stalled: state.hasRetryableVisits,
+          ),
+        ),
       _Section(
         title: l10n.porchCardSection,
         // A change the relay hasn't taken yet goes out on the next sync.
@@ -144,24 +203,33 @@ class _PorchPageState extends ConsumerState<PorchPage> {
       SettingsSection(
         title: l10n.porchNeighbors,
         children: [
-          if (state.neighbors.isEmpty && state.pendingPairs.isEmpty)
+          if (state.neighbors.length >= _searchFrom || _query.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(
-                l10n.porchNeighborsEmpty,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: DshColors.of(context).textTertiary, height: 1.55),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: WorkspaceSearchField(
+                controller: _search,
+                hint: l10n.porchNeighborSearch,
+                onChanged: (query) => setState(() => _query = query),
+                onClear: () {
+                  _search.clear();
+                  setState(() => _query = '');
+                },
               ),
             ),
-          for (final neighbor in state.neighbors)
+          if (state.neighbors.isEmpty && state.pendingPairs.isEmpty)
+            _NeighborsNote(l10n.porchNeighborsEmpty)
+          else if (neighbors.isEmpty && pendingPairs.isEmpty)
+            _NeighborsNote(l10n.porchNeighborSearchEmpty(_query.trim())),
+          for (final neighbor in neighbors)
             _NeighborRow(
               neighbor: neighbor,
               here: state.outing?.neighbor.card.fishId == neighbor.card.fishId,
               canVisit: state.outing == null,
               onOpen: () => unawaited(showNeighborSheet(context, neighbor)),
               onVisit: () => unawaited(showVisitSendSheet(context, neighbor)),
+              onPin: () => unawaited(_togglePin(neighbor)),
             ),
-          for (final pair in state.pendingPairs)
+          for (final pair in pendingPairs)
             _PendingRow(
               key: ValueKey(pair.card.fishId),
               pair: pair,
@@ -185,6 +253,22 @@ class _PorchPageState extends ConsumerState<PorchPage> {
             tint: 5,
             value: Text(visitPaceLabel(l10n, state.pace)),
             onTap: () => unawaited(showPaceSheet(context)),
+          ),
+          SettingsSwitchTile(
+            icon: AppIcons.chat,
+            title: l10n.porchReceiveGuests,
+            subtitle: l10n.porchReceiveGuestsHint,
+            tint: 4,
+            value: state.receiveGuests,
+            onChanged: (on) => porchAction(context, () => social.setReceiveGuests(on)),
+          ),
+          SettingsSwitchTile(
+            icon: AppIcons.companionRoom,
+            title: l10n.porchShareMemories,
+            subtitle: l10n.porchShareMemoriesHint,
+            tint: 1,
+            value: state.shareVisitMemories,
+            onChanged: (on) => porchAction(context, () => social.setShareVisitMemories(on)),
           ),
           SettingsSwitchTile(
             icon: AppIcons.community,
@@ -298,6 +382,91 @@ class _Section extends StatelessWidget {
   }
 }
 
+/// Her trip as it happens: the lines so far, and whose turn it is.
+class _LiveVisit extends StatelessWidget {
+  const _LiveVisit({required this.outing, required this.herName, required this.stalled});
+
+  final SocialOuting outing;
+  final String herName;
+  final bool stalled;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final host = outing.neighbor.card.fishName;
+    final lines = outing.transcript;
+    final (status, theirs) = switch (lines.length) {
+      4 => (l10n.porchVisitJournal(herName), false),
+      _ when outing.waitingForReply => (l10n.porchVisitWaiting(host), true),
+      _ => (l10n.porchVisitThinking(herName), false),
+    };
+    return GlassSurface(
+      tier: GlassTier.card,
+      borderRadius: AppShape.radiusLg,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      child: AnimatedSize(
+        duration: AppMotion.of(context, AppMotion.collapse),
+        curve: AppMotion.collapseCurve,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            VisitTranscript(lines: lines, guestName: herName, hostName: host, arriving: true),
+            if (!stalled)
+              Padding(
+                padding: EdgeInsets.only(top: lines.isEmpty ? 0 : 6),
+                child: AnimatedSwitcher(
+                  duration: AppMotion.of(context, AppMotion.quick),
+                  child: SizedBox(
+                    key: ValueKey(status),
+                    width: double.infinity,
+                    child: Text(
+                      status,
+                      textAlign: theirs ? TextAlign.end : TextAlign.start,
+                      style: theme.textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A line her model didn't give: it waits for the owner's go-ahead to try again.
+class _StalledVisit extends StatelessWidget {
+  const _StalledVisit({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return GlassSurface(
+      tier: GlassTier.card,
+      borderRadius: AppShape.radiusLg,
+      padding: const EdgeInsets.fromLTRB(18, 8, 8, 8),
+      child: Row(
+        children: [
+          Icon(AppIcons.retry, size: 18, color: colors.textTertiary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              context.l10n.porchVisitStalled,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: Text(context.l10n.commonRetry)),
+        ],
+      ),
+    );
+  }
+}
+
 class _QuietNote extends StatelessWidget {
   const _QuietNote({required this.icon, required this.text});
 
@@ -328,6 +497,21 @@ class _QuietNote extends StatelessWidget {
   }
 }
 
+class _NeighborsNote extends StatelessWidget {
+  const _NeighborsNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary, height: 1.55),
+    ),
+  );
+}
+
 class _NeighborRow extends StatelessWidget {
   const _NeighborRow({
     required this.neighbor,
@@ -335,6 +519,7 @@ class _NeighborRow extends StatelessWidget {
     required this.canVisit,
     required this.onOpen,
     required this.onVisit,
+    required this.onPin,
   });
 
   final SocialNeighbor neighbor;
@@ -344,6 +529,9 @@ class _NeighborRow extends StatelessWidget {
   final bool canVisit;
   final VoidCallback onOpen;
   final VoidCallback onVisit;
+
+  /// Long press pins or unpins them.
+  final VoidCallback onPin;
 
   @override
   Widget build(BuildContext context) {
@@ -359,8 +547,9 @@ class _NeighborRow extends StatelessWidget {
     ].join(' · ');
     return Pressable(
       onTap: onOpen,
+      onLongPress: onPin,
       scale: 0.99,
-      semanticLabel: card.fishName,
+      semanticLabel: [card.fishName, if (neighbor.pinned) l10n.porchNeighborPinned].join(', '),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Row(
@@ -384,6 +573,10 @@ class _NeighborRow extends StatelessWidget {
                       if (card.island case final island?) ...[
                         const SizedBox(width: 8),
                         IslandSerialMark(island.serialNo),
+                      ],
+                      if (neighbor.pinned) ...[
+                        const SizedBox(width: 6),
+                        Icon(AppIcons.pinActive, size: 13, color: colors.textTertiary),
                       ],
                     ],
                   ),

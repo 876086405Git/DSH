@@ -1,5 +1,4 @@
-// 对话 › 新建群聊 (engine P2 125, roleplay-agent.md §4): pick who is in it,
-// in the order they first speak; a name if you like (theirs, joined, if
+// 对话 › 新建群聊 (docs/design/roleplay.md): pick who is in it, in the order they first speak; a name if you like (theirs, joined, if
 // not); and how they take turns. The first picked hosts it: their card holds
 // the story's shared state.
 

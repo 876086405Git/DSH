@@ -29,7 +29,7 @@ export interface Report {
   resolution?: { at: string; decision: 'handled' | 'dismissed'; reason: string; actor: 'admin' };
 }
 export interface Audit {
-  eventId: string; at: string; action: 'create' | 'submit' | 'approve' | 'reject' | 'withdraw' | 'report' | 'resolve_report';
+  eventId: string; at: string; action: 'create' | 'submit' | 'approve' | 'reject' | 'withdraw' | 'report' | 'resolve_report' | 'patch_meta';
   actor: Owner | 'admin'; submissionId?: string; releaseId?: string; reportId?: string; reason?: string;
 }
 export interface State {
@@ -102,7 +102,7 @@ function validateState(v: unknown): asserts v is State {
   }
   const eventIds = new Set<string>();
   for (const e of v.audit) {
-    need(record(e) && token(e.eventId) && !eventIds.has(e.eventId) && timestamp(e.at) && ['create', 'submit', 'approve', 'reject', 'withdraw', 'report', 'resolve_report'].includes(e.action as string) &&
+    need(record(e) && token(e.eventId) && !eventIds.has(e.eventId) && timestamp(e.at) && ['create', 'submit', 'approve', 'reject', 'withdraw', 'report', 'resolve_report', 'patch_meta'].includes(e.action as string) &&
       (e.actor === 'admin' || validOwner(e.actor)) && (e.submissionId === undefined || token(e.submissionId) && submissions.has(e.submissionId)) &&
       (e.releaseId === undefined || typeof e.releaseId === 'string' && releases.has(e.releaseId)) && (e.reportId === undefined || token(e.reportId) && reports.has(e.reportId)) &&
       (e.reason === undefined || text(e.reason, 2000)), 'state_invalid', 503); eventIds.add(e.eventId);
@@ -204,10 +204,19 @@ export function withdrawSubmission(state: State, submission: Submission, now: st
 }
 export function catalog(state: State, features: { uploads: boolean; companion: boolean }, onlyCompanions = false) {
   const submissions = new Map(state.submissions.map(s => [s.submissionId, s]));
+  const releases = new Map(state.releases.map(r => [releaseId(r), r]));
   const entries = state.current.map(sid => submissions.get(sid)!).filter(s => (features.companion || s.metadata.kind !== 'companion') && (!onlyCompanions || s.metadata.kind === 'companion'))
     .map(s => {
       const { rightsConfirmed: _, ...meta } = s.metadata;
-      return { ...meta, ...(s.preview ? { preview: { ...s.preview } } : {}), url: assetUrl(s.metadata), blockedVersions: state.withdrawn.filter(w => identity(w) === identity(meta)).map(w => w.version).sort() };
+      const publishedAt = releases.get(releaseId(s.metadata))?.approvedAt ?? s.review?.at ?? s.createdAt;
+      return {
+        ...meta,
+        ...(s.preview ? { preview: { ...s.preview } } : {}),
+        url: assetUrl(s.metadata),
+        blockedVersions: state.withdrawn.filter(w => identity(w) === identity(meta)).map(w => w.version).sort(),
+        publishedAt,
+        updatedAt: s.updatedAt,
+      };
     }).sort((a, b) => identity(a).localeCompare(identity(b)));
   // Over the old cap: in largeEntries, which apps from before it never read.
   const large = entries.filter(e => e.size > LEGACY_UPLOAD_CAP);

@@ -1,4 +1,4 @@
-// 消息里的组件 (docs/design/roleplay-ui.md §5, roleplay-agent.md §6.2): the
+// 消息里的组件 (docs/design/roleplay.md): the
 // model writes <dsh-letter from="林" date="三月初七">见字如面……</dsh-letter>,
 // <dsh-item name="铜钥匙" take>…</dsh-item> and the like. Outside an HTML block
 // they are drawn natively, in the story's colours; the whole-page canvas

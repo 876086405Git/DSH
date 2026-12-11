@@ -38,9 +38,9 @@ export 'plugin_config_scope.dart';
 
 /// The active Host's plugins: rows of the bundles the person chose
 /// ([PluginConfigScope.owns]), from the plugin list only while it is the
-/// Host's latest successful answer on this connection and identity, and
-/// confirmed (CR-a17797b). The list stays on screen through a refresh, a
-/// failed one, or an optimistic switch; it grants nothing then:
+/// Host's latest confirmed answer on this connection and identity. The list
+/// stays on screen through a refresh, a failed one, or an optimistic switch;
+/// it grants nothing then:
 /// [PluginConfigScope.none] while being read or not yet confirmed,
 /// [PluginConfigScope.failed] after a failed read, [PluginConfigScope.offline]
 /// without a plugin manager to ask.
@@ -685,11 +685,9 @@ class PluginConfigController extends AsyncNotifier<PluginConfigState?> {
     PluginConfigForm? applied;
     final base = _current?[ns];
     if (!retried && base != null && !_holds(base, fields, seen)) {
-      // Made on top of something the Host doesn't confirm (CR-e0b8ece B1): an
-      // earlier edit of the field, still in flight then, was refused, or a
-      // read since brought someone else's value. Its revision is not this
-      // edit's to use: not sent, the field shows what the Host has, with the
-      // reason the earlier edit gave when it has one.
+      // Made on top of unconfirmed state: an earlier in-flight edit was
+      // refused, or a newer read brought someone else's value. Do not reuse
+      // its revision; surface the Host's current value and earlier reason.
       error = [for (final f in fields) ?_current?.errors[f.key]].firstOrNull ?? appL10n.stateSettingsRefreshed;
     } else {
       try {

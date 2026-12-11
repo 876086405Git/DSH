@@ -5,6 +5,7 @@ import 'package:dsh_remote/dsh_remote.dart' show NoiseIkSession, NoiseRole, Nois
 
 import 'social_card_codec.dart';
 import 'social_identity.dart';
+import 'social_visit_mail.dart';
 
 const maxSocialMailBytes = 8192;
 // IK message one has a 32-byte ephemeral, a 48-byte sealed static and a 16-byte payload tag.
@@ -13,6 +14,18 @@ const _firstMessageOverhead = 96;
 typedef SocialMail = ({String kind, SignedSocialCard from, int at, Map<String, Object?> body});
 
 List<int> _prologue(String fishId) => utf8.encode('dsh.fish.mail.v1\n$fishId');
+
+/// Size of the complete encrypted envelope, without performing a handshake.
+/// Validation remains at the send/receive boundary.
+int socialMailByteLength({
+  required Map<String, Object?> from,
+  required String kind,
+  required int at,
+  required Map<String, Object?> body,
+}) => _mailPayload(from, kind, at, body).length + _firstMessageOverhead;
+
+List<int> _mailPayload(Map<String, Object?> from, String kind, int at, Map<String, Object?> body) =>
+    utf8.encode(jsonEncode({'v': 1, 'kind': kind, 'from': from, 'at': at, 'body': body}));
 
 Uint8List sealSocialMail({
   required SocialIdentity self,
@@ -26,7 +39,7 @@ Uint8List sealSocialMail({
     throw const FormatException('Mail sender and card do not match');
   }
   _checkContent(kind, at, body);
-  final payload = utf8.encode(jsonEncode({'v': 1, 'kind': kind, 'from': from.json, 'at': at, 'body': body}));
+  final payload = _mailPayload(from.json, kind, at, body);
   if (payload.length + _firstMessageOverhead > maxSocialMailBytes) {
     throw const FormatException('Mail frame exceeds 8 KiB');
   }
@@ -54,6 +67,7 @@ Future<SocialMail> openSocialMail(
   SocialCardCodec codec = const SocialCardCodec(),
 }) async {
   if (frame.length > maxSocialMailBytes) throw const FormatException('Mail frame exceeds 8 KiB');
+  if (frame.length < _firstMessageOverhead) throw const FormatException('Invalid mail ciphertext');
   final ({Uint8List payload, Uint8List senderPublicKey}) opened;
   try {
     opened = self.withExchangeKey(
@@ -100,6 +114,11 @@ void _checkContent(String kind, int at, Map<String, Object?> body) {
       return;
     case 'card':
       if (body.isNotEmpty) throw const FormatException('Unexpected mail body fields');
+      return;
+    case 'visit_open':
+    case 'visit_reply':
+    case 'visit_end':
+      checkSocialVisitContent(kind, body);
       return;
     case 'postcard':
       final id = body['id'];

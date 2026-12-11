@@ -1,5 +1,4 @@
-// 插件清单 (page-design.md §1 C, list page, read-only): every Loader entry
-// of the active host with its state, grouped by the bundle that brings it,
+// 插件清单 (list page, read-only): every Loader entry of the active host with its state, grouped by the bundle that brings it,
 // and — when an agent-preset roster is composed — each preset's own
 // composition. Mirrors `dsh-client-ui-settings-plugin-inventory` over
 // `pluginInventory/list`; switches stay on the 插件 page.
@@ -382,8 +381,7 @@ class InventorySheet extends ConsumerWidget {
     final pluginForm = hasPluginConfig(config, item.rowId);
     final configurable =
         (curatedNamespaces.contains(item.rowId) && (config?.entries.containsKey(item.rowId) ?? false)) || pluginForm;
-    // A plugin's form on a bridge R7 Host opens under the name it is listed
-    // by elsewhere; otherwise as before.
+    // Use bundle-based title when the Host supplies ownership metadata.
     final formTitle = pluginForm && pluginConfigNamedByBundle(config, item.rowId)
         ? pluginConfigTitle(
             item.rowId,

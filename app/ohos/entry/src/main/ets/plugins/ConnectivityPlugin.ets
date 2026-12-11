@@ -1,4 +1,3 @@
-// 未编译、未在真机核实。公开 SDK / oh-flutter 签名见 core-channels.md。
 import connection from '@ohos.net.connection';
 import hilog from '@ohos.hilog';
 import { BusinessError } from '@ohos.base';

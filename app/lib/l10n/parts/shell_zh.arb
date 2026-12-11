@@ -63,6 +63,20 @@
   "shellEngineLogs": "引擎日志",
   "shellWelcomeMessage": "把 DeepSeek 智能体\n装进口袋",
   "shellGetStarted": "开始",
+  "shellOfficialChannelsTitle": "认准官方下载渠道",
+  "shellOfficialChannelsMessage": "近期出现冒充 DSH Go 的盗版网站和改版安装包，存在投毒风险。请仅通过下方唯一官方渠道下载，切勿从第三方获取。",
+  "shellOfficialDownloadSection": "唯一官方下载渠道",
+  "shellOfficialGithubRepo": "GitHub 仓库",
+  "shellOfficialWebsite": "官方网站",
+  "shellOfficialAuthorSection": "作者本人主页 · {author}",
+  "@shellOfficialAuthorSection": {
+    "placeholders": {
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "shellOfficialChannelsContinue": "我已了解，继续",
   "shellUsagePrivacyNotice": "使用与隐私说明",
   "shellUsageTermsTitle": "开源许可与使用",
   "shellUsageTermsBody": "DSH Go 是基于 DeepSeek Harness 的非官方开源应用（AGPL-3.0）。你所选的模型、远程主机和插件适用各自条款。",

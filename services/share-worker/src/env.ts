@@ -69,6 +69,9 @@ export interface Env {
   USAGE_SECRET?: string;
   /** Usage reports per client per minute. */
   USAGE_LIMIT?: RateLimiter;
+  /** Market & Workshop installs, likes, reactions, and trending scores (src/market-stats.ts). */
+  MARKET_STATS?: DurableObjectNamespace;
+  MARKET_STATS_LIMIT?: RateLimiter;
   /** Optional secret: a GitHub token (no scopes) for the star count's API
    *  requests, which otherwise share GitHub's per-IP limit (src/github.ts). */
   GITHUB_TOKEN?: string;

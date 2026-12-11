@@ -1,5 +1,4 @@
-// Shared fakes for the set-up-while-unpacking tests
-// (docs/design/onboarding-parallel-setup.md): a runtime that unpacks on
+// Shared fakes for the set-up-while-unpacking tests: a runtime that unpacks on
 // command, an account that records sign-in requests, and the root gate on a
 // phone without the runtime.
 
@@ -139,7 +138,7 @@ Future<void> frames(WidgetTester tester, [int n = 10]) async {
 Future<GateRig> pumpGate(
   WidgetTester tester, {
   LocalRuntimeState runtime = const LocalRuntimeState(loaded: true, status: missingStatus),
-  OnboardingPrefs prefs = const OnboardingPrefs(loaded: true, welcomeSeen: true),
+  OnboardingPrefs prefs = const OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true),
   AppSettings settings = const AppSettings(loaded: true),
   List<Override> overrides = const [],
 }) async {
@@ -176,11 +175,20 @@ Future<void> pastAppearance(WidgetTester tester) async {
   await frames(tester);
 }
 
-/// On the choice: 「本机」 is suggested on a roomy phone; 继续.
-Future<void> chooseThisPhone(WidgetTester tester, {bool keepNotice = false}) async {
+/// On the choice: 「本机」 is suggested on a roomy phone; 继续. Then, unless
+/// [atSlim] (or the notice is kept over it), 要精简一点吗 keeps 完整: on to 外观.
+Future<void> chooseThisPhone(WidgetTester tester, {bool keepNotice = false, bool atSlim = false}) async {
   await tester.tap(find.widgetWithText(FilledButton, '继续'));
   await frames(tester);
-  if (!keepNotice) await closeUsagePrivacyNotice(tester);
+  if (keepNotice) return;
+  await closeUsagePrivacyNotice(tester);
+  if (!atSlim) await keepEverything(tester);
+}
+
+/// 要精简一点吗: 继续 with 完整.
+Future<void> keepEverything(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('slim-continue')));
+  await frames(tester);
 }
 
 Future<void> closeUsagePrivacyNotice(WidgetTester tester) async {

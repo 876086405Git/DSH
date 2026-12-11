@@ -1419,7 +1419,7 @@ const _worldInfoPlainPatternLimit = 1000;
 final _worldInfoPlainPatterns = <String, RegExp>{};
 
 // The needle is already case-normalized by _plainMatches. Escaping keeps this
-// cache separate from user regex programs, which remain in the T21 worker.
+// cache separate from user regex programs, which remain in the regex worker.
 RegExp _worldInfoPlainPattern(String needle) {
   final cached = _worldInfoPlainPatterns.remove(needle);
   if (cached != null) {

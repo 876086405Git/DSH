@@ -1,4 +1,4 @@
-// 骰子 (docs/design/roleplay-ui.md §6, §11): the usual tabletop dice, rolled
+// 骰子 (docs/design/roleplay.md): the usual tabletop dice, rolled
 // on the phone. What came up goes into the composer as one line the character
 // reads like the rest of your message (as ST's /roll does in the chat).
 

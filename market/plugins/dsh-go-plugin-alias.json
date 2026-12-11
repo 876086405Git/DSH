@@ -1,0 +1,23 @@
+{
+  "name": "dsh-go-plugin-alias",
+  "version": "1.0.2",
+  "title": {
+    "zh": "插件别名管理",
+    "en": "Plugin alias manager"
+  },
+  "summary": {
+    "zh": "集中查看插件、开关、给插件起中文别名，并保护不能停用的危险插件",
+    "en": "List plugins, toggle them, give them Chinese aliases, and protect plugins that must not be disabled"
+  },
+  "category": "tools",
+  "tags": [
+    "android"
+  ],
+  "keywords": [
+    "插件管理",
+    "别名",
+    "开关"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/NIKHELLTNT/dsh-go-plugin-alias"
+}

@@ -123,8 +123,8 @@ class _HelperResponseCapture {
   }
 
   /// The first response array item owns the Helper body. Keep that identity
-  /// when later frames reorder choices or contain only another choice. This
-  /// deliberately repairs the upstream cross-choice behavior (ADDENDUM-14).
+  /// when later frames reorder choices or contain only another choice
+  /// (deliberately fixing upstream cross-choice mixing).
   Map<String, Object?> selectStreamingChoice(List<Map<String, Object?>> choices) {
     if (choices.isEmpty) return const {};
     _streamingChoice ??= _choiceIndex(choices.first, 0);

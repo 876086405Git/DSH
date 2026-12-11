@@ -14,6 +14,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,7 +35,8 @@ enum EasterEggBadgeId {
   chimneyKnocker('chimney_knocker'),
   nightWatch('night_watch'),
   cabinConfidant('cabin_confidant'),
-  horizonVoyager('horizon_voyager');
+  horizonVoyager('horizon_voyager'),
+  workshopCreator('workshop_creator');
 
   const EasterEggBadgeId(this.wireId);
 
@@ -47,6 +49,77 @@ enum EasterEggBadgeId {
     }
     return null;
   }
+}
+
+/// Ascending milestone tiers for total Workshop creator likes & installs.
+const workshopLikeMilestones = <int>[1, 10, 50, 100, 500];
+const workshopDownloadMilestones = <int>[10, 50, 200, 1000];
+
+enum WorkshopMilestoneKind {
+  likes('likes'),
+  downloads('downloads');
+
+  const WorkshopMilestoneKind(this.wire);
+
+  final String wire;
+
+  static WorkshopMilestoneKind? fromWire(Object? raw) => switch (raw) {
+    'likes' => likes,
+    'downloads' => downloads,
+    _ => null,
+  };
+}
+
+/// One-shot celebration cue for 伙伴小屋 when a creator's Workshop works cross a
+/// new like or install milestone.
+class WorkshopMilestoneEcho {
+  const WorkshopMilestoneEcho({
+    required this.kind,
+    required this.milestone,
+    required this.total,
+    this.topWorkTitle,
+  });
+
+  final WorkshopMilestoneKind kind;
+  final int milestone;
+  final int total;
+  final String? topWorkTitle;
+
+  Map<String, Object?> toJson() => {
+    'kind': kind.wire,
+    'milestone': milestone,
+    'total': total,
+    if (topWorkTitle != null) 'topWorkTitle': topWorkTitle,
+  };
+
+  static WorkshopMilestoneEcho? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final kind = WorkshopMilestoneKind.fromWire(raw['kind']);
+    final milestone = raw['milestone'];
+    final total = raw['total'];
+    if (kind == null || milestone is! int || milestone < 1 || total is! int || total < 1) {
+      return null;
+    }
+    final titleRaw = raw['topWorkTitle'];
+    final title = titleRaw is String && titleRaw.trim().isNotEmpty ? titleRaw.trim() : null;
+    return WorkshopMilestoneEcho(
+      kind: kind,
+      milestone: milestone,
+      total: total,
+      topWorkTitle: title,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkshopMilestoneEcho &&
+      other.kind == kind &&
+      other.milestone == milestone &&
+      other.total == total &&
+      other.topWorkTitle == topWorkTitle;
+
+  @override
+  int get hashCode => Object.hash(kind, milestone, total, topWorkTitle);
 }
 
 /// Verified GitHub Stargazer engraving metadata (`204` on `/user/starred`)
@@ -170,6 +243,9 @@ class EasterEggState {
     this.pendingStargazerEcho = false,
     this.visitedHorizon = false,
     this.badges = const {},
+    this.workshopLikeMilestone = 0,
+    this.workshopDownloadMilestone = 0,
+    this.pendingWorkshopEcho,
   });
 
   /// UTC epoch milliseconds when the 10-knock pass was first unlocked.
@@ -193,6 +269,15 @@ class EasterEggState {
   /// Unlocked badge IDs mapped to their unlock UTC epoch milliseconds.
   final Map<EasterEggBadgeId, int> badges;
 
+  /// Highest reached total-likes milestone for the user's Workshop creations.
+  final int workshopLikeMilestone;
+
+  /// Highest reached total-downloads milestone for the user's Workshop creations.
+  final int workshopDownloadMilestone;
+
+  /// Pending one-shot milestone celebration to speak in 伙伴小屋.
+  final WorkshopMilestoneEcho? pendingWorkshopEcho;
+
   bool get isUnlocked => unlockedAtMs != null;
   bool get isStargazer => stargazer != null;
   int get unlockedCount => badges.length;
@@ -213,6 +298,10 @@ class EasterEggState {
     bool? pendingStargazerEcho,
     bool? visitedHorizon,
     Map<EasterEggBadgeId, int>? badges,
+    int? workshopLikeMilestone,
+    int? workshopDownloadMilestone,
+    WorkshopMilestoneEcho? pendingWorkshopEcho,
+    bool clearPendingWorkshopEcho = false,
   }) => EasterEggState(
     unlockedAtMs: unlockedAtMs ?? this.unlockedAtMs,
     callsign: callsign ?? this.callsign,
@@ -221,6 +310,9 @@ class EasterEggState {
     pendingStargazerEcho: pendingStargazerEcho ?? this.pendingStargazerEcho,
     visitedHorizon: visitedHorizon ?? this.visitedHorizon,
     badges: badges == null ? this.badges : Map.unmodifiable(badges),
+    workshopLikeMilestone: workshopLikeMilestone ?? this.workshopLikeMilestone,
+    workshopDownloadMilestone: workshopDownloadMilestone ?? this.workshopDownloadMilestone,
+    pendingWorkshopEcho: clearPendingWorkshopEcho ? null : (pendingWorkshopEcho ?? this.pendingWorkshopEcho),
   );
 
   Map<String, Object?> toJson() => {
@@ -231,6 +323,9 @@ class EasterEggState {
     'pendingStargazerEcho': pendingStargazerEcho,
     'visitedHorizon': visitedHorizon,
     'badges': {for (final e in badges.entries) e.key.wireId: e.value},
+    if (workshopLikeMilestone > 0) 'workshopLikeMilestone': workshopLikeMilestone,
+    if (workshopDownloadMilestone > 0) 'workshopDownloadMilestone': workshopDownloadMilestone,
+    if (pendingWorkshopEcho != null) 'pendingWorkshopEcho': pendingWorkshopEcho!.toJson(),
   };
 
   static EasterEggState fromJsonString(String? raw) {
@@ -259,6 +354,8 @@ class EasterEggState {
       if (stargazer != null) {
         badgesMap.putIfAbsent(EasterEggBadgeId.stargazer, () => stargazer.starredAtMs);
       }
+      final likeMsRaw = decoded['workshopLikeMilestone'];
+      final downloadMsRaw = decoded['workshopDownloadMilestone'];
       return EasterEggState(
         unlockedAtMs: unlockedAtMs,
         callsign: callsign,
@@ -267,6 +364,9 @@ class EasterEggState {
         pendingStargazerEcho: decoded['pendingStargazerEcho'] == true,
         visitedHorizon: decoded['visitedHorizon'] == true,
         badges: Map.unmodifiable(badgesMap),
+        workshopLikeMilestone: likeMsRaw is int && likeMsRaw > 0 ? likeMsRaw : 0,
+        workshopDownloadMilestone: downloadMsRaw is int && downloadMsRaw > 0 ? downloadMsRaw : 0,
+        pendingWorkshopEcho: WorkshopMilestoneEcho.fromJson(decoded['pendingWorkshopEcho']),
       );
     } on FormatException {
       return const EasterEggState();
@@ -355,12 +455,23 @@ class EasterEggController extends Notifier<EasterEggState> {
   }
 
   static EasterEggState _merge(EasterEggState disk, EasterEggState memory) {
-    if (!disk.isUnlocked &&
-        !memory.isUnlocked &&
-        !disk.isStargazer &&
-        !memory.isStargazer &&
-        !disk.visitedHorizon &&
-        !memory.visitedHorizon) {
+    final diskHasAny =
+        disk.isUnlocked ||
+        disk.isStargazer ||
+        disk.visitedHorizon ||
+        disk.badges.isNotEmpty ||
+        disk.workshopLikeMilestone > 0 ||
+        disk.workshopDownloadMilestone > 0 ||
+        disk.pendingWorkshopEcho != null;
+    final memoryHasAny =
+        memory.isUnlocked ||
+        memory.isStargazer ||
+        memory.visitedHorizon ||
+        memory.badges.isNotEmpty ||
+        memory.workshopLikeMilestone > 0 ||
+        memory.workshopDownloadMilestone > 0 ||
+        memory.pendingWorkshopEcho != null;
+    if (!diskHasAny && !memoryHasAny) {
       return const EasterEggState();
     }
     final mergedBadges = <EasterEggBadgeId, int>{...disk.badges};
@@ -377,6 +488,11 @@ class EasterEggController extends Notifier<EasterEggState> {
       (null, null) => null,
     };
     final stargazer = _mergeStargazer(disk.stargazer, memory.stargazer);
+    final likeMilestone = math.max(disk.workshopLikeMilestone, memory.workshopLikeMilestone);
+    final downloadMilestone = math.max(disk.workshopDownloadMilestone, memory.workshopDownloadMilestone);
+    final memoryAdvancedWorkshop =
+        memory.workshopLikeMilestone > disk.workshopLikeMilestone ||
+        memory.workshopDownloadMilestone > disk.workshopDownloadMilestone;
     return EasterEggState(
       unlockedAtMs: unlockedAt,
       callsign: disk.callsign ?? memory.callsign ?? (unlockedAt == null ? null : deriveEasterEggCallsign(unlockedAt)),
@@ -389,6 +505,11 @@ class EasterEggController extends Notifier<EasterEggState> {
           : disk.pendingStargazerEcho,
       visitedHorizon: disk.visitedHorizon || memory.visitedHorizon,
       badges: Map.unmodifiable(mergedBadges),
+      workshopLikeMilestone: likeMilestone,
+      workshopDownloadMilestone: downloadMilestone,
+      pendingWorkshopEcho: memoryAdvancedWorkshop
+          ? (memory.pendingWorkshopEcho ?? disk.pendingWorkshopEcho)
+          : (disk.pendingWorkshopEcho ?? memory.pendingWorkshopEcho),
     );
   }
 
@@ -589,5 +710,88 @@ class EasterEggController extends Notifier<EasterEggState> {
     state = next;
     unawaited(_persist(next));
     return true;
+  }
+
+  static int _highestMilestone(int total, List<int> tiers) {
+    var reached = 0;
+    for (final tier in tiers) {
+      if (total >= tier) reached = tier;
+    }
+    return reached;
+  }
+
+  /// Evaluates Workshop creator badge & like/download milestones locally.
+  ///
+  /// Watermarks are strictly monotonic (never downgrade or re-fire for an
+  /// already-reached tier). When both likes and downloads cross a new tier in
+  /// the same refresh, likes take priority for the spoken echo while both
+  /// watermarks advance together.
+  ({bool badgeUnlocked, WorkshopMilestoneEcho? echo}) recordWorkshopCreatorProgress({
+    required bool hasApprovedWork,
+    required int totalLikes,
+    required int totalDownloads,
+    String? topWorkTitle,
+    DateTime? now,
+  }) {
+    final ts = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
+    final likes = totalLikes < 0 ? 0 : totalLikes;
+    final downloads = totalDownloads < 0 ? 0 : totalDownloads;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    var badgeUnlocked = false;
+    if (hasApprovedWork && !nextBadges.containsKey(EasterEggBadgeId.workshopCreator)) {
+      nextBadges[EasterEggBadgeId.workshopCreator] = ts;
+      badgeUnlocked = true;
+    }
+    final reachedLike = _highestMilestone(likes, workshopLikeMilestones);
+    final reachedDownload = _highestMilestone(downloads, workshopDownloadMilestones);
+    final likeAdvanced = reachedLike > state.workshopLikeMilestone;
+    final downloadAdvanced = reachedDownload > state.workshopDownloadMilestone;
+    final cleanTitle = topWorkTitle?.trim();
+    final title = (cleanTitle != null && cleanTitle.isNotEmpty)
+        ? (cleanTitle.length <= 80 ? cleanTitle : '${cleanTitle.substring(0, 79)}…')
+        : null;
+    WorkshopMilestoneEcho? newEcho;
+    if (likeAdvanced) {
+      newEcho = WorkshopMilestoneEcho(
+        kind: WorkshopMilestoneKind.likes,
+        milestone: reachedLike,
+        total: likes,
+        topWorkTitle: title,
+      );
+    } else if (downloadAdvanced) {
+      newEcho = WorkshopMilestoneEcho(
+        kind: WorkshopMilestoneKind.downloads,
+        milestone: reachedDownload,
+        total: downloads,
+        topWorkTitle: title,
+      );
+    }
+    if (!badgeUnlocked && !likeAdvanced && !downloadAdvanced) {
+      return (badgeUnlocked: false, echo: null);
+    }
+    final next = state.copyWith(
+      badges: nextBadges,
+      workshopLikeMilestone: likeAdvanced ? reachedLike : state.workshopLikeMilestone,
+      workshopDownloadMilestone: downloadAdvanced ? reachedDownload : state.workshopDownloadMilestone,
+      pendingWorkshopEcho: newEcho ?? state.pendingWorkshopEcho,
+    );
+    state = next;
+    unawaited(_persist(next));
+    return (badgeUnlocked: badgeUnlocked, echo: newEcho);
+  }
+
+  /// Atomically consumes the one-shot Workshop creator milestone echo in 伙伴小屋.
+  WorkshopMilestoneEcho? takeWorkshopEcho({DateTime? now}) {
+    final echo = state.pendingWorkshopEcho;
+    if (echo == null) return null;
+    final ts = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
+    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
+    if (state.isUnlocked) {
+      nextBadges.putIfAbsent(EasterEggBadgeId.cabinConfidant, () => ts);
+    }
+    final next = state.copyWith(clearPendingWorkshopEcho: true, badges: nextBadges);
+    state = next;
+    unawaited(_persist(next));
+    return echo;
   }
 }

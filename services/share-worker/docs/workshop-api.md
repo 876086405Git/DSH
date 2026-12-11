@@ -1,6 +1,6 @@
 # 创意工坊 v1 数据合同
 
-2026-11-12。**未在真机上验证**，也尚未部署。实现说明见 [workshop-worker.md](../../../docs/design/workshop-worker.md)，App 一侧见 [workshop-app.md](../../../docs/design/workshop-app.md)。
+设计总纲见 [docs/design/workshop.md](../../../docs/design/workshop.md)，本地联调与 Worker 服务概览见 [../README.md](../README.md)。App 模型对齐 `app/lib/workshop/workshop_models.dart`。
 
 时间戳均由服务器生成，为 UTC ISO-8601。投稿者以 GitHub 账号为身份：App 自己走 GitHub 设备授权（device flow）取得令牌，每次作者请求带 `Authorization: Bearer <令牌>`。令牌只能是 1..255 位 ASCII 字母、数字或 `_`，缺失或不合形状返回 `401 / workshop_account_auth_required`。令牌仅随本次请求发送，Worker 用它向 GitHub 查一次身份，不出现在响应、日志或持久记录里。管理员沿用 `X-Admin-Key`。
 
@@ -15,7 +15,7 @@ Worker 校验令牌时只请求 `GET https://api.github.com/user`（15 秒超时
 `GET /api/workshop/v1/capabilities`：
 
 ```json
-{"schema":1,"features":{"uploads":true,"companion":true},"kinds":["pet","companion","theme"],"licenses":["CC0-1.0","CC-BY-4.0","CC-BY-SA-4.0","MIT","Apache-2.0","BSD-2-Clause","BSD-3-Clause","LicenseRef-Author-Permission"],"account":{"origin":"https://github.com","clientId":"Iv23liExample"},"maxMocVersion":6,"preview":{"schema":1,"sources":["pet-idle","companion-preview","theme-preview"],"format":"png","maxWidth":512,"maxHeight":512,"maxPixels":262144,"maxBytes":2097152,"petIdleDownscale":true},"limits":{"archiveBytes":52428800,"expandedBytes":268435456,"companionMemberBytes":33554432,"companionEntries":1000,"petEntries":256}}
+{"schema":1,"features":{"uploads":true,"companion":true},"kinds":["pet","companion","theme"],"categories":{"pet":["ai","game","animal","anime","original","other"],"companion":["dsh","fandom","original","other"],"theme":["minimal","glass","retro","fandom","other"]},"licenses":["CC0-1.0","CC-BY-4.0","CC-BY-SA-4.0","MIT","Apache-2.0","BSD-2-Clause","BSD-3-Clause","LicenseRef-Author-Permission"],"account":{"origin":"https://github.com","clientId":"Iv23liExample"},"maxMocVersion":6,"preview":{"schema":1,"sources":["pet-idle","companion-preview","theme-preview"],"format":"png","maxWidth":512,"maxHeight":512,"maxPixels":262144,"maxBytes":2097152,"petIdleDownscale":true},"limits":{"archiveBytes":52428800,"expandedBytes":268435456,"companionMemberBytes":33554432,"companionEntries":1000,"petEntries":256}}
 ```
 
 `account.origin` 固定为 `https://github.com`。`account.clientId` 是 App 发起 GitHub 设备授权所用 OAuth App 的公开 client id，取自 Worker 变量 `WORKSHOP_GITHUB_CLIENT_ID`；只有匹配 `^[A-Za-z0-9._-]{1,64}$` 时才公布，未配置或格式不对时为 `null`，此时 App 无从发起登录，作者请求也就无法进行。Worker 自己不提供任何登录端点。
@@ -23,7 +23,7 @@ Worker 校验令牌时只请求 `GET https://api.github.com/user`（15 秒超时
 `GET|HEAD /market/workshop.json`：
 
 ```json
-{"schema":1,"generatedAt":"2026-11-11T00:00:00.000Z","features":{"uploads":true,"companion":true},"entries":[{"kind":"pet","id":"sample","version":"1.0.0","minApp":"1.0.13","title":{"zh":"示例","en":"Sample"},"author":"作者","license":"CC0-1.0","source":"https://example.org/sample","url":"/market/workshop/pet/sample/1.0.0/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1234,"blockedVersions":[]}],"withdrawn":[{"kind":"pet","id":"old-sample","version":"1.0.0","reason":"作者撤回","at":"2026-11-11T00:00:00.000Z"}]}
+{"schema":1,"generatedAt":"2026-11-11T00:00:00.000Z","features":{"uploads":true,"companion":true},"entries":[{"kind":"pet","id":"sample","version":"1.0.0","minApp":"1.0.13","title":{"zh":"示例","en":"Sample"},"author":"作者","category":"original","license":"CC0-1.0","source":"https://example.org/sample","url":"/market/workshop/pet/sample/1.0.0/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1234,"blockedVersions":[],"publishedAt":"2026-11-11T00:00:00.000Z","updatedAt":"2026-11-11T00:00:00.000Z"}],"withdrawn":[{"kind":"pet","id":"old-sample","version":"1.0.0","reason":"作者撤回","at":"2026-11-11T00:00:00.000Z"}]}
 ```
 
 大于 20 MiB 的条目不在 `entries` 里，而在可选的 `largeEntries`（结构相同，没有这类条目时省略）：2026-11-15 之前的 App 见到超过 20 MiB 的条目会整份目录判为无效，它们不读这个字段。客户端须把两者合起来，作品身份在两者之间也不能重复。
@@ -65,9 +65,10 @@ Worker 校验令牌时只请求 `GET https://api.github.com/user`（15 秒超时
 - `version`：用既有的 `validVersion`（无 build metadata）。
 - `source`：必须是 HTTPS 且无用户密码。
 - `title`：中英文各最多 120 码点；`author` 最多 256。
+- `category`：可选受控分类，按 `kind` 严格校验合法枚举（`pet`：`ai` / `game` / `animal` / `anime` / `original` / `other`；`companion`：`dsh` / `fandom` / `original` / `other`；`theme`：`minimal` / `glass` / `retro` / `fandom` / `other`）；省略或空字符串表示未分类，规范 metadata 中省略。
 - `description`：可选字符串，省略或空字符串表示无简介；非空时最多 512 码点，沿用非空白、无控制字符的文本门。
 - `tags`：可选字符串列表，省略或空列表表示无标签；最多 8 条，每条非空白且最多 32 码点，原字符串必须唯一。保留文字和顺序，不做大小写或 Unicode 归一化。
-- 这两个展示字段的 null / 错类型拒绝；规范投稿 metadata 和 App 序列化省略空字段。目录与缓存保留非空值，它们不嵌入 ZIP，也不改变既有必需字段及 JSON 大小上限。
+- 上述展示字段的 null / 错类型 / 跨品类非法分类拒绝；规范投稿 metadata 和 App 序列化省略空字段。公开目录条目同时投影 `publishedAt`（取对应 release 的 `approvedAt`）与 `updatedAt`（取当前投稿 `updatedAt`），旧版客户端忽略未知字段保持向后兼容。它们不嵌入 ZIP，也不改变既有必需字段及 JSON 大小上限。
 - `previewSource`：可选的公开 PNG 声明，模式、硬限、登记与读取合同见上节；它不替代 ZIP 的 SHA / size 或 `rightsConfirmed`。
 - pet 包内的 `id` / `author` / `license` / `source` 必须一致。
 - companion 的 `character.json` 必须有 `schema=1`、`name`、`model`、`author` / `license` / `source`；`name` 可为模型原名，`model` 为 character 内相对的 `model3.json`；拒绝 runtime 与 `index.json`（后者由安装器重建）。
@@ -105,6 +106,7 @@ withdrawn 投稿记录不能恢复。撤回尚未获批准的 draft / pending / 
 | `POST /admin/submissions/<id>/withdraw` | `{reason}`，1..2000 码点 | 200 `{submission}`；管理员可撤回废弃的 draft / pending / rejected 以及已批准版本，保留审计与历史 |
 | `POST /admin/submissions/<id>/review` | `{decision: "approve" 或 "reject", reason}`，`reason` 1..2000 码点 | 200 `{submission}`；对 pending 的新 approve 重验字节后 CAS；相同终态决策幂等返回 |
 | `POST /admin/submissions/<id>/rework` | `{reason, version?, id?, preview?}`；`reason` 1..2000 码点，`version` 可省略，`id` 可省略但若提供必须严格等于原 `id`（不能改 kind），`preview` 为 base64 PNG（≤2 MiB、≤512×512） | 200 `{submission, replaced}`；用该记录现有 ZIP 与原作者身份生成一条新记录并批准为当前版本；原 pending 记录被取代，其他状态保留为历史 |
+| `POST /admin/submissions/patch-meta` | `{reason, patches: [{submissionId, category?, tags?, description?, title?}]}`；`patches` 1..200 条不重复 `submissionId`，正文 ≤512 KiB，仅允许补改展示字段，严禁改包身份/哈希/作者 | 200 `{updated, submissions}`；单次原子 CAS 更新并写 1 条 `patch_meta` 审计，不新增投稿行、不重验 ZIP、不占用额外撤回容量预留 |
 | `GET /admin/reports` | `?status=open&kind=pet&limit=20&cursor=<reportId>`；status、kind 可省略 | 200 `{reports, nextCursor}`；先筛选再分页；status 为 open / resolved |
 | `GET /admin/reports/<reportId>` | 无 | 200 `{report, target}`，包括被举报版本的当前指向与撤回记录 |
 | `POST /admin/reports/<reportId>/resolve` | `{decision: "handled" 或 "dismissed", reason}`，理由必填且 1..2000 码点 | 200 `{report, target}`；处理与审计同次 CAS，不自动撤回版本 |
@@ -182,7 +184,7 @@ JPEG / WebP 结构门不等于完整图像解码；浏览器仍可能拒绝图�
 
 处理是终态。同一决策的重试返回首次理由、时间和结果，不再写审计；改为另一决策返回 `409 / workshop_report_state`。处理和 `resolve_report` 审计在同一个状态 CAS 中提交；冲突返回 `workshop_state_conflict`，应先 GET 核对获胜结果。若响应丢失，记录可能已经提交；GET 后再决定是否显式重试同一决策。
 
-审计行是 `{eventId, at, action, actor, submissionId?, releaseId?, reportId?, reason?}`。action 为 create / submit / approve / reject / withdraw / report / resolve_report；`actor="admin"` 仅代表共享管理密钥，其余 actor 是 GitHub 作者 `Owner`。相关 ID 给出目标，不从密钥或密钥摘要捏造操作者姓名。审计按 eventId 分页，至少保留 186 天；只在之后一次状态写入中清理更早事件。举报处理记录、永久版本绑定和撤回记录不随这项审计清理删除。
+审计行是 `{eventId, at, action, actor, submissionId?, releaseId?, reportId?, reason?}`。action 为 create / submit / approve / reject / withdraw / report / resolve_report / patch_meta；`actor="admin"` 仅代表共享管理密钥，其余 actor 是 GitHub 作者 `Owner`。相关 ID 给出目标，不从密钥或密钥摘要捏造操作者姓名。审计按 eventId 分页，至少保留 186 天；只在之后一次状态写入中清理更早事件。举报处理记录、永久版本绑定和撤回记录不随这项审计清理删除。
 
 ### 状态容量与部署前提
 

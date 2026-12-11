@@ -1,0 +1,25 @@
+{
+  "name": "local-tone-ui",
+  "version": "0.1.0",
+  "title": {
+    "zh": "文体面板",
+    "en": "Tone Panel"
+  },
+  "summary": {
+    "zh": "在输入框上方选文体，切换子代理是否注入（需配合 local-tone 使用）",
+    "en": "Pick a response voice from the composer and toggle subagent injection (needs local-tone)"
+  },
+  "category": "productivity",
+  "tags": [
+    "preset",
+    "android"
+  ],
+  "keywords": [
+    "文体面板",
+    "文体",
+    "润色",
+    "风格"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/Yves11923331/dsh-tone"
+}

@@ -1,27 +1,16 @@
-// Which plugins get a 「设置」 entry, what it is called and whether it can be
-// changed: every plugin entry whose Config has something to draw, wherever
-// it is listed — its detail sheet, the inventory, 设置 › 引擎参数 › 插件, the
-// settings search. A plugin is a row of a bundle the person chose —
-// installed from the market or a local path, or an official optional bundle
-// switched on ([PluginConfigScope]); DSH's core and the App's own rows never
-// are, and an entry nobody recognises isn't either. A plugin without fields
-// gets no entry, never an empty page. Where the Host reads forms one entry
-// at a time (the dsh-go bridge), its own list says which entries can be
-// configured until a form is read, and (bridge R7) which ones an overlay
-// fixes.
+// Plugin config entry eligibility, read-only notes, and display naming across
+// detail sheet, inventory, settings, and search.
 //
-// Names. A bundle with one entry to set is called by its title; a bundle
-// with several (the voice-input kit's three) calls each
-// 「bundle title · entry name」. The entry name is the row's own title, else
-// one its schema gives itself, else the entry id made readable — the app's
-// names for official entries, words for the rest. A row title that only
-// repeats the package, or that the bundle or a sibling shares, says nothing
-// and gives way to the id. A bundle without a title of its own adds nothing
-// to its entries' names. (Bridge R7 labels every entry of a bundle with the
-// bundle's title, which is why the label alone is never the name.) These
-// names are for a Host whose list says who carries each entry (bridge R7);
-// without it — no bridge routes as on runtime r12, an older bridge —
-// everything is named and shown exactly as before.
+// Scope: only [PluginConfigScope]-admitted user plugin rows with at least one
+// field (or listed configurable before lazy read) get a config entry; core/app
+// rows and empty schemas never do.
+//
+// Naming: when the Host supplies ownership metadata ([pluginConfigNamedByBundle]),
+// a single-entry bundle uses its bundle title, and multi-entry bundles use
+// 「bundle title · entry name」 (row/schema title unless redundant with package,
+// bundle, or sibling, else humanized id). Without ownership metadata (older
+// bridges or `settings/describe` fallback), [_namedBefore] preserves legacy
+// per-row/id naming.
 
 import 'dart:async';
 
@@ -68,11 +57,9 @@ List<PluginBundleRow> bundleConfigRows(PluginBundle bundle, PluginConfigState? s
         row,
 ];
 
-/// What entry [ns]'s row says under its name when it can be read here but
-/// not changed (the Host's list says so up front: bridge R7 `writable:
-/// false`): 「由配置文件固定」 when an overlay sets it, else 「只读」. Null for
-/// one that can be changed, and wherever the Host does not say (an older
-/// bridge: as before, the form tells once read).
+/// Subtitle note when entry [ns] is declared read-only up front (`writable:
+/// false`): 「由配置文件固定」 when fixed by an overlay, else 「只读」. Null when
+/// writable or when the Host omits writability (older bridge: form reports it).
 String? pluginConfigReadOnlyNote(PluginConfigState? state, String ns, {L10n? l10n}) {
   final entry = state?.entries[ns];
   if (entry == null || !entry.readOnly || !(state?.isPlugin(ns) ?? false)) return null;
@@ -80,9 +67,8 @@ String? pluginConfigReadOnlyNote(PluginConfigState? state, String ns, {L10n? l10
   return entry.fixedByFile ? l.pluginConfigFixed : l.pluginConfigReadOnly;
 }
 
-/// The bundle entry [ns] belongs to: the one the Host names (bridge R7),
-/// else a chosen bundle whose rows carry it ([PluginConfigScope.owns]),
-/// else any listed bundle that does. Null when no bundle lists it.
+/// The bundle entry [ns] belongs to: the Host-reported bundle first, else a
+/// chosen bundle carrying it ([PluginConfigScope.owns]), else any listed bundle.
 PluginBundle? pluginConfigBundle(String ns, List<PluginBundle>? bundles, {PluginConfigState? state}) {
   final all = bundles ?? const <PluginBundle>[];
   bool carries(PluginBundle b) => b.rows.any((r) => r.rowId == ns);
@@ -92,11 +78,9 @@ PluginBundle? pluginConfigBundle(String ns, List<PluginBundle>? bundles, {Plugin
   return all.where((b) => PluginConfigScope.owns(b) && carries(b)).firstOrNull ?? all.where(carries).firstOrNull;
 }
 
-/// The Host's list says who carries [ns] (bridge R7, runtime r14): the
-/// names below apply. Without it — no bridge routes (DSH's own
-/// `settings/describe`, as on runtime r12), an older bridge — every name is
-/// what it was before R7 ([_namedBefore]): those Hosts label an entry with
-/// its id, never all of a bundle's entries with one title.
+/// Whether the Host reports ownership metadata for [ns] (enabling bundle-based
+/// naming). Older bridges and `settings/describe` leave `owner` null and use
+/// [_namedBefore] instead.
 bool pluginConfigNamedByBundle(PluginConfigState? state, String ns) => state?.entries[ns]?.owner != null;
 
 /// What entry [ns] is called wherever it is listed and on its page: its
@@ -105,8 +89,8 @@ bool pluginConfigNamedByBundle(PluginConfigState? state, String ns) => state?.en
 /// ([pluginConfigEntryName]). A bundle without a title of its own adds
 /// nothing: the entry's name (one entry: the app's or the row's, else the
 /// package name). Outside any bundle: the Host's label, else the app's name
-/// for it. [l10n] picks the language (the settings search matches both).
-/// Not from bridge R7 ([pluginConfigNamedByBundle]): as before.
+/// ([l10n] picks the language; settings search matches both). Falls back to
+/// [_namedBefore] when [pluginConfigNamedByBundle] is false.
 String pluginConfigTitle(String ns, List<PluginBundle>? bundles, {PluginConfigState? state, L10n? l10n}) {
   if (!pluginConfigNamedByBundle(state, ns)) return _namedBefore(ns, bundles, state);
   final l = l10n ?? appL10n;
@@ -118,9 +102,8 @@ String pluginConfigTitle(String ns, List<PluginBundle>? bundles, {PluginConfigSt
   return title == null ? name : l.pluginConfigEntryTitle(title, name);
 }
 
-/// What entry [ns] was called before bridge R7, unchanged: its row's title,
-/// else its bundle's when the bundle has one row, else the Host's label,
-/// else the app's name for it; in the app's language.
+/// Fallback entry name when the Host omits ownership metadata: row title,
+/// single-row bundle title, Host label, or app namespace title.
 String _namedBefore(String ns, List<PluginBundle>? bundles, PluginConfigState? state) {
   final locale = AppLocale.current.languageCode;
   for (final bundle in bundles ?? const <PluginBundle>[]) {

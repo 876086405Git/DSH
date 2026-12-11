@@ -142,7 +142,7 @@
       "calculatedGitBlob": "bab82eec57e0927b809b0571534e96f1b13360e1",
       "url": "https://github.com/SillyTavern/SillyTavern/blob/7e8663cd9c184a550b37238218bdd32c6efc68e9/public/scripts/openai.js",
       "license": "AGPL-3.0",
-      "verification": "ADDENDUM-14 #11: fixed-commit original bytes recompute the repository Git blob. The former local copy had one additional trailing LF; old research files and frozen reports remain unchanged. See tool/st_differential/ST-SOURCE-PIN.md for current raw identity and historical correction."
+      "verification": "fixed-commit original bytes recompute the repository Git blob. The former local copy had one additional trailing LF; see tool/st_differential/README.md for source pin details."
     },
     {
       "repository": "SillyTavern/SillyTavern",
@@ -154,7 +154,7 @@
       "calculatedGitBlob": "c82e95fc1abc4d8547254886c758c8b926cf4453",
       "url": "https://github.com/SillyTavern/SillyTavern/blob/7e8663cd9c184a550b37238218bdd32c6efc68e9/public/scripts/reasoning.js",
       "license": "AGPL-3.0",
-      "verification": "ADDENDUM-14 #11: fixed-commit original bytes recompute the repository Git blob. The former local copy had one additional trailing LF; old research files and frozen reports remain unchanged. See tool/st_differential/ST-SOURCE-PIN.md for current raw identity and historical correction."
+      "verification": "fixed-commit original bytes recompute the repository Git blob. The former local copy had one additional trailing LF; see tool/st_differential/README.md for source pin details."
     },
     {
       "repository": "SillyTavern/SillyTavern",
@@ -188,7 +188,7 @@
       "calculatedGitBlob": "efb49a4c8e7a713ada65116f8959183f7d1dd7a5",
       "url": "https://github.com/starowo/starowo.github.io/blob/53bd585da14248ba10baaede7fc7ed0cebe1eeeb/regex_bind/inject.js",
       "license": "No root LICENSE located in the pinned source research; no source body copied into this Helper patch",
-      "verification": "ADDENDUM-10: decoded fixed-commit base64 bytes recompute the repository Git blob. See tool/st_differential/SPRESET-SOURCE-PIN.md. The earlier research/spreset/site_inject.js copy equals these original bytes plus one trailing LF; its historical bytes and evidence remain unchanged. The original save command was not retained."
+      "verification": "decoded fixed-commit base64 bytes recompute the repository Git blob. See tool/st_differential/README.md for source pin details."
     },
     {
       "repository": "SillyTavern/SillyTavern",

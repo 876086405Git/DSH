@@ -1,4 +1,4 @@
-/// An ST theme (docs/design/roleplay-ui.md §10): what a SillyTavern theme
+/// An ST theme (docs/design/roleplay.md): what a SillyTavern theme
 /// file says quotes and italics are drawn in — the two colours an ST theme
 /// sets that the story here can wear (tavern_ink.dart) — and its custom CSS,
 /// which the whole-story canvas takes as ST would (its DOM is ST's). The rest

@@ -1,5 +1,4 @@
-// The composer's ＋ panel (docs/design/settings-ia.md §4.4, media-generation
-// §4.2): the attachment tiles (相册 · 拍照 · 文件, and 生成 where the host can
+// The composer's ＋ panel: the attachment tiles (相册 · 拍照 · 文件, and 生成 where the host can
 // generate), then what applies to this conversation (本对话: permissions and
 // plan mode) and, while phone control is on, how it confirms.
 //

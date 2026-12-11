@@ -102,6 +102,7 @@ void main() {
           marketDisclaimerProvider.overrideWithBuild((ref, notifier) => true),
           activeConnectionProvider.overrideWithValue(AsyncData(fakeHost(client))),
           localSafeModeProvider.overrideWithValue(false),
+          officialMarketFetcherProvider.overrideWithValue(() async => emptyOfficialMarket),
           marketIndexFetcherProvider.overrideWithValue((url) async {
             attempts++;
             return HttpOverrides.runZoned(
@@ -113,12 +114,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('社区目录'));
+    await tester.pumpAndSettle();
     expect(find.text('插件目录没打开'), findsOneWidget);
     expect(find.text(_insecure), findsOneWidget);
     expect(find.text('目录格式有误'), findsNothing);
+    final mirrors = CommunityMarketSource.dshMarketPro.urls.length;
+    expect(attempts, mirrors);
     await tester.tap(find.widgetWithText(OutlinedButton, '重试'));
     await tester.pumpAndSettle();
-    expect(attempts, 2);
+    expect(attempts, mirrors * 2);
     expect(find.text(_insecure), findsOneWidget);
   });
 }

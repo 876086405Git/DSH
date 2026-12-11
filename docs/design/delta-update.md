@@ -52,7 +52,7 @@ COPY 的正确性不依赖对 zip 结构的理解：只要旧 APK 那一段和�
 
 - 没有补丁时没有 `patches` 字段；`--delta-from 0` 不联网、不出补丁。旧版 App 不认识这个字段，照常下整包。
 
-`publish-release.sh` 把 `SHA256SUMS` 里的每个文件（APK 和补丁）传到每条线路并逐个下载回来核对；三份清单（R2 `beta/update.json`、公开桶 `dl.dshtui.com/update.json`、GitHub 的 `update.json`）都带同样的 `patches`。GitHub Release 正文说明 `*.dshdelta` 不用手动下载。
+`publish-release.sh` 把 `SHA256SUMS` 里的每个文件（APK 和补丁）传到每条线路并逐个下载回来核对；三份清单（R2 `beta/update.json`、公开桶 `dl.chimneys.ai/update.json`、GitHub 的 `update.json`）都带同样的 `patches`。GitHub Release 正文说明 `*.dshdelta` 不用手动下载。
 
 ## App 端的规则（契约）
 

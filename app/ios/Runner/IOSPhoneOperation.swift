@@ -161,8 +161,8 @@ struct IOSPhoneOperation {
   /// in model arguments. Do not silently remove them from execution values.
   private static func isInvisibleConsentScalar(_ scalar: UnicodeScalar) -> Bool {
     if scalar.properties.generalCategory == .format { return true }
-    // Fixed Unicode 17 Cf table plus ADD08's extra ranges: older system
-    // Unicode tables must not turn an assigned format scalar into plain text.
+    // Fixed Unicode 17 Cf table plus explicit blank/annotation ranges so older
+    // system Unicode tables never turn an invisible format scalar into plain text.
     switch scalar.value {
     case 0x00ad, 0x0600...0x0605, 0x061c, 0x06dd: return true
     case 0x070f, 0x0890...0x0891, 0x08e2, 0x180e: return true

@@ -11,9 +11,9 @@ The Companion room is a fixed Live2D stage: the app owns the stage code and the 
 
 | Item | Conclusion | Source |
 |---|---|---|
-| Runtime | Official **Cubism Web Framework 5-r.5 + Core 6.0.1**, shipped with the pack/app. Authors cannot replace or bundle their own | `docs/design/companion.md` §3, `app/assets/companion/stage.js` |
+| Runtime | Official **Cubism Web Framework 5-r.5 + Core 6.0.1**, shipped with the pack/app. Authors cannot replace or bundle their own | `docs/design/companion.md`, `app/assets/companion/stage.js` |
 | Model format | **.moc3 only**; anything exported by Cubism 3 or later goes through this path | `app/lib/companion/companion_pack.dart` |
-| moc version | moc3 format enum **1–6** (Core 6.0.1 has latestMocVersion 6). Newer versions fail to load with "newer Cubism… reads up to N" | `stage.js` header check, `tooling/companion/fixtures/live2d-core-sources-v1.json`, `docs/design/workshop-worker.md` |
+| moc version | moc3 format enum **1–6** (Core 6.0.1 has latestMocVersion 6). Newer versions fail to load with "newer Cubism… reads up to N" | `stage.js` header check, `tooling/companion/fixtures/live2d-core-sources-v1.json`, `docs/design/workshop.md` |
 | Cubism 2 | **Not supported**. `.moc` + `model.json` is rejected with a message to re-export as moc3 | `companion_zh.arb` / `companion_en.arb`, `companionPackLegacyModel` |
 | Outfits/switches | Model parameters; the AI fitting never drives clothing, watermarks, visibility switches | fitting contract and `stage.js` protected names |
 | Multiple models | A pack may hold several models; the stage uses the one `character.json`'s `model` names (else the first `.model3.json`) | `stage.js` `resolveModelFile` |
@@ -214,7 +214,7 @@ Semantics: `set(v) = clamp(v*scale + offset, nativeMin, nativeMax)`; `add(d) = c
 - **Workshop companion packs are `character/` only**: no runtime; the installer must already have one on the phone (otherwise an error, no auto-download). Server limits: ≤1000 files, ≤32 MiB per file, ≤8 MiB per JSON, textures ≤8192 per side, ≤256 MiB expanded, ≤50 MiB zipped; moc3 must have the `MOC3` header with enum 1–6; `character.json` must have `name`/`model`, with consistent `author`/`license`/`source`; every reference in every model3 must exist in the character directory.
 - **Workshop export rebuilds data**: only referenced files and known fields are kept; unknown config, UserData, motion event text, audio and Sound references are dropped; explicitly named `LICENSE`/`COPYING`/`NOTICE` texts are kept. The fitting keeps params/emotions/actions/zones/tail/pose/framing.
 - **Sharing the zip directly** also works: the other person imports it manually. Model copyrights, permissions and Live2D terms remain the sharer's responsibility.
-- **Status caveat**: the Workshop is deployed at `go.dshtui.com` and the app uses it by default, but a full submission hasn't been run on a real device yet. No "Workshop" entry means the build predates that default or was built with `DSH_WORKSHOP_ORIGIN` set to an empty string.
+- **Workshop endpoint**: the Workshop is hosted at `go.chimneys.ai` and enabled by default. If the "Workshop" entry is missing, the build was compiled with `DSH_WORKSHOP_ORIGIN` set to an empty string.
 - **Live2D terms**: an application that can load arbitrary user models falls under Live2D's Expandable Application terms; Live2D states that fully free applications are in principle not approved. The bundled whale-girl was separately licensed from its author. Before publicly distributing third-party models, clarify the terms with Live2D (the repo still lists this as unconfirmed).
 
 ## 8. Explicitly unsupported / refused

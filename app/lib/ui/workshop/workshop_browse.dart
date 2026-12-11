@@ -1,6 +1,6 @@
-// 「发现」: the public catalogue as an app-store list (search, kind chips,
-// rows), with the cached content up first and a refresh that never takes the
-// old rows away (docs/design/workshop-app.md).
+// 「发现」: the public catalogue as a 2-column visual gallery with search,
+// kind/category/tag filters and engagement sorting, with the cached content
+// up first and a refresh that never takes old items away.
 
 import 'dart:async';
 
@@ -16,9 +16,10 @@ import '../common/capsule_chip.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
+import '../common/pressable.dart';
 import '../common/search_capsule.dart';
+import '../plugins/engagement_widgets.dart';
 import '../theme/app_icons.dart';
-import '../theme/theme.dart';
 import 'workshop_item_sheet.dart';
 import 'workshop_text.dart';
 import 'workshop_widgets.dart';
@@ -50,19 +51,31 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
     super.dispose();
   }
 
-  void _clear() {
+  void _clearSearch() {
     _search.clear();
     ref.read(workshopCatalogProvider.notifier).setQuery('');
+  }
+
+  void _resetFilters() {
+    _search.clear();
+    ref.read(workshopCatalogProvider.notifier).resetFilters();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    ref.listen(workshopCatalogProvider.select((s) => s.query), (_, next) {
+      if (_search.text != next) {
+        _search.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
+      }
+    });
     final state = ref.watch(workshopCatalogProvider);
     final controller = ref.read(workshopCatalogProvider.notifier);
-    final items = state.visibleItems;
+    final items = ref.watch(workshopVisibleItemsProvider);
     final snapshot = state.snapshot;
-    final filtering = state.query.trim().isNotEmpty || state.kind != WorkshopKindFilter.all;
+    final categories = state.availableCategories;
+    final tags = state.popularTags();
+    final filtering = state.hasActiveFilters;
 
     // Nothing to draw yet, and nothing cached: one quiet ring.
     if (state.loading && snapshot == null) {
@@ -94,40 +107,124 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: SearchCapsule(
               controller: _search,
               hint: l10n.workshopSearchHint,
               onChanged: controller.setQuery,
-              onClear: _clear,
+              onClear: _clearSearch,
             ),
           ),
         ),
         SliverToBoxAdapter(
-          child: SizedBox(
-            height: 52,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Row(
               children: [
-                for (final (kind, label) in [
-                  (WorkshopKindFilter.all, l10n.workshopKindAll),
-                  (WorkshopKindFilter.pet, l10n.workshopKindPet),
-                  (WorkshopKindFilter.companion, l10n.workshopKindCompanion),
-                  (WorkshopKindFilter.theme, AppLocale.isEnglish ? 'Themes' : '主题包'),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: CapsuleChoiceChip(
-                      label: label,
-                      selected: state.kind == kind,
-                      onSelected: () => controller.setKind(kind),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+                    child: Row(
+                      children: [
+                        for (final (kind, label) in [
+                          (WorkshopKindFilter.all, l10n.workshopKindAll),
+                          (WorkshopKindFilter.pet, l10n.workshopKindPet),
+                          (WorkshopKindFilter.companion, l10n.workshopKindCompanion),
+                          (WorkshopKindFilter.theme, l10n.workshopKindTheme),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: CapsuleChoiceChip(
+                              label: label,
+                              selected: state.kind == kind,
+                              onSelected: () => controller.setKind(kind),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: MarketSortBar(selected: state.sort, onSelected: controller.setSort),
+                ),
               ],
             ),
           ),
         ),
+        if (categories.isNotEmpty)
+          SliverToBoxAdapter(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: CapsuleChoiceChip(
+                      label: l10n.workshopCategoryAll,
+                      selected: state.category == null,
+                      onSelected: () => controller.setCategory(null),
+                    ),
+                  ),
+                  for (final cat in categories)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: CapsuleChoiceChip(
+                        label: workshopCategoryText(l10n, cat),
+                        selected: state.category == cat,
+                        onSelected: () => controller.setCategory(state.category == cat ? null : cat),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (tags.isNotEmpty)
+          SliverToBoxAdapter(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Row(
+                children: [
+                  for (final tag in tags)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _WorkshopTagFilterChip(
+                        label: tag,
+                        selected: state.tag?.toLowerCase() == tag.toLowerCase(),
+                        onTap: () => controller.setTag(
+                          state.tag?.toLowerCase() == tag.toLowerCase() ? null : tag,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (filtering && items.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
+              child: Row(
+                children: [
+                  const Spacer(),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: Theme.of(context).textTheme.labelMedium,
+                    ),
+                    onPressed: _resetFilters,
+                    child: Text(l10n.workshopResetFilters),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (state.refreshError case final code?)
           SliverToBoxAdapter(
             child: WorkshopNote(
@@ -142,7 +239,13 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
             child: Padding(
               padding: const EdgeInsets.only(top: 24),
               child: filtering
-                  ? EmptyView(icon: AppIcons.search, title: l10n.workshopNoMatchTitle, message: l10n.workshopNoMatchMessage)
+                  ? EmptyView(
+                      icon: AppIcons.search,
+                      title: l10n.workshopNoMatchTitle,
+                      message: l10n.workshopNoMatchMessage,
+                      actionLabel: l10n.workshopResetFilters,
+                      onAction: _resetFilters,
+                    )
                   : EmptyView(
                       icon: AppIcons.workshop,
                       title: l10n.workshopEmptyTitle,
@@ -151,34 +254,39 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
             ),
           )
         else
-          SliverList.builder(
-            itemCount: items.length,
-            itemBuilder: (context, i) {
-              final first = i == 0;
-              final last = i == items.length - 1;
-              final item = items[i];
-              return FadeSlideIn(
-                index: i,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Material(
-                    color: DshSurfaces.of(context).card.fill,
-                    clipBehavior: Clip.antiAlias,
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.vertical(
-                        top: first ? AppShape.radiusLg.topLeft : Radius.zero,
-                        bottom: last ? AppShape.radiusLg.bottomLeft : Radius.zero,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.only(top: first ? 4 : 0, bottom: last ? 4 : 0),
-                      child: WorkshopItemRow(
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              const horizontalPadding = 16.0;
+              const spacing = 12.0;
+              final availableWidth = (constraints.crossAxisExtent - horizontalPadding * 2).clamp(240.0, 1600.0);
+              final crossAxisCount = availableWidth >= 640 ? 3 : 2;
+              final cardWidth = (availableWidth - spacing * (crossAxisCount - 1)) / crossAxisCount;
+              final previewHeight = (cardWidth * 0.78).clamp(112.0, 180.0);
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.6);
+              final mainAxisExtent = previewHeight + 18 + (84 * textScale);
+
+              return SliverPadding(
+                padding: const EdgeInsets.fromLTRB(horizontalPadding, 6, horizontalPadding, 20),
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    mainAxisSpacing: spacing,
+                    crossAxisSpacing: spacing,
+                    mainAxisExtent: mainAxisExtent,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (context, i) {
+                    final item = items[i];
+                    return FadeSlideIn(
+                      index: i,
+                      child: WorkshopGridCard(
                         key: ValueKey(item.entry.metadata.identity),
                         item: item,
-                        onReport: widget.onReport,
+                        previewHeight: previewHeight,
+                        onTap: () => unawaited(showWorkshopItemSheet(context, item, onReport: widget.onReport)),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               );
             },
@@ -188,7 +296,54 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
   }
 }
 
-/// One catalogue row: square · title / author · one line · the capsule.
+class _WorkshopTagFilterChip extends StatelessWidget {
+  const _WorkshopTagFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final bg = selected
+        ? scheme.primaryContainer
+        : (dark ? Colors.white.withValues(alpha: 0.05) : scheme.onSurface.withValues(alpha: 0.04));
+    final fg = selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Pressable(
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Text(
+              '#$label',
+              maxLines: 1,
+              softWrap: false,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: fg,
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Legacy single-row representation kept for callers/tests that render a single row directly.
 class WorkshopItemRow extends ConsumerWidget {
   const WorkshopItemRow({super.key, required this.item, this.onReport});
 

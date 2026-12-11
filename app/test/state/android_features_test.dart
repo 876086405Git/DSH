@@ -676,25 +676,25 @@ void main() {
   group('first run', () {
     final harmony = [operatingSystemProvider.overrideWithValue('ohos')];
 
-    testWidgets('on Android: 外观 → what DSH Go should do → 连接, four steps', (tester) async {
+    testWidgets('on Android: 精简 → 外观 → what DSH Go should do → 连接, five steps', (tester) async {
       final rig = await pumpGate(tester);
       await chooseThisPhone(tester);
-      expect(find.bySemanticsLabel('第 2 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 3 步，共 5 步'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, '继续'));
       await frames(tester);
       expect(find.byType(AccessStepPage), findsOneWidget);
       expect(rig.prefs.setupStep, SetupStep.access);
     });
 
-    testWidgets('on HarmonyOS: the same four steps, with what it has to offer', (tester) async {
+    testWidgets('on HarmonyOS: the same five steps, with what it has to offer', (tester) async {
       final rig = await pumpGate(tester, overrides: harmony);
-      expect(find.bySemanticsLabel('第 1 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 1 步，共 5 步'), findsOneWidget);
       await chooseThisPhone(tester);
-      expect(find.bySemanticsLabel('第 2 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 3 步，共 5 步'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, '继续'));
       await frames(tester);
       expect(find.byType(AccessStepPage), findsOneWidget);
-      expect(find.bySemanticsLabel('第 3 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 4 步，共 5 步'), findsOneWidget);
       expect(find.text(_zh.accessFeatureAlerts), findsOneWidget);
       expect(find.text(_zh.accessFeatureVoice), findsOneWidget);
       expect(find.text(_zh.accessFeaturePhone), findsNothing);
@@ -703,7 +703,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, _zh.accessSkip));
       await frames(tester);
       expect(find.byType(ConnectPage), findsOneWidget);
-      expect(find.bySemanticsLabel('第 4 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 5 步，共 5 步'), findsOneWidget);
       expect(rig.prefs.setupStep, SetupStep.connect);
     });
 

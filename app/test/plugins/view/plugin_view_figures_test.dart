@@ -1,4 +1,4 @@
-// View v2's four new components (docs/design/plugin-ui-v3.md §4.2): emptyState,
+// View v2's four new components (docs/design/plugin-seams.md): emptyState,
 // gallery, progress shape "ring", metric trend. Parsing, the geometry (measured,
 // not eyeballed), taps, and goldens: light and dark at 390, and 320 at 2× text.
 // Regenerate with

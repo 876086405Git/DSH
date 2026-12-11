@@ -1650,7 +1650,7 @@ extension CompanionAgentMemoryStore on CompanionMemoryStore {
         'stale': stale,
         'required_effect': requiredEffects.contains(id),
         if (stale) 'reason': 'reference_changed',
-        if (card['collection'] == 'recent') 'source': _noticeSource(id),
+        if (card['source'] != null) 'source': card['source'],
         if (!stale) ...{
           'text': card['text'],
           'keywords': card['keywords'],

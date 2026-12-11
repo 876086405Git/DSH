@@ -1,6 +1,6 @@
 # iOS 原生通道核对
 
-Flutter 的 `MethodChannel` 能编译通过，即使 iOS 没有注册同名通道。2026-11-23 清点 `app/lib` 中直接声明的 51 条 `dsh/*` 通道：iOS 注册或显式提供空事件流的有 35 条。语音通话和普通消息朗读共用的 `dsh/speech` 已补齐；`test-channel-contract.py` 检查语音方法和 iOS 分发器一致，也要求新增的共享通道有 iOS 注册或在下表明确归类，避免再把缺少通道误报为麦克风故障。
+Flutter 的 `MethodChannel` 即使 iOS 未注册同名通道也能编译通过。当前 `app/lib` 直接声明的 55 条 `dsh/*` 通道中，iOS 注册或显式提供空事件流的有 36 条，其余 19 条按来源归类如下。`tooling/ios/test-channel-contract.py` 自动校验语音方法与 iOS 分发器一致，并要求任何新增共享通道在 iOS 注册或于下表及脚本例外集中明确登记。
 
 下表按源码调用路径记录没有同名 iOS 通道的情况：
 

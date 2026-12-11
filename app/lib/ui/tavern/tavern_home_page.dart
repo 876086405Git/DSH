@@ -1,5 +1,4 @@
-// 酒馆's home (docs/design/roleplay-ui.md §1, roleplay-roadmap.md §4), in four
-// sections: 书架 (the chats to pick up again, then every character), 对话
+// 酒馆's home (docs/design/roleplay.md), in four sections: 书架 (the chats to pick up again, then every character), 对话
 // (every chat, newest first), 资源库 (what a story is built with) and 我的
 // (酒馆设置). Back returns to 工作; the 模式 key switches elsewhere.
 
@@ -449,7 +448,7 @@ class _TavernHomePageState extends ConsumerState<TavernHomePage> with SingleTick
   }
 
   /// 资源库: what stories are built with: presets, lorebooks, regex scripts,
-  /// personas and quick replies (roleplay-roadmap.md §4).
+  /// personas and quick replies.
   Widget _library() {
     final l10n = context.l10n;
     final persona = ref.watch(tavernPersonaSelectionProvider(null)).value?.persona;

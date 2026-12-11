@@ -1,4 +1,4 @@
-// 快速回复 (docs/design/roleplay-ui.md §6): lines you send often, one tap from
+// 快速回复 (docs/design/roleplay.md): lines you send often, one tap from
 // the composer. Kept in preferences, the same for every chat; the quick
 // replies a card carries come later, with the engine's support.
 

@@ -1,6 +1,5 @@
-// The reply being written, as it is shown (docs/design/roleplay-roadmap.md
-// P0, engine T21): the live text through the display regex, as the finished
-// message will be once it is stored.
+// The reply being written, as shown: live text passed through the display regex,
+// matching how the finished message renders once stored.
 
 import 'dart:async';
 

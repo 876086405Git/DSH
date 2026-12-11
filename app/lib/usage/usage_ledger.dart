@@ -1,7 +1,7 @@
 // Anonymous usage statistics, the part without Flutter: what one local day
 // counts, which past days are due, and the request body of contracts v1–v3
 // (`POST /api/usage/v1`, services/share-worker/src/usage.ts; the rules are in
-// docs/design/share-links.md §15). Nothing here leaves the phone except
+// docs/design/sharing.md). Nothing here leaves the phone except
 // through [usagePayload], whose keys are fixed.
 
 import 'dart:convert';
@@ -347,7 +347,7 @@ Map<String, Object> usagePayload({
 }
 
 /// What the share host would object to in [body] at [now], by the rules of
-/// docs/design/share-links.md §15: the field's name, or null when it takes
+/// docs/design/sharing.md: the field's name, or null when it takes
 /// it. A body it would refuse is never sent.
 String? usageProblem(Map<String, Object?> body, DateTime now) {
   bool matches(Object? v, String pattern) => v is String && RegExp(pattern).hasMatch(v);

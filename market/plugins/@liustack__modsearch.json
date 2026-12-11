@@ -1,6 +1,6 @@
 {
   "name": "@liustack/modsearch",
-  "version": "5.10.11",
+  "version": "5.10.17",
   "title": {
     "zh": "联网搜索",
     "en": "Web search"
@@ -9,6 +9,14 @@
     "zh": "免费的联网搜索",
     "en": "Free web search"
   },
-  "category": "tools",
+  "category": "search",
+  "tags": [
+    "web-search"
+  ],
+  "keywords": [
+    "联网搜索",
+    "免费搜索",
+    "web search"
+  ],
   "screenshots": []
 }

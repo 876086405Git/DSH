@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -6,6 +7,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../../whale_island/whale_island_dna.dart';
 import 'social_types.dart';
+import 'social_visit.dart';
 
 /// All state changes on either side of a network operation are synchronous
 /// transactions. Only sealed frames enter the outbox.
@@ -25,9 +27,13 @@ class SocialStore {
         revision INTEGER NOT NULL, paired INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS blocked (fish TEXT PRIMARY KEY);
+      -- Neighbors the owner keeps at the top of the list, latest pin first.
+      CREATE TABLE IF NOT EXISTS pinned (fish TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS invites (
         digest TEXT PRIMARY KEY, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0
       );
+      -- Everyone a code paired: it takes several friends until it expires.
+      CREATE TABLE IF NOT EXISTS invite_guests (digest TEXT NOT NULL, fish TEXT NOT NULL, PRIMARY KEY (digest, fish));
       CREATE TABLE IF NOT EXISTS scanned (digest TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS pending_pairs (
         fish TEXT PRIMARY KEY, card TEXT NOT NULL, wire TEXT NOT NULL,
@@ -88,6 +94,27 @@ class SocialStore {
         _db.execute('ALTER TABLE outbox ADD COLUMN pair_token TEXT');
         _db.userVersion = 4;
       }
+      if (_db.userVersion == 4) {
+        _db.execute('ALTER TABLE settings ADD COLUMN receive_guests INTEGER NOT NULL DEFAULT 1');
+        _db.execute('ALTER TABLE settings ADD COLUMN share_visit_memories INTEGER NOT NULL DEFAULT 0');
+        _db.execute('ALTER TABLE outbox ADD COLUMN visit_key TEXT');
+        _db.execute('''
+          CREATE TABLE visits (
+            local_key TEXT PRIMARY KEY, peer TEXT NOT NULL, self_role TEXT NOT NULL,
+            admitted_at INTEGER NOT NULL, generation INTEGER NOT NULL,
+            revision INTEGER NOT NULL, phase TEXT NOT NULL, data TEXT NOT NULL,
+            memory_pending INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE INDEX visit_admissions ON visits(self_role,peer,admitted_at);
+          CREATE INDEX pending_visits ON visits(phase,admitted_at)
+            WHERE phase IN ('active','fallback','closed');
+          CREATE INDEX visit_outbox ON outbox(visit_key) WHERE visit_key IS NOT NULL;
+        ''');
+        _db.userVersion = 5;
+      }
+      // Codes once took a single friend, kept on the invite itself.
+      _db.execute('INSERT OR IGNORE INTO invite_guests SELECT digest,accepted_by FROM invites WHERE accepted_by IS NOT NULL');
+      _db.execute('UPDATE invites SET accepted_by=NULL WHERE accepted_by IS NOT NULL');
     });
     _db.execute('''
       CREATE TRIGGER IF NOT EXISTS changed_settings AFTER UPDATE OF card,wire,draft,pace,days,cap,pulse,hidden ON settings
@@ -95,8 +122,12 @@ class SocialStore {
            OLD.pace IS NOT NEW.pace OR OLD.days IS NOT NEW.days OR OLD.cap IS NOT NEW.cap OR
            OLD.pulse IS NOT NEW.pulse OR OLD.hidden IS NOT NEW.hidden
       BEGIN UPDATE settings SET revision=revision+1; END;
+      CREATE TRIGGER IF NOT EXISTS changed_visit_settings
+      AFTER UPDATE OF receive_guests,share_visit_memories ON settings
+      WHEN OLD.receive_guests IS NOT NEW.receive_guests OR OLD.share_visit_memories IS NOT NEW.share_visit_memories
+      BEGIN UPDATE settings SET revision=revision+1; END;
     ''');
-    for (final table in ['neighbors', 'postcards', 'pending_pairs']) {
+    for (final table in ['neighbors', 'postcards', 'pending_pairs', 'pinned', 'visits']) {
       for (final operation in ['INSERT', 'UPDATE', 'DELETE']) {
         _db.execute('''
           CREATE TRIGGER IF NOT EXISTS changed_${table}_$operation AFTER $operation ON $table
@@ -106,10 +137,62 @@ class SocialStore {
     }
   }
 
-  factory SocialStore.open(String companionDir) {
-    final db = sqlite3.open('$companionDir/social.sqlite');
+  factory SocialStore.open(String companionDir) => _openFile('$companionDir/social.sqlite');
+
+  /// Keep an old journal in place when secure storage was lost or restored
+  /// separately. Restoring those keys can still reopen their original file.
+  factory SocialStore.openForIdentity(String companionDir, String fishId) {
+    if (!_fishIdPattern.hasMatch(fishId)) throw ArgumentError('Invalid social identity');
+    final legacy = '$companionDir/social.sqlite';
+    final separate = '$companionDir/social-$fishId.sqlite';
+    if (File(separate).existsSync()) return _openFile(separate, fishId: fishId);
+    final owner = _fileOwner(legacy);
+    if (owner != null && owner != fishId) return _openFile(separate, fishId: fishId);
     try {
-      return SocialStore(db);
+      return _openFile(legacy, fishId: fishId);
+    } on _IdentityMismatch {
+      // Another opener may have claimed an unbound file after the read above.
+      return _openFile(separate, fishId: fishId);
+    }
+  }
+
+  static String? _fileOwner(String path) {
+    if (!File(path).existsSync()) return null;
+    // Writable, so SQLite can roll back a write the app was killed in.
+    final db = sqlite3.open(path, mode: OpenMode.readWrite);
+    try {
+      final tables = db.select("SELECT name FROM sqlite_master WHERE type='table'").map((r) => r['name']).toSet();
+      if (tables.contains('roster')) {
+        final rows = db.select('SELECT owner_fish FROM roster');
+        final owner = rows.isEmpty ? null : rows.single['owner_fish'] as String?;
+        if (owner != null) return _savedOwner(owner);
+      }
+      if (tables.contains('settings')) {
+        final rows = db.select('SELECT wire FROM settings');
+        final wire = rows.isEmpty ? null : rows.single['wire'] as String?;
+        if (wire != null) return _savedOwner(_map(wire)['fishId']);
+      }
+      return null;
+    } finally {
+      db.close();
+    }
+  }
+
+  static final _fishIdPattern = RegExp(r'^[0-9a-f]{20}$');
+
+  static String _savedOwner(Object? value) {
+    if (value is! String || !_fishIdPattern.hasMatch(value)) {
+      throw const FormatException('Invalid saved social identity');
+    }
+    return value;
+  }
+
+  static SocialStore _openFile(String path, {String? fishId}) {
+    final db = sqlite3.open(path);
+    try {
+      final store = SocialStore(db);
+      if (fishId != null) store.bindIdentity(fishId);
+      return store;
     } catch (_) {
       db.close();
       rethrow;
@@ -134,6 +217,8 @@ class SocialStore {
   final Database _db;
   String? _draftJson;
   SocialCard? _draft;
+  final _postcardBodies = <String, VisitPostcard>{};
+  int? _postcardDataVersion;
 
   // The porch associates unconfirmed field edits with this snapshot object.
   SocialCard? _snapshotDraft(String? json) {
@@ -157,19 +242,66 @@ class SocialStore {
     }
   }
 
-  void close() => _db.close();
+  void close() {
+    _postcardBodies.clear();
+    _db.close();
+  }
+
+  List<VisitPostcard> _snapshotPostcards() {
+    // The settings read has already anchored this transaction's snapshot.
+    // Other connections may replace bodies; this connection only inserts them.
+    final version = _db.select('PRAGMA data_version').single.values.single as int;
+    if (_postcardDataVersion != version) {
+      _postcardBodies.clear();
+      _postcardDataVersion = version;
+    }
+    final rows = _db.select('SELECT id,at,seen,kept FROM postcards ORDER BY at DESC, rowid DESC');
+    final ids = {for (final row in rows) row['id'] as String};
+    final missing = ids.where((id) => !_postcardBodies.containsKey(id)).toList();
+    if (missing.isNotEmpty) {
+      for (final row in _db.select(
+        'SELECT * FROM postcards WHERE id IN (${List.filled(missing.length, '?').join(',')})',
+        missing,
+      )) {
+        _postcardBodies[row['id'] as String] = _readPostcard(row);
+      }
+    }
+    _postcardBodies.removeWhere((id, _) => !ids.contains(id));
+    return [
+      for (final row in rows)
+        if (_postcardBodies[row['id']]! case final body)
+          VisitPostcard(
+            id: body.id,
+            kind: body.kind,
+            guest: body.guest,
+            host: body.host,
+            at: body.at,
+            report: body.report,
+            guestGift: body.guestGift,
+            hostGift: body.hostGift,
+            transcript: body.transcript,
+            read: row['seen'] == 1,
+            kept: row['kept'] == 1,
+          ),
+    ];
+  }
 
   CompanionSocialState snapshot(DateTime now) => _transaction(() {
-    final prefs = _db.select('SELECT * FROM settings').single;
+    final prefs = _db
+        .select('SELECT card,draft,pace,days,cap,hidden,pulse,receive_guests,share_visit_memories FROM settings')
+        .single;
     final (start, end) = localDay(now);
     final peers = _db.select(
       '''
-      SELECT n.card, n.paired,
+      SELECT n.card, n.paired, p.at AS pinned,
         (SELECT MAX(sent_at) FROM receipts WHERE peer=n.fish AND sent_at IS NOT NULL) AS last_at,
-        (SELECT COUNT(*) FROM receipts WHERE peer=n.fish AND sent_at>=? AND sent_at<?) AS today
-      FROM neighbors n ORDER BY n.paired, n.fish
+        (SELECT COUNT(*) FROM receipts WHERE peer=n.fish AND sent_at>=? AND sent_at<?) +
+        (SELECT COUNT(*) FROM visits WHERE peer=n.fish AND self_role='guest'
+          AND phase IN ('active','fallback','closed') AND admitted_at>=? AND admitted_at<?) AS today
+      FROM neighbors n LEFT JOIN pinned p ON p.fish=n.fish
+      ORDER BY p.at IS NULL, p.at DESC, n.paired, n.fish
     ''',
-      [start, end],
+      [start, end, start, end],
     );
     return CompanionSocialState(
       ready: true,
@@ -182,6 +314,7 @@ class SocialStore {
             pairedAt: _date(row['paired'] as int),
             lastVisitAt: row['last_at'] == null ? null : _date(row['last_at'] as int),
             visitsToday: row['today'] as int,
+            pinned: row['pinned'] != null,
           ),
       ],
       pendingPairs: [
@@ -192,9 +325,7 @@ class SocialStore {
             refused: row['refused'] == null ? null : SocialFailure.values.byName(row['refused'] as String),
           ),
       ],
-      postcards: [
-        for (final row in _db.select('SELECT * FROM postcards ORDER BY at DESC, rowid DESC')) _readPostcard(row),
-      ],
+      postcards: _snapshotPostcards(),
       pace: SocialPace(
         pace: VisitPace.values.byName(prefs['pace'] as String),
         customDays: prefs['days'] as int,
@@ -202,6 +333,8 @@ class SocialStore {
       ),
       hidden: prefs['hidden'] == 1,
       sharePulse: prefs['pulse'] == 1,
+      receiveGuests: prefs['receive_guests'] == 1,
+      shareVisitMemories: prefs['share_visit_memories'] == 1,
     );
   }, write: false);
 
@@ -229,6 +362,9 @@ class SocialStore {
   }
 
   bool get hidden => _db.select('SELECT hidden FROM settings').single['hidden'] == 1;
+  bool get receiveGuests => _db.select('SELECT receive_guests FROM settings').single['receive_guests'] == 1;
+  bool get shareVisitMemories =>
+      _db.select('SELECT share_visit_memories FROM settings').single['share_visit_memories'] == 1;
 
   void hostingApplied(int revision) =>
       _db.execute('UPDATE settings SET hosting_dirty=0 WHERE hosting_revision=? AND hosting_dirty=1', [revision]);
@@ -262,7 +398,7 @@ class SocialStore {
   void bindIdentity(String fishId) => _transaction(() {
     final owner = _db.select('SELECT owner_fish FROM roster').single['owner_fish'] as String?;
     final existing = owner ?? ownWire?['fishId'];
-    if (existing != null && existing != fishId) throw StateError('The social database belongs to another identity.');
+    if (existing != null && existing != fishId) throw _IdentityMismatch();
     if (owner == null) _db.execute('UPDATE roster SET owner_fish=?', [fishId]);
   });
 
@@ -287,6 +423,7 @@ class SocialStore {
         return false;
       }
       if (roster['pack'] == key) return false;
+      _cancelVisitsWhere('1=1');
       final current = _db.select('SELECT card,draft FROM settings').single;
       final published = current['card'] != null;
       final needsDraft = published || current['draft'] != null || needsRosterDraft;
@@ -301,6 +438,7 @@ class SocialStore {
         [published ? 1 : 0, published ? 1 : 0],
       );
       _db.execute('DELETE FROM invites');
+      _db.execute('DELETE FROM invite_guests');
       _db.execute('DELETE FROM pending_pairs');
       _db.execute(
         'DELETE FROM outbox WHERE card_update=1 OR pair_card IS NOT NULL OR (pair_reply=1 AND pair_token IS NULL)',
@@ -371,12 +509,20 @@ class SocialStore {
   ]);
 
   void setSharePulse(bool on) => _db.execute('UPDATE settings SET pulse=?', [on ? 1 : 0]);
+  void setReceiveGuests(bool on) => _transaction(() {
+    _db.execute('UPDATE settings SET receive_guests=?', [on ? 1 : 0]);
+    if (!on) _pauseGuests();
+  });
+  void setShareVisitMemories(bool on) => _db.execute('UPDATE settings SET share_visit_memories=?', [on ? 1 : 0]);
   void setHidden(bool on) => _transaction(() {
     _db.execute('UPDATE settings SET hidden=?, hosting_dirty=1, hosting_revision=hosting_revision+1 WHERE hidden!=?', [
       on ? 1 : 0,
       on ? 1 : 0,
     ]);
-    if (on) _db.execute('DELETE FROM outbox WHERE card_update=1');
+    if (on) {
+      _db.execute('DELETE FROM outbox WHERE card_update=1');
+      _pauseGuests();
+    }
   });
 
   /// Zero reserves this slot before POST. A failed POST still counts, since
@@ -406,7 +552,7 @@ class SocialStore {
   bool isBlocked(String fishId) => _db.select('SELECT 1 FROM blocked WHERE fish=?', [fishId]).isNotEmpty;
 
   void issueInvite(String token, DateTime expiresAt) => _transaction(() {
-    _db.execute('UPDATE invites SET expired=1 WHERE used=0 AND expired=0 AND expires<=?', [
+    _db.execute('UPDATE invites SET expired=1 WHERE expired=0 AND expires<=?', [
       expiresAt.subtract(inviteLifetime).millisecondsSinceEpoch,
     ]);
     _db.execute('INSERT INTO invites(digest,expires) VALUES (?,?)', [_digest(token), expiresAt.millisecondsSinceEpoch]);
@@ -431,13 +577,15 @@ class SocialStore {
       _queuePairReply(card.fishId, digest, confirmation, token: token);
       return true;
     }
-    final rows = _db.select('SELECT expires,used,expired,accepted_by FROM invites WHERE digest=?', [digest]);
+    final rows = _db.select('SELECT expires,expired FROM invites WHERE digest=?', [digest]);
     final invite = rows.isEmpty ? null : rows.single;
+    final guest = _db.select('SELECT 1 FROM invite_guests WHERE digest=? AND fish=?', [digest, card.fishId]).isNotEmpty;
     SocialFailure? failure;
-    if (invite == null) {
+    if (guest) {
+      // A duplicate of an accepted request converges on the same answer, even
+      // after a clock correction dropped the code.
+    } else if (invite == null) {
       failure = SocialFailure.inviteInvalid;
-    } else if (invite['used'] == 1) {
-      if (invite['accepted_by'] != card.fishId) failure = SocialFailure.inviteUsed;
     } else if (invite['expired'] == 1 || (invite['expires'] as int) <= at) {
       _db.execute('UPDATE invites SET expired=1 WHERE digest=? AND expired=0', [digest]);
       failure = SocialFailure.inviteExpired;
@@ -451,8 +599,8 @@ class SocialStore {
       _queuePairReply(card.fishId, digest, rejection(failure));
       return false;
     }
-    if (invite!['used'] == 0) {
-      _db.execute('UPDATE invites SET used=1,accepted_by=? WHERE digest=?', [card.fishId, digest]);
+    if (!guest) {
+      _db.execute('INSERT INTO invite_guests VALUES (?,?)', [digest, card.fishId]);
       _insertNeighbor(card, wire, now);
     }
     _queuePairReply(card.fishId, digest, confirmation, token: token);
@@ -499,12 +647,18 @@ class SocialStore {
 
   /// Save the verified peer and sealed request together before posting. A
   /// delivered request keeps its original deadline while awaiting confirmation.
+  /// A fresh code can repair the peer's lost local state while this phone keeps
+  /// its confirmed relationship. Both saved public keys must still match.
   int? stagePair(SocialCard card, Map<String, dynamic> wire, DateTime now, Uint8List frame, {required String token}) =>
       _transaction(() {
         _expirePendingPairs(now);
         if (isBlocked(card.fishId)) throw const SocialException(SocialFailure.neighborGone);
         if (scannedInviteUsed(card.fishId, token)) throw const SocialException(SocialFailure.inviteUsed);
-        if (hasNeighbor(card.fishId)) throw const SocialException(SocialFailure.alreadyNeighbors);
+        final confirmed = neighborWire(card.fishId);
+        if (confirmed != null &&
+            (confirmed['signingKey'] != wire['signingKey'] || confirmed['publicKey'] != wire['publicKey'])) {
+          throw const SocialException(SocialFailure.inviteInvalid);
+        }
         final digest = _digest('${card.fishId}\n$token');
         final pending = _db.select('SELECT token_digest FROM pending_pairs WHERE fish=?', [card.fishId]);
         if (pending.isNotEmpty && pending.single['token_digest'] == digest) {
@@ -534,7 +688,7 @@ class SocialStore {
       _db.select('SELECT 1 FROM scanned WHERE digest=?', [_digest('$fishId\n$token')]).isNotEmpty;
 
   List<({int id, String fishId, Uint8List frame, String? pairToken})> pendingMail() => [
-    for (final row in _db.select('SELECT id,fish,frame,pair_token FROM outbox ORDER BY id'))
+    for (final row in _db.select('SELECT id,fish,frame,pair_token FROM outbox WHERE $_sendableMail ORDER BY id'))
       (
         id: row['id'] as int,
         fishId: row['fish'] as String,
@@ -544,11 +698,11 @@ class SocialStore {
   ];
 
   ({String fishId, Uint8List frame})? pendingMailById(int id) {
-    final row = _db.select('SELECT fish,frame FROM outbox WHERE id=?', [id]).firstOrNull;
+    final row = _db.select('SELECT fish,frame FROM outbox WHERE id=? AND $_sendableMail', [id]).firstOrNull;
     return row == null ? null : (fishId: row['fish'] as String, frame: row['frame'] as Uint8List);
   }
 
-  bool hasPendingMail(int id) => _db.select('SELECT 1 FROM outbox WHERE id=?', [id]).isNotEmpty;
+  bool hasPendingMail(int id) => _db.select('SELECT 1 FROM outbox WHERE id=? AND $_sendableMail', [id]).isNotEmpty;
 
   bool confirmStagedPair(SocialCard card, Map<String, dynamic> wire, {required String token, required DateTime now}) =>
       _transaction(() {
@@ -562,8 +716,12 @@ class SocialStore {
         final expected = _map(row['wire'] as String);
         if (expected['signingKey'] != wire['signingKey'] || expected['publicKey'] != wire['publicKey']) return false;
         _db.execute('INSERT OR IGNORE INTO scanned VALUES (?)', [row['token_digest']]);
-        _insertNeighbor(_readCard(_map(row['card'] as String)), expected, _date(row['sent_at'] as int));
-        updateNeighbor(card, wire);
+        final newer = (wire['updatedAtMs'] as int) > (expected['updatedAtMs'] as int);
+        _insertNeighbor(
+          newer ? card : _readCard(_map(row['card'] as String)),
+          newer ? wire : expected,
+          _date(row['sent_at'] as int),
+        );
         _dismissPendingPair(card.fishId);
         return true;
       });
@@ -613,12 +771,198 @@ class SocialStore {
 
   void mailSent(int id) => _db.execute('DELETE FROM outbox WHERE id=?', [id]);
 
+  void setPinned(String fishId, {required bool pinned, required DateTime now}) => pinned
+      ? _db.execute('INSERT OR REPLACE INTO pinned SELECT fish,? FROM neighbors WHERE fish=?', [
+          now.millisecondsSinceEpoch,
+          fishId,
+        ])
+      : _db.execute('DELETE FROM pinned WHERE fish=?', [fishId]);
+
   void removeNeighbor(String fishId, {bool block = false}) => _transaction(() {
+    _cancelVisitsWhere('peer=?', [fishId]);
     _db.execute('DELETE FROM neighbors WHERE fish=?', [fishId]);
+    _db.execute('DELETE FROM pinned WHERE fish=?', [fishId]);
     _db.execute('DELETE FROM pending_pairs WHERE fish=?', [fishId]);
     _db.execute('DELETE FROM outbox WHERE fish=?', [fishId]);
     if (block) _db.execute('INSERT OR IGNORE INTO blocked VALUES (?)', [fishId]);
   });
+
+  SocialVisit? visit(String localKey) {
+    final rows = _db.select('SELECT * FROM visits WHERE local_key=?', [localKey]);
+    return rows.isEmpty ? null : _readVisit(rows.single);
+  }
+
+  bool hasVisitReceipt(String localKey) => _db.select('SELECT 1 FROM receipts WHERE id=?', [localKey]).isNotEmpty;
+
+  List<SocialVisit> pendingVisits() => [
+    for (final row in _db.select(
+      "SELECT * FROM visits WHERE phase IN ('active','fallback','closed') ORDER BY admitted_at,local_key",
+    ))
+      _readVisit(row),
+  ];
+
+  List<SocialVisit> pendingVisitMemories() => [
+    for (final row in _db.select(
+      "SELECT * FROM visits WHERE phase='done' AND memory_pending=1 ORDER BY admitted_at,local_key",
+    ))
+      _readVisit(row),
+  ];
+
+  int _guestVisitsToday(String peer, DateTime at) {
+    final (start, end) = localDay(at);
+    return _db
+            .select(
+              '''
+      SELECT (SELECT COUNT(*) FROM receipts WHERE peer=? AND sent_at>=? AND sent_at<?) +
+        (SELECT COUNT(*) FROM visits WHERE peer=? AND self_role='guest'
+          AND phase IN ('active','fallback','closed') AND admitted_at>=? AND admitted_at<?) AS n
+    ''',
+              [peer, start, end, peer, start, end],
+            )
+            .single['n']
+        as int;
+  }
+
+  /// Reserve this phone's quota before a model call or network write.
+  bool startVisit(SocialVisit value, {Uint8List? frame}) => _transaction(() {
+    if (visit(value.localKey) != null ||
+        hasVisitReceipt(value.localKey) ||
+        value.rosterGeneration != rosterGeneration ||
+        !hasNeighbor(value.peerFishId)) {
+      return false;
+    }
+    final guest = value.selfRole == VisitSpeaker.guest;
+    if (!guest && (hidden || !receiveGuests)) return false;
+    if (guest &&
+        _db
+            .select("SELECT 1 FROM visits WHERE self_role='guest' AND phase IN ('active','fallback','closed') LIMIT 1")
+            .isNotEmpty) {
+      throw const SocialException(SocialFailure.outingUnderway);
+    }
+    final cap = pace.perNeighborDailyCap;
+    if (cap != null) {
+      final (start, end) = localDay(value.admittedAt);
+      final used = guest
+          ? _guestVisitsToday(value.peerFishId, value.admittedAt)
+          : _db.select(
+                  "SELECT COUNT(*) AS n FROM visits WHERE self_role='host' AND peer=? AND phase!='cancelled' "
+                  'AND admitted_at>=? AND admitted_at<?',
+                  [value.peerFishId, start, end],
+                ).single['n']
+                as int;
+      if (used >= cap) {
+        if (guest) throw const SocialException(SocialFailure.dailyCapReached);
+        return false;
+      }
+    }
+    _db.execute(
+      '''
+      INSERT INTO visits(local_key,peer,self_role,admitted_at,generation,revision,phase,data,memory_pending)
+      VALUES (?,?,?,?,?,?,?,?,?)
+    ''',
+      [
+        value.localKey,
+        value.peerFishId,
+        value.selfRole.name,
+        value.admittedAt.millisecondsSinceEpoch,
+        value.rosterGeneration,
+        value.revision,
+        value.phase.name,
+        jsonEncode(_visitJson(value)),
+        value.memoryPending ? 1 : 0,
+      ],
+    );
+    if (frame != null) _queueVisitMail(value, frame);
+    return true;
+  });
+
+  /// Commit an accepted turn and its outbound envelope together. Text has
+  /// already been checked at the model or authenticated mail boundary.
+  /// [next] is a copy of the visit as read: any write since, a pause, cancel
+  /// or companion change included, moved the revision on and turns it away.
+  bool updateVisit(SocialVisit next, {Uint8List? frame}) => _transaction(() {
+    final previous = visit(next.localKey);
+    if (previous == null || previous.revision != next.revision - 1 || !_visitTransition(previous, next)) {
+      return false;
+    }
+    if (next.phase == SocialVisitPhase.fallback || next.phase == SocialVisitPhase.closed) {
+      _db.execute('DELETE FROM outbox WHERE visit_key=?', [next.localKey]);
+    }
+    _writeVisit(next);
+    if (frame != null) _queueVisitMail(next, frame);
+    return true;
+  });
+
+  /// Reporting is local. Once it succeeds, its receipt, optional memory and
+  /// terminal envelopes all survive a lost POST response or process restart.
+  bool completeVisit(
+    SocialVisit value, {
+    required VisitPostcard postcard,
+    required bool memoryPending,
+    String? memoryText,
+    List<Uint8List> frames = const [],
+  }) => _transaction(() {
+    final current = visit(value.localKey);
+    if (current == null || current.revision != value.revision || current.phase != SocialVisitPhase.closed) {
+      return false;
+    }
+    final sent = current.selfRole == VisitSpeaker.guest;
+    _db.execute('INSERT OR IGNORE INTO receipts(id,peer,sent_at) VALUES (?,?,?)', [
+      current.localKey,
+      current.peerFishId,
+      sent ? current.admittedAt.millisecondsSinceEpoch : null,
+    ]);
+    if (_db.updatedRows != 0) _savePostcard(postcard, current.localKey);
+    if (sent) {
+      _db.execute('INSERT OR REPLACE INTO visit_clock VALUES (1,?)', [current.finishedAt!.millisecondsSinceEpoch]);
+    }
+    _writeVisit(
+      current.copyWith(
+        phase: SocialVisitPhase.done,
+        report: postcard.report,
+        memoryPending: memoryPending,
+        memoryText: memoryText,
+      ),
+    );
+    for (final frame in frames) {
+      _queueVisitMail(current, frame);
+    }
+    return true;
+  });
+
+  void markVisitRemembered(String localKey) => _transaction(() {
+    final value = visit(localKey);
+    if (value == null || (!value.memoryPending && value.memoryText == null)) return;
+    final data = _visitJson(value)..remove('memoryText');
+    _db.execute('UPDATE visits SET memory_pending=0,revision=revision+1,data=? WHERE local_key=?', [
+      jsonEncode(data),
+      localKey,
+    ]);
+  });
+
+  void cancelVisit(String localKey) => _transaction(() => _cancelVisitsWhere('local_key=?', [localKey]));
+
+  void _cancelVisitsWhere(String where, [List<Object?> parameters = const []]) {
+    final condition = "phase IN ('active','fallback','closed') AND ($where)";
+    _db.execute('DELETE FROM outbox WHERE visit_key IN (SELECT local_key FROM visits WHERE $condition)', parameters);
+    _db.execute(
+      "UPDATE visits SET phase='cancelled',revision=revision+1,memory_pending=0 WHERE $condition",
+      parameters,
+    );
+  }
+
+  void _pauseGuests() {
+    const condition = "self_role='host' AND phase IN ('active','fallback','closed')";
+    _db.execute('UPDATE visits SET revision=revision+1 WHERE $condition');
+  }
+
+  void _writeVisit(SocialVisit value) => _db.execute(
+    'UPDATE visits SET revision=?,phase=?,data=?,memory_pending=? WHERE local_key=?',
+    [value.revision, value.phase.name, jsonEncode(_visitJson(value)), value.memoryPending ? 1 : 0, value.localKey],
+  );
+
+  void _queueVisitMail(SocialVisit value, Uint8List frame) =>
+      _db.execute('INSERT INTO outbox(fish,frame,visit_key) VALUES (?,?,?)', [value.peerFishId, frame, value.localKey]);
 
   bool receivePostcard(VisitPostcard postcard) => _transaction(() {
     final peer = postcard.guest.fishId;
@@ -636,14 +980,7 @@ class SocialStore {
     if (_db.select('SELECT 1 FROM receipts WHERE id=?', [postcard.id]).isNotEmpty) return;
     final cap = _db.select('SELECT cap FROM settings').single['cap'] as int?;
     if (cap != null) {
-      final (start, end) = localDay(postcard.at);
-      final visits =
-          _db.select('SELECT COUNT(*) AS n FROM receipts WHERE peer=? AND sent_at>=? AND sent_at<?', [
-                peer,
-                start,
-                end,
-              ]).single['n']
-              as int;
+      final visits = _guestVisitsToday(peer, postcard.at);
       if (visits >= cap) throw const SocialException(SocialFailure.dailyCapReached);
     }
     _db.execute('INSERT INTO receipts(id,peer,sent_at) VALUES (?,?,?)', [
@@ -685,6 +1022,120 @@ class SocialStore {
 
   void markRead(String id) => _db.execute('UPDATE postcards SET seen=1 WHERE id=? AND seen=0', [id]);
   void keepPostcard(String id) => _db.execute('UPDATE postcards SET kept=1 WHERE id=? AND kept=0', [id]);
+}
+
+class _IdentityMismatch extends StateError {
+  _IdentityMismatch() : super('The social database belongs to another identity.');
+}
+
+const _sendableMail = '''
+  (visit_key IS NULL OR EXISTS (
+    SELECT 1 FROM visits v,settings s WHERE v.local_key=outbox.visit_key
+    AND (v.self_role='guest' OR (s.hidden=0 AND s.receive_guests=1))
+  ))
+''';
+
+bool _visitTransition(SocialVisit before, SocialVisit after) {
+  final count = after.prefix.length;
+  if (count > 4 || after.realCount < 0 || after.realCount > count) return false;
+  if (after.phase == SocialVisitPhase.closed && after.finishedAt == null) return false;
+  final guest = before.selfRole == VisitSpeaker.guest;
+  var protected = before.prefix.length;
+  switch ((before.phase, after.phase)) {
+    case (SocialVisitPhase.active, SocialVisitPhase.active):
+      if (count != before.prefix.length + 1) return false;
+      final real = !guest && count.isEven ? count - 1 : count;
+      if (after.realCount != real || (guest && count == 4)) return false;
+      break;
+    case (SocialVisitPhase.active, SocialVisitPhase.fallback):
+      if (!guest || count != before.prefix.length || after.realCount != before.realCount) return false;
+      break;
+    case (SocialVisitPhase.active, SocialVisitPhase.closed):
+      if (count != 4) return false;
+      if (guest) {
+        if (before.prefix.length != 3 || after.realCount != 4) return false;
+      } else {
+        // An end may authenticate the guest's following line, but cannot
+        // invent a real host reply that this phone never generated.
+        final mostReal = before.prefix.length == 2 ? 3 : before.prefix.length;
+        if (after.realCount < before.realCount || after.realCount > mostReal) return false;
+        protected = after.realCount < before.prefix.length ? after.realCount : before.prefix.length;
+      }
+      break;
+    case (SocialVisitPhase.fallback, SocialVisitPhase.closed):
+      if (!guest || count != 4 || after.realCount != before.realCount) return false;
+      break;
+    default:
+      return false;
+  }
+  for (var i = 0; i < count; i++) {
+    if (after.prefix[i].speaker != (i.isEven ? VisitSpeaker.guest : VisitSpeaker.host)) return false;
+    if (i < protected &&
+        (after.prefix[i].speaker != before.prefix[i].speaker || after.prefix[i].text != before.prefix[i].text)) {
+      return false;
+    }
+  }
+  if (count >= 1 && after.guestGift == null || count >= 2 && after.hostGift == null) return false;
+  if (before.guestGift != null && after.guestGift != before.guestGift) return false;
+  final lockedHostGift =
+      guest || before.realCount >= 2 || after.realCount >= 2 || after.phase == SocialVisitPhase.active;
+  if (lockedHostGift && before.hostGift != null && after.hostGift != before.hostGift) return false;
+  return true;
+}
+
+Map<String, Object?> _visitJson(SocialVisit value) => {
+  'id': value.id,
+  'guest': _cardJson(value.guest),
+  'host': _cardJson(value.host),
+  'guestWire': value.guestWire,
+  'hostWire': value.hostWire,
+  'startedAt': value.startedAt.millisecondsSinceEpoch,
+  'deadline': value.deadline.millisecondsSinceEpoch,
+  'finishedAt': value.finishedAt?.millisecondsSinceEpoch,
+  'gift': value.gift.name,
+  'note': value.note,
+  'prefix': [
+    for (final line in value.prefix) [line.speaker.name, line.text],
+  ],
+  'guestGift': value.guestGift,
+  'hostGift': value.hostGift,
+  'realCount': value.realCount,
+  'memoryScope': value.memoryScope,
+  'memoryText': value.memoryText,
+  'report': value.report,
+};
+
+SocialVisit _readVisit(Row row) {
+  final data = _map(row['data'] as String);
+  return SocialVisit(
+    id: data['id'] as String,
+    localKey: row['local_key'] as String,
+    selfRole: VisitSpeaker.values.byName(row['self_role'] as String),
+    guest: _readCard(data['guest'] as Map<String, dynamic>),
+    host: _readCard(data['host'] as Map<String, dynamic>),
+    guestWire: data['guestWire'] as String,
+    hostWire: data['hostWire'] as String,
+    rosterGeneration: row['generation'] as int,
+    admittedAt: _date(row['admitted_at'] as int),
+    startedAt: _date(data['startedAt'] as int),
+    deadline: _date(data['deadline'] as int),
+    finishedAt: data['finishedAt'] == null ? null : _date(data['finishedAt'] as int),
+    gift: VisitGift.values.byName(data['gift'] as String),
+    note: data['note'] as String?,
+    prefix: [
+      for (final line in data['prefix'] as List)
+        VisitLine(VisitSpeaker.values.byName(line[0] as String), line[1] as String),
+    ],
+    guestGift: data['guestGift'] as String?,
+    hostGift: data['hostGift'] as String?,
+    revision: row['revision'] as int,
+    phase: SocialVisitPhase.values.byName(row['phase'] as String),
+    realCount: data['realCount'] as int,
+    memoryScope: data['memoryScope'] as String?,
+    memoryPending: row['memory_pending'] == 1,
+    memoryText: data['memoryText'] as String?,
+    report: data['report'] as String?,
+  );
 }
 
 String _digest(String token) => sha256.convert(utf8.encode(token)).toString();

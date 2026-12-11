@@ -1,5 +1,5 @@
 // Risk notices: what happens before an action that widens what AI may do on
-// its own, or hands it private data (docs/design/risk-notices-and-ask-ai.md).
+// its own, or hands it private data.
 //
 //   high    每次确认  every time; the main key in the danger colour, nothing
 //                     to silence it

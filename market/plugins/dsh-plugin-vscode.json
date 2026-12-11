@@ -1,0 +1,25 @@
+{
+  "name": "dsh-plugin-vscode",
+  "version": "1.2.0",
+  "title": {
+    "zh": "VS Code",
+    "en": "VS Code"
+  },
+  "summary": {
+    "zh": "在对话旁同屏开 VS Code：编辑器、终端和 Git 一站完成。",
+    "en": "Open VS Code beside the conversation: editor, terminal, and Git in one pane."
+  },
+  "category": "tools",
+  "tags": [
+    "dev",
+    "desktop"
+  ],
+  "keywords": [
+    "VS Code",
+    "编辑器",
+    "终端",
+    "Git"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/ZRL4142142/dsh-plugin-vscode"
+}

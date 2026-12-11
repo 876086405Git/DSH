@@ -525,4 +525,76 @@ void main() {
       expect(error.toString(), isNot(contains('synthetic-secret')));
     }
   });
+
+  test('cache without metaSchema stays readable offline and bypasses stale ETag on first fetch', () async {
+    final legacyFile = File('${temp.path}/legacy-cache.json')
+      ..writeAsStringSync(jsonEncode({
+        'schema': 1,
+        'previewSchema': 1,
+        'origin': workshopTestOrigin.toString(),
+        'etag': '"old-etag"',
+        'fetchedAt': workshopTestDate,
+        'catalog': workshopCatalogJson(),
+      }));
+    String? sentIfNoneMatch;
+    final enrichedEntry = {
+      ...workshopEntryJson(metadata: {...workshopMeta(), 'category': 'animal'}),
+      'publishedAt': '2026-12-01T00:00:00.000Z',
+      'updatedAt': '2026-12-05T00:00:00.000Z',
+    };
+    final mockHttp = FakeWorkshopHttp((_, url, headers, _) {
+      sentIfNoneMatch = headers['if-none-match'];
+      return workshopJsonResponse(
+        workshopCatalogJson(entries: [enrichedEntry], at: '2026-12-06T00:00:00.000Z'),
+        headers: {'etag': '"new-etag"'},
+      );
+    });
+    final upgraded = WorkshopClient(origin: workshopTestOrigin, cacheFile: legacyFile, http: mockHttp);
+
+    // Offline browsing still works from the legacy cache.
+    final cached = await upgraded.cachedCatalog();
+    expect(cached, isNotNull);
+    expect(cached!.catalog.entries.single.metadata.id, 'cat');
+
+    // First network fetch omits old ETag so it receives category/publishedAt/updatedAt.
+    final fresh = await upgraded.catalog(requireFresh: true);
+    expect(sentIfNoneMatch, isNull);
+    expect(fresh.catalog.entries.single.metadata.category, 'animal');
+    expect(fresh.catalog.entries.single.publishedAt, DateTime.utc(2026, 12, 1));
+    expect(fresh.catalog.entries.single.updatedAt, DateTime.utc(2026, 12, 5));
+
+    // Written disk cache carries metaSchema: 1 and reuses new ETag on next cold start.
+    final saved = jsonDecode(legacyFile.readAsStringSync()) as Map<String, Object?>;
+    expect(saved['metaSchema'], 1);
+    final cold = WorkshopClient(
+      origin: workshopTestOrigin,
+      cacheFile: legacyFile.copySync('${temp.path}/upgraded-cold.json'),
+      http: FakeWorkshopHttp((_, _, headers, _) {
+        expect(headers['if-none-match'], '"new-etag"');
+        return UpdateHttpResponse(status: 304, body: const Stream.empty());
+      }),
+    );
+    final revalidated = await cold.catalog(requireFresh: true);
+    expect(revalidated.catalog.entries.single.metadata.category, 'animal');
+  });
+
+  test('createSubmission forwards metadata category to the Worker', () async {
+    Map<String, Object?>? postedBody;
+    final meta = WorkshopMetadata.fromJson({...workshopMeta(kind: 'pet', id: 'fox'), 'category': 'animal'});
+    http.route = (method, url, _, body) {
+      if (url.path.endsWith('/capabilities')) {
+        return workshopJsonResponse({...workshopCaps(), 'categories': workshopCategoriesByKind});
+      }
+      postedBody = jsonDecode(utf8.decode(body!)) as Map<String, Object?>;
+      return workshopJsonResponse({'submission': workshopSubmissionJson(metadata: meta.toJson())});
+    };
+    final created = await client.createSubmission(
+      meta,
+      requestId: 'req_category_forward_1234',
+      rightsConfirmed: true,
+      credential: credential,
+    );
+    expect(postedBody?['category'], 'animal');
+    expect(created.metadata.category, 'animal');
+  });
 }

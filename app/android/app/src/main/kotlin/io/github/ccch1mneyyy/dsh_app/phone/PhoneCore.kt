@@ -293,7 +293,7 @@ class PhoneCore(
                     return stop("路线结果记录暂不可写，未开始下一动作。") // l10n:keep replay result
                 if (!plan.alreadySatisfied) skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.UNSUPPORTED_EFFECT)
                 // Replay accounting owns this typed route; do not silently omit it from an otherwise
-                // complete Phase1 recording and later certify that shortened recording as reusable.
+                // complete skill recording and later certify that shortened recording as reusable.
                 try {
                     val result = plan.perform(::allowed)
                     if (plan.attempted) selections.dispatched(selection)
@@ -2584,7 +2584,7 @@ class PhoneCore(
                 return stoppedOut(summary)
             }
             if (!tasks.setAppIfCurrent(owner, app)) return stoppedOut(summary)
-            // Selection insertion has no verified Phase1 action/parameter witness.
+            // Selection insertion has no verified replay action/parameter witness.
             skillTrace.markIncomplete(owner)
             val result = plan.perform(text, ::allowed)
             if (!current(owner)) return stoppedOut(summary)

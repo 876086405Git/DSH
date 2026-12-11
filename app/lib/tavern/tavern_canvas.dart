@@ -1,4 +1,4 @@
-// 整页画布 (docs/design/roleplay-ui.md §3, roleplay-compat.md §6.3; the
+// 整页画布 (docs/design/roleplay.md; the
 // roadmap's level 2): the whole story in one web page, its DOM built the way
 // SillyTavern builds it (#chat > .mes[mesid] > .mes_block > .mes_text), so a
 // card's CSS that reaches across messages (#chat .mes …) takes, and ST's own
@@ -2015,7 +2015,7 @@ $tavernPrepareFontStylesJs
   },function(el){var x=roll(el);return ['group',named([x.title,x.score,x.label])];});
   define('dsh-notice',':host{text-align:center;font-size:.85em;color:var(--dsh-muted);}',function(){return '<slot></slot>';},function(){return ['note',null];});
   define('dsh-game',':host{text-align:center;font-size:.85em;color:var(--dsh-muted);}',function(){return '<span aria-hidden="true">▷ </span>'+esc(L.game);},function(){return ['note',null];});
-  // The chat's scripts (酒馆助手's, docs/design/roleplay-compat.md §8.3: the
+  // The chat's scripts (酒馆助手's, docs/design/roleplay.md: the
   // global library's, the current preset's, the card's), as the app gives
   // them (dsh.setScripts), each {key, id, name, content, owner, buttonList}:
   // each in a hidden frame of its own, as a module, with this page's helpers

@@ -2,15 +2,7 @@
 
 Pure-Dart client for [ds-harness-remote](https://github.com/liguobao/ds-harness-remote) (李国宝, MIT). It reaches a remote Host's DSH Harness API through the Server Relay, or directly over a WebRTC DataChannel (LAN / P2P / TURN) when the app supplies a WebRTC stack, end-to-end encrypted with `Noise_IK_25519_ChaChaPoly_SHA256` either way. The result is an ordinary `DshClient` from `package:dsh_client`, so chat, watch, approvals, models and keys work exactly as they do with the local engine.
 
-Status (2026-10-30, upstream `7e387df`, Host plugin 0.6.0):
-
-| Layer | State |
-|---|---|
-| Noise IK | Matches upstream `fixtures/crypto/v1/noise-ik.json` byte for byte |
-| Control frames / negotiation | Passes upstream `fixtures/protocol/v1` (84 client-relevant cases), including duplicate-key rejection, canonical Base64URL and the list limits |
-| Relay transport (Control socket, or a Relay node data socket via `transport.relay.attach`), DSHF framing, RPC, tunnel carrier | Unit-tested against an in-process fake Server, Relay node and Host |
-| Whole stack vs real upstream | **E2E passes** against self-hosted `apps/server` (upstream `7e387df`) + `dsh web` 0.2.1-rc.5 with the `ds-harness-remote` Host plugin 0.6.0 (packed from `7e387df`, not on npm yet), both on the Control socket and, with `RELAY_ATTACH=1`, through a Relay node data socket; also plugin 0.5.23 from npm (`tool/e2e/run_e2e.sh`; `PLUGIN_SPEC=<tarball>` for unreleased builds) |
-| WebRTC / LAN / TURN (`WebRtcTransport`, opt-in through `peerConnector`) | Unit-tested: signaling order, selection before Noise, `RTCH`, fresh-connection Relay fallback and TURN configuration/selection. **Real P2P and Relay-only probes pass on Android 35 x86_64**, each with a 120 KiB request, 38,328-byte response and 20 round trips. No live TURN or WAN/device validation. See [verification and APK size](VERIFICATION.md) |
+Protocol coverage: Noise IK (`fixtures/crypto/v1/noise-ik.json`), control/negotiation (`fixtures/protocol/v1`), Relay transport (Control WS & `transport.relay.attach`), WebRTC direct/LAN/TURN (`WebRtcTransport` via app-supplied `peerConnector` with automatic Relay fallback), chunked transfers, workspace uploads, conversation snapshots, remote DSH Web, and QR device pairing v1.
 
 ## Quick start (Flutter app)
 
@@ -213,8 +205,6 @@ Both the published 0.5.23 Host and the 0.6.0 source expose the WebRTC answering 
 
 The open-source Server is Relay-only too, so `WEBRTC=1` patches it to negotiate `transport.lan/p2p/turn`, send `webrtcEnabled: true` and forward `signal.*` / `transport.selected` like the hosted one (`tool/e2e/patch-webrtc.mjs`; no STUN or TURN servers). The Dart VM has no WebRTC stack, so the live test still connects through the Relay; `SERVE=1` keeps the stack up instead, and `tool/e2e/p2p_emulator.sh` runs the app's probe build (`lib/dev/remote_p2p_probe_main.dart`, real flutter_webrtc) on an emulator against it and fails unless the tunnel took a direct path and the Host bound its Noise channel to WebRTC. `PLUGIN_OPTIONAL=1` installs the plugin's optional `@roamhq/wrtc` (native libwebrtc on the Host); without it the Host uses its bundled werift.
 
-The Android 35 x86_64 probe completed both P2P and direct-disabled Relay modes. The oversized 120 KiB search request returned the Host's expected 500-character validation error after reassembly; this verifies transport delivery, not acceptance of an oversized search. Each mode also received a 38,328-byte settings response and completed 20 round trips. The dependency-only release APK comparison adds **16.467 MiB per ABI** (arm64 and x64); these are comparison artifacts, not the final full-runtime APK sizes. Exact observations, artifact hashes and remaining validation boundaries are in [VERIFICATION.md](VERIFICATION.md).
-
 `bin/remote_probe.dart` is an interactive CLI: `--server`, `--email` (password in `DSH_REMOTE_PASSWORD`) or QR sign-in, `--state` file, `--create-session --cwd`, `--watch-seconds`, `--reconnect-test`, `--trace`. It never sends prompts.
 
 Not covered live: TURN, WAN/NAT traversal, direct-failure Relay fallback, approvals and questions over `$events` (they need a model prompt; the fake-Host test covers them), the hosted `dsh.r2049.cn` QR flow (needs a real account; it matches the upstream Android and plugin code and runs against the fake Server), and physical-device behavior.
@@ -223,4 +213,4 @@ Not covered live: TURN, WAN/NAT traversal, direct-failure Relay fallback, approv
 
 Protocol, framing, validation and connection logic are ported from ds-harness-remote, Copyright (c) 2026 DSH Remote contributors, MIT. The full text is in [LICENSE-ds-harness-remote](LICENSE-ds-harness-remote), and each ported file names its upstream source. The Noise state machine is our own implementation, with the author's agreement, and is verified against the upstream golden vectors. Fixtures under `test/fixtures` are copied from upstream.
 
-The optional Flutter app adapter bundles native dependencies even when the direct-path preference is off. Their verified attribution sources and the **unfinished final native-library license audit** are recorded in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md#webrtc-150787104-核对记录2026-10-30); the top-level WebRTC BSD license does not cover every linked third-party component.
+The optional Flutter app adapter bundles native WebRTC dependencies even when the direct-path preference is off. Attribution and bundled upstream notices are tracked in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) and `app/assets/licenses/webrtc-150.7871.04.md`.

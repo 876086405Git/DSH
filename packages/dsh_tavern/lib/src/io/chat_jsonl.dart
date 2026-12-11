@@ -2,7 +2,7 @@
 // syncMesToSwipe, syncSwipeToMes, saveChat; public/scripts/bookmarks.js
 // createBranch/createNewBookmark, SillyTavern 1.19.0 (AGPL-3.0), commit
 // 7e8663cd9c184a550b37238218bdd32c6efc68e9. Message variables[] are mapped
-// from this project's roleplay-compat.md §7; no JS-Slash-Runner source is used.
+// from docs/design/roleplay.md; no JS-Slash-Runner source is used.
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';

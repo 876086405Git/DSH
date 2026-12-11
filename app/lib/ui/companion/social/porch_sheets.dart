@@ -324,8 +324,9 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = ref.watch(companionSocialProvider);
-    final paired = state.neighbors.where((n) => n.card.fishId == _sentTo).firstOrNull;
-    final pending = paired == null ? _pending(state) : null;
+    // A rescan of a saved neighbor (repairing a reinstall) waits for their answer first.
+    final pending = _pending(state);
+    final paired = pending == null ? state.neighbors.where((n) => n.card.fishId == _sentTo).firstOrNull : null;
     final Widget body;
     if (paired != null) {
       body = _Paired(key: const ValueKey('paired'), neighbor: paired);
@@ -391,17 +392,40 @@ class _PairSheetState extends ConsumerState<_PairSheet> {
   }
 }
 
-class _CodePane extends ConsumerWidget {
+class _CodePane extends ConsumerStatefulWidget {
   const _CodePane({super.key, required this.invite});
 
   final Future<SocialInvite?> Function() invite;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CodePane> createState() => _CodePaneState();
+}
+
+class _CodePaneState extends ConsumerState<_CodePane> {
+  /// Neighbors from before the code went up: the code takes several friends,
+  /// and the rest are listed under it as they arrive.
+  late final Set<String> _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = {for (final n in ref.read(companionSocialProvider).neighbors) n.card.fishId};
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final card = ref.watch(companionSocialProvider.select((s) => s.card));
+    final arrived = ref.watch(
+      companionSocialProvider.select(
+        (s) => [
+          for (final n in s.neighbors)
+            if (!_before.contains(n.card.fishId)) n.card.fishName,
+        ].join('、'),
+      ),
+    );
     if (card == null) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(kSheetGutter + 8, 8, kSheetGutter + 8, 8),
@@ -413,7 +437,7 @@ class _CodePane extends ConsumerWidget {
       );
     }
     return FutureBuilder<SocialInvite?>(
-      future: invite(),
+      future: widget.invite(),
       builder: (context, snap) {
         final invite = snap.data;
         final minutes = invite == null ? 0 : (invite.expiresAt.difference(DateTime.now()).inSeconds / 60).ceil();
@@ -450,6 +474,20 @@ class _CodePane extends ConsumerWidget {
             Text(
               invite == null ? ' ' : l10n.porchPairExpiry(minutes),
               style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+            ),
+            AnimatedSize(
+              duration: AppMotion.of(context, AppMotion.standard),
+              curve: AppMotion.collapseCurve,
+              child: arrived.isEmpty
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(kSheetGutter, 6, kSheetGutter, 0),
+                      child: Text(
+                        l10n.porchPairArrived(arrived),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    ),
             ),
             const SizedBox(height: 16),
             FilledButton.tonalIcon(
@@ -720,10 +758,26 @@ class _NeighborSheet extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 6),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: colors.danger),
-              onPressed: () => unawaited(_remove(context, ref, neighbor)),
-              child: Text(l10n.porchNeighborRemove),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => porchAction(
+                    context,
+                    () => ref
+                        .read(companionSocialProvider.notifier)
+                        .setPinned(fishId, pinned: !neighbor.pinned),
+                  ),
+                  icon: Icon(neighbor.pinned ? AppIcons.pinActive : AppIcons.pin, size: 16),
+                  label: Text(neighbor.pinned ? l10n.porchNeighborUnpin : l10n.porchNeighborPin),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: colors.danger),
+                  onPressed: () => unawaited(_remove(context, ref, neighbor)),
+                  child: Text(l10n.porchNeighborRemove),
+                ),
+              ],
             ),
           ],
         ),

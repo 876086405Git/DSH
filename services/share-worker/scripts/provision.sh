@@ -53,7 +53,7 @@ cf() { # METHOD PATH [JSON]
 ok() { jq -e '.success == true' >/dev/null <<<"$1"; }
 
 # ── Read-only discovery ──────────────────────────────────────────────────
-zone_json=$(cf GET "/zones?name=$ZONE_NAME")
+zone_json=$(cf GET "/zones?name=$ZONE_NAME&account.id=$ACCOUNT")
 ok "$zone_json" || die "zone lookup failed: $(jq -c '.errors' <<<"$zone_json")"
 ZONE=$(jq -r '.result[0].id // empty' <<<"$zone_json")
 [[ -n "$ZONE" ]] || die "zone $ZONE_NAME is not on this account"
@@ -88,16 +88,20 @@ host_state() {
   fi
   local route
   route=$(jq -r --arg h "$host" '[.result[] | .pattern | select(
-      (split("/")[0]) as $p | $p == $h or ($p | startswith("*") and ($h | endswith($p[1:]))))] | first // empty' <<<"$routes")
+      (sub("^https?://"; "") | split("/")[0]) as $p | $p == $h or ($p | startswith("*") and ($h | endswith($p[1:]))))] | first // empty' <<<"$routes")
   [[ -n "$route" ]] && { echo "taken (route $route)"; return; }
   echo free
 }
 
 HOST=
+HOST_STATE=
 for h in "${CANDIDATES[@]}"; do
   state=$(host_state "$h")
   echo "  $h: $state"
-  if [[ -z "$HOST" && ( "$state" == free || "$state" == ours ) ]]; then HOST=$h; fi
+  if [[ ( "$state" == ours && "$HOST_STATE" != ours ) || ( -z "$HOST" && "$state" == free ) ]]; then
+    HOST=$h
+    HOST_STATE=$state
+  fi
 done
 wildcard=$(cf GET "/zones/$ZONE/dns_records?name=*.$ZONE_NAME")
 if ok "$wildcard" && [[ $(jq '.result | length' <<<"$wildcard") != 0 ]]; then
@@ -111,9 +115,15 @@ bucket=$(cf GET "/accounts/$ACCOUNT/r2/buckets/$BUCKET")
 BUCKET_EXISTS=$(ok "$bucket" && echo 1 || echo 0)
 echo "bucket $BUCKET exists: $([[ $BUCKET_EXISTS == 1 ]] && echo yes || echo no)"
 
-kv_list=$(cf GET "/accounts/$ACCOUNT/storage/kv/namespaces?per_page=100")
-ok "$kv_list" || die "listing KV namespaces failed"
-FOUND_KV=$(jq -r --arg t "$KV_TITLE" '[.result[] | select(.title == $t) | .id] | first // empty' <<<"$kv_list")
+FOUND_KV=
+for ((kv_page=1; ; kv_page++)); do
+  kv_list=$(cf GET "/accounts/$ACCOUNT/storage/kv/namespaces?per_page=100&page=$kv_page")
+  ok "$kv_list" || die "listing KV namespaces failed"
+  FOUND_KV=$(jq -r --arg t "$KV_TITLE" '[.result[] | select(.title == $t) | .id] | first // empty' <<<"$kv_list")
+  [[ -n "$FOUND_KV" || "$(jq '.result | length' <<<"$kv_list")" == 0 ]] && break
+  # Pagination metadata is optional; an empty page also ends discovery.
+  if jq -e '.result_info | select(.page and .per_page and .total_count) | .page * .per_page >= .total_count' <<<"$kv_list" >/dev/null; then break; fi
+done
 echo "kv $KV_TITLE: ${FOUND_KV:-missing}$([[ -n "$KV_ID" ]] || echo " (no id in CF_KV_QUOTA_ID / $KV_ID_FILE yet)")"
 [[ -z "$KV_ID" || -z "$FOUND_KV" || "$KV_ID" == "$FOUND_KV" ]] || die "$KV_TITLE is $FOUND_KV, not $KV_ID (CF_KV_QUOTA_ID / $KV_ID_FILE)"
 
@@ -178,7 +188,7 @@ node scripts/e2e.mjs "https://$HOST" --admin-key-file "$ADMIN_FILE"
 
 # ── The plugin market off the Worker ─────────────────────────────────────
 # The cron puts the market's files on the public bucket every 10 minutes
-# (src/market.ts); apps read them there (docs/design/plugin-market.md §3).
+# (src/market.ts); apps read them there (docs/design/plugin-seams.md).
 # Apps that ask go.<zone>/market/… get a 302 there from one zone Redirect
 # Rule, created once the bucket serves what the Worker does. A request with
 # an Origin header (a web page's fetch, which needs the Worker's CORS header)

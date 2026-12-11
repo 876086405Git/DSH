@@ -635,8 +635,8 @@ extension _HelperImagePreparation on _ScriptPromptRun {
 
 const _helperArrayImageMarker = '__IMG_ARRAY_MARKER_';
 
-// Fixed ST 1.19 isImageInliningSupported model patterns; source pin is in
-// docs/HELPER-GENERATION-SOURCES.json. These are capability matches, not routing.
+// Fixed ST 1.19 isImageInliningSupported model patterns (source pin:
+// packages/dsh_tavern/docs/HELPER-GENERATION-SOURCES.json). Capability match only.
 const _helperVisionModelPatterns = [
   'chatgpt-4o-latest',
   'gpt-4-turbo',

@@ -51,6 +51,54 @@ class ReportTest(unittest.TestCase):
         self.assertEqual((row["output_coverage"], row["model_coverage"]), (0.666667, 0.333333))
         self.assertEqual((row["tokens_out_total"], row["max_sample_interval"]), (9, 2))
 
+        # The same chat-only packages do not expect these sources.
+        for source in ("tavern", "companion", "engine"):
+            with self.subTest(source=source):
+                unavailable = report.summarize_daily(
+                    D0, self.query(report.daily_query(D0, D0, 30, source)), TODAY
+                )
+                self.assertEqual(unavailable["incomplete_install_days"], 0)
+                self.assertEqual(
+                    (unavailable["install_days_seen"], unavailable["dau"],
+                     unavailable["complete_install_days"], unavailable["daily_only_install_days"],
+                     unavailable["unavailable_install_days"]),
+                    (3, 3, 0, 1, 2),
+                )
+                self.assertIsNone(unavailable["tokens_out_total"])
+
+    def test_expected_or_observed_sources_are_not_classified_as_unavailable(self):
+        for source, mask in (("chat_log", 3), ("tavern", 63), ("companion", 63),
+                             ("engine", 63 | (1 << 27) | (1 << 28))):
+            with self.subTest(source=source):
+                self.db.execute("DELETE FROM dshgo_usage_v4")
+                for device in ("missing", "counts", "values", "complete"):
+                    self.point(str(D0), device, "base", [1, 0, mask])
+                for device in ("counts", "complete", "no-base"):
+                    self.point(str(D0), device, f"{source}_counts", [0] * 13)
+                for device in ("values", "complete"):
+                    self.point(str(D0), device, f"{source}_values", [0] * 10)
+                row = report.summarize_daily(
+                    D0, self.query(report.daily_query(D0, D0, 30, source)), TODAY
+                )
+                self.assertEqual(
+                    (row["install_days_seen"], row["complete_install_days"],
+                     row["incomplete_install_days"], row["unavailable_install_days"]),
+                    (5, 1, 4, 0),
+                )
+                self.assertEqual(row["tokens_out_total"], 0)
+
+    def test_engine_keeps_ambiguous_legacy_masks_incomplete(self):
+        # Old crash/anr flags shared the engine bits; one old flag cannot
+        # imply engine, while both cannot distinguish missing from unavailable.
+        self.point(str(D0), "old-crash", "base", [1, 0, 63 | (1 << 27)])
+        self.point(str(D0), "old-both", "base", [1, 0, 63 | (1 << 27) | (1 << 28)])
+        self.point(str(D0), "new-both", "base", [1, 0, 63 | (1 << 29) | (1 << 30)])
+        row = report.summarize_daily(
+            D0, self.query(report.daily_query(D0, D0, 30, "engine")), TODAY
+        )
+        self.assertEqual((row["incomplete_install_days"], row["unavailable_install_days"]), (1, 2))
+        self.assertIsNone(row["tokens_out_total"])
+
     def test_retention_uses_exact_return_day_and_requires_maturity_and_unobserved_sampling(self):
         for device in ("a", "b"):
             self.point("2026-11-01", device, "base", [1, 1, 3])

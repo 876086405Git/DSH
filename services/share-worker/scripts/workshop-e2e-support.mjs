@@ -16,7 +16,7 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const ACCOUNT_ORIGIN = 'https://github.com';
 // Synthetic OAuth App id: shows the configured var reaching capabilities; no GitHub app exists.
 export const REHEARSAL_CLIENT_ID = 'Iv1.local_rehearsal';
-export const REHEARSAL_PREVIEW = { schema: 1, sources: ['pet-idle', 'companion-preview'], format: 'png',
+export const REHEARSAL_PREVIEW = { schema: 1, sources: ['pet-idle', 'companion-preview', 'theme-preview'], format: 'png',
   maxWidth: 512, maxHeight: 512, maxPixels: 262144, maxBytes: 2097152 };
 
 export function check(value, code) {

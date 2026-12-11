@@ -1,4 +1,4 @@
-// A conversation as a share code (对话文件, docs/design/share-codes.md). Not DSH's
+// A conversation as a share code (对话文件, docs/design/sharing.md). Not DSH's
 // event log: a small, versioned, normalised schema that the app's replay page
 // and the web viewer (site/share/viewer.js) both render, with times for
 // replaying it.

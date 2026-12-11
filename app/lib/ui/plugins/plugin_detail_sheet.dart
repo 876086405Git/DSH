@@ -12,6 +12,7 @@ import '../../plugins/seams/seams.dart' show PluginSeat, SeatPlacement, Slots, s
 import '../../share_code/plugin_share.dart' show sharedPluginFromBundle;
 import '../../state/plugin_config/plugin_config_state.dart';
 import '../../links/plugin_links.dart' show marketPluginLink;
+import '../../state/market_stats.dart';
 import '../../state/plugins_state.dart';
 import '../../state/runtime_capabilities_state.dart';
 import '../../update/version.dart';
@@ -23,6 +24,7 @@ import '../share_code/plugin_share_sheet.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'config/plugin_config_entries.dart';
+import 'engagement_widgets.dart';
 import 'market_disclaimer.dart';
 import 'market_widgets.dart';
 import 'plugin_reload_action.dart';
@@ -117,6 +119,8 @@ class MarketPluginSheet extends ConsumerWidget {
     final blocked = marketBlockedInstall(entry, installed);
     final title = entry.title(locale);
     final description = entry.summary(locale);
+    final target = pluginStatsTarget(plugin.name);
+    final itemStats = ref.watch(marketItemStatsProvider(target));
 
     Widget? jobView;
     if (job != null && job.isActive) {
@@ -131,12 +135,24 @@ class MarketPluginSheet extends ConsumerWidget {
 
     final stars = plugin.sortKeys['stars'];
     final source = _sourceText(latest);
+    final displayTags = [
+      for (final tag in entry.visibleLabels)
+        if (tag.id != 'featured') tag.title.resolve(locale),
+    ];
+    final features = [
+      if (listing != null)
+        for (final feature in listing.features) marketFeatureText(l10n, feature),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SheetHeader(
           l10n.hubPluginDetails,
           actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: EngagementLikeButton(target: target, stats: itemStats, compact: true),
+            ),
             _ShareKey(
               onPressed: () => unawaited(
                 shareMarketPlugin(
@@ -144,7 +160,7 @@ class MarketPluginSheet extends ConsumerWidget {
                   plugin,
                   card: entry,
                   // The official market's page for it (§6); the share-code
-                  // link for plugins only dshfind lists.
+                  // link for plugins only the community directory lists.
                   webLink: listing == null ? null : marketPluginLink(plugin.name),
                 ),
               ),
@@ -165,11 +181,14 @@ class MarketPluginSheet extends ConsumerWidget {
                     PluginBadge(l10n.marketUpdateAvailable, tone: PluginBadgeTone.official),
                   if (entry.featured) PluginBadge(l10n.hubPluginFeatured, tone: PluginBadgeTone.featured),
                   if (entry.webOnly) PluginBadge(l10n.hubPluginWebOnly),
+                  if (entry.isGitSource) PluginBadge(l10n.marketGitBadge),
                 ],
               ),
               const SizedBox(height: 20),
               PluginStats([
-                if (stars != null)
+                if (itemStats.downloads > 0)
+                  (formatCompactCount(itemStats.downloads, locale: locale), l10n.marketStatsDownloads)
+                else if (stars != null)
                   ('${stars.round()}', l10n.hubPluginStars)
                 else
                   (source.split(' · ').first, l10n.hubPluginSource),
@@ -194,7 +213,17 @@ class MarketPluginSheet extends ConsumerWidget {
                 const SizedBox(height: 16),
                 SelectableText(description, style: theme.textTheme.bodyMedium?.copyWith(height: 1.7)),
               ],
+              if (features.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                MarketMetaChips(title: l10n.marketFeaturesTitle, labels: features, tone: PluginBadgeTone.official),
+              ],
+              if (displayTags.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                MarketMetaChips(title: l10n.marketTagsTitle, labels: displayTags),
+              ],
               if (listing != null) ...[const SizedBox(height: 24), MarketRiskCard(listing: listing)],
+              const SizedBox(height: 20),
+              EngagementReactionsSection(target: target, stats: itemStats, isWorkshop: false),
               const SizedBox(height: 20),
               ListPageCard(
                 margin: EdgeInsets.zero,
@@ -235,6 +264,16 @@ class MarketPluginSheet extends ConsumerWidget {
                     ),
                 ],
               ),
+              if (entry.isGitSource) ...[
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    l10n.marketGitInstallNote,
+                    style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary, height: 1.55),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               PluginTrustNote(local: host?.isLocal ?? true, thirdParty: true),
             ],
@@ -439,9 +478,11 @@ class BundleSheet extends ConsumerWidget {
 
     // Local installs can't be shared; a market entry adds the picture card.
     final shareable = !gone && sharedPluginFromBundle(bundle) != null;
-    final market = shareable ? ref.watch(marketCatalogProvider.select((c) => c.value?.byName[bundle.name])) : null;
     // The official market's entry: a newer pinned version, or this one withdrawn.
     final listed = gone ? null : ref.watch(officialMarketProvider.select((c) => c.value?.byName[bundle.name]));
+    final market = shareable
+        ? (listed ?? ref.watch(marketCatalogProvider.select((c) => c.value?.byName[bundle.name])))
+        : null;
     final update = listed != null && marketInstallStatus(listed.plugin, [bundle]) == MarketInstallStatus.updateAvailable
         ? listed
         : null;
@@ -563,10 +604,9 @@ class BundleSheet extends ConsumerWidget {
                   margin: EdgeInsets.zero,
                   children: [
                     for (final row in configurable)
-                      // A plugin's form on a bridge R7 Host: named and marked
-                      // as everywhere else it is listed. A curated page, and
-                      // any Host that does not say who carries the entry
-                      // (no bridge, an older one): as before.
+                      // Non-curated plugin forms with Host ownership metadata
+                      // use bundle-based naming; curated pages and older Hosts
+                      // fall through to the legacy rows below.
                       if (!curatedNamespaces.contains(row.rowId) && pluginConfigNamedByBundle(config, row.rowId))
                         ListPageRow(
                           icon: AppIcons.configure,

@@ -61,6 +61,7 @@ void main() {
     final observer = _StoreFailure();
     final container = ProviderContainer(
       observers: [observer],
+      overrides: [socialIdentityStoreProvider.overrideWithValue(MemorySecretStore())],
       // Bound a regression's automatic retry without waiting for real backoff.
       retry: (count, _) => count < 1 ? Duration.zero : null,
     );

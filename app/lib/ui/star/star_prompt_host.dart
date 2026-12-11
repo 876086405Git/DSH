@@ -1,5 +1,4 @@
-// When the star prompt comes up (docs/design/star-prompt.md §1): the record
-// says it is due (half an hour in front; then 2, 5, 10, 20 hours after 「下次再说」),
+// When the star prompt comes up: the record says it is due (half an hour in front; then 2, 5, 10, 20 hours after 「下次再说」),
 // and for three seconds the person has been idle in the chat — the app in
 // front, nothing over the chat, the drawer closed, the conversation on screen
 // not running, nothing waiting on them, no phone control, no dictation, no

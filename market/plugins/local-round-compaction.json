@@ -1,0 +1,22 @@
+{
+  "name": "local-round-compaction",
+  "version": "1.0.0",
+  "title": {
+    "zh": "轮次压缩",
+    "en": "Round compaction"
+  },
+  "summary": {
+    "zh": "每个会话完成 80 次模型回复后，自动调用现有上下文压缩引擎，以应对一些中转站的上游限制。",
+    "en": "Automatically invokes the existing context compaction engine after 80 model replies in each session to help accommodate upstream context limits on some API gateways."
+  },
+  "category": "memory",
+  "tags": [
+    "context"
+  ],
+  "keywords": [
+    "轮次压缩",
+    "自动压缩",
+    "中转站"
+  ],
+  "screenshots": []
+}

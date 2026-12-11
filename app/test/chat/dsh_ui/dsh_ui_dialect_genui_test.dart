@@ -1,5 +1,5 @@
-// The genui dialect of the ```dsh-ui fence (docs/design/plugin-ui-v3.md
-// §3.2): `@changfenhuang/dsh-genui` writes its own JSON under the same fence.
+// The genui dialect of the ```dsh-ui fence (docs/design/plugin-seams.md):
+// `@changfenhuang/dsh-genui` writes its own JSON under the same fence.
 // Its blocks become a read-only plugin view, never 「格式有误 + 让它重发」.
 
 import 'dart:convert';

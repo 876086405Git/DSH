@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 const worker = resolve(__dirname, '..');
 const fakes = join(worker, 'test/publish-fakes');
@@ -64,6 +64,7 @@ let server: Server;
 let api = '';
 const seen: { path: string; auth: string; sql: string }[] = [];
 let failWith = 0;
+let failBody = 'boom';
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -71,11 +72,11 @@ beforeAll(async () => {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       seen.push({ path: req.url ?? '', auth: req.headers.authorization ?? '', sql: body });
+      const table = /FROM (\w+)/.exec(body)?.[1] ?? '';
       if (failWith) {
-        res.writeHead(failWith).end('boom');
+        res.writeHead(failWith, { 'Retry-After': '0' }).end(failBody.replaceAll('{table}', table));
         return;
       }
-      const table = /FROM (\w+)/.exec(body)?.[1] ?? '';
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ meta: [], data: ROWS[table] ?? [], rows: (ROWS[table] ?? []).length }));
     });
   });
@@ -84,6 +85,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
+afterEach(() => { failWith = 0; failBody = 'boom'; });
 
 describe('stats.sh', () => {
   it('--dry-run prints the SQL and runs nothing', async () => {
@@ -143,6 +145,45 @@ describe('stats.sh', () => {
     expect(none.code).toBe(1);
     expect(none.out).toContain('CF_TOKEN_FILE');
   });
+
+  // Synthetic responses exercise the classifier; these are not captured API errors.
+  it.each([
+    { status: 200, body: '{"data":[]}' },
+    { status: 400, body: 'unknown table {table}' },
+    { status: 422, body: 'Table "{table}" does not exist' },
+    { status: 422, body: 'Dataset "{table}" not found' },
+  ])('accepts empty results or explicit missing tables: $status $body', async ({ status, body }) => {
+    seen.length = 0;
+    failWith = status;
+    failBody = body;
+    const { code, out } = await sh('stats.sh', ['--days', '7'], {
+      CF_TOKEN_FILE: join(dir, 'token'), CF_API_BASE: api, STATS_TODAY: '2026-11-06',
+    });
+    expect(code, out).toBe(0);
+    expect(seen).toHaveLength(3);
+    expect(out).toContain('DSH Go 统计 · 2026-10-31 – 2026-11-06（UTC+8）');
+    expect(out.match(/（没有数据）/g)).toHaveLength(3);
+    expect(out).not.toContain(TOKEN);
+  });
+
+  it.each([
+    { status: 404, body: 'Analytics endpoint not found' },
+    { status: 403, body: 'Account does not exist' },
+    { status: 422, body: 'Column blob1 not found' },
+    { status: 403, body: 'Not authorized to read unknown table {table}' },
+    { status: 503, body: 'Could not query table {table}: unknown table' },
+  ])('fails instead of reporting an empty dataset: $status $body', async ({ status, body }) => {
+    seen.length = 0;
+    failWith = status;
+    failBody = body;
+    const { code, out } = await sh('stats.sh', [], { CF_TOKEN_FILE: join(dir, 'token'), CF_API_BASE: api });
+    expect(code, out).toBe(1);
+    expect(out).toContain(`downloads: HTTP ${status}: ${body.replaceAll('{table}', 'dshgo_downloads')}`);
+    expect(out).not.toContain('DSH Go 统计');
+    expect(out).not.toContain(TOKEN);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(({ sql }) => sql.includes('FROM dshgo_downloads\n'))).toBe(true);
+  }, 30_000);
 });
 
 describe('github-downloads.sh', () => {

@@ -1,5 +1,5 @@
 // 桌面快捷方式。入口是 resources/base/profile/shortcuts_config.json 的静态声明，点击后系统带
-// dshShortcut 参数启动 EntryAbility；Dart 协议与 Android ShortcutsPlugin 相同。未在真机核实。
+// dshShortcut 参数启动 EntryAbility；Dart 协议与 Android ShortcutsPlugin 相同。
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import Want from '@ohos.app.ability.Want';
 import {

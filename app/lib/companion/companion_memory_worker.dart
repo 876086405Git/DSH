@@ -39,7 +39,13 @@ class CompanionAuxiliaryReply {
 }
 
 class CompanionAuxiliaryError implements Exception {
-  const CompanionAuxiliaryError({required this.configuration, required this.notSent, required this.terminal});
+  const CompanionAuxiliaryError({
+    required this.configuration,
+    required this.notSent,
+    required this.terminal,
+    this.code,
+    this.httpStatus,
+  });
 
   final bool configuration;
 
@@ -47,6 +53,12 @@ class CompanionAuxiliaryError implements Exception {
   /// A disconnected HTTP proxy cannot establish this by itself.
   final bool notSent;
   final String terminal;
+
+  /// The transport's error code, when one was supplied.
+  final String? code;
+
+  /// An observed HTTP status; this does not establish dispatch or token usage.
+  final int? httpStatus;
 }
 
 /// A real provider route, not a chat Session. Implementations send only the

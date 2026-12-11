@@ -1,2 +1,2 @@
-// Lazy-loaded by the system voice's ready call; 未在真机核实。
+// Lazy-loaded by the system voice ready call (HMS CoreSpeechKit; verify on device).
 export { textToSpeech } from '@kit.CoreSpeechKit';

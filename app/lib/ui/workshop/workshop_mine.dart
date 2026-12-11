@@ -1,5 +1,5 @@
 // 「我的投稿」: what this GitHub account sent to the workshop, each with its
-// review status, and the way in to 投稿 (docs/design/workshop-app.md).
+// review status, and the way in to 投稿 (docs/design/workshop.md).
 //
 // Every row comes from workshopSubmissionsProvider, which starts over when
 // the account or the workshop changes; nothing here keeps rows of its own, so
@@ -13,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/easter_egg_state.dart';
+import '../../state/market_stats.dart';
 import '../../state/workshop_account_state.dart';
 import '../../state/workshop_auth_state.dart';
 import '../../state/workshop_submissions_state.dart';
@@ -23,6 +25,8 @@ import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
 import '../common/status_chip.dart';
+import '../plugins/engagement_widgets.dart' show formatCompactCount;
+import '../plugins/plugin_detail_sheet.dart' show PluginStats;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'workshop_mine_access.dart';
@@ -63,6 +67,8 @@ class WorkshopMineSliver extends ConsumerStatefulWidget {
 }
 
 class _WorkshopMineSliverState extends ConsumerState<WorkshopMineSliver> {
+  Object? _lastCreatorProgressKey;
+
   @override
   void initState() {
     super.initState();
@@ -70,6 +76,77 @@ class _WorkshopMineSliverState extends ConsumerState<WorkshopMineSliver> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load(onlyFirst: false);
     });
+  }
+
+  void _syncCreatorProgress({
+    required Object session,
+    required int approvedCount,
+    required int totalDownloads,
+    required int totalLikes,
+    required String? topWorkTitle,
+  }) {
+    if (approvedCount <= 0) return;
+    final key = (session, approvedCount, totalDownloads, totalLikes, topWorkTitle);
+    if (_lastCreatorProgressKey == key) return;
+    _lastCreatorProgressKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final easterEgg = ref.read(easterEggProvider.notifier);
+      await easterEgg.ready;
+      if (!mounted) return;
+      easterEgg.recordWorkshopCreatorProgress(
+        hasApprovedWork: true,
+        totalLikes: totalLikes,
+        totalDownloads: totalDownloads,
+        topWorkTitle: topWorkTitle,
+      );
+    });
+  }
+
+  ({int approvedCount, int totalDownloads, int totalLikes, String? topWorkTitle}) _computeCreatorStats(
+    List<WorkshopSubmission> submissions,
+    MarketStatsSnapshot? snapshot,
+    MarketEngagementState engagement,
+    String languageCode,
+  ) {
+    final approvedByIdentity = <String, WorkshopSubmission>{};
+    for (final item in submissions) {
+      if (item.status != WorkshopSubmissionStatus.approved) continue;
+      final id = item.metadata.identity;
+      final prev = approvedByIdentity[id];
+      if (prev == null || item.updatedAt.isAfter(prev.updatedAt)) {
+        approvedByIdentity[id] = item;
+      }
+    }
+    if (approvedByIdentity.isEmpty) {
+      return (approvedCount: 0, totalDownloads: 0, totalLikes: 0, topWorkTitle: null);
+    }
+    var totalDownloads = 0;
+    var totalLikes = 0;
+    String? topTitle;
+    var bestLikes = -1;
+    var bestDownloads = -1;
+    for (final sub in approvedByIdentity.values) {
+      final target = workshopStatsTarget(sub.metadata.kind, sub.metadata.id);
+      final effective = engagement.resolve(
+        target,
+        snapshot?.statsForTarget(target),
+        snapshotGeneratedAt: snapshot?.generatedAt,
+      );
+      totalDownloads += effective.downloads;
+      totalLikes += effective.likes;
+      if (effective.likes > bestLikes || (effective.likes == bestLikes && effective.downloads > bestDownloads)) {
+        bestLikes = effective.likes;
+        bestDownloads = effective.downloads;
+        topTitle = workshopTitleOf(sub.metadata, languageCode);
+      }
+    }
+    return (
+      approvedCount: approvedByIdentity.length,
+      totalDownloads: totalDownloads,
+      totalLikes: totalLikes,
+      topWorkTitle: topTitle,
+    );
   }
 
   /// Reads the first page if the account may. [onlyFirst]: not when this
@@ -160,9 +237,38 @@ class _WorkshopMineSliverState extends ConsumerState<WorkshopMineSliver> {
     final items = subs.items;
     // Nothing was ever sent in: the empty state carries 投稿 itself.
     final none = subs.hasLoaded && items.isEmpty && !filtered;
+    final locale = Localizations.localeOf(context).languageCode;
+    final statsSnapshot = ref.watch(marketStatsProvider).value;
+    final engagement = ref.watch(marketEngagementProvider);
+    final canComputeCreatorStats =
+        subs.hasLoaded && (subs.status == null || subs.status == WorkshopSubmissionStatus.approved);
+    final creatorStats = canComputeCreatorStats
+        ? _computeCreatorStats(items, statsSnapshot, engagement, locale)
+        : (approvedCount: 0, totalDownloads: 0, totalLikes: 0, topWorkTitle: null);
+    if (creatorStats.approvedCount > 0) {
+      _syncCreatorProgress(
+        session: subs.session,
+        approvedCount: creatorStats.approvedCount,
+        totalDownloads: creatorStats.totalDownloads,
+        totalLikes: creatorStats.totalLikes,
+        topWorkTitle: creatorStats.topWorkTitle,
+      );
+    }
 
     return SliverMainAxisGroup(
       slivers: [
+        if (creatorStats.approvedCount > 0)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _CreatorStatsCard(
+                approvedCount: creatorStats.approvedCount,
+                totalDownloads: creatorStats.totalDownloads,
+                totalLikes: creatorStats.totalLikes,
+                locale: locale,
+              ),
+            ),
+          ),
         if (!none) ...[
           SliverToBoxAdapter(
             child: uploadsOff
@@ -368,6 +474,58 @@ class WorkshopSubmissionRow extends StatelessWidget {
         label: workshopStatusLabel(l10n, submission.status),
       ),
       onTap: onTap,
+    );
+  }
+}
+
+/// Creator stats summary card shown at the top of 我的投稿 when the author
+/// has at least one approved Workshop submission.
+class _CreatorStatsCard extends StatelessWidget {
+  const _CreatorStatsCard({
+    required this.approvedCount,
+    required this.totalDownloads,
+    required this.totalLikes,
+    required this.locale,
+  });
+
+  final int approvedCount;
+  final int totalDownloads;
+  final int totalLikes;
+  final String locale;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return ListPageCard(
+      key: const ValueKey('workshop-creator-stats-card'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(AppIcons.workshop, size: 15, color: colors.textTertiary),
+                  const SizedBox(width: 6),
+                  Text(
+                    l10n.workshopMineCreatorStats,
+                    style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              PluginStats([
+                (formatCompactCount(approvedCount, locale: locale), l10n.workshopMineCreatorWorks),
+                (formatCompactCount(totalDownloads, locale: locale), l10n.workshopMineCreatorDownloads),
+                (formatCompactCount(totalLikes, locale: locale), l10n.workshopMineCreatorLikes),
+              ]),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

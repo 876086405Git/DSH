@@ -2,7 +2,7 @@
   "schema": 1,
   "revision": 1,
   "updatedAt": "2026-10-24T00:00:00Z",
-  "_comment": "社区页内容（docs/design/community.md）。线上版放仓库根目录 community.json，改一次 revision 加 1。group 的 url / qr / copy 全空时该项不显示。",
+  "_comment": "社区页内容。线上版放仓库根目录 community.json，改一次 revision 加 1。group 的 url / qr / copy 全空时该项不显示。",
   "tagline": "开源项目，欢迎点星",
   "plugins": [
     { "name": "@liustack/modsearch", "note": "免费的联网搜索" },

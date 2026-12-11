@@ -2,7 +2,7 @@
 // records. The public catalogue only adds to a row (an update, a withdrawal);
 // it never decides whether a row is listed, so the list stays as it is
 // offline, with no workshop configured, and after an item is taken down
-// (docs/design/workshop-app.md).
+// (docs/design/workshop.md).
 //
 // 卸载 is confirmed in the row's sheet, then handed to
 // workshopInstalledProvider with the row's own object. How it went is read
@@ -10,11 +10,16 @@
 
 import 'dart:async';
 
+import 'package:dsh_client/dsh_client.dart' show PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../share_code/plugin_share.dart' show sharedPluginFromBundle;
+import '../../share_code/share_code_state.dart' show loadInstalledWorkshopShareItems;
+import '../../share_code/share_models.dart' show ProfileShare, SharedPlugin, SharedWorkshopItem, shareWorkshopKinds;
+import '../../state/plugins_state.dart' show installedPluginsProvider;
 import '../../state/workshop_catalog_state.dart';
 import '../../state/workshop_installed_state.dart';
 import '../../workshop/workshop_models.dart';
@@ -23,12 +28,17 @@ import '../common/brief_notice.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
+import '../share_code/profile_share_sheet.dart' show showWorkshopSetupShareSheet;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'workshop_installed_sheet.dart';
 import 'workshop_item_sheet.dart';
 import 'workshop_text.dart';
 import 'workshop_widgets.dart';
+
+final _installedWorkshopShareItemsProvider = FutureProvider.autoDispose<List<SharedWorkshopItem>>(
+  loadInstalledWorkshopShareItems,
+);
 
 /// The slivers of the 已安装 tab. [onBrowse] is offered when nothing is
 /// installed: it takes the person to 发现.
@@ -112,6 +122,70 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
     await ref.read(workshopInstalledProvider.notifier).refresh();
   }
 
+  List<SharedWorkshopItem> _shareItemsFromRows(List<WorkshopInstalledRow> rows, String languageCode) {
+    final out = <SharedWorkshopItem>[];
+    final seen = <String>{};
+    for (final row in rows) {
+      final local = row.local;
+      if (local is! WorkshopInstalled) continue;
+      if (row.remoteUnavailable == 'workshop_other_origin') continue;
+      final receipt = local.receipt;
+      if (!shareWorkshopKinds.contains(receipt.kind)) continue;
+      if (!seen.add(receipt.identity)) continue;
+      final publicMeta = row.publicEntry?.metadata;
+      out.add(
+        SharedWorkshopItem(
+          kind: receipt.kind,
+          id: receipt.id,
+          version: receipt.version,
+          title: publicMeta != null ? workshopTitleOf(publicMeta, languageCode) : null,
+          author: publicMeta?.author,
+        ),
+      );
+      if (out.length >= ProfileShare.maxWorkshopItems) break;
+    }
+    return out;
+  }
+
+  Future<void> _shareSetup(List<WorkshopInstalledRow> rows) async {
+    Feel.tap();
+    final languageCode = Localizations.localeOf(context).languageCode;
+    final fromRows = _shareItemsFromRows(rows, languageCode);
+    List<SharedWorkshopItem> fromRepo = const [];
+    final shareItemsSub = ref.listenManual(_installedWorkshopShareItemsProvider, (_, _) {});
+    try {
+      fromRepo = await ref.read(_installedWorkshopShareItemsProvider.future);
+    } on Object {
+      // Fall back to the already-loaded installed rows.
+    } finally {
+      shareItemsSub.close();
+    }
+    if (!mounted) return;
+    final merged = <String, SharedWorkshopItem>{
+      for (final item in fromRows) item.identity: item,
+      for (final item in fromRepo) item.identity: item,
+    };
+    final pluginsAsync = ref.read(installedPluginsProvider);
+    List<PluginBundle> bundles = pluginsAsync.value ?? const <PluginBundle>[];
+    if (!pluginsAsync.hasValue) {
+      try {
+        bundles = await ref.read(installedPluginsProvider.future) ?? const <PluginBundle>[];
+      } on Object {
+        // Engine may be disconnected; share Workshop creations alone.
+      }
+    }
+    if (!mounted) return;
+    final plugins = <SharedPlugin>[
+      for (final bundle in bundles)
+        if (bundle.installed) ?sharedPluginFromBundle(bundle),
+    ];
+    await showWorkshopSetupShareSheet(
+      context,
+      preselected: merged.values.take(ProfileShare.maxWorkshopItems).toList(growable: false),
+      plugins: plugins,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -154,8 +228,33 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
       );
     }
 
+    final hasShareable = rows.any(
+      (row) =>
+          row.local is WorkshopInstalled &&
+          row.remoteUnavailable != 'workshop_other_origin' &&
+          shareWorkshopKinds.contains((row.local as WorkshopInstalled).receipt.kind),
+    );
+
     return SliverMainAxisGroup(
       slivers: [
+        if (hasShareable)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ListPageCard(
+                children: [
+                  ListPageRow(
+                    key: const ValueKey('workshop-installed-share-setup'),
+                    icon: AppIcons.share,
+                    title: l10n.workshopInstalledShareSetup,
+                    subtitle: l10n.workshopInstalledShareSetupHint,
+                    chevron: true,
+                    onTap: () => unawaited(_shareSetup(rows)),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (state.loadError != null)
           SliverToBoxAdapter(
             child: WorkshopNote(

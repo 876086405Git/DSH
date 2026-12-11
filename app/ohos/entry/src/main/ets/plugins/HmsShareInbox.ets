@@ -1,4 +1,5 @@
-// UNCOMPILED_HMS / 未在真机核实。EntryAbility 显式传递首次与后续 Want，普通启动不读取分享数据。
+// HMS ShareKit inbox (compiled via --hms-stubs; verify on device).
+// EntryAbility explicitly forwards first/subsequent Want; normal launches never read share data.
 import type { systemShare } from '@kit.ShareKit';
 import { ShareKit, loadShareKit } from './HmsKits';
 import common from '@ohos.app.ability.common';

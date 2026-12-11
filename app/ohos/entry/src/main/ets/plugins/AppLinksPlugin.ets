@@ -1,4 +1,3 @@
-// 未编译、未在真机核实。公开接口和未实现边界见 app-links-channels.md。
 import i18n from '@ohos.i18n';
 import UIAbility from '@ohos.app.ability.UIAbility';
 import Want from '@ohos.app.ability.Want';

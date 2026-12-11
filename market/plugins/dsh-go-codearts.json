@@ -1,0 +1,27 @@
+{
+  "name": "dsh-go-codearts",
+  "version": "1.6.3",
+  "title": {
+    "zh": "码道",
+    "en": "CodeArts"
+  },
+  "summary": {
+    "zh": "在 dsh-go 手机原生界面里用华为云 CodeArts：输入框上方一条积分胶囊，一个签到胶囊，另有「码道账号」原生面板，查看剩余积分、今日请求与 token、按小时柱状图、签到奖励和账号列表。provider 随包自带，装这一个包就够，不用另外装 dsh-codearts；宿主模块在安装时自动补链，装在任意目录都能用。登录走 provider 流程，不保存密码，凭据写在本机账号文件；多账号点一下就切，积分、签到、用量都跟着换。自动任务改为一次批量写入，开关每日签到、保活守护进程、排队等待与各项胶囊显示，改完立即生效；设置能力页 14 项配置全部带中文说明，与网页版同一份配置。今天的请求和 token 按账号从账本读取，柱状图按账号分开画。登录失效（token 过期或凭据作废）时面板会醒目提醒退出后重新登录；保活与引擎的 token 刷新竞争已修复，不再把号误判过期。注：思考深度与看图模型由上游控制，请在网页版调整。",
+    "en": "Huawei Cloud CodeArts natively in dsh-go: a credits pill, a check-in pill, and a panel with remaining credits, today's requests and tokens, an hourly chart, check-in rewards and the account list. The provider ships inside the package; host modules are auto-linked at install so any path works. Login uses the provider flow and stores no password. Tapping an account switches it and all usage follows. Automation writes in one batch; the capability page lists all 14 settings with Chinese descriptions. Per-account usage comes from the local ledger and the hourly chart is split by account. A clear callout prompts re-login when the token expires or the credential is revoked, and the keep-alive/engine refresh race no longer marks accounts stale by mistake. Note: thinking effort and vision models are controlled upstream; adjust them in the web app."
+  },
+  "category": "models",
+  "tags": [
+    "provider",
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "华为云",
+    "码道",
+    "CodeArts",
+    "签到",
+    "积分"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/aploses/dsh-go-codearts"
+}

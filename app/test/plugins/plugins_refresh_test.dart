@@ -5,6 +5,7 @@
 // quiet line in the sheet.
 
 import 'package:dsh_app/plugins/native/native_state.dart';
+import 'package:dsh_app/state/market_stats.dart';
 import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/ui/plugins/installed_tab.dart';
 import 'package:dsh_app/ui/plugins/plugin_detail_sheet.dart';
@@ -120,5 +121,36 @@ void main() {
     await tester.tap(find.widgetWithText(BundleTile, 'dsh-approval-gate'));
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(PluginHero), matching: find.text('dsh-approval-gate')), findsOneWidget);
+  });
+
+  testWidgets('refreshing the market tab invalidates marketStatsProvider and reloads fresh counts', (tester) async {
+    usePhoneView(tester);
+    var statsReads = 0;
+    await tester.pumpWidget(
+      testApp(
+        const PluginsScreen(initialTab: PluginsTab.market),
+        overrides: [
+          ...pluginOverrides(
+            fakeHost(client),
+            official: () async => officialFixtureMarket(),
+            fetchMarketStats: () async {
+              statsReads++;
+              return MarketStatsSnapshot(
+                generatedAt: DateTime.utc(2026, 12, 10, 0, statsReads),
+                plugins: {
+                  '@dsh-go/media': ItemEngagementStats(downloads: 100 * statsReads, likes: statsReads),
+                },
+              );
+            },
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(statsReads, 1);
+
+    await tester.fling(find.byType(CustomScrollView), const Offset(0, 400), 1200);
+    await tester.pumpAndSettle();
+    expect(statsReads, 2);
   });
 }

@@ -1,0 +1,27 @@
+{
+  "slimTitle": "Simple mode",
+  "slimFooter": "Only what's on shows up; anything off leaves the drawer, Settings and the tips. Its data stays, and it comes back when you turn it on. Putting the companion room away also turns off Stay with me.",
+  "slimInterfaceValue": "{mode} · Simple",
+  "@slimInterfaceValue": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "slimPets": "Pet",
+  "slimWhaleIsland": "Whale Island card",
+  "slimCompanionDetail": "Someone to talk to who remembers you",
+  "slimTavernDetail": "Import a character card and start a story",
+  "slimPetsDetail": "The little pet keeping you company in chats",
+  "slimWhaleIslandDetail": "A one-of-a-kind 3D island, just yours",
+  "slimCommunityDetail": "The forum and the groups",
+  "slimStepTitle": "Keep it simple?",
+  "slimStepMessage": "DSH Go does a lot. Put away what you won't use; change it anytime in Settings › Interface.",
+  "slimStepFull": "Everything",
+  "slimStepFullDetail": "Every feature stays",
+  "slimStepSlimDetail": "Leave out what you won't use",
+  "slimPickTitle": "What won't you use?",
+  "slimPickMessage": "Ticked ones are put away with their data kept. Bring them back anytime in Settings › Interface.",
+  "slimPickConfirm": "Put these away"
+}

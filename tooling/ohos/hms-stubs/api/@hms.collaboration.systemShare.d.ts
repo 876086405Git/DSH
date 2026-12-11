@@ -1,5 +1,4 @@
-// 非官方，只为检查调用方逻辑。来源：用户 hms-contracts.md；最终以真实 HMS SDK 编译为准。
-// 非官方；只为检查调用方逻辑。来源 hms-contracts.md，不证明 HMS SDK 类型兼容。
+// Non-official HMS ShareKit stubs for caller type-checking only; final compatibility is governed by the real HMS SDK.
 import common from '@ohos.app.ability.common';
 import Want from '@ohos.app.ability.Want';
 declare namespace systemShare {

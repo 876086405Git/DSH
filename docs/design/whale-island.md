@@ -9,7 +9,7 @@
 - **Cloudflare SQLite Durable Object 权威顺序发号与全局查重。** 增量扩展现有 `services/share-worker`（`https://go.chimneys.ai`），新增 `WhaleIslandRegistry`（`v3` SQLite DO 迁移）。服务端仅对经 GitHub `GET /user/starred/ccch1mneyyy/dsh-go` 返回 `204` 实锤的账号按顺序颁发全局递增 `serialNo`（`1, 2, 3, ...`）并在 `attempt = 0..63` 碰撞规避后锁定唯一 `dnaHash`；同一 `github_id` 重复认领绝对幂等（仅刷新改名后的 `github_login`，永不变号、不变房）。
 - **先预览种草、零写权限一键点 Star 转化。** 严守零 write scope 隐私底线（复用工坊零权限 GitHub OAuth App，绝不申请 `public_repo` 等仓库写权限）。未点星用户同样可在关于页预览卡片并进入 360° 盒庭自由旋转（底座铭牌为低调磨砂钛灰素体 `NO. ????? · 点亮 Star 领取专属编号`）；点击「一键前往点 Star」跳转 GitHub 后，切回前台自动复验 `204` 并领号（未登录则一步拉起零权限 Device Flow），现场触发墙面星章与底座铭牌的鎏金点亮动效。
 - **纯离线资产与 Android / 鸿蒙全端一致。** Three.js 与精选 CC0 1.0 KayKit 家具模型在构建期离线打入单个 HTML（目标体积约 `1.2–1.8 MB`，零外网 CDN 请求）；Android 与鸿蒙共用同一套 Flutter UI、`WhaleIslandServer` 与 `webview_flutter` 协议，无平台专属 hack。
-- **完全兼容既有彩蛋与勋章体系。** 向后兼容扩展 `StargazerRecord`，保留「设置 › 关于」10 连击作者行触发的深海藏品匣彩蛋与 `EasterEggBadgeId.wireId`（见 [companion-social.md](companion-social.md) 与 [star-prompt.md](star-prompt.md)）。
+- **完全兼容既有彩蛋与勋章体系。** 向后兼容扩展 `StargazerRecord`，保留「设置 › 关于」10 连击作者行触发的深海藏品匣彩蛋与 `EasterEggBadgeId.wireId`（见 [companion-social.md](companion-social.md) 与 `app/lib/state/star_prompt.dart`）。
 
 ---
 
@@ -114,7 +114,7 @@
 
 ### 3.1 承载服务与 Wrangler 迁移
 
-直接挂接在现有 `services/share-worker`（自定义域名 `go.chimneys.ai` / `go.dshtui.com`），不新建独立后端域名或服务器：
+直接挂接在现有 `services/share-worker`（自定义域名 `go.chimneys.ai`），不新建独立后端域名或服务器：
 
 - `services/share-worker/wrangler.jsonc` 新增 Durable Object 绑定：
   - `binding`: `WHALE_ISLAND_REGISTRY`
@@ -219,7 +219,8 @@ CREATE TABLE IF NOT EXISTS islands (
   - `applyConfig({ serialNo, handle, daysTogether, starLit, dna, mood, quality? })`
   - `setMood(mood)` / `setCamera(preset)` / `setHudVisible(bool)` / `randomizePreview()` / `playStarUnlockFx()` / `captureWebP(w, h, cam?)` / `renderAt(t, dt)` / `dispose()`
   - 页面自带的 HUD（顶部编号条 + 底部按钮条）默认不显示，只有在浏览器里单独打开 `index.html` 时才由 `boot.js` 打开；App 以 `?embed=1` 加载，自己画标题行与底部分段控件，页面 HUD 不会闪现在手机状态栏上。
-  - `captureWebP` 的第三个参数指定取景机位（App 传 `overview`）：海报与缓存预览图因此总是拍到屋内，不会定格在用户恰好转到的外墙上。
+  - `captureWebP` 的第三个参数指定取景机位（App 传 `overview`）：缓存预览图因此总是拍到屋内，不会定格在用户恰好转到的外墙上。
+  - 第三个参数传 `'cutout'` 时拍的是鲸屿卡片用的透明底整屋：按目标像素单独渲染一帧（不是从屏幕画布裁），以全览角度把整座盒庭连底座框进画面，去掉屋外光斑与底座光晕、保留接触阴影，四边各羽化 6% 免得阴影在纸上留下硬边；换尺寸、渲染、还原都在同一个任务里完成，屏幕上看不到中间帧。
 - **渲染器通知宿主（`window.WhaleIslandBridge?.postMessage(json)`）**：
   - `{ type: 'ready' }`：WebGL 舞台初始化完毕，可接收首次 `applyConfig`
   - `{ type: 'preview', dataUrl | base64, mimeType, width, height }`：`captureWebP` 输出的静态预览载荷
@@ -267,6 +268,17 @@ CREATE TABLE IF NOT EXISTS islands (
 - **前端优先、一套代码**：严格遵守 `AGENTS.md` 鸿蒙准则。`StargazerPlaqueCard`、`WhaleIslandStageSheet`、`WhaleIslandPreviewCache`、`WhaleIslandServer`（`dart:io` `HttpServer`）与 `webview_flutter` 均走跨平台 Dart/Flutter 实现，**不使用** Android 专属原生通道，**不将**鲸屿入口挂在 `androidSystemFeaturesProvider` 下隐藏。
 - **资产随包一致**：`app/pubspec.yaml` 统一声明 `assets/whale_island/` 与 `assets/licenses/kaykit-furniture-bits.txt`，Android APK 与鸿蒙 HAP 的 `flutter_assets` 携带同一份纯离线 `index.html` 与许可文件，且不触碰或改变 Android 运行时字节。
 - **真机验证边界**：桌面无头 Chrome 2x 截图与 Flutter 单元测试可验证几何穿模、DNA 契约与状态机，但 WebGL2 真实帧率、温控表现、`captureWebP` 延迟与鸿蒙系统 WebView 兼容性必须在 Android 与鸿蒙真机上分别验证后方可结论。
+
+---
+
+### 5.5 鲸屿卡片（分享图）
+
+`app/lib/ui/whale_island/whale_island_poster.dart`：3:4 纸面卡片，固定 360×480 画板，3 倍导出 1080×1440 PNG。
+
+- **版式**：双线框 + 四角星；页眉「第 N 号鲸屿 —— 鲸尾 —— 房间英文名」（英文界面互换中英）；衬线房间名作标题；地平线上画拍摄时段（落日半轮、清晨整日、深夜弯月）；透明底小屋立在纸上；右下邮票里是仓库二维码（`https://github.com/ccch1mneyyy/dsh-go`，M 级，模块约 1.5pt，导出后约 4.5px）；左下一句房间短句；底部「@handle | 日期 | 同行 N 天」。
+- **配色**：六种纸色对应六个房间主题，默认用自己房间的，弹窗里可换。暗色纸上邮票仍是浅色纸，二维码始终深色印在浅底上。
+- **字体**：标题、短句、落款用 Noto Serif SC 子集，英文名与英文短句用 Cormorant Garamond 斜体子集（共约 145 KB，`app/tool/make_whale_island_fonts.py` 生成，改卡片文案后重跑）；子集外的字由系统衬线字体补上。
+- **兜底图**：实时透明截图拿不到时用 `app/assets/whale_island/cutouts/<theme>.webp`（每主题一张，720×590）。
 
 ---
 

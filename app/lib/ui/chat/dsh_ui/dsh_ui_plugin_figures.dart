@@ -1,4 +1,4 @@
-// Two small figures of view v2 (docs/design/plugin-ui-v3.md §4.2): a metric's
+// Two small figures of view v2 (docs/design/plugin-seams.md): a metric's
 // trend line and a ring progress. Both are drawn by the app in the app's
 // geometry; a plugin only gives numbers.
 

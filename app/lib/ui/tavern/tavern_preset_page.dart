@@ -1,5 +1,4 @@
-// 资源库 › 预设 › one preset (docs/design/roleplay-roadmap.md P0, engine T20):
-// its numbers (context, reply length, temperature), its prefill (the text a
+// 资源库 › 预设 › one preset: its numbers (context, reply length, temperature), its prefill (the text a
 // reply starts from, and whether it goes in the reply or the thinking), and
 // its prompts in the order they are sent: each opened to edit its text,
 // switched on or off, the order changed by dragging, as the engine edits them.
@@ -141,8 +140,8 @@ class TavernPresetPage extends ConsumerWidget {
     final numbers = TavernGeneration.of(raw);
     final prompts = tavernPresetPrompts(raw);
     void set(String key, Object value) => unawaited(tavern.updatePreset(presetId, {key: value}));
-    // The prefill (engine T20): extensions.dshgo.prefill's switch and target,
-    // and ST's own assistant_prefill text.
+    // Prefill: extensions.dshgo.prefill's switch and target, and ST's own
+    // assistant_prefill text.
     final prefill = switch (raw['extensions']) {
       {'dshgo': {'prefill': final Map<String, Object?> p}} => p,
       _ => const <String, Object?>{},
@@ -339,8 +338,8 @@ String _line(String text, String empty) {
   return count == 0 ? empty : preview.toString().trimRight();
 }
 
-/// One prompt as ST's prompt manager edits it (docs/design/roleplay-ui.md
-/// §9): its text (in the whole-page editor), who says it, and where it goes —
+/// One prompt as ST's prompt manager edits it (docs/design/roleplay.md):
+/// its text (in the whole-page editor), who says it, and where it goes —
 /// in the preset's order, or into the chat history at a depth. Each change is
 /// saved as it is made.
 Future<void> showTavernPromptSheet(

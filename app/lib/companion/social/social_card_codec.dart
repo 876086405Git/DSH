@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dsh_remote/dsh_remote.dart' show NoiseSessionError, x25519;
+
 import '../../whale_island/whale_island_dna.dart';
 import 'social_identity.dart';
 import 'social_types.dart';
@@ -8,6 +10,8 @@ import 'social_types.dart';
 // /api/island/v1/attest-key). Pinned: a fetched key would vouch for itself.
 const socialIslandPublicKey = 'qPOy3pq9ZVR54uiU06PxHsQ_PjSh9BO88HUV6u41jO4';
 const _cardLimit = 8 * 1024;
+// Any scalar: X25519 clamps it to a multiple of the cofactor, so a low-order point yields zero.
+final _probe = List<int>.filled(32, 1);
 
 String canonicalSocialJson(Object? value) {
   Object? sorted(Object? node) {
@@ -100,7 +104,12 @@ class SocialCardCodec {
     }
     final fishId = fishIdForKey(decodeSocialBase64(signingKey, 32));
     if (value['fishId'] != fishId) throw const FormatException('Wrong fish ID');
-    decodeSocialBase64(publicKey, 32);
+    // A signature doesn't make the exchange key usable: a low-order point fails every handshake.
+    try {
+      x25519(_probe, decodeSocialBase64(publicKey, 32));
+    } on NoiseSessionError {
+      throw const FormatException('Unusable exchange key');
+    }
     final name = _text(value['fishName'], 24);
     final alias = _text(value['ownerAlias'], 24);
     final persona = _text(value['publicPersona'], 60);

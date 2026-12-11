@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://go.dshtui.com/schema/market/plugin.schema.json",
+  "$id": "https://go.chimneys.ai/schema/market/plugin.schema.json",
   "type": "object",
   "additionalProperties": false,
   "required": ["name", "version", "title", "summary", "category"],
@@ -9,7 +9,42 @@
     "version": { "type": "string", "maxLength": 128 },
     "title": { "$ref": "#/definitions/text" },
     "summary": { "$ref": "#/definitions/text" },
-    "category": { "enum": ["tools", "media", "productivity", "communication", "other"] },
+    "category": {
+      "enum": ["usage", "memory", "models", "media", "search", "productivity", "communication", "tools", "fun", "other"]
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "quota",
+          "context",
+          "long-memory",
+          "provider",
+          "web-search",
+          "image",
+          "video",
+          "voice",
+          "mcp",
+          "preset",
+          "import",
+          "im",
+          "remote",
+          "android",
+          "desktop",
+          "dev",
+          "research",
+          "game"
+        ]
+      }
+    },
+    "keywords": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" }
+    },
     "screenshots": { "type": "array", "maxItems": 4, "uniqueItems": true, "items": { "$ref": "#/definitions/https" } },
     "homepage": { "$ref": "#/definitions/https" }
   },

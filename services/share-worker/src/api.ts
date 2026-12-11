@@ -1,4 +1,4 @@
-// The link API (docs/design/share-links.md). The server only ever sees ciphertext.
+// The link API (docs/design/sharing.md). The server only ever sees ciphertext.
 
 import type { Env } from './env';
 import { expiresAt, newId, objectKey, parseTtl, tierOfId, tierOfTtl } from './ids';

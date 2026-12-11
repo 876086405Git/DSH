@@ -216,7 +216,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
 
   String _title(List<PluginBundle>? bundles, PluginConfigState? state) {
     if (widget.title case final title?) return title;
-    // A bridge R7 Host: the name it is listed by (plugin_config_entries.dart).
+    // When the Host reports bundle ownership, use the shared bundle-based title.
     if (pluginConfigNamedByBundle(state, ns)) return pluginConfigTitle(ns, bundles, state: state, l10n: context.l10n);
     final locale = AppLocale.current.languageCode;
     if (pluginConfigBundleOf(bundles, ns) case final bundle?) {
@@ -478,7 +478,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
       children: [
         if (!state.writable)
           Padding(padding: const EdgeInsets.only(bottom: 16), child: FeatureNote(l10n.engineSettingsReadOnly))
-        // What its row in the list said (bridge R7): an overlay fixes it.
+        // Host declared this entry read-only in its list (e.g. fixed by overlay).
         else if (state.entries[ns] case final entry? when entry.readOnly)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),

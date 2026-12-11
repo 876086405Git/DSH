@@ -1,5 +1,5 @@
-// The 酒馆助手 scripts that run in a chat (docs/design/roleplay-compat.md
-// §8.3), as the engine chooses them: the global library's, the current
+// The 酒馆助手 scripts that run in a chat (docs/design/roleplay.md),
+// as the engine chooses them: the global library's, the current
 // preset's, then the card's — each in a hidden frame of the whole-story
 // canvas — and what the canvas needs to know about the card itself.
 

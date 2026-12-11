@@ -1,4 +1,4 @@
-// 未经 HarmonyOS SDK 编译、未在真机核实。Node 停止的 Linux 证据不替代 OH NAPI 验证。
+// Node-stop Linux tests do not replace real OH NAPI lifecycle verification.
 import hilog from '@ohos.hilog';
 import common from '@ohos.app.ability.common';
 import util from '@ohos.util';

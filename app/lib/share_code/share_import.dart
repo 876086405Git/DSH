@@ -11,14 +11,16 @@ import 'package:dsh_client/dsh_client.dart';
 import '../l10n/l10n.dart';
 import '../state/connection_state.dart';
 import '../state/plugins_state.dart';
+import '../workshop/workshop_models.dart' show WorkshopEntry;
 import 'guest_fs.dart';
 import 'namespace_labels.dart';
+import 'profile_export.dart' show workshopShareKindLabel;
 import 'restore_point.dart';
 import 'settings_sanitizer.dart' show isSecretFieldName;
 import 'share_models.dart';
 import 'share_net.dart';
 
-enum ImportSection { plugins, presets, settings, skills, agentsMd }
+enum ImportSection { plugins, presets, workshop, settings, skills, agentsMd }
 
 enum ChangeKind {
   /// New on the target.
@@ -82,9 +84,11 @@ class ImportChange {
     this.ops = const [],
     this.skill,
     this.text,
+    this.workshop,
+    this.workshopEntry,
   });
 
-  /// `plugin:<name>`, `preset:<id>`, `settings:<ns>`, `skill:<name>`, `agents-md`.
+  /// `plugin:<name>`, `preset:<id>`, `workshop:<kind>/<id>`, `settings:<ns>`, `skill:<name>`, `agents-md`.
   final String id;
   final ImportSection section;
   final String title;
@@ -118,6 +122,10 @@ class ImportChange {
   final SharedSkill? skill;
   final String? text;
 
+  // Workshop.
+  final SharedWorkshopItem? workshop;
+  final WorkshopEntry? workshopEntry;
+
   /// Has its own switch.
   bool get toggleable =>
       blocked == null && follows == null && kind != ChangeKind.unchanged && kind != ChangeKind.unavailable;
@@ -130,7 +138,7 @@ class ImportPlan {
   const ImportPlan({required this.payload, required this.target, required this.changes});
 
   final SharePayload payload;
-  final ImportTarget target;
+  final ImportTarget? target;
   final List<ImportChange> changes;
 
   Iterable<ImportChange> section(ImportSection s) => changes.where((c) => c.section == s);
@@ -240,9 +248,44 @@ String _settingsDetail(List<_SettingChange> changes) {
       : shown.join(appL10n.pluginsListSeparator);
 }
 
-/// Compares [payload] with [target] (and, on the device, its files).
-Future<ImportPlan> planImport(SharePayload payload, ImportTarget target, {required ShareNet net, GuestFs? fs}) async {
-  final client = target.client;
+/// Current trusted Workshop catalog & local install status for one shared item.
+class WorkshopImportItemState {
+  const WorkshopImportItemState({
+    this.entry,
+    this.installedVersion,
+    this.installedSameOrNewer = false,
+    this.unavailable,
+  });
+
+  final WorkshopEntry? entry;
+  final String? installedVersion;
+  final bool installedSameOrNewer;
+  final String? unavailable;
+}
+
+/// Resolves shared Workshop items against the current trusted Workshop catalog
+/// and installs verified entries through [WorkshopRepository].
+abstract class ImportWorkshopRunner {
+  /// Returns a map keyed by `item.identity` (`<kind>/<id>`).
+  Future<Map<String, WorkshopImportItemState>> inspect(List<SharedWorkshopItem> items);
+
+  /// Installs a catalog-verified [entry] (full SHA-256 / size / manifest check).
+  Future<PluginStepOutcome> install(WorkshopEntry entry);
+}
+
+/// Compares [payload] with [target] (and, on the device, its files & Workshop).
+///
+/// [target] may be null when no engine host is connected (e.g. HarmonyOS or
+/// offline engine): Workshop items can still be planned and installed, while
+/// engine-bound sections are clearly marked unavailable.
+Future<ImportPlan> planImport(
+  SharePayload payload,
+  ImportTarget? target, {
+  required ShareNet net,
+  GuestFs? fs,
+  ImportWorkshopRunner? workshopRunner,
+}) async {
+  final client = target?.client;
   final changes = <ImportChange>[];
   final plugins = switch (payload) {
     PluginShare(:final plugin) => [plugin],
@@ -251,24 +294,42 @@ Future<ImportPlan> planImport(SharePayload payload, ImportTarget target, {requir
 
   // Plugins.
   List<PluginBundle> bundles = const [];
-  try {
-    bundles = await client.listBundles();
-  } on DshException {
-    // Unknown: everything shows as an install.
+  if (client != null) {
+    try {
+      bundles = await client.listBundles();
+    } on DshException {
+      // Unknown: everything shows as an install.
+    }
   }
   final facts = <String, NpmFacts?>{};
-  await Future.wait([
-    for (final p in plugins)
-      if (p.source == PluginSourceKind.npm && p.version != null)
-        net
-            .npmFacts(p.name, p.version!)
-            .timeout(const Duration(seconds: 8), onTimeout: () => null)
-            .then((f) => facts[p.name] = f, onError: (Object _) => facts[p.name] = null),
-  ]);
+  if (client != null) {
+    await Future.wait([
+      for (final p in plugins)
+        if (p.source == PluginSourceKind.npm && p.version != null)
+          net
+              .npmFacts(p.name, p.version!)
+              .timeout(const Duration(seconds: 8), onTimeout: () => null)
+              .then((f) => facts[p.name] = f, onError: (Object _) => facts[p.name] = null),
+    ]);
+  }
   final installedAny = <String>{};
   for (final p in plugins) {
-    final have = bundles.where((b) => b.name == p.name).firstOrNull;
     final id = 'plugin:${p.name}';
+    if (target == null) {
+      changes.add(
+        ImportChange(
+          id: id,
+          section: ImportSection.plugins,
+          title: p.displayTitle,
+          kind: ChangeKind.unavailable,
+          plugin: p,
+          detail: p.version ?? p.gitRef,
+          blocked: appL10n.pluginsWorkshopNeedHostForPlugins,
+        ),
+      );
+      continue;
+    }
+    final have = bundles.where((b) => b.name == p.name).firstOrNull;
     if (p.source == PluginSourceKind.official) {
       if (have == null) {
         changes.add(
@@ -358,91 +419,201 @@ Future<ImportPlan> planImport(SharePayload payload, ImportTarget target, {requir
   }
 
   if (payload is ProfileShare) {
-    // Presets ride with their plugin.
-    List<AgentPresetInfo> existing = const [];
-    try {
-      existing = await client.listAgentPresets();
-    } on DshException {
-      // Treated as none.
+    // Workshop creations: resolved strictly from current trusted Workshop catalog.
+    if (payload.workshop.isNotEmpty) {
+      Map<String, WorkshopImportItemState> resolved = const {};
+      if (workshopRunner != null) {
+        try {
+          resolved = await workshopRunner.inspect(payload.workshop);
+        } on Object {
+          resolved = const {};
+        }
+      }
+      for (final item in payload.workshop) {
+        final id = 'workshop:${item.identity}';
+        final state = resolved[item.identity];
+        final entry = state?.entry;
+        final kindLabel = workshopShareKindLabel(item.kind);
+        final displayTitle = entry == null
+            ? item.displayTitle
+            : _workshopEntryTitle(entry, fallback: item.displayTitle);
+        if (workshopRunner == null || state == null) {
+          changes.add(
+            ImportChange(
+              id: id,
+              section: ImportSection.workshop,
+              title: displayTitle,
+              kind: ChangeKind.unavailable,
+              detail: kindLabel,
+              blocked: appL10n.pluginsWorkshopUnavailable,
+              workshop: item,
+            ),
+          );
+          continue;
+        }
+        if (state.unavailable case final reason?) {
+          changes.add(
+            ImportChange(
+              id: id,
+              section: ImportSection.workshop,
+              title: displayTitle,
+              kind: ChangeKind.unavailable,
+              detail: kindLabel,
+              blocked: reason,
+              workshop: item,
+              workshopEntry: entry,
+            ),
+          );
+          continue;
+        }
+        if (entry == null) {
+          changes.add(
+            ImportChange(
+              id: id,
+              section: ImportSection.workshop,
+              title: displayTitle,
+              kind: ChangeKind.unavailable,
+              detail: kindLabel,
+              blocked: appL10n.pluginsWorkshopNotFound,
+              workshop: item,
+            ),
+          );
+          continue;
+        }
+        if (state.installedSameOrNewer) {
+          changes.add(
+            ImportChange(
+              id: id,
+              section: ImportSection.workshop,
+              title: displayTitle,
+              kind: ChangeKind.unchanged,
+              detail: '$kindLabel · ${appL10n.commonInstalled}',
+              workshop: item,
+              workshopEntry: entry,
+            ),
+          );
+          continue;
+        }
+        final isUpgrade = state.installedVersion != null;
+        changes.add(
+          ImportChange(
+            id: id,
+            section: ImportSection.workshop,
+            title: displayTitle,
+            kind: isUpgrade ? ChangeKind.upgrade : ChangeKind.install,
+            detail: isUpgrade
+                ? '$kindLabel · ${state.installedVersion} → ${entry.metadata.version}'
+                : '$kindLabel · ${entry.metadata.version}',
+            workshop: item,
+            workshopEntry: entry,
+          ),
+        );
+      }
     }
-    for (final preset in payload.presets) {
-      if (existing.any((e) => e.id == preset.id)) continue;
-      final owner = preset.bundle == null ? null : 'plugin:${preset.bundle}';
-      final ownerChange = changes.where((c) => c.id == owner).firstOrNull;
-      if (ownerChange == null || !ownerChange.actionable) continue;
-      changes.add(
-        ImportChange(
-          id: 'preset:${preset.id}',
-          section: ImportSection.presets,
-          title: preset.displayName,
-          kind: ChangeKind.add,
-          detail: appL10n.pluginsAddedWith(ownerChange.title),
-          follows: owner,
-        ),
-      );
+
+    // Presets ride with their plugin.
+    if (client != null) {
+      List<AgentPresetInfo> existing = const [];
+      try {
+        existing = await client.listAgentPresets();
+      } on DshException {
+        // Treated as none.
+      }
+      for (final preset in payload.presets) {
+        if (existing.any((e) => e.id == preset.id)) continue;
+        final owner = preset.bundle == null ? null : 'plugin:${preset.bundle}';
+        final ownerChange = changes.where((c) => c.id == owner).firstOrNull;
+        if (ownerChange == null || !ownerChange.actionable) continue;
+        changes.add(
+          ImportChange(
+            id: 'preset:${preset.id}',
+            section: ImportSection.presets,
+            title: preset.displayName,
+            kind: ChangeKind.add,
+            detail: appL10n.pluginsAddedWith(ownerChange.title),
+            follows: owner,
+          ),
+        );
+      }
     }
 
     // Settings.
-    Map<String, SettingsNamespaceView> views = const {};
-    var settingsWritable = true;
-    var settingsUnread = false;
-    try {
-      final description = await client.describeSettings();
-      views = description.namespaces;
-      settingsWritable = description.writable;
-    } on DshException {
-      settingsWritable = false;
-      settingsUnread = true;
-    }
-    for (final MapEntry(key: ns, value: values) in payload.settings.entries) {
-      final id = 'settings:$ns';
-      final title = namespaceLabel(ns);
-      final mono = !hasNamespaceLabel(ns);
-      final view = views[ns];
-      final diffs = _settingChanges(ns, values, view);
-      if (diffs.isEmpty) continue;
-      // Shown in full and left for the person to tick.
-      final sensitive = diffs.any((d) => d.sensitive);
-      if (view == null) {
-        final later = installedAny.isNotEmpty;
+    if (client == null) {
+      for (final MapEntry(key: ns, value: values) in payload.settings.entries) {
+        if (values.isEmpty) continue;
+        changes.add(
+          ImportChange(
+            id: 'settings:$ns',
+            section: ImportSection.settings,
+            title: namespaceLabel(ns),
+            monoTitle: !hasNamespaceLabel(ns),
+            kind: ChangeKind.unavailable,
+            blocked: appL10n.commonEngineUnreachable,
+          ),
+        );
+      }
+    } else {
+      Map<String, SettingsNamespaceView> views = const {};
+      var settingsWritable = true;
+      var settingsUnread = false;
+      try {
+        final description = await client.describeSettings();
+        views = description.namespaces;
+        settingsWritable = description.writable;
+      } on DshException {
+        settingsWritable = false;
+        settingsUnread = true;
+      }
+      for (final MapEntry(key: ns, value: values) in payload.settings.entries) {
+        final id = 'settings:$ns';
+        final title = namespaceLabel(ns);
+        final mono = !hasNamespaceLabel(ns);
+        final view = views[ns];
+        final diffs = _settingChanges(ns, values, view);
+        if (diffs.isEmpty) continue;
+        // Shown in full and left for the person to tick.
+        final sensitive = diffs.any((d) => d.sensitive);
+        if (view == null) {
+          final later = installedAny.isNotEmpty;
+          changes.add(
+            ImportChange(
+              id: id,
+              section: ImportSection.settings,
+              title: title,
+              monoTitle: mono,
+              kind: later ? ChangeKind.add : ChangeKind.unavailable,
+              detail: later ? appL10n.pluginsApplyAfterInstall(_settingsDetail(diffs)) : null,
+              defaultOn: !sensitive,
+              sensitive: sensitive,
+              blocked: settingsUnread
+                  ? appL10n.pluginsSettingsReadFailed
+                  : (later ? null : appL10n.pluginsSettingUnavailable),
+              ops: [for (final d in diffs) SettingsOp.set(d.path, d.to)],
+            ),
+          );
+          continue;
+        }
+        // New when nothing was set there before; a change otherwise.
+        final adds = diffs.every((d) => d.from == null);
         changes.add(
           ImportChange(
             id: id,
             section: ImportSection.settings,
             title: title,
             monoTitle: mono,
-            kind: later ? ChangeKind.add : ChangeKind.unavailable,
-            detail: later ? appL10n.pluginsApplyAfterInstall(_settingsDetail(diffs)) : null,
+            kind: adds ? ChangeKind.add : ChangeKind.change,
+            detail: _settingsDetail(diffs),
             defaultOn: !sensitive,
             sensitive: sensitive,
-            blocked: settingsUnread
-                ? appL10n.pluginsSettingsReadFailed
-                : (later ? null : appL10n.pluginsSettingUnavailable),
+            blocked: settingsWritable && view.writable ? null : appL10n.pluginsSettingsReadOnly,
             ops: [for (final d in diffs) SettingsOp.set(d.path, d.to)],
           ),
         );
-        continue;
       }
-      // New when nothing was set there before; a change otherwise.
-      final adds = diffs.every((d) => d.from == null);
-      changes.add(
-        ImportChange(
-          id: id,
-          section: ImportSection.settings,
-          title: title,
-          monoTitle: mono,
-          kind: adds ? ChangeKind.add : ChangeKind.change,
-          detail: _settingsDetail(diffs),
-          defaultOn: !sensitive,
-          sensitive: sensitive,
-          blocked: settingsWritable && view.writable ? null : appL10n.pluginsSettingsReadOnly,
-          ops: [for (final d in diffs) SettingsOp.set(d.path, d.to)],
-        ),
-      );
     }
 
     // Skills and AGENTS.md: only the on-device engine's files can be written.
-    final files = target.isLocal ? fs : null;
+    final files = (target?.isLocal ?? false) ? fs : null;
     for (final skill in payload.skills) {
       final id = 'skill:${skill.name}';
       if (files == null) {
@@ -452,7 +623,7 @@ Future<ImportPlan> planImport(SharePayload payload, ImportTarget target, {requir
             section: ImportSection.skills,
             title: skill.name,
             kind: ChangeKind.unavailable,
-            blocked: appL10n.pluginsImportLocalOnly,
+            blocked: target == null ? appL10n.commonEngineUnreachable : appL10n.pluginsImportLocalOnly,
             skill: skill,
           ),
         );
@@ -498,7 +669,7 @@ Future<ImportPlan> planImport(SharePayload payload, ImportTarget target, {requir
             section: ImportSection.agentsMd,
             title: 'AGENTS.md',
             kind: ChangeKind.unavailable,
-            blocked: appL10n.pluginsImportLocalOnly,
+            blocked: target == null ? appL10n.commonEngineUnreachable : appL10n.pluginsImportLocalOnly,
             text: text,
           ),
         );
@@ -523,6 +694,16 @@ Future<ImportPlan> planImport(SharePayload payload, ImportTarget target, {requir
     }
   }
   return ImportPlan(payload: payload, target: target, changes: changes);
+}
+
+String _workshopEntryTitle(WorkshopEntry entry, {required String fallback}) {
+  final lang = AppLocale.isEnglish ? 'en' : 'zh';
+  final own = entry.metadata.title[lang]?.trim();
+  if (own != null && own.isNotEmpty) return own;
+  for (final other in entry.metadata.title.values) {
+    if (other.trim().isNotEmpty) return other.trim();
+  }
+  return fallback;
 }
 
 bool _sameFiles(Map<String, String> a, Map<String, String> b) =>
@@ -650,7 +831,8 @@ class ImportResult {
 Future<ImportResult> applyImport(
   ImportPlan plan,
   Set<String> selected, {
-  required ImportPluginRunner runner,
+  ImportPluginRunner? runner,
+  ImportWorkshopRunner? workshopRunner,
   GuestFs? fs,
   void Function(String id, StepStatus status)? onStep,
   bool Function()? cancelled,
@@ -664,9 +846,10 @@ Future<ImportResult> applyImport(
   }
 
   final target = plan.target;
-  final files = target.isLocal ? fs : null;
+  final files = (target?.isLocal ?? false) ? fs : null;
+  final hasEngineSteps = steps.any((s) => s.section != ImportSection.workshop);
   var restorePoint = false;
-  if (plan.isProfile && target.isLocal && files != null) {
+  if (plan.isProfile && (target?.isLocal ?? false) && files != null && hasEngineSteps) {
     restorePoint = await RestorePoint(files).pinCurrentProfile(now: now());
   }
   final backup = files == null ? null : RestorePoint(files).backupDir(now());
@@ -675,6 +858,10 @@ Future<ImportResult> applyImport(
 
   for (final step in steps.where((s) => s.section == ImportSection.plugins)) {
     if (cancelled?.call() ?? false) break;
+    if (runner == null) {
+      set(step.id, StepStatus(ImportStepState.skipped, appL10n.pluginsWorkshopNeedHostForPlugins));
+      continue;
+    }
     set(step.id, StepStatus.running);
     final plugin = step.plugin!;
     final PluginStepOutcome outcome;
@@ -704,8 +891,23 @@ Future<ImportResult> applyImport(
     set(step.id, ok == true ? StepStatus.done : const StepStatus(ImportStepState.skipped));
   }
 
+  for (final step in steps.where((s) => s.section == ImportSection.workshop)) {
+    if (cancelled?.call() ?? false) break;
+    final entry = step.workshopEntry;
+    if (workshopRunner == null || entry == null) {
+      set(step.id, StepStatus(ImportStepState.skipped, appL10n.pluginsWorkshopUnavailable));
+      continue;
+    }
+    set(step.id, StepStatus.running);
+    final outcome = await workshopRunner.install(entry);
+    set(
+      step.id,
+      outcome.ok ? StepStatus.done : StepStatus(ImportStepState.failed, outcome.error),
+    );
+  }
+
   final settingsSteps = steps.where((s) => s.section == ImportSection.settings).toList();
-  if (settingsSteps.isNotEmpty && !(cancelled?.call() ?? false)) {
+  if (settingsSteps.isNotEmpty && target != null && !(cancelled?.call() ?? false)) {
     // Fresh revisions (and namespaces the plugins just added).
     Map<String, SettingsNamespaceView> views = const {};
     try {

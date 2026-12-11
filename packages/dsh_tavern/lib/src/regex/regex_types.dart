@@ -1,4 +1,4 @@
-/// Host limits for the protected display/keyword path (ADDENDUM-04 T21).
+/// Host limits for the protected display/keyword regex path.
 /// Sizes count UTF-8 bytes, while match positions remain UTF-16 offsets.
 final class RegexLimits {
   const RegexLimits({

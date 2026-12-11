@@ -1,6 +1,5 @@
-// What a plugin may ask the app to do after a tap
-// (docs/design/native-plugins.md §3.5). A closed list: anything else is dropped
-// with an issue. Pure parsing and timing; `native_taps.dart` runs them.
+// What a plugin may ask the app to do after a tap. A closed list: anything else
+// is dropped with an issue. Pure parsing and timing; `native_taps.dart` runs them.
 
 import 'package:flutter/foundation.dart' show immutable;
 

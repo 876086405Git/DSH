@@ -203,6 +203,84 @@ describe('market routes', () => {
     e.sidecar.plugins['@scope/plugin'].integrity = 'tampered';
     expect(validateCatalog(e.index, e.sidecar)).toBe(false);
   });
+  it('accepts expanded bilingual categories, controlled labels, keywords and ohos metadata', async () => {
+    const c = setup();
+    const d = docs();
+    const indexWithTaxonomy = {
+      ...d.index,
+      title: { zh: 'DSH Go 插件市场', en: 'DSH Go plugins' },
+      metadata: {
+        categories: {
+          usage: { title: { zh: '用量与费用', en: 'Usage & Cost' } },
+          memory: { title: { zh: '记忆与上下文', en: 'Memory & Context' } },
+          models: { title: { zh: '模型与渠道', en: 'Models & Providers' } },
+          media: { title: { zh: '媒体与语音', en: 'Media & Voice' } },
+          search: { title: { zh: '搜索与知识', en: 'Search & Knowledge' } },
+          productivity: { title: { zh: '效率与写作', en: 'Productivity & Writing' } },
+          communication: { title: { zh: '消息与互联', en: 'Messaging & Bridges' } },
+          tools: { title: { zh: '系统与开发工具', en: 'Dev & System Tools' } },
+          fun: { title: { zh: '游戏与趣味', en: 'Games & Fun' } },
+          other: { title: { zh: '其他', en: 'Other' } },
+        },
+        labels: {
+          quota: { title: { zh: '余额与额度', en: 'Quota & Balance' } },
+          context: { title: { zh: '上下文管理', en: 'Context' } },
+          'long-memory': { title: { zh: '长期记忆', en: 'Long-term Memory' } },
+          provider: { title: { zh: '模型渠道', en: 'Model Provider' } },
+          'web-search': { title: { zh: '联网搜索', en: 'Web Search' } },
+          image: { title: { zh: '图像与视觉', en: 'Image & Vision' } },
+          video: { title: { zh: '视频', en: 'Video' } },
+          voice: { title: { zh: '语音', en: 'Voice & TTS' } },
+          mcp: { title: { zh: 'MCP', en: 'MCP' } },
+          preset: { title: { zh: '预设与提示词', en: 'Presets & Prompts' } },
+          import: { title: { zh: '导入与迁移', en: 'Import & Migration' } },
+          im: { title: { zh: '即时通讯', en: 'IM & Chatbots' } },
+          remote: { title: { zh: '远程与跨端', en: 'Remote & Sync' } },
+          android: { title: { zh: '手机增强', en: 'Android & Mobile' } },
+          desktop: { title: { zh: '桌面端', en: 'Desktop' } },
+          dev: { title: { zh: '开发与调试', en: 'Dev & Debug' } },
+          research: { title: { zh: '科研与文档', en: 'Research & Docs' } },
+          game: { title: { zh: '游戏与二游', en: 'Games & Gacha' } },
+        },
+      },
+      plugins: [
+        {
+          ...d.index.plugins[0]!,
+          metadata: {
+            category: 'search',
+            labels: ['web-search', 'mcp'],
+            keywords: ['联网搜索', 'web search'],
+            platforms: {
+              ohos: { status: 'partial', label: '部分可用', deviceValidated: false },
+            },
+          },
+        },
+      ],
+    };
+    const sidecarWithOhos = {
+      ...d.sidecar,
+      plugins: {
+        '@scope/plugin': {
+          ...d.sidecar.plugins['@scope/plugin'],
+          platforms: {
+            ohos: { status: 'partial', label: '部分可用', deviceValidated: false },
+          },
+        },
+      },
+    };
+    expect(validateCatalog(indexWithTaxonomy, sidecarWithOhos)).toBe(true);
+    upstream({ index: indexWithTaxonomy, sidecar: sidecarWithOhos } as ReturnType<typeof docs>);
+    const idxRes = await worker.fetch(request('/market/index.json'), c.env, c.ctx);
+    expect(idxRes.status).toBe(200);
+    const servedIndex = (await idxRes.json()) as typeof indexWithTaxonomy;
+    expect(servedIndex.metadata.categories.search.title.zh).toBe('搜索与知识');
+    expect(servedIndex.metadata.labels['web-search'].title.zh).toBe('联网搜索');
+    expect(servedIndex.plugins[0]!.metadata.labels).toEqual(['web-search', 'mcp']);
+    expect(servedIndex.plugins[0]!.metadata.keywords).toEqual(['联网搜索', 'web search']);
+    const sideRes = await worker.fetch(request('/market/dsh-go.json'), c.env, c.ctx);
+    expect(sideRes.status).toBe(200);
+    expect((await sideRes.json()).schema).toBe(1);
+  });
   it.each(['official', 'community'])('serves the string %s tier', async (tier) => {
     const c = setup(), d = docs();
     d.sidecar.plugins['@scope/plugin'].tier = tier;

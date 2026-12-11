@@ -1,5 +1,4 @@
-// 视觉小说的表情图 (docs/design/roleplay-roadmap.md P1, T16f): a card's own
-// `emotion` pictures stand in for the card face, one picked for each page by
+// 视觉小说的表情图: a card's own `emotion` pictures stand in for the card face, one picked for each page by
 // what its words show.
 
 import 'package:dsh_tavern/dsh_tavern.dart';

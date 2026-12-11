@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { parseMarketIndex } from '@deepseek-ai/dsh-plugin-market-index';
 import {
   inspect,
@@ -9,19 +9,29 @@ import {
   validateEntry,
   verifyIntegrity,
   unpack,
+  makeIndex,
+  request,
+  filename,
+  CATEGORIES,
+  TAGS,
   MAX_BYTES,
+  PACKUMENT_MAX_BYTES,
   INDEX_URL,
 } from '../scripts/core.mjs';
 import { build } from '../scripts/build.mjs';
+import { checkTarget } from '../scripts/check.mjs';
 import { newer } from '../scripts/watch.mjs';
 const policy = { officialPackages: [], blockedVersions: {} };
-const entry = (name, version) => ({
+const entry = (name, version, extra = {}) => ({
   name,
   version,
   title: { en: 'Search', zh: '搜索' },
-  summary: { en: 'Search the web' },
-  category: 'tools',
+  summary: { en: 'Search the web', zh: '搜索网页' },
+  category: 'search',
+  tags: ['web-search'],
+  keywords: ['web search'],
   screenshots: [],
+  ...extra,
 });
 const fixture = async (id) => ({
   data: JSON.parse(await readFile(new URL(`fixtures/${id}.json`, import.meta.url))),
@@ -33,7 +43,8 @@ for (const id of ['liustack-modsearch', 'liustack-modlens'])
       name = data.packument.name,
       version = Object.keys(data.packument.versions)[0];
     assert(verifyIntegrity(bytes, data.integrity));
-    const report = await inspect(entry(name, version), {
+    const e = entry(name, version);
+    const report = await inspect(e, {
       packument: data.packument,
       tarball: bytes,
       advisories: data.advisories,
@@ -44,12 +55,68 @@ for (const id of ['liustack-modsearch', 'liustack-modlens'])
     assert.equal(report.status, 'passed', JSON.stringify(report));
     assert(report.risk.flags.includes('network'));
     assert(report.risk.flags.includes('not-adapted'));
-    const out = build([{ entry: entry(name, version), report }], policy);
-    assert.equal(parseMarketIndex(out.index, INDEX_URL).plugins.length, 1);
+    const out = build([{ entry: e, report }], policy);
+    const parsed = parseMarketIndex(out.index, INDEX_URL);
+    assert.equal(parsed.plugins.length, 1);
     assert.equal(out.index.plugins[0].versions.length, 1);
+    assert.deepEqual(out.index.metadata.categories.search, CATEGORIES.search);
+    assert.deepEqual(out.index.metadata.labels['web-search'], TAGS['web-search']);
+    assert.deepEqual(out.index.plugins[0].metadata.labels, ['web-search']);
+    assert.deepEqual(out.index.plugins[0].metadata.keywords, ['web search']);
     assert.equal(out.sidecar.plugins[name].integrity, data.integrity);
     assert.equal(out.sidecar.plugins[name].tier, 'community');
   });
+test('taxonomy stays in sync with plugin schema and satisfies backward-compatibility rules', async () => {
+  const schema = JSON.parse(await readFile(new URL('../schema/plugin.schema.json', import.meta.url), 'utf8'));
+  const taxonomy = JSON.parse(await readFile(new URL('../schema/taxonomy.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(taxonomy.categories), schema.properties.category.enum);
+  assert.deepEqual(Object.keys(taxonomy.tags), schema.properties.tags.items.enum);
+  assert.equal(Object.keys(taxonomy.categories).length, 10);
+  assert.equal(Object.keys(taxonomy.tags).length, 18);
+  assert(!Object.hasOwn(taxonomy.tags, 'featured'));
+  const webOnlyWord = /\b(?:ui|themes?|skins?|panels?|clients?|appearance)\b/i;
+  const webOnlyId = new Set(['ui', 'skin', 'skins', 'theme', 'themes', 'client', 'clients', 'web', 'webui', 'web-ui']);
+  const langKey = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/;
+  for (const [id, decl] of Object.entries(taxonomy.categories)) {
+    assert(!webOnlyId.has(id), `category id ${id} triggers legacy web-only heuristic`);
+    assert(!webOnlyWord.test(decl.title.en), `category en title ${decl.title.en} triggers legacy web-only heuristic`);
+    assert(typeof decl.title.en === 'string' && typeof decl.title.zh === 'string');
+    for (const k of Object.keys(decl.title)) assert.match(k, langKey);
+  }
+  for (const [id, decl] of Object.entries(taxonomy.tags)) {
+    assert.notEqual(id, 'featured');
+    assert(typeof decl.title.en === 'string' && typeof decl.title.zh === 'string');
+    for (const k of Object.keys(decl.title)) assert.match(k, langKey);
+  }
+});
+test('makeIndex orders categories/labels canonically and omits absent optional metadata', async () => {
+  const { data, bytes } = await fixture('liustack-modsearch');
+  const name = data.packument.name;
+  const version = Object.keys(data.packument.versions)[0];
+  const e1 = entry(name, version, { category: 'tools', tags: ['dev', 'mcp'], keywords: ['MCP'] });
+  const e2 = {
+    name: 'plain-plugin',
+    version: '1.0.0',
+    title: { en: 'Plain', zh: '普通' },
+    summary: { en: 'No tags' },
+    category: 'usage',
+  };
+  const r1 = await inspect(e1, { packument: data.packument, tarball: bytes, advisories: data.advisories });
+  const r2 = { ...r1, name: e2.name, version: e2.version };
+  const index = makeIndex([
+    { entry: e1, report: r1 },
+    { entry: e2, report: r2 },
+  ]);
+  assert.deepEqual(Object.keys(index.metadata.categories), ['usage', 'tools']);
+  assert.deepEqual(Object.keys(index.metadata.labels), ['mcp', 'dev']);
+  assert.deepEqual(index.plugins[0].metadata.labels, ['dev', 'mcp']);
+  assert.deepEqual(index.plugins[0].metadata.keywords, ['MCP']);
+  assert.equal(index.plugins[1].metadata.labels, undefined);
+  assert.equal(index.plugins[1].metadata.keywords, undefined);
+  const noTagsIndex = makeIndex([{ entry: e2, report: r2 }]);
+  assert.equal(noTagsIndex.metadata.labels, undefined);
+  assert.equal(parseMarketIndex(noTagsIndex, INDEX_URL).plugins.length, 1);
+});
 test('deny missing versions, oversized package, integrity mismatch, high advisory and unavailable advisory', async () => {
   const { data, bytes } = await fixture('liustack-modsearch'),
     name = data.packument.name,
@@ -78,9 +145,20 @@ test('deny missing versions, oversized package, integrity mismatch, high advisor
     'denied',
   );
 });
-test('schema rejects spoofed tiers, ranges, urls and unknown fields', () => {
+test('schema rejects spoofed tiers, ranges, urls, unknown fields and invalid tags/keywords', () => {
   const e = entry('test-plugin', '1.2.3');
   assert.deepEqual(validateEntry(e), []);
+  // Tags and keywords remain optional for backwards compatibility with legacy PRs.
+  assert.deepEqual(
+    validateEntry({
+      name: 'legacy-plugin',
+      version: '1.0.0',
+      title: { en: 'Legacy' },
+      summary: { en: 'Old submission shape' },
+      category: 'tools',
+    }),
+    [],
+  );
   for (const bad of [
     { tier: 'official' },
     { version: '^1.2.3' },
@@ -89,8 +167,66 @@ test('schema rejects spoofed tiers, ranges, urls and unknown fields', () => {
     { title: { zh: '缺英文' } },
     { risk: { level: 'low' } },
     { name: '../oops' },
+    { category: 'unknown' },
+    { tags: ['featured'] },
+    { tags: ['dev', 'dev'] },
+    { tags: ['quota', 'context', 'long-memory', 'provider', 'dev'] },
+    { keywords: ['   '] },
+    { keywords: ['dup', 'dup'] },
+    { keywords: ['a'.repeat(41)] },
+    { keywords: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] },
   ])
-    assert(validateEntry({ ...e, ...bad }).length);
+    assert(validateEntry({ ...e, ...bad }).length, JSON.stringify(bad));
+});
+test('all checked-in plugins/*.json satisfy entry schema and filename contract', async () => {
+  const pluginsDir = new URL('../plugins/', import.meta.url);
+  const files = (await readdir(pluginsDir)).filter((f) => f.endsWith('.json')).sort();
+  assert(files.length > 0);
+  const names = new Set();
+  for (const file of files) {
+    const data = JSON.parse(await readFile(new URL(file, pluginsDir), 'utf8'));
+    assert.deepEqual(validateEntry(data), [], `${file} failed validation`);
+    assert.equal(file, filename(data.name), `${file} filename mismatch`);
+    assert(!names.has(data.name), `duplicate ${data.name}`);
+    names.add(data.name);
+  }
+});
+test('request retries transient network errors, 429 and 5xx up to 2 times without retrying 404', async () => {
+  let calls = 0;
+  const okAfterTransient = await request('https://example.com/pkg', {
+    retryDelays: [0, 0],
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) throw new TypeError('fetch failed');
+      if (calls === 2) return new Response('rate limited', { status: 429 });
+      return new Response('ok', { status: 200 });
+    },
+  });
+  assert.equal(okAfterTransient.status, 200);
+  assert.equal(calls, 3);
+
+  let notFoundCalls = 0;
+  const notFound = await request('https://example.com/missing', {
+    retryDelays: [0, 0],
+    fetchImpl: async () => {
+      notFoundCalls++;
+      return new Response('missing', { status: 404 });
+    },
+  });
+  assert.equal(notFound.status, 404);
+  assert.equal(notFoundCalls, 1);
+
+  let exhaustedCalls = 0;
+  const exhausted = await request('https://example.com/down', {
+    retryDelays: [0, 0],
+    fetchImpl: async () => {
+      exhaustedCalls++;
+      return new Response('err', { status: 503 });
+    },
+  });
+  assert.equal(exhausted.status, 503);
+  assert.equal(exhaustedCalls, 3);
+  assert.equal(PACKUMENT_MAX_BYTES, 25 * 1024 * 1024);
 });
 test('SPDX OSI expression evaluation does not accept proprietary or missing licensing', () => {
   for (const good of ['MIT', 'Apache-2.0', 'MIT OR LicenseRef-Proprietary', 'MIT AND Apache-2.0'])
@@ -123,7 +259,7 @@ test('risk findings are warnings with actual filenames; max severity wins', () =
   ]);
   assert.deepEqual(out.evidence.filesystem, ['lib/index.js']);
 });
-test('native adaptation uses existing v1 schema and actual implementation; bare declarations are not adapted', () => {
+test('native adaptation uses existing v1 schema including newer surfaces and actual implementation', () => {
   const files = new Map([['src/tool.js', Buffer.from("const meta={'dsh-go/media':value}; // dsh-settings")]]);
   assert.equal(scan(files, {}).dshGo.adapted, false);
   assert.equal(scan(new Map(), { dshGo: { v: 1, contributes: {} } }).dshGo.adapted, false);
@@ -141,6 +277,59 @@ test('native adaptation uses existing v1 schema and actual implementation; bare 
     }).dshGo.adapted,
     false,
   );
+  // Newer surfaces (composer.tools, session.actions, turn.note) count as native slots and share the ID namespace.
+  for (const [surface, item] of [
+    ['composer.tools', { id: 'tool1', label: 'Tool' }],
+    ['session.actions', { id: 'sess1', label: 'Export' }],
+    ['turn.note', { id: 'note1' }],
+  ]) {
+    const res = scan(new Map(), { dshGo: { v: 1, minApp: '1.6.0', contributes: { [surface]: [item] } } });
+    assert.equal(res.dshGo.adapted, true, surface);
+    assert.deepEqual(res.dshGo.features, ['native-slots']);
+  }
+  assert.equal(
+    scan(new Map(), {
+      dshGo: {
+        v: 1,
+        contributes: {
+          'composer.tools': [{ id: 'dup', label: 'A' }],
+          'turn.note': [{ id: 'dup' }],
+        },
+      },
+    }).dshGo.adapted,
+    false,
+  );
+  // Contribution IDs are shared across all 10 surfaces, including media/micro/overlays.
+  for (const [resourceSurface, resourceItem] of [
+    ['media', { id: 'shared' }],
+    ['micro', { id: 'shared' }],
+    ['overlays', { id: 'shared', text: 'status' }],
+  ]) {
+    assert.equal(
+      scan(new Map(), {
+        dshGo: {
+          v: 1,
+          contributes: {
+            'composer.tools': [{ id: 'shared', label: 'Tool' }],
+            [resourceSurface]: [resourceItem],
+          },
+        },
+      }).dshGo.adapted,
+      false,
+      resourceSurface,
+    );
+    const distinct = scan(new Map(), {
+      dshGo: {
+        v: 1,
+        contributes: {
+          'composer.tools': [{ id: 'tool-id', label: 'Tool' }],
+          [resourceSurface]: [resourceItem],
+        },
+      },
+    });
+    assert.equal(distinct.dshGo.adapted, true, resourceSurface);
+    assert.deepEqual(distinct.dshGo.features, ['native-slots']);
+  }
   const out = scan(files, { dshGo: { v: 1, minApp: '1.0.3', contributes: {} } });
   assert(out.dshGo.adapted);
   assert.equal(out.dshGo.minApp, '1.0.3');
@@ -174,6 +363,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { create as tarCreate } from 'tar';
+test('checkTarget accepts either a single plugin JSON file or a directory', async () => {
+  const { data, bytes } = await fixture('liustack-modsearch');
+  const name = data.packument.name;
+  const version = Object.keys(data.packument.versions)[0];
+  const e = entry(name, version);
+  const opts = { packument: data.packument, tarball: bytes, advisories: data.advisories };
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-market-check-'));
+  try {
+    const goodPath = join(dir, filename(name));
+    await writeFile(goodPath, JSON.stringify(e));
+    const single = await checkTarget(goodPath, opts);
+    assert.equal(single.length, 1);
+    assert.equal(single[0].report.status, 'passed');
+
+    const badPath = join(dir, 'wrong-name.json');
+    await writeFile(badPath, JSON.stringify(e));
+    const mismatched = await checkTarget(badPath, opts);
+    assert.equal(mismatched.length, 1);
+    assert(mismatched[0].report.denials.includes('filename-mismatch'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 async function modifiedArchive(mutate, options = {}) {
   const { data } = await fixture('liustack-modsearch');
   const name = data.packument.name,
@@ -233,6 +445,17 @@ test('actual package manifest controls licensing and bundle identity; install sc
   assert.equal(report.status, 'passed');
   assert.equal(report.risk.level, 'high');
   assert(report.warnings.includes('install-scripts'));
+  // dsh-app-boot accepts one patch file or an ordered list; keep the market gate in sync.
+  const arrayPatch = await modifiedArchive((p) => {
+    p.dsh.bundle.patch = ['./cordis.patch.yml'];
+  });
+  assert(!(await inspect(arrayPatch.entry, arrayPatch.options)).denials.includes('not-dsh-bundle'));
+  for (const patch of [[], ['./cordis.patch.yml', './missing.patch.yml'], ['./cordis.patch.yml', 42]]) {
+    const bad = await modifiedArchive((p) => {
+      p.dsh.bundle.patch = patch;
+    });
+    assert((await inspect(bad.entry, bad.options)).denials.includes('not-dsh-bundle'), JSON.stringify(patch));
+  }
 });
 test('archive traversal, links and duplicate filenames are refused without extraction', async () => {
   const link = await modifiedArchive(async (_p, dir) => symlink('/etc/passwd', join(dir, 'package/secret')));
@@ -251,16 +474,20 @@ function archiveEntries(entries) {
     const bytes = Buffer.from(type === 'Directory' ? '' : text);
     const header = new Header({ path, type, size: bytes.length, mode: 0o644, uid: 0, gid: 0 });
     header.encode();
-    blocks.push(header.block, bytes, Buffer.alloc((512 - bytes.length % 512) % 512));
+    blocks.push(header.block, bytes, Buffer.alloc((512 - (bytes.length % 512)) % 512));
   }
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
 test('canonical archive paths retain ordinary npm directories and files', async () => {
   for (const root of ['package', 'package/']) {
-    const result = await unpack(archiveEntries([
-      [root, 'Directory'], ['package/lib/', 'Directory'],
-      ['package/package.json', 'File'], ['package/lib/index.js', 'File', 'export const x=1;'],
-    ]));
+    const result = await unpack(
+      archiveEntries([
+        [root, 'Directory'],
+        ['package/lib/', 'Directory'],
+        ['package/package.json', 'File'],
+        ['package/lib/index.js', 'File', 'export const x=1;'],
+      ]),
+    );
     assert.deepEqual([...result.files.keys()], ['package.json', 'lib/index.js']);
   }
 });
@@ -269,31 +496,66 @@ test('archive names must denote one canonical extraction target', async () => {
     await assert.rejects(unpack(archiveEntries([[path, 'File']])), /unsafe-tarball/);
   }
   for (const entries of [
-    [['package/package.json', 'File'], ['package//package.json', 'File']],
-    [['package/lib/', 'Directory'], ['package/lib', 'Directory']],
-    [['package/lib/', 'Directory'], ['package/lib', 'File']],
-    [['package', 'Directory'], ['package/', 'Directory']],
-  ]) await assert.rejects(unpack(archiveEntries(entries)), /unsafe-tarball/);
+    [
+      ['package/package.json', 'File'],
+      ['package//package.json', 'File'],
+    ],
+    [
+      ['package/lib/', 'Directory'],
+      ['package/lib', 'Directory'],
+    ],
+    [
+      ['package/lib/', 'Directory'],
+      ['package/lib', 'File'],
+    ],
+    [
+      ['package', 'Directory'],
+      ['package/', 'Directory'],
+    ],
+  ])
+    await assert.rejects(unpack(archiveEntries(entries)), /unsafe-tarball/);
 });
 test('archive paths reject Windows filename suffixes and stream separators', async () => {
   for (const path of [
-    'package/package.json.', 'package/package.json ', 'package/package.json:stream',
-    'package/lib./index.js', 'package/lib /index.js', 'package/lib:stream/index.js',
-  ]) await assert.rejects(unpack(archiveEntries([[path, 'File']])), /unsafe-tarball/);
+    'package/package.json.',
+    'package/package.json ',
+    'package/package.json:stream',
+    'package/lib./index.js',
+    'package/lib /index.js',
+    'package/lib:stream/index.js',
+  ])
+    await assert.rejects(unpack(archiveEntries([[path, 'File']])), /unsafe-tarball/);
   for (const path of ['package/lib./', 'package/lib /', 'package/lib:stream/']) {
     await assert.rejects(unpack(archiveEntries([[path, 'Directory']])), /unsafe-tarball/);
   }
 });
 test('archive targets cannot collide by case while distinct mixed-case names remain valid', async () => {
   for (const entries of [
-    [['package/package.json', 'File'], ['package/Package.json', 'File']],
-    [['package/lib/index.js', 'File'], ['package/LIB/Index.js', 'File']],
-    [['package/lib/', 'Directory'], ['package/LIB', 'Directory']],
-    [['package/lib/', 'Directory'], ['package/LIB', 'File']],
-  ]) await assert.rejects(unpack(archiveEntries(entries)), /unsafe-tarball/);
-  const result = await unpack(archiveEntries([
-    ['package/package.json', 'File'], ['package/README.md', 'File'],
-    ['package/lib/', 'Directory'], ['package/lib/Widget.js', 'File'],
-  ]));
+    [
+      ['package/package.json', 'File'],
+      ['package/Package.json', 'File'],
+    ],
+    [
+      ['package/lib/index.js', 'File'],
+      ['package/LIB/Index.js', 'File'],
+    ],
+    [
+      ['package/lib/', 'Directory'],
+      ['package/LIB', 'Directory'],
+    ],
+    [
+      ['package/lib/', 'Directory'],
+      ['package/LIB', 'File'],
+    ],
+  ])
+    await assert.rejects(unpack(archiveEntries(entries)), /unsafe-tarball/);
+  const result = await unpack(
+    archiveEntries([
+      ['package/package.json', 'File'],
+      ['package/README.md', 'File'],
+      ['package/lib/', 'Directory'],
+      ['package/lib/Widget.js', 'File'],
+    ]),
+  );
   assert.deepEqual([...result.files.keys()], ['package.json', 'README.md', 'lib/Widget.js']);
 });

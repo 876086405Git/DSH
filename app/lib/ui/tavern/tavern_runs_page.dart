@@ -1,4 +1,4 @@
-// 舞台 › 状态 › 后台记录 (docs/design/roleplay-ui.md §8–§9): who changed the
+// 舞台 › 状态 › 后台记录 (docs/design/roleplay.md): who changed the
 // state and what the director, card events and the story did, newest first,
 // from the engine's audit (readAgentRuns). One opens to its raw record.
 

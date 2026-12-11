@@ -1,0 +1,24 @@
+{
+  "name": "dsha-to-dshgo",
+  "version": "0.2.0",
+  "title": {
+    "zh": "DSHA 迁移",
+    "en": "DSHA Migration"
+  },
+  "summary": {
+    "zh": "把 DSHA 一键备份的会话迁移到 dsh-Go。",
+    "en": "Migrate DSHA one-click backup sessions into dsh-Go."
+  },
+  "category": "tools",
+  "tags": [
+    "import",
+    "android"
+  ],
+  "keywords": [
+    "DSHA",
+    "迁移",
+    "会话备份"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/384615666/dsha-to-dshgo"
+}

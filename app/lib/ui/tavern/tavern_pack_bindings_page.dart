@@ -1,5 +1,4 @@
-// The packs one scope uses (STAGE3-APP-INTEGRATION §4, §6): global, a
-// character or a chat. Changes gather here — add, turn off, order, pick a
+// The packs one scope uses: global, a character or a chat. Changes gather here — add, turn off, order, pick a
 // version, map its characters, remove — and 保存 adopts them in one batch
 // against the snapshot they were made on. 预览 composes them without saving.
 

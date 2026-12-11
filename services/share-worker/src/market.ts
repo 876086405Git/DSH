@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { COMMON, type Ctx } from './files';
 import { escapeHtml as esc, pickLang, PAGE_HEADERS } from './download-page';
+import { loadCachedMarketStats } from './market-stats';
 
 const DEFAULT_SOURCE = 'https://ccch1mneyyy.github.io/dsh-go-market/';
 const TTL = 600_000;
@@ -247,7 +248,7 @@ async function catalog(env: Env, ctx: Ctx): Promise<{ value: Snapshot; stale: bo
 }
 /** The cron (wrangler.jsonc, every 10 minutes): a fresh valid catalog onto
  *  the public bucket, market/index.json and market/dsh-go.json, where apps
- *  read it without the Worker (DL_BASE_URL, docs/design/plugin-market.md §3),
+ *  read it without the Worker (DL_BASE_URL, docs/design/plugin-seams.md),
  *  and into the snapshot the /market/ routes serve. Fetch or validation failure
  *  returns before publishing; bucket and snapshot writes are independent. */
 export async function publishMarket(env: Env): Promise<void> {
@@ -328,6 +329,18 @@ export async function market(request: Request, env: Env, ctx: Ctx): Promise<Resp
     zh = lang === 'zh',
     title = p.title[lang] || p.title.en,
     summary = p.summary[lang] || p.summary.en;
+  const stats = await loadCachedMarketStats(env);
+  const itemStats = stats?.plugins[name!];
+  const statParts: string[] = [];
+  if (itemStats && itemStats.d > 0) {
+    statParts.push(zh ? `${itemStats.d} 次安装` : `${itemStats.d} ${itemStats.d === 1 ? 'install' : 'installs'}`);
+  }
+  if (itemStats && itemStats.l > 0) {
+    statParts.push(zh ? `${itemStats.l} 赞` : `${itemStats.l} ${itemStats.l === 1 ? 'like' : 'likes'}`);
+  }
+  const statsHtml = statParts.length
+    ? `<p class="stats">${statParts.map((s) => `<span class="badge">${esc(s)}</span>`).join('')}</p>`
+    : '';
   // Custom-scheme link never resolves DNS; keep legacy host so shipped v1.6.1 clients
   // (which only match go.dshtui.com) and v1.6.2+ clients (which accept both) all open it.
   const deep = 'dshgo://go.dshtui.com/p/' + encodeURIComponent(name!);
@@ -342,6 +355,6 @@ export async function market(request: Request, env: Env, ctx: Ctx): Promise<Resp
         'not-adapted': '未适配原生界面',
       }
     : {};
-  const page = `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title!)} · DSH Go</title><meta name="description" content="${esc(summary!)}"><style>:root{color-scheme:light dark;font-family:system-ui,sans-serif;background:#f5f6f8;color:#20252c}body{margin:0;padding:32px 20px}main{max-width:560px;margin:6vh auto;padding:28px;border-radius:24px;background:#fff;box-shadow:0 8px 40px #1018200c}h1{font-size:28px;overflow-wrap:anywhere}p{line-height:1.65;overflow-wrap:anywhere}.brand{color:#697480}code{overflow-wrap:anywhere}.badge{display:inline-block;border-radius:16px;padding:5px 11px;background:#e9edf4;margin:4px 4px 4px 0}.medium{background:#fff0c7;color:#755300}.high{background:#ffe1df;color:#a1231c}a.btn{display:block;text-align:center;border-radius:14px;background:#2c68e8;color:white;padding:14px;text-decoration:none;margin:18px 0 10px}a{color:#2866d6}small{display:block;color:#697480;line-height:1.6}@media(prefers-color-scheme:dark){:root{background:#14171c;color:#eef1f5}main{background:#20252c}.brand,small{color:#b0bac7}.badge{background:#343e4d}.medium{background:#594716;color:#ffe39b}.high{background:#622b2b;color:#ffc7c3}a{color:#9abaff}}</style><main><a class="brand" href="/">DSH Go</a><h1>${esc(title!)}</h1><code>${esc(name!)}@${esc(p.version)}</code><p>${esc(summary!)}</p><span class="badge">${p.tier === 'official' ? (zh ? '官方' : 'Official') : zh ? '社区' : 'Community'}</span>${p.risk.flags.map((f) => `<span class="badge ${esc(p.risk.level)}">${esc(labels[f] || f)}</span>`).join('')}<p>${zh ? '自动检查发现的特征，不代表插件有恶意。' : 'Automated checks identify features; they do not imply malicious intent.'}</p>${result.stale ? `<p>${zh ? '当前展示最近成功缓存，审核信息可能已过期。' : 'Showing the last successful snapshot; audit data may be outdated.'}</p>` : ''}<a class="btn" href="${esc(deep)}">${zh ? '在 DSH Go 中打开' : 'Open in DSH Go'}</a><a href="/download">${zh ? '还没安装？下载 DSH Go' : 'Get DSH Go'}</a><p><small>${zh ? '安装前请在 App 内确认版本和风险。' : 'Review the version and risks in the app before installing.'}</small></p></main></html>`;
+  const page = `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title!)} · DSH Go</title><meta name="description" content="${esc(summary!)}"><style>:root{color-scheme:light dark;font-family:system-ui,sans-serif;background:#f5f6f8;color:#20252c}body{margin:0;padding:32px 20px}main{max-width:560px;margin:6vh auto;padding:28px;border-radius:24px;background:#fff;box-shadow:0 8px 40px #1018200c}h1{font-size:28px;overflow-wrap:anywhere}p{line-height:1.65;overflow-wrap:anywhere}.brand{color:#697480}code{overflow-wrap:anywhere}.badge{display:inline-block;border-radius:16px;padding:5px 11px;background:#e9edf4;margin:4px 4px 4px 0}.medium{background:#fff0c7;color:#755300}.high{background:#ffe1df;color:#a1231c}a.btn{display:block;text-align:center;border-radius:14px;background:#2c68e8;color:white;padding:14px;text-decoration:none;margin:18px 0 10px}a{color:#2866d6}small{display:block;color:#697480;line-height:1.6}@media(prefers-color-scheme:dark){:root{background:#14171c;color:#eef1f5}main{background:#20252c}.brand,small{color:#b0bac7}.badge{background:#343e4d}.medium{background:#594716;color:#ffe39b}.high{background:#622b2b;color:#ffc7c3}a{color:#9abaff}}</style><main><a class="brand" href="/">DSH Go</a><h1>${esc(title!)}</h1><code>${esc(name!)}@${esc(p.version)}</code><p>${esc(summary!)}</p><span class="badge">${p.tier === 'official' ? (zh ? '官方' : 'Official') : zh ? '社区' : 'Community'}</span>${p.risk.flags.map((f) => `<span class="badge ${esc(p.risk.level)}">${esc(labels[f] || f)}</span>`).join('')}${statsHtml}<p>${zh ? '自动检查发现的特征，不代表插件有恶意。' : 'Automated checks identify features; they do not imply malicious intent.'}</p>${result.stale ? `<p>${zh ? '当前展示最近成功缓存，审核信息可能已过期。' : 'Showing the last successful snapshot; audit data may be outdated.'}</p>` : ''}<a class="btn" href="${esc(deep)}">${zh ? '在 DSH Go 中打开' : 'Open in DSH Go'}</a><a href="/download">${zh ? '还没安装？下载 DSH Go' : 'Get DSH Go'}</a><p><small>${zh ? '安装前请在 App 内确认版本和风险。' : 'Review the version and risks in the app before installing.'}</small></p></main></html>`;
   return html(200, page, head, { ...headers, Vary: 'Accept-Language' });
 }

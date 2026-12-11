@@ -1,4 +1,4 @@
-/// 后台记录 (docs/design/roleplay-ui.md §8–§9): the engine's audit of a chat,
+/// 后台记录 (docs/design/roleplay.md): the engine's audit of a chat,
 /// [TavernAgentRun] by kind. A kind is a string the engine may add to; one we
 /// do not know keeps its own name and its raw record.
 library;

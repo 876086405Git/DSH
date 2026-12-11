@@ -19,6 +19,7 @@ import '../../../state/phone_state.dart';
 import '../../../state/plugin_config/plugin_config_state.dart';
 import '../../../state/plugins_state.dart';
 import '../../../state/sessions_state.dart';
+import '../../../state/slim_mode_state.dart';
 import '../../../state/workshop_dependencies.dart' show workshopOriginProvider;
 import '../../common/app_sheet.dart' show groupTitleStyle;
 import '../../common/ask_ai.dart';
@@ -73,6 +74,8 @@ String? unavailableReason(WidgetRef ref, SpotCondition? condition, L10n l10n) {
     SpotCondition.nativeUi => ref.watch(askAiAvailableProvider),
     SpotCondition.openChat => ref.watch(currentSessionProvider) != null,
     SpotCondition.workshopBuilt => ref.watch(workshopOriginProvider) != null,
+    SpotCondition.petsShown => ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.pets))),
+    SpotCondition.communityShown => ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.community))),
     SpotCondition.animationsOn =>
       !ref.watch(performanceDefaultsProvider.select((d) => d.reduceMotion)) &&
           !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations,
@@ -131,6 +134,17 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
     final session = ref.read(currentSessionProvider);
     if (available) {
       unawaited(openSpot(context, spot, sessionId: session));
+      return;
+    }
+    // Put away by 精简模式: its switches, where it comes back.
+    final slim = ref.read(slimModeProvider);
+    bool putAway(SpotCondition? condition) => switch (condition) {
+      SpotCondition.petsShown => !slim.shows(SlimFeature.pets),
+      SpotCondition.communityShown => !slim.shows(SlimFeature.community),
+      _ => false,
+    };
+    if (putAway(spot.condition) || (!spot.isEntry && putAway(SettingsIndex.page(spot.page).condition))) {
+      unawaited(openSpot(context, Spots.slimMode, sessionId: session));
       return;
     }
     // Not there right now: the page it would be on, which says why.

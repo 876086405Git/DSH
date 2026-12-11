@@ -1,6 +1,5 @@
-// 资源库 › 正则 › 编辑规则 (docs/design/roleplay-ui.md §9, engine 123
-// updateRegexScript): one rule's own fields, in SillyTavern's names, edited
-// in place — the rule keeps its place in the list and its first source.
+// 资源库 › 正则 › 编辑规则 (docs/design/roleplay.md): one rule's own fields, in
+// SillyTavern's names, edited in place — the rule keeps its place in the list and its first source.
 // Only what changed is written; what the rule carries that this page does not
 // show is left as it is. A rule saved that cannot run here still saves, and
 // says so: whether it is on and whether it can run are two things.

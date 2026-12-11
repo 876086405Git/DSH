@@ -1,5 +1,4 @@
-// 群聊设置 (engine P2 125, roleplay-agent.md §4.1): the group's name; how it
-// takes turns and how many speak at most each turn; and its members — each
+// 群聊设置 (docs/design/roleplay.md): the group's name; how it takes turns and how many speak at most each turn; and its members — each
 // muted or not, more or less talkative, on the main model or the helper, in
 // order, taken out, or one more added. Every change is saved at once; the
 // page follows the group as the engine has it.

@@ -1,4 +1,3 @@
-// 未经 HarmonyOS SDK 编译、未在真机核实。公开 API 签名核对见 runtime-channel.md。
 import fs from '@ohos.file.fs';
 import fileHash from '@ohos.file.hash';
 import resourceManager from '@ohos.resourceManager';

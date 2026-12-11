@@ -1,5 +1,5 @@
 // The download page: DSH Go, the latest build and the routes it can be
-// fetched from (docs/design/share-links.md §14).
+// fetched from (docs/design/sharing.md).
 //
 //  - key mode, /beta: an access key in; /beta/api/unlock answers with the
 //    release card rendered here, and beta.js puts it on the page.
@@ -44,7 +44,7 @@ interface Text {
   notes: string;
   openInBrowser: string;
   footer: string;
-  /** What is counted and what isn't (docs/design/share-links.md §15). */
+  /** What is counted and what isn't (docs/design/sharing.md). */
   privacy: string;
   other: { lang: Lang; label: string };
 }
@@ -519,12 +519,14 @@ export const PAGE_SCRIPT = `'use strict';
       return res.json().catch(function () { return {}; }).then(function (body) { return { status: res.status, body: body }; });
     });
   }
-  function show(body) {
+  function show(body, selectedRoute) {
     expiresAt = body.expiresAt;
     release.innerHTML = body.card;
     lock.hidden = true;
     release.hidden = false;
-    var checked = release.querySelector('input[name="via"]:checked');
+    var checked = selectedRoute && release.querySelector('input[name="via"][value="' + selectedRoute + '"]');
+    if (checked) checked.checked = true;
+    else checked = release.querySelector('input[name="via"]:checked');
     var button = release.querySelector(checked ? '.p' + checked.id.slice(4) + ' .btn' : '.pane .btn');
     if (button) button.focus({ preventScroll: true });
   }
@@ -560,7 +562,7 @@ export const PAGE_SCRIPT = `'use strict';
     link.setAttribute('aria-disabled', 'true');
     unlock().then(function (r) {
       if (r.status === 200 && r.body && r.body.url) {
-        expiresAt = r.body.expiresAt;
+        show(r.body, 'global');
         link.href = r.body.url;
         location.href = r.body.url;
       } else {
@@ -568,7 +570,11 @@ export const PAGE_SCRIPT = `'use strict';
         lock.hidden = false;
         showError(failure(r.status));
       }
-    }, function () {}).then(function () { link.removeAttribute('aria-disabled'); });
+    }, function () {
+      release.hidden = true;
+      lock.hidden = false;
+      showError(d.offline);
+    }).then(function () { link.removeAttribute('aria-disabled'); });
   });
 })();
 `;

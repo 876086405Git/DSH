@@ -1,0 +1,25 @@
+{
+  "name": "local-pc-link",
+  "version": "1.0.0",
+  "title": {
+    "zh": "直连操控",
+    "en": "Direct Link"
+  },
+  "summary": {
+    "zh": "让DSH GO快捷控制电脑执行命令、传文件",
+    "en": "Control your PC from DSH Go: run commands and transfer files"
+  },
+  "category": "communication",
+  "tags": [
+    "remote",
+    "desktop",
+    "android"
+  ],
+  "keywords": [
+    "直连操控",
+    "控电脑",
+    "传文件"
+  ],
+  "screenshots": [],
+  "homepage": "https://www.npmjs.com/package/local-pc-link"
+}

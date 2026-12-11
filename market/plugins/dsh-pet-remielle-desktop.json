@@ -1,0 +1,27 @@
+{
+  "name": "dsh-pet-remielle-desktop",
+  "version": "1.4.2",
+  "title": {
+    "zh": "蕾米埃尔桌面桌宠",
+    "en": "Remielle Desktop Pet"
+  },
+  "summary": {
+    "zh": "蕾米埃尔桌宠：透明常驻 Windows 桌面的全帧动画桌宠，能在桌面上直接和 DSH 智能体对话、派活；支持 Markdown 回复、可拖动调整大小的聊天卡片、AI 下一步建议，卡住后能自愈重建。",
+    "en": "Remielle desktop pet: a transparent, full-frame animated companion for DeepSeek Harness on Windows, with a chat card, Markdown replies, a resizable card, AI next-step suggestions and a self-healing watchdog."
+  },
+  "category": "fun",
+  "tags": [
+    "desktop",
+    "game"
+  ],
+  "keywords": [
+    "桌宠",
+    "蕾米埃尔",
+    "Windows",
+    "宠物"
+  ],
+  "screenshots": [
+    "https://raw.githubusercontent.com/Cyrus0719/dsh-pet-remielle/main/docs/chat.png"
+  ],
+  "homepage": "https://github.com/Cyrus0719/dsh-pet-remielle"
+}

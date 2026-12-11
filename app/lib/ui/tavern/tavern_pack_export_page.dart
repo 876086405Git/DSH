@@ -1,5 +1,4 @@
-// Two-step exports (STAGE3-APP-INTEGRATION §7): a card with chosen pack
-// resources folded in, or a new .dshpack from a draft. First 预览 shows what
+// Two-step exports: a card with chosen pack resources folded in, or a new .dshpack from a draft. First 预览 shows what
 // would be written and what blocks it; 导出 then takes exactly that request.
 // Changing anything asks for a new preview.
 

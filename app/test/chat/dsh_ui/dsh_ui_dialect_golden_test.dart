@@ -1,4 +1,4 @@
-// genui blocks (docs/design/plugin-ui-v3.md §3.2) as the chat draws them, in
+// genui blocks (docs/design/plugin-seams.md) as the chat draws them, in
 // light and dark. Look at each image after regenerating (`--update-goldens`).
 
 import 'dart:convert';

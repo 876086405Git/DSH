@@ -1,5 +1,4 @@
-// One door for everything a tavern takes in (docs/design/roleplay-roadmap.md
-// §4): what a picked file is — a card, a preset, a lorebook, regex, a quick
+// One door for everything a tavern takes in: what a picked file is — a card, a preset, a lorebook, regex, a quick
 // reply set, a chat or 酒馆助手 scripts — told by its name and contents, never
 // by asking.
 

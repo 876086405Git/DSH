@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dsh_app/companion/companion_memory_worker.dart'
+    show CompanionAuxiliaryError, CompanionAuxiliaryReply, CompanionMemoryTransport;
 import 'package:dsh_app/companion/companion_state.dart' show companionLightClientProvider;
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/diagnostics/redact.dart' show redactionMark;
@@ -46,7 +48,57 @@ class _Usage extends UsageStatsController {
   }
 }
 
-ProviderContainer _phone(_Usage usage, MockClientHandler reply, {String key = 'fixture-key'}) {
+// The social component receives a transport error; Host HTTP is covered separately.
+class _RejectedTransport implements CompanionMemoryTransport {
+  _RejectedTransport(this.error, {this.beforeHandoff = false});
+
+  final CompanionAuxiliaryError error;
+  final bool beforeHandoff;
+  var calls = 0;
+
+  @override
+  bool get configured => true;
+  @override
+  String get provider => 'fixture';
+  @override
+  String get model => 'fixture';
+
+  @override
+  Future<CompanionAuxiliaryReply> call({
+    required String requestId,
+    String? reservedModel,
+    required String category,
+    required String system,
+    required String input,
+    required int maxTokens,
+    required Future<void> cancelled,
+    required void Function() onDispatchUncertain,
+    required void Function() onSent,
+    required void Function(Map<String, Object?>) onUsage,
+  }) async {
+    calls++;
+    if (beforeHandoff) throw error;
+    onDispatchUncertain();
+    onUsage({
+      'provider': provider,
+      'model': model,
+      'start_usage': null,
+      'final_usage': null,
+      'usage_semantics': 'unknown',
+      'http_status': null,
+      'terminal': error.terminal,
+      'complete': false,
+    });
+    throw error;
+  }
+}
+
+ProviderContainer _phone(
+  _Usage usage,
+  MockClientHandler reply, {
+  String key = 'fixture-key',
+  CompanionMemoryTransport? transport,
+}) {
   final phone = ProviderContainer(
     overrides: [
       settingsProvider.overrideWithBuild((_, _) => AppSettings(apiKey: key, companionLightModel: 'deepseek-v4-pro')),
@@ -57,6 +109,7 @@ ProviderContainer _phone(_Usage usage, MockClientHandler reply, {String key = 'f
         (ref) =>
             () async => ref.read(companionAgentMemoryTransportProvider),
       ),
+      if (transport != null) companionAgentMemoryTransportProvider.overrideWithValue(transport),
     ],
   );
   addTearDown(phone.dispose);
@@ -95,6 +148,53 @@ Matcher _failure(SocialFailure value) =>
     throwsA(isA<SocialException>().having((error) => error.failure, 'failure', value));
 
 void main() {
+  for (final (action, failure) in [('visit', SocialFailure.visitFailed), ('draft', SocialFailure.noModel)]) {
+    test('a local request-limit keeps the $action failure without dispatch or correction', () async {
+      final transport = _RejectedTransport(
+        const CompanionAuxiliaryError(
+          configuration: true,
+          notSent: true,
+          terminal: 'preflight_error',
+          code: 'request-limit',
+        ),
+        beforeHandoff: true,
+      );
+      final usage = _Usage();
+      final phone = _phone(usage, (_) async => fail('Unexpected phone HTTP call'), transport: transport);
+      await expectLater(
+        action == 'draft'
+            ? phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '', variant: 0)
+            : phone.read(visitRunnerProvider).run(guest: _guest, host: _host, gift: VisitGift.tea),
+        _failure(failure),
+      );
+      expect(transport.calls, 1);
+      expect(usage.receipts, isEmpty);
+    });
+  }
+
+  for (final (code, notSent, terminal, failure) in [
+    ('companion/auxiliary-busy', true, 'preflight_error', SocialFailure.rateLimited),
+    ('RATE_LIMIT', false, 'provider_error', SocialFailure.rateLimited),
+    ('companion/auxiliary-request-used', false, 'http_error', SocialFailure.offline),
+  ]) {
+    test('the social component maps $code without retrying or inventing provider usage', () async {
+      final transport = _RejectedTransport(
+        CompanionAuxiliaryError(configuration: false, notSent: notSent, terminal: terminal, code: code),
+      );
+      final usage = _Usage();
+      final phone = _phone(usage, (_) async => fail('Unexpected phone HTTP call'), transport: transport);
+      await expectLater(
+        phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '', variant: 0),
+        _failure(failure),
+      );
+      expect(transport.calls, 1);
+      expect(usage.receipts, hasLength(1));
+      expect(usage.receipts.single.source, UsageTokenSource.companion);
+      expect(usage.receipts.single.partial, isTrue);
+      expect(usage.receipts.single.counts, isEmpty);
+    });
+  }
+
   test('folding draft whitespace keeps ordinary prose and masks reconstructed contacts', () async {
     const prose = {
       'publicPersona': 'She folds paper.\nOne corner is blue.',

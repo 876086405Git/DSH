@@ -1,7 +1,6 @@
 // The capsule row above the composer — ui.json's `composer.quickActions`
-// (docs/design/plugin-seams.md §10.2) and the plugins' `composer.actions`
-// (docs/design/native-plugins.md §3.3) in one row. ui.json's come first and in
-// its order; plugins add up to two each, up to eight in all. A tap puts text in
+// (docs/design/plugin-seams.md) and the plugins' `composer.actions` in one row.
+// ui.json's come first and in its order; plugins add up to two each, up to eight in all. A tap puts text in
 // the composer or does what the capsule says; nothing is ever sent by it. The
 // row steps aside while a reply is generating (the activity strip takes the
 // place). Last, outside the eight, 「插件」 opens the conversation's plugin

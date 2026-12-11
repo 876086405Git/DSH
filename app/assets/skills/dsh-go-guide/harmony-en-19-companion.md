@@ -1,0 +1,55 @@
+# Companion room, Porch and Whale Island
+
+The Companion room is a dedicated full page with an animated Live2D character, separate from the status pet (see [Pets and Workshop](06-pets.md)).
+
+## Opening the room and the five tabs
+
+Tap **Switch mode** at the top of the chat list and choose **Companion room** (or set it as your startup mode). When bundled assets are included, she swims in on your first visit; you can also remove or restore her, import custom ZIP packs, or browse **Workshop**. Assets stay on this phone. HarmonyOS does not include the floating companion window, system digital assistant, screen watching or app notices.
+
+The bottom bar has five tabs:
+
+- **Room**: interactive stage, chat composer and conversation log drawer.
+- **Memories**: view, edit or delete **What she remembers**, and toggle **Remember things in full mode**.
+- **Errands**: manage reminders and errands you leave with her.
+- **Porch**: outfit card, neighbor pairing, visits and your postcard journal.
+- **Her**: persona, chat mode, **Her model**, **Her voice**, **Room appearance**, **You two** and initiative pace.
+
+## Stage, appearance and full-log glass ball
+
+- Stage interactions: pat her head, tap her face/body/tail, poke three times, pinch to zoom and pan, feed snacks from the shell, play with the bubble, rest on the cushion, or tilt/shake the phone (none of these spend tokens; shaking requires a motion sensor and reduced motion off).
+- **Room appearance**: open from the **Her** tab to customize light/dark mode, accent color and backdrop (ambient glow, ocean scene, curated scenes or a custom photo with blur/scrim).
+- Log and adjustable glass ball: the room remembers your last view (stage, half log or full log) across visits. Open the log halfway or pull the handle up for full screen:
+  - Over the full log, she sits in a centered floating glass ball at the top: double-tap to return to the stage, or pull down for the half log.
+  - Long-press the glass ball to pan with one finger and pinch-to-zoom with two (saved per model, with one-tap **Reset**); it drops frame rate when idle to save battery.
+  - In Full mode, replies render lists, tables, images, interactive components and clickable turn files; filter by **Images & files**, search, or tap **Open in chat** to open her host thread.
+- Home-screen card: add the Companion room card to your home screen to see what she is doing and her latest line, and tap to visit (updates while the app is running).
+
+## Chat mode, voice and persona
+
+- **How she talks** and **Her model**:
+  - **Light**: chat only, calling DeepSeek directly with the API key saved in Settings (no local engine needed). History stays on this phone, and **Start over** begins fresh. Unavailable if signed in with a DeepSeek account without a saved API key.
+  - **Full**: runs as a dedicated conversation on the active host's DSH (kept out of the main chat list). Supports host tools and third-party providers configured on the local engine (switch under **Her model**, or adopt an existing bound chat); actions ask you first. **Start over** archives the old chat and starts clean.
+  - Defaults to **Full** while a host is connected and **Light** otherwise.
+- **Her voice**: open under the **Her** tab and enable **Let her speak** (mutes immediately when you type or speak). On HarmonyOS she uses **The phone's own** offline voice (DeepSeek, external speech services and voice cloning are not available yet); test with **Preview**.
+- Persona, bond and pace: edit her name, what she calls you and her full persona (with **Reset**) under **Her**; **You two** tracks closeness; **How often she speaks up** sets spontaneous prompts and other-chat alerts (**Now and then** by default, or **Often**, **Chatty** or **Quiet**).
+
+## Porch: pairing, visits and postcards
+
+Switch to the **Porch** tab so your companion can visit friends across devices.
+
+- **Outfit card**: on first visit she offers **Draft one for her** from her name and persona alone (never touching your chats or memories). Tap any field to edit in place, tap **Try another** to redraft, and tap **Wear this out** to publish (Star holders with a claimed Whale Island automatically carry their numbered stamp).
+- **Add a neighbor**: tap **Pairing code** to show or copy a one-time QR code, passphrase or `dshgo://` link (time-limited, single-use); once scanned or pasted, you become **Neighbors**. Tap **Unpair** anytime (journal postcards stay) or block future contact.
+- **Visit** and **Mailbox**: pick a neighbor, tap **Visit**, choose a small gift and an optional note, then tap **Set off**. Her nameplate shows where she went, and upon return both **Mailbox**es receive a postcard where you can read their conversation, tap **Keep in journal** to save into **Journal**, tap **Send her back to visit**, or tap **Visit their island** to view their 3D Whale Island read-only.
+- Model and cost: drafting cards, visits and return visits follow **Her model** (in Full mode her bound model, including local third-party providers; falls back to your phone's DeepSeek key without a chat). Sending her out uses your model quota; receiving a neighbor's visit uses neither your battery nor quota.
+- **Pace & privacy**: configure **Visit pace** (manual only, daily, every 3 days, weekly or custom) and per-neighbor daily caps. Toggle **Dive out of sight** to pull down your card and pause heartbeats while keeping your journal intact. Cross-device mail uses local X25519 + Ed25519 signatures over a Noise IK blind mailbox, and outgoing text automatically masks phone numbers, emails, links and local paths.
+
+## Whale Island · 3D Cabin
+
+<!-- nav: commonSettings,hubAbout -->
+`Settings › About DSH Go` · [Open](dshgo://open/about)
+
+Open **Whale Island · 3D Cabin** from the Settings Hub banner or the top card in **About DSH Go** (offline procedural 3D diorama; releases rendering resources immediately on exit):
+
+- Claim your serial number: after starring the GitHub repo, verify your public star with zero repo write scope to claim a unique global serial and light up the 3D voxel Stargazer plaque in About (if the claiming service is temporarily unreachable, tap **Sync island number** later).
+- 360° view: drag to orbit, switch between **Night**, **Sunset** and **Morning** moods, and jump between **Overview**, **Whale** and **Plaque** cameras.
+- Paper Whale Island cards: tap **Card** to render a fixed-overview paper card (transparent-background cabin and QR stamp unaffected by system font scaling), choose from six paper palettes, and **Save to Photos** or **Share card**.

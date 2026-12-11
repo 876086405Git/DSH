@@ -1,4 +1,4 @@
-// What a share code carries (分享码, docs/design/share-codes.md): one plugin, or a
+// What a share code carries (分享码, docs/design/sharing.md): one plugin, or a
 // profile bundle exported from an engine. Readers are strict about what may be
 // installed from a link — public npm packages at an exact version, GitHub /
 // https git at a ref, or an official bundle to switch on — and lenient about
@@ -7,6 +7,7 @@
 import 'package:dsh_client/dsh_client.dart' show isExactSemver;
 import 'package:flutter/foundation.dart';
 
+import '../workshop/workshop_models.dart' show WorkshopVersion, workshopId;
 import 'settings_sanitizer.dart' show isShareableNamespace;
 
 /// Body format version of plugins and profiles. A reader refuses bodies
@@ -290,6 +291,74 @@ class SharedSkill {
   Map<String, Object?> toJson() => {'name': name, 'files': files};
 }
 
+/// Workshop kinds allowed in a setup/profile share.
+const shareWorkshopKinds = {'pet', 'companion', 'theme'};
+
+/// One Workshop creation referenced by public `(kind, id)` identity only.
+///
+/// Never carries a download URL or archive digest: importing must resolve the
+/// entry from the current trusted Workshop catalog and run full verification.
+@immutable
+class SharedWorkshopItem {
+  const SharedWorkshopItem({
+    required this.kind,
+    required this.id,
+    this.version,
+    this.title,
+    this.author,
+  });
+
+  factory SharedWorkshopItem.fromJson(Object? json) {
+    if (json is! Map) throw const ShareFormatException('workshop item is not an object');
+    final kind = _str(json['kind']);
+    if (kind == null || !shareWorkshopKinds.contains(kind)) {
+      throw const ShareFormatException('unknown workshop kind');
+    }
+    final id = _str(json['id']);
+    if (id == null || !workshopId(id)) {
+      throw const ShareFormatException('bad workshop id');
+    }
+    final versionRaw = json['version'];
+    String? version;
+    if (versionRaw != null) {
+      if (versionRaw is! String || WorkshopVersion.tryParse(versionRaw) == null) {
+        throw const ShareFormatException('bad workshop version');
+      }
+      version = versionRaw;
+    }
+    return SharedWorkshopItem(
+      kind: kind,
+      id: id,
+      version: version,
+      title: _text(json['title'], 80),
+      author: _text(json['author'], 80),
+    );
+  }
+
+  final String kind;
+  final String id;
+  final String? version;
+  final String? title;
+  final String? author;
+
+  String get identity => '$kind/$id';
+  String get displayTitle => (title?.trim().isNotEmpty ?? false) ? title!.trim() : id;
+
+  Map<String, Object?> toJson() => {
+    'kind': kind,
+    'id': id,
+    'version': ?version,
+    'title': ?title,
+    'author': ?author,
+  };
+
+  @override
+  bool operator ==(Object other) => other is SharedWorkshopItem && other.kind == kind && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(kind, id);
+}
+
 /// A shared body.
 @immutable
 sealed class SharePayload {
@@ -335,11 +404,13 @@ final class ProfileShare extends SharePayload {
     this.plugins = const [],
     this.presets = const [],
     this.skills = const [],
+    this.workshop = const [],
     this.agentsMd,
   });
 
   static final _ns = RegExp(r'^[A-Za-z0-9._:@/-]{1,80}$');
   static const maxAgentsMdChars = 64 * 1024;
+  static const maxWorkshopItems = 32;
 
   factory ProfileShare.fromJson(Map<Object?, Object?> json) {
     final settings = <String, Map<String, Object?>>{};
@@ -366,6 +437,12 @@ final class ProfileShare extends SharePayload {
       throw const ShareFormatException('bad AGENTS.md');
     }
     final created = _str(json['created']);
+    final rawWorkshop = list(json['workshop'], SharedWorkshopItem.fromJson, maxWorkshopItems);
+    final seenWorkshop = <String>{};
+    final workshop = [
+      for (final item in rawWorkshop)
+        if (seenWorkshop.add(item.identity)) item,
+    ];
     return ProfileShare(
       name: _text(json['name'], 40),
       created: created == null ? null : DateTime.tryParse(created),
@@ -373,6 +450,7 @@ final class ProfileShare extends SharePayload {
       plugins: list(json['plugins'], SharedPlugin.fromJson, 64),
       presets: list(json['presets'], SharedPreset.fromJson, 64),
       skills: list(json['skills'], SharedSkill.fromJson, 32),
+      workshop: workshop,
       agentsMd: agentsMd is String && agentsMd.trim().isNotEmpty ? agentsMd : null,
     );
   }
@@ -385,9 +463,11 @@ final class ProfileShare extends SharePayload {
   final List<SharedPlugin> plugins;
   final List<SharedPreset> presets;
   final List<SharedSkill> skills;
+  final List<SharedWorkshopItem> workshop;
   final String? agentsMd;
 
-  bool get isEmpty => settings.isEmpty && plugins.isEmpty && presets.isEmpty && skills.isEmpty && agentsMd == null;
+  bool get isEmpty =>
+      settings.isEmpty && plugins.isEmpty && presets.isEmpty && skills.isEmpty && workshop.isEmpty && agentsMd == null;
 
   @override
   ShareKind get kind => ShareKind.profile;
@@ -402,6 +482,7 @@ final class ProfileShare extends SharePayload {
     if (plugins.isNotEmpty) 'plugins': [for (final p in plugins) p.toJson()],
     if (presets.isNotEmpty) 'presets': [for (final p in presets) p.toJson()],
     if (skills.isNotEmpty) 'skills': [for (final s in skills) s.toJson()],
+    if (workshop.isNotEmpty) 'workshop': [for (final w in workshop) w.toJson()],
     'agentsMd': ?agentsMd,
   };
 }

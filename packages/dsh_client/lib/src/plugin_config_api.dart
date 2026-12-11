@@ -1,5 +1,5 @@
 /// A plugin entry's complete configuration through the dsh-go bridge
-/// (PLUGIN-CONFIG-CONTRACT R1 §4, docs/design/plugin-config.md):
+/// (docs/design/plugin-config.md):
 ///
 /// * `GET  /dsh-go/v1/plugin-config`: the profile's entries, each with
 ///   whether its complete Config can be edited (and why not);
@@ -35,10 +35,9 @@ String dshGoPluginConfigEntryPath(String entryId) => '$dshGoPluginConfigPath/${U
 
 /// One entry of `GET /dsh-go/v1/plugin-config`.
 ///
-/// Bridge R7 (runtime r14) also says who carries the entry and whether a
-/// write would be taken ([owner], [bundle], [kind], [source], [writable]),
-/// and labels it with the declaring bundle's title. An older bridge sends
-/// none of these (null here) and labels an entry with its id.
+/// Newer bridges also report ownership and writability ([owner], [bundle],
+/// [kind], [source], [writable]) and label entries with the declaring bundle's
+/// title; older bridges leave these null and label entries by id.
 class PluginConfigEntrySummary {
   const PluginConfigEntrySummary({
     required this.entryId,

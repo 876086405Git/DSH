@@ -1,4 +1,4 @@
-// The chat page's 「插件」 sheet (docs/design/plugin-ui-v3.md §3.4): the
+// The chat page's 「插件」 sheet (docs/design/plugin-seams.md): the
 // conversation's native `chat.panel` panels, sorted by plugin name, then the
 // web plugins' chat-page parts (the seven slots of [Slots.chatPanel]) in one
 // panel island under a line naming whose they are. The entry is the last
@@ -140,7 +140,7 @@ final chatPluginsHaveContentProvider = Provider.autoDispose.family<bool, String>
 /// (`conversation.view`): a web plugin's own pages in the app. The sheet
 /// lists them under its parts, so a plugin whose part is a switch for
 /// something the island never shows still has a way in
-/// (`docs/design/plugin-ui-v3.md` §3.3).
+/// (`docs/design/plugin-seams.md`).
 final chatSheetPagesProvider = Provider.autoDispose.family<List<SeatItem>, String>((ref, sessionId) {
   final tabs = ref.watch(
     seatPlanProvider(SeatRequest(slot: Slots.rightPaneTab, placement: SeatPlacement.page, sessionId: sessionId)),

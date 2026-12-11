@@ -21,6 +21,7 @@
     "zh-16-terminal.md": "zh/16-terminal.md",
     "zh-17-workspaces.md": "zh/17-workspaces.md",
     "zh-18-schedules.md": "zh/18-schedules.md",
+    "zh-19-companion.md": "zh/19-companion.md",
     "en-01-chat.md": "en/01-chat.md",
     "en-02-models.md": "en/02-models.md",
     "en-03-engine-hosts.md": "en/03-engine-hosts.md",
@@ -38,7 +39,8 @@
     "en-15-agents.md": "en/15-agents.md",
     "en-16-terminal.md": "en/16-terminal.md",
     "en-17-workspaces.md": "en/17-workspaces.md",
-    "en-18-schedules.md": "en/18-schedules.md"
+    "en-18-schedules.md": "en/18-schedules.md",
+    "en-19-companion.md": "en/19-companion.md"
   },
   "harmony": {
     "harmony-SKILL.md": "SKILL.md",
@@ -54,6 +56,7 @@
     "harmony-zh-11-faq.md": "zh/11-faq.md",
     "harmony-zh-16-terminal.md": "zh/16-terminal.md",
     "harmony-zh-18-schedules.md": "zh/18-schedules.md",
+    "harmony-zh-19-companion.md": "zh/19-companion.md",
     "harmony-en-01-chat.md": "en/01-chat.md",
     "harmony-en-03-engine-hosts.md": "en/03-engine-hosts.md",
     "harmony-en-04-phone-control.md": "en/04-phone-control.md",
@@ -64,6 +67,7 @@
     "harmony-en-10-settings.md": "en/10-settings.md",
     "harmony-en-11-faq.md": "en/11-faq.md",
     "harmony-en-16-terminal.md": "en/16-terminal.md",
-    "harmony-en-18-schedules.md": "en/18-schedules.md"
+    "harmony-en-18-schedules.md": "en/18-schedules.md",
+    "harmony-en-19-companion.md": "en/19-companion.md"
   }
 }

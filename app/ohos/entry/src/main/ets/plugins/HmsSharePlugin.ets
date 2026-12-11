@@ -1,4 +1,4 @@
-// UNCOMPILED_HMS / 未编译、未在真机核实。HMS 签名依据共享 hms-contracts.md，非 SDK 编译结果。
+// HMS ShareKit outbound share bridge (compiled via --hms-stubs; verify on device).
 import type { systemShare } from '@kit.ShareKit';
 import { ShareKit, loadShareKit } from './HmsKits';
 import fileUri from '@ohos.file.fileuri';

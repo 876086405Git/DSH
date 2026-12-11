@@ -380,8 +380,7 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
   @override
   Stream<TavernEvent> send(String chatId, String text) => _stream((t) => t.send(chatId, text));
 
-  // Group chats (engine P2 125): the lists are copied as they are when called,
-  // before waiting for the engine.
+  // Group chats: lists are copied at call time before waiting for the engine.
 
   @override
   Future<String> createGroupChat(
@@ -585,8 +584,7 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
   Future<TavernTurnInspection?> inspectTurn(String chatId, {String? nodeId}) async =>
       (await _ready).inspectTurn(chatId, nodeId: nodeId);
 
-  // Stage one's tools: what the caller hands over is taken as it is at the
-  // call, before the tavern opens (STAGE1-APP-INTEGRATION §10.1).
+  // Chat tools: caller inputs are captured as-is at call time before the tavern opens.
 
   @override
   Future<TavernToolTurnSnapshot?> readToolTurn(String logicalTurnId) async =>
@@ -663,7 +661,7 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
     _open?.configure(config);
   }
 
-  // Display regex, presets, regex scripts and lorebooks (T20, T21) -----------
+  // Display regex, presets, regex scripts and lorebooks -----------------------
 
   @override
   Future<TavernDisplayResult> displayText(
@@ -826,7 +824,7 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
   }) async =>
       (await _ready).bindLorebooks(ids, source: source, chatId: chatId, characterId: characterId, personaId: personaId);
 
-  // Import reports (T22) -------------------------------------------------------
+  // Import reports -------------------------------------------------------------
 
   @override
   Future<TavernImportReport?> readImportReport(TavernImportKind kind, String assetId) async =>
@@ -856,8 +854,8 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
   Future<List<TavernDirectorEvent>> readDirectorEvents(String chatId, {int limit = 50, String? beforeEventId}) async =>
       (await _ready).readDirectorEvents(chatId, limit: limit, beforeEventId: beforeEventId);
 
-  /// One bridge for as long as this tavern lives (P2 B1): calls go straight
-  /// to the engine's once it is open, and wait for it before.
+  /// One bridge for the lifetime of this tavern: calls go straight to the
+  /// engine once open, and wait for it beforehand.
   @override
   late final TavernScriptBridge scripts = _DeferredScripts(this);
 

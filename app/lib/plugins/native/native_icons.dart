@@ -1,7 +1,7 @@
 // The icon names a native plugin may use (protocol IconName,
 // docs/design/native-plugins-protocol.md §1.1), each bound to an `AppIcons`
 // role: ui.json's names, then the words plugins reach for
-// (docs/design/plugin-ui-v3.md §4.3). One table for the manifest (capsules,
+// (docs/design/plugin-seams.md). One table for the manifest (capsules,
 // menus, panels) and for views (list rows, buttons). An unknown name draws
 // nothing special: the caller's generic glyph.
 //

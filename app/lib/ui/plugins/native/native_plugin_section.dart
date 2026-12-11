@@ -1,6 +1,5 @@
-// 设置 › 插件 › 某插件, the plugin's native part (docs/design/native-plugins.md §3.7
-// 用户控制, §3.8): a switch per place it shows up, and one quiet status line —
-// problems, the last view's size, the last tap's round trip — that opens the
+// 设置 › 插件 › 某插件, the plugin's native part: a switch per place it shows
+// up, and one quiet status line — problems, the last view's size, the last tap's round trip — that opens the
 // problems with their paths. Plugins without a native part get nothing here.
 
 import 'package:dsh_client/dsh_client.dart' show DshGoPanel, PluginBundle;

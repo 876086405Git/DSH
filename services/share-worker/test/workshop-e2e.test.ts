@@ -5,8 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DART_TEST, dartResultObserver, diagnosticLines, localConfig, localEnvironment,
-  loopbackOrigin, parseJsonc, previewDescriptor, previewResponse, removeTemporaryStorage, sha256 } from '../scripts/workshop-e2e-support.mjs';
+  loopbackOrigin, parseJsonc, previewDescriptor, previewResponse, REHEARSAL_PREVIEW, removeTemporaryStorage, sha256 } from '../scripts/workshop-e2e-support.mjs';
 import { localTlsCredentials } from '../scripts/workshop-e2e-tls.mjs';
+import { PREVIEW_CONTRACT } from '../src/workshop-common';
 import { png } from './workshop-fixtures';
 
 const worker = fileURLToPath(new URL('..', import.meta.url));
@@ -191,6 +192,12 @@ describe('public PNG rehearsal assertions', () => {
   const response = () => ({ status: 200, bytes: Buffer.from(bytes), headers: {
     'content-type': 'image/png', 'content-length': String(bytes.length), 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
   } });
+
+  it('matches the Worker public preview capabilities', () => {
+    const { sources, ...limits } = REHEARSAL_PREVIEW;
+    expect(PREVIEW_CONTRACT).toMatchObject(limits);
+    expect([...sources].sort()).toEqual([...PREVIEW_CONTRACT.sources].sort());
+  });
 
   it('binds all descriptor fields and compares independent of JSON key ordering', () => {
     expect(previewDescriptor({ height: 1, size: bytes.length, sha256: imageSha, path: preview.path, width: 1 }, meta)).toEqual(preview);

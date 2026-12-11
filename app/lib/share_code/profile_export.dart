@@ -20,7 +20,7 @@ import 'settings_sanitizer.dart';
 import 'share_models.dart';
 import 'share_net.dart';
 
-enum ExportSection { settings, plugins, skills, agentsMd }
+enum ExportSection { settings, plugins, workshop, skills, agentsMd }
 
 /// One row of the checklist.
 class ExportItem {
@@ -64,6 +64,7 @@ class ProfileExportSource {
     required this.plugins,
     required this.presets,
     required this.skills,
+    this.workshop = const {},
     this.agentsMd,
   });
 
@@ -80,6 +81,9 @@ class ProfileExportSource {
   /// Presets each plugin declares.
   final Map<String, List<SharedPreset>> presets;
   final Map<String, SharedSkill> skills;
+
+  /// Shareable Workshop items by `kind/id`.
+  final Map<String, SharedWorkshopItem> workshop;
   final String? agentsMd;
 
   Iterable<ExportItem> section(ExportSection s) => items.where((i) => i.section == s);
@@ -108,6 +112,10 @@ class ProfileExportSource {
         for (final MapEntry(:key, :value) in skills.entries)
           if (selected.contains('skill:$key')) value,
       ],
+      workshop: [
+        for (final MapEntry(:key, :value) in workshop.entries)
+          if (selected.contains('workshop:$key')) value,
+      ],
       agentsMd: selected.contains('agents-md') ? agentsMd : null,
     );
   }
@@ -122,18 +130,82 @@ String _pluginSubtitle(SharedPlugin p) => switch (p.source) {
   PluginSourceKind.official => appL10n.pluginsOfficialPlugin,
 };
 
+String workshopShareKindLabel(String kind) => switch (kind) {
+  'pet' => appL10n.pluginsWorkshopKindPet,
+  'companion' => appL10n.pluginsWorkshopKindCompanion,
+  'theme' => appL10n.pluginsWorkshopKindTheme,
+  _ => kind,
+};
+
+String _workshopSubtitle(SharedWorkshopItem item) => [
+  workshopShareKindLabel(item.kind),
+  if (item.author != null && item.author!.trim().isNotEmpty) item.author!.trim(),
+  if (item.version != null && item.version!.trim().isNotEmpty) item.version!.trim(),
+].join(' · ');
+
+/// Builds a [ProfileExportSource] containing only Workshop items and plugins
+/// (used for standalone setup sharing even when no engine is connected).
+ProfileExportSource buildWorkshopSetupExportSource({
+  required List<SharedWorkshopItem> workshop,
+  List<SharedPlugin> plugins = const [],
+  String hostLabel = '',
+  bool isLocal = true,
+}) {
+  final items = <ExportItem>[];
+  final workshopMap = <String, SharedWorkshopItem>{};
+  final pluginMap = <String, SharedPlugin>{};
+  for (final w in workshop.take(ProfileShare.maxWorkshopItems)) {
+    if (workshopMap.containsKey(w.identity)) continue;
+    workshopMap[w.identity] = w;
+    items.add(
+      ExportItem(
+        id: 'workshop:${w.identity}',
+        section: ExportSection.workshop,
+        title: w.displayTitle,
+        subtitle: _workshopSubtitle(w),
+        bytes: _jsonBytes(w.toJson()),
+      ),
+    );
+  }
+  for (final p in plugins) {
+    if (pluginMap.containsKey(p.name)) continue;
+    pluginMap[p.name] = p;
+    items.add(
+      ExportItem(
+        id: 'plugin:${p.name}',
+        section: ExportSection.plugins,
+        title: p.displayTitle,
+        subtitle: _pluginSubtitle(p),
+        bytes: _jsonBytes(p.toJson()),
+      ),
+    );
+  }
+  return ProfileExportSource(
+    hostLabel: hostLabel,
+    isLocal: isLocal,
+    items: items,
+    settings: const {},
+    plugins: pluginMap,
+    presets: const {},
+    skills: const {},
+    workshop: workshopMap,
+  );
+}
+
 /// Reads everything [client] (and, for the on-device engine, [fs]) can share.
 Future<ProfileExportSource> loadProfileExport(
   DshClient client, {
   required String hostLabel,
   required bool isLocal,
   GuestFs? fs,
+  List<SharedWorkshopItem> workshop = const [],
 }) async {
   final items = <ExportItem>[];
   final settings = <String, Map<String, Object?>>{};
   final plugins = <String, SharedPlugin>{};
   final presets = <String, List<SharedPreset>>{};
   final skills = <String, SharedSkill>{};
+  final workshopMap = <String, SharedWorkshopItem>{};
 
   // Settings.
   try {
@@ -253,6 +325,21 @@ Future<ProfileExportSource> loadProfileExport(
     }
   }
 
+  // Workshop items installed on this device.
+  for (final w in workshop.take(ProfileShare.maxWorkshopItems)) {
+    if (workshopMap.containsKey(w.identity)) continue;
+    workshopMap[w.identity] = w;
+    items.add(
+      ExportItem(
+        id: 'workshop:${w.identity}',
+        section: ExportSection.workshop,
+        title: w.displayTitle,
+        subtitle: _workshopSubtitle(w),
+        bytes: _jsonBytes(w.toJson()),
+      ),
+    );
+  }
+
   return ProfileExportSource(
     hostLabel: hostLabel,
     isLocal: isLocal,
@@ -261,6 +348,7 @@ Future<ProfileExportSource> loadProfileExport(
     plugins: plugins,
     presets: presets,
     skills: skills,
+    workshop: workshopMap,
     agentsMd: agentsMd,
   );
 }
@@ -277,6 +365,7 @@ Future<ProfileShare> withProfileNpmFacts(ShareNet net, ProfileShare share) async
     plugins: plugins,
     presets: share.presets,
     skills: share.skills,
+    workshop: share.workshop,
     agentsMd: share.agentsMd,
   );
 }

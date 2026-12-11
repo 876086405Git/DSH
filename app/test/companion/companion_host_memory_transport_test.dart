@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -12,6 +13,10 @@ import 'package:dsh_app/companion/companion_context.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
+import 'package:dsh_app/companion/social/social_models.dart';
+import 'package:dsh_app/state/companion_agent_state.dart' show companionSocialRouteProvider;
+import 'package:dsh_app/state/settings_state.dart' show AppSettings, settingsProvider;
+import 'package:dsh_app/usage/usage_stats.dart';
 
 const _path = '/dsh-go/v1/companion/auxiliary';
 const _time = 1795260000123;
@@ -330,6 +335,9 @@ class _Host {
               }
               request.response.write('${jsonEncode(frame)}\n');
             }
+          } else if (payload is String) {
+            request.response.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');
+            request.response.write(payload);
           } else {
             request.response.headers.contentType = ContentType.json;
             request.response.write(jsonEncode(payload));
@@ -440,6 +448,18 @@ class _Probe {
   }
 }
 
+class _SocialUsage extends UsageStatsController {
+  final receipts = <({UsageTokenSource source, Map<String, Object?>? counts, bool partial})>[];
+
+  @override
+  UsageStatsState build() => const UsageStatsState();
+
+  @override
+  void tokenUsage(UsageTokenSource source, Map<String, Object?>? rawUsage, {bool partial = false}) {
+    receipts.add((source: source, counts: rawUsage, partial: partial));
+  }
+}
+
 MemoryRow _pendingFollowup(CompanionMemoryStore store) {
   const raw = '今天去修琴，今天可以问我琴修好没。';
   store.submitMessage(id: 'full-invite', sessionId: 'full-session', text: raw, saidAtUtc: _time, offsetMinutes: 0);
@@ -475,6 +495,44 @@ MemoryRow _pendingFollowup(CompanionMemoryStore store) {
 }
 
 void main() {
+  for (final (status, body, draft, failure) in [
+    (429, 'Slow down.', true, SocialFailure.rateLimited),
+    (429, {'message': 'Slow down.'}, true, SocialFailure.rateLimited),
+    (413, 'Request is too large.', false, SocialFailure.visitFailed),
+    (401, 'Unauthorized.', false, SocialFailure.noModel),
+    (503, 'Unavailable.', false, SocialFailure.offline),
+  ]) {
+    test('social ${draft ? "card" : "visit"} keeps Host HTTP $status (${body is String ? "text" : "JSON"})', () async {
+      final host = await _Host.start(generic: true);
+      addTearDown(host.close);
+      host.wireReply = {'status': status, 'body': body};
+      final route = await host.transport();
+      final usage = _SocialUsage();
+      final phone = ProviderContainer(
+        overrides: [
+          companionSocialRouteProvider.overrideWithValue(() async => route),
+          settingsProvider.overrideWithBuild((_, _) => const AppSettings()),
+          usageStatsProvider.overrideWith(() => usage),
+        ],
+      );
+      addTearDown(phone.dispose);
+      const guest = SocialCard(fishId: 'g', fishName: 'Sprig', ownerAlias: 'Fern');
+      const neighbor = SocialCard(fishId: 'h', fishName: 'Reed', ownerAlias: 'May');
+      await expectLater(
+        draft
+            ? phone.read(socialCardDrafterProvider).draft(base: guest, persona: '', variant: 0)
+            : phone.read(visitRunnerProvider).run(guest: guest, host: neighbor, gift: VisitGift.tea),
+        throwsA(isA<SocialException>().having((error) => error.failure, 'failure', failure)),
+      );
+      expect(host.posts, hasLength(1));
+      expect(host.posts.single['kind'], 'followup');
+      expect(usage.receipts, hasLength(1));
+      expect(usage.receipts.single.source, UsageTokenSource.companion);
+      expect(usage.receipts.single.counts, isEmpty);
+      expect(usage.receipts.single.partial, isTrue);
+    });
+  }
+
   test('a legacy host reports missing agent support without a model request', () async {
     final host = await _Host.start();
     addTearDown(host.close);
@@ -783,6 +841,33 @@ void main() {
     });
   }
 
+  test('Host busy keeps its code and one unknown usage receipt through the real client', () async {
+    final host = await _Host.start(generic: true);
+    addTearDown(host.close);
+    host.wireReply = _wire('busy');
+    final probe = _Probe();
+    addTearDown(probe.close);
+    final transport = await host.transport();
+
+    await expectLater(
+      probe.call(transport, category: 'followup'),
+      throwsA(
+        isA<CompanionAuxiliaryError>()
+            .having((e) => e.code, 'code', 'companion/auxiliary-busy')
+            .having((e) => e.configuration, 'configuration', false)
+            .having((e) => e.notSent, 'notSent', true)
+            .having((e) => e.terminal, 'terminal', 'preflight_error'),
+      ),
+    );
+    expect(host.posts, hasLength(1));
+    expect(host.posts.single['kind'], 'followup');
+    expect(probe.events, ['uncertain', 'usage']);
+    expect(probe.receipts, hasLength(1));
+    expect(probe.receipts.single['http_status'], isNull);
+    expect(probe.receipts.single['complete'], isFalse);
+    expect(probe.receipts.single['output_tokens'], isNull);
+  });
+
   test('explicit bad credential before dispatch releases with a configuration error', () async {
     final host = await _Host.start();
     addTearDown(host.close);
@@ -797,6 +882,7 @@ void main() {
       probe.call(transport),
       throwsA(
         isA<CompanionAuxiliaryError>()
+            .having((e) => e.code, 'code', 'INVALID_CREDENTIAL')
             .having((e) => e.configuration, 'configuration', true)
             .having((e) => e.notSent, 'notSent', true),
       ),

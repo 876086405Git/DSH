@@ -1,5 +1,4 @@
-// 导入体检 (docs/design/roleplay-roadmap.md P0, engine T22): what an imported
-// card, preset, lorebook or regex script holds, how much of it runs here, and
+// 导入体检: what an imported card, preset, lorebook or regex script holds, how much of it runs here, and
 // what is kept but not run. Read from the report the import filed; an asset
 // imported before reports existed is checked on request.
 

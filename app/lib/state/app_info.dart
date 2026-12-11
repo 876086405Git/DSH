@@ -1,4 +1,5 @@
 import '../l10n/l10n.dart';
+import '../update/update_config.dart' show updateMirrorOrigin, updateRepo;
 
 /// Build-time app metadata.
 ///
@@ -6,7 +7,7 @@ import '../l10n/l10n.dart';
 /// constant kept in sync with `pubspec.yaml` (checked by tooling tests). Release builds can
 /// override it with `--dart-define=DSH_APP_VERSION=1.2.0+7`.
 abstract final class AppInfo {
-  static const version = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '1.8.1+1');
+  static const version = String.fromEnvironment('DSH_APP_VERSION', defaultValue: '1.8.2+1');
 
   /// "1.0.0 (1)" for display.
   static String get displayVersion {
@@ -28,6 +29,13 @@ abstract final class AppInfo {
 
   /// The line under the brand mark (welcome page, 关于 dsh-go).
   static String get slogan => appL10n.appSlogan;
+
+  /// The only official download channels for DSH Go.
+  static const officialRepo = updateRepo;
+  static const officialRepoHost = 'github.com/$officialRepo';
+  static const officialRepoUrl = 'https://github.com/$officialRepo';
+  static const officialWebsiteHost = 'go.chimneys.ai';
+  static const officialWebsiteUrl = updateMirrorOrigin;
 
   /// The original DSH Go author and their personal profiles, not project pages.
   static const author = 'ccch1mneyyy';

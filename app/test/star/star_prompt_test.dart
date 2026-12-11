@@ -1,4 +1,4 @@
-// The star prompt (docs/design/star-prompt.md): half an hour with the app in
+// The star prompt: half an hour with the app in
 // front (29 minutes no, 30 yes), counted only while it is resumed and kept
 // across launches; 「下次再说」 (or back) asks again at 2, 5, 10 and 20 hours
 // of use (an hour after a late one at least), each time in other words with

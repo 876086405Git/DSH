@@ -1,4 +1,3 @@
-// 未经目标 SDK / 真机核实；页面与资源接线见 companion-widget.md。
 export type WidgetValue = string | number | null;
 
 export class WidgetValues {

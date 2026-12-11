@@ -1,5 +1,4 @@
-// 资源库 › 正则 (docs/design/roleplay-roadmap.md P0, engine T21): global regex
-// scripts, exported from SillyTavern one by one or as a list, imported as
+// 资源库 › 正则: global regex scripts, exported from SillyTavern one by one or as a list, imported as
 // they are; each on or off, edited in place, exported or deleted. A script the engine cannot
 // run here (a JavaScript feature Dart's regex lacks) says so and is skipped.
 // The regex a card or a preset brings goes with it, not here.

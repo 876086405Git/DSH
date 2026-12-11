@@ -1,0 +1,26 @@
+{
+  "name": "dsh-webdemo-chatds",
+  "version": "0.12.6",
+  "title": {
+    "zh": "ChatDS 聊天工作区",
+    "en": "ChatDS WebChat"
+  },
+  "summary": {
+    "zh": "DeepSeek Harness 独立聊天工作区，支持 Rich 流式对话、思考与联网切换、Agent 旁聊与端到端加密数据共享。",
+    "en": "Standalone WebChat workspace for DeepSeek Harness with Rich streaming, reasoning/search toggles, Agent Side Chat, and optional encrypted Data Sharing."
+  },
+  "category": "communication",
+  "tags": [
+    "desktop",
+    "remote"
+  ],
+  "keywords": [
+    "ChatDS",
+    "WebChat",
+    "聊天工作区",
+    "旁聊",
+    "加密共享"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/Ritacuk/dsh-webdemo-chatds"
+}

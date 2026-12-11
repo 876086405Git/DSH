@@ -1,5 +1,5 @@
 // The GitHub account a person publishes to the Creative Workshop as
-// (docs/design/workshop-app.md「作者登录」). Only this file touches the token:
+// (docs/design/workshop.md). Only this file touches the token:
 // it lives in secure storage and reaches workshopAccessProvider as an opaque
 // credential object, never as text a page could show.
 //

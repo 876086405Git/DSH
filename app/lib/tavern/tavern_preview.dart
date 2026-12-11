@@ -1,7 +1,6 @@
-// A stand-in [Tavern] for building the screens before the engine
-// (packages/dsh_tavern, Pro's T8) lands: two sample characters, an in-memory
-// tree, and canned replies that stream like a model. Nothing is stored and no
-// model is called; the chat page says so ([TavernPreview] → 预览 banner).
+// In-memory preview [Tavern] stand-in (used in preview mode / tests): two
+// sample characters, an in-memory tree, and canned replies that stream like a
+// model. Nothing is stored and no model is called ([TavernPreview] -> 预览 banner).
 
 import 'dart:async';
 import 'dart:convert';
@@ -35,14 +34,13 @@ class PreviewTavern implements Tavern, TavernPreview {
 
   String _id(String prefix) => '$prefix-${++_seq}';
 
-  /// Card scripts (P2 B1) are not simulated here: the bridge says so.
+  /// Card scripts are not simulated here: the bridge says so.
   @override
   late final TavernScriptBridge scripts = _PreviewScripts();
 
   // Library -------------------------------------------------------------------
 
-  /// The list as the engine gives it (T23): the long fields left out, which
-  /// [character] fills in.
+  /// Summary list matching the engine: long fields left out, filled by [character].
   List<TavernCharacter> _characterList() {
     final list = _characters.values.map((c) => _view(c, summary: true)).toList()
       ..sort((a, b) => (b.lastChatAt ?? b.importedAt!).compareTo(a.lastChatAt ?? a.importedAt!));
@@ -553,8 +551,7 @@ class PreviewTavern implements Tavern, TavernPreview {
     );
   }
 
-  // Group chats (engine P2 125), in memory: the roster and its settings, and
-  // a batch that has each planned member reply in turn on the shared path.
+  // Group chats, in memory: the roster and its settings, and a batch that has each planned member reply in turn on the shared path.
   // The plan is simpler than the engine's: 列表 and 自然 both take the
   // unmuted members in order (自然 puts one named in your line first), 随机
   // the next who has not spoken since your line, 手动 no one unless named.
@@ -1132,8 +1129,8 @@ class PreviewTavern implements Tavern, TavernPreview {
     ].take(limit).toList();
   }
 
-  // T16, in memory: the card's own lorebook, the whole tree, branch names,
-  // one message out, and lines added without a reply.
+  // In-memory card lorebook, full tree, branch names, single-message delete,
+  // and lines added without a reply.
 
   /// [c]'s card lorebook entries, made when it has none; a copy of its own
   /// (the sample card's book is a constant), kept on the card.

@@ -1,5 +1,4 @@
-// Expression markers (docs/design/roleplay-roadmap.md P1, T16f): presets and
-// cards often ask the model to say how she looks — 「[表情:开心]」,
+// Expression markers: presets and cards often ask the model to say how she looks — 「[表情:开心]」,
 // 「【表情：害羞】」, "[expression: joy]". The marker picks her picture (a
 // sprite or her Live2D figure's feeling) ahead of what the words suggest,
 // and is never shown as text.

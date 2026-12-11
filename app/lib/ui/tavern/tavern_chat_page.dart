@@ -1,4 +1,4 @@
-// One tavern chat (docs/design/roleplay-ui.md §2, §7): the current path of the
+// One tavern chat (docs/design/roleplay.md): the current path of the
 // tree, the reply as it streams, alternatives under the last reply (‹ 2/5 ›),
 // and a long-press menu for the rest. Messages draw with the chat's own
 // widgets, or on the whole-page canvas when it is turned on (a trial, 酒馆设置).
@@ -132,9 +132,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   /// the box fold away for the reading (back when typing).
   final _readingBack = ValueNotifier(false);
 
-  /// 小说, reading back: the header and the composer step aside for the
-  /// story (docs/design/roleplay-roadmap.md P1), back on the way down to the
-  /// newest lines, near them, or at a tap on the story.
+  /// 小说, reading back: the header and the composer step aside for the story,
+  /// returning on the way down to the newest lines, near them, or on tap.
   final _immersive = ValueNotifier(false);
   int _vnFollowRequest = 0;
 
@@ -170,8 +169,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   StreamSubscription<void>? _changes;
   StreamSubscription<Object?>? _turn;
 
-  /// This chat's group (engine P2 125), when it is one: its roster and how
-  /// it takes turns; and, while a batch runs, who speaks and who follows.
+  /// This chat's group, when it is one: its roster and how it takes turns; and,
+  /// while a batch runs, who speaks and who follows.
   StreamSubscription<TavernGroupChat?>? _groupWatch;
   TavernGroupChat? _group;
 
@@ -180,9 +179,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   bool _groupChat = false;
   TavernGroupProgress? _groupProgress;
 
-  /// The director's three suggestions for now (engine T18), first in the row
-  /// over the composer; none when it has not run, or its last thought is
-  /// for an earlier moment.
+  /// The director's three suggestions for now, first in the row over the
+  /// composer; none when it has not run, or its last thought is for an earlier
+  /// moment.
   StreamSubscription<TavernDirectorSnapshot>? _director;
   List<String> _directed = const [];
 
@@ -607,8 +606,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     unawaited(_helperWatch?.cancel());
     unawaited(_director?.cancel());
     unawaited(_groupWatch?.cancel());
-    // A reply goes on without the page (engine T24) and is picked up when it
-    // opens again; a line being written into this page's box has nowhere to go.
+    // A reply goes on without the page and is picked up when it opens again;
+    // a line being written into this page's box has nowhere to go.
     if (_running && _drafting) _tavern.stop(widget.chatId);
     // Its lines are not read on after the story is left (providers change after the tree settles).
     final readAloud = _readAloud;
@@ -757,8 +756,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     };
   }
 
-  /// The state the card pins, for the header's line (engine T17); none when
-  /// it pins nothing or the state cannot be read.
+  /// The state the card pins, for the header's line; none when it pins nothing
+  /// or the state cannot be read.
   String? _pinned;
 
   Future<void> _readPinned() async {
@@ -992,8 +991,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     );
   }
 
-  /// A reply left running when the page was last closed (engine T24), or a
-  /// group's batch (P2): picked up as it is now.
+  /// A reply or group batch left running when the page was last closed: picked
+  /// up as it is now.
   Future<void> _rejoin() async {
     TavernGroupChat? group;
     try {
@@ -1010,9 +1009,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     }
   }
 
-  /// A group's batch (engine P2 125): the outer events say who speaks and who
-  /// follows; each member's own turn streams as a reply does, one after the
-  /// other; the batch ends once, at its Finished.
+  /// A group's batch: the outer events say who speaks and who follows; each
+  /// member's own turn streams as a reply does, one after the other; the batch
+  /// ends once, at its Finished.
   void _runGroup(Stream<TavernGroupEvent> Function() start, {String? draft, bool rejoin = false}) {
     unawaited(_turn?.cancel());
     _immersive.value = false;
@@ -1234,7 +1233,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
 
   /// 记住 / 不用 on what a reply proposed to remember: as the proposal is
   /// now (its version, its context), under a new decision id, kept before it
-  /// is sent (STAGE1-APP-INTEGRATION §5.2).
+  /// is sent.
   Future<void> _decide(TavernMemoryProposalSnapshot proposal, TavernMemoryDecision decision) async {
     if (proposal.workflow != 'pending_confirmation' || !proposal.eligible) return;
     // A second tap while the first is out would replace the kept decision.
@@ -1291,8 +1290,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   }
 
   /// What went wrong, as the player reads it. A tool's failure says which
-  /// ([toolCode], STAGE1-APP-INTEGRATION §3.2); one not known here, or none,
-  /// falls back to the detail as it came.
+  /// ([toolCode]); one not known here, or none, falls back to the raw detail.
   String _failureText(TavernFailure kind, String? detail, [String? toolCode]) {
     final l10n = context.l10n;
     return switch (kind) {
@@ -1411,8 +1409,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _focus.requestFocus();
   }
 
-  /// The line in the box, sent another way (engine T16): into the story
-  /// with no reply, or as narration.
+  /// The line in the box, sent into the story with no reply, or as narration.
   Future<void> _sendOptions() async {
     final l10n = context.l10n;
     final narrate = await showAppSheet<bool>(
@@ -1727,7 +1724,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                 if (character && last)
                   row(_MessageAction.continueReply, AppIcons.continueReply, l10n.tavernContinueReply),
                 if (character) row(_MessageAction.inspect, AppIcons.code, l10n.tavernInspectMenu),
-                // Back to here, what came after kept as a branch (engine T16 selectNode).
+                // Back to here, keeping later messages as a branch (selectNode).
                 if (_messages?.lastOrNull?.nodeId != message.nodeId)
                   row(_MessageAction.branchHere, AppIcons.fork, l10n.tavernBranchHere),
                 if (message.hidden)
@@ -1797,8 +1794,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       case _MessageAction.hide:
         if (!_running) await _tavern.setHidden(widget.chatId, message.nodeId, !message.hidden);
       case _MessageAction.deleteOne:
-        // Only this one, for good (engine T16): what came after it stays,
-        // joined to the message before. No undo, so ask first.
+        // Only this one, for good: what came after it stays, joined to the
+        // message before. No undo, so ask first.
         if (_running) return;
         final l10n = context.l10n;
         final ok = await confirmTavernDelete(
@@ -1811,8 +1808,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
           await _tavern.deleteMessage(widget.chatId, message.nodeId);
         }
       case _MessageAction.delete:
-        // Gone at once, with 撤销 for a while (engine T24: hidden until the
-        // library is next opened); [tavernDeleteAskFrom] or more ask first.
+        // Gone at once, with 撤销 for a while (hidden until the library is next
+        // opened); [tavernDeleteAskFrom] or more ask first.
         if (_running) return;
         final at = _messages?.indexWhere((m) => m.nodeId == message.nodeId) ?? -1;
         final count = at < 0 ? 1 : _messages!.length - at;
@@ -2765,8 +2762,8 @@ class _MessageRow extends StatelessWidget {
   }
 }
 
-/// The tokens a reply took, as the provider reported them (engine T24), and
-/// for a DeepSeek model what that cost at its list prices when it was written
+/// The tokens a reply took, as the provider reported them, and for a DeepSeek
+/// model what that cost at its list prices when it was written
 /// ([tavernReplyCost]); another model's is not guessed at.
 class _UsageLine extends StatelessWidget {
   const _UsageLine({super.key, required this.usage, required this.at});
@@ -2872,7 +2869,7 @@ class _QuickReplyRow extends StatelessWidget {
   final ValueChanged<String>? onSpeak;
 
   /// The director's suggestions, first: a tap puts one in the box; a long
-  /// press sends it as it is (docs/design/roleplay-ui.md §5).
+  /// press sends it as it is (docs/design/roleplay.md).
   final List<String> directed;
   final ValueChanged<String>? onDirected;
   final ValueChanged<String>? onDirectedSend;
@@ -3143,9 +3140,8 @@ final _displayPresetProvider = FutureProvider.autoDispose.family<String?, String
   return null;
 });
 
-/// A message as shown (docs/design/roleplay-roadmap.md P0, engine T21): its
-/// text through the display regex of the card, the preset and the library,
-/// never stored. The text as written until that comes, or if it cannot.
+/// A message as shown: its text through the display regex of the card, the
+/// preset and the library, never stored. Falls back to stored text until ready.
 final tavernShownTextProvider = FutureProvider.autoDispose.family<String, (String, String, String)>((ref, key) async {
   final (chatId, nodeId, text) = key;
   ref.watch(tavernDisplayRulesProvider);

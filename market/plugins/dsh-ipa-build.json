@@ -1,0 +1,25 @@
+{
+  "name": "dsh-ipa-build",
+  "version": "1.4.4",
+  "title": {
+    "zh": "产出 IPA",
+    "en": "Build IPA"
+  },
+  "summary": {
+    "zh": "把 iOS 源码编成 .ipa：包内自带 iPhoneOS SDK 与 zsign，Windows / Linux / macOS 都能打包、改 bundle id、重签名；Swift 源码优先转成 Objective-C 再编，转不动的部分会在产物说明里逐条标出，环境由插件自己铺",
+    "en": "Build .ipa from iOS source: bundles the iPhoneOS SDK and zsign, supports packing, bundle-id retagging and resigning on Windows, Linux and macOS. Swift sources are converted to Objective-C where conversion is faithful; anything that cannot be reproduced is reported explicitly. No manual toolchain setup."
+  },
+  "category": "tools",
+  "tags": [
+    "dev"
+  ],
+  "keywords": [
+    "iOS",
+    "IPA",
+    "zsign",
+    "重签名",
+    "打包"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/3783485207-cmd/dsh-ipa-build"
+}

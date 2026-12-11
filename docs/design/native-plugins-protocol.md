@@ -1,6 +1,6 @@
 # 原生插件协议 v1（冻结稿）
 
-> 2026-10-25 冻结。规格依据：`docs/design/native-plugins.md`（总设计，下称「总设计」）§3、§7.1；`docs/design/plugin-seams.md`（接缝规格）§5.2、§9。
+> 2026-10-25 冻结。接缝与座位规划见 [plugin-seams.md](plugin-seams.md)，对外开发指南见 `docs/plugins/`。
 > 实现：`runtime/bridge/dsh-go-bridge/`（宿主侧桥接）。机器可读：`sdk/plugin-kit/schema/{manifest,contributions,stream,invoke}.schema.json`。
 > 视图本身（组件树）不在本文：见 `docs/design/native-plugins-views.md` 与 `sdk/plugin-kit/schema/view.schema.json`。本文只规定视图怎么送达、多大、怎么更新。
 > 改协议：在提交说明里写一行「NA protocol v1 change: …」。v1 内只允许**加可选字段**；删字段、改含义、收紧上限一律算 v2。
@@ -101,7 +101,7 @@ App                                   dsh-go-bridge（宿主）                 
 
 ### 1.2.1 较新的 surface 与位置
 
-v1 内新增，规则和取舍见 [plugin-platform.md](plugin-platform.md) §2、§3。
+v1 内新增，稳定性与插槽规则见 [../plugins/stability.md](../plugins/stability.md) 与 [../plugins/slots.md](../plugins/slots.md)。
 
 | surface | 原生位置 | 条目字段 | 每插件上限 | 文字上限 |
 |---|---|---|---|---|

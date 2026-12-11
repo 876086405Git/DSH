@@ -1,0 +1,25 @@
+{
+  "name": "dsh-go-notes",
+  "version": "1.0.1",
+  "title": {
+    "zh": "便签",
+    "en": "Notes"
+  },
+  "summary": {
+    "zh": "把输入框里写好的文字一键存成便签，汇总所有对话的便签，支持导出与导入。",
+    "en": "Save the composer text as a note with one tap, list every conversation's notes, and export or import them."
+  },
+  "category": "productivity",
+  "tags": [
+    "android"
+  ],
+  "keywords": [
+    "便签",
+    "笔记",
+    "输入框",
+    "备忘",
+    "notes"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/shi377/dsh-go-notes"
+}

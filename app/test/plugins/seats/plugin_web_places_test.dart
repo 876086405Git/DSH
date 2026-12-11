@@ -1,4 +1,4 @@
-// 插件详情 › 网页版界面 (docs/design/plugin-ui-v3.md §3.5): where a plugin's web
+// 插件详情 › 网页版界面 (docs/design/plugin-seams.md): where a plugin's web
 // part lives that the app has no seat for, each a way to DSH Web. Goldens
 // (light + dark) and behaviour. Regenerate with
 // `flutter test --update-goldens test/plugins/seats/plugin_web_places_test.dart`.

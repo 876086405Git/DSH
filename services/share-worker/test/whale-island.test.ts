@@ -895,6 +895,7 @@ describe('POST /api/island/claim and GET /api/island/stats', () => {
       { name: 'OCEAN_PULSE', class_name: 'OceanPulse' },
       { name: 'BLIND_MAILBOX', class_name: 'BlindMailbox' },
       { name: 'FISH_MAIL_QUOTA', class_name: 'FishMailQuota' },
+      { name: 'MARKET_STATS', class_name: 'MarketStats' },
     ]);
     expect(wrangler.migrations).toEqual([
       { tag: 'v1', new_sqlite_classes: ['BetaGuard'] },
@@ -902,6 +903,7 @@ describe('POST /api/island/claim and GET /api/island/stats', () => {
       { tag: 'v3', new_sqlite_classes: ['WhaleIslandRegistry'] },
       { tag: 'v4', new_sqlite_classes: ['OceanPulse'] },
       { tag: 'v5', new_sqlite_classes: ['BlindMailbox', 'FishMailQuota'] },
+      { tag: 'v6', new_sqlite_classes: ['MarketStats'] },
     ]);
     expect(workerFirst('/api/island/claim')).toBe(true);
     expect(workerFirst('/api/island/stats')).toBe(true);

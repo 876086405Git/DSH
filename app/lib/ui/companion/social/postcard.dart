@@ -2,6 +2,8 @@
 // its stamp, postmark, report, the souvenirs that changed hands and, folded
 // away under a dashed line, the conversation itself.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -385,7 +387,9 @@ class _PostcardFaceState extends State<PostcardFace> {
               duration: AppMotion.of(context, AppMotion.collapse),
               curve: AppMotion.collapseCurve,
               alignment: Alignment.topCenter,
-              child: _open ? _Transcript(postcard: p) : const SizedBox(width: double.infinity),
+              child: _open
+                  ? VisitTranscript(lines: p.transcript, guestName: p.guest.fishName, hostName: p.host.fishName)
+                  : const SizedBox(width: double.infinity),
             ),
           ],
         ],
@@ -431,10 +435,22 @@ class _GiftSwap extends StatelessWidget {
   }
 }
 
-class _Transcript extends StatelessWidget {
-  const _Transcript({required this.postcard});
+/// A visit's lines as two sides of a chat: hers on one side, the neighbor's on the other.
+class VisitTranscript extends StatelessWidget {
+  const VisitTranscript({
+    super.key,
+    required this.lines,
+    required this.guestName,
+    required this.hostName,
+    this.arriving = false,
+  });
 
-  final VisitPostcard postcard;
+  final List<VisitLine> lines;
+  final String guestName;
+  final String hostName;
+
+  /// Lines still coming in: each new one rises into place as it arrives.
+  final bool arriving;
 
   @override
   Widget build(BuildContext context) {
@@ -442,55 +458,101 @@ class _Transcript extends StatelessWidget {
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final lines = postcard.transcript;
+    Widget lineAt(int i) {
+      final line = lines[i];
+      final guest = line.speaker == VisitSpeaker.guest;
+      final side = guest ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (i == 0 || lines[i - 1].speaker != line.speaker)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 10, bottom: 4),
+              child: Text(
+                guest ? guestName : hostName,
+                textAlign: guest ? TextAlign.start : TextAlign.end,
+                style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+              ),
+            )
+          else
+            const SizedBox(height: 4),
+          Align(
+            alignment: side,
+            child: FractionallySizedBox(
+              widthFactor: 0.82,
+              alignment: side,
+              child: Align(
+                alignment: side,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: guest
+                        ? scheme.primary.withValues(alpha: dark ? 0.14 : 0.08)
+                        : scheme.onSurface.withValues(alpha: dark ? 0.07 : 0.045),
+                    shape: AppShape.bubble,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Text(line.text, style: theme.textTheme.bodyMedium?.copyWith(height: 1.5)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (i, line) in lines.indexed) ...[
-            if (i == 0 || lines[i - 1].speaker != line.speaker)
-              Padding(
-                padding: EdgeInsets.only(top: i == 0 ? 0 : 10, bottom: 4),
-                child: Text(
-                  line.speaker == VisitSpeaker.guest ? postcard.guest.fishName : postcard.host.fishName,
-                  textAlign: line.speaker == VisitSpeaker.guest ? TextAlign.start : TextAlign.end,
-                  style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-                ),
-              )
-            else
-              const SizedBox(height: 4),
-            Align(
-              alignment: line.speaker == VisitSpeaker.guest
-                  ? AlignmentDirectional.centerStart
-                  : AlignmentDirectional.centerEnd,
-              child: FractionallySizedBox(
-                widthFactor: 0.82,
-                alignment: line.speaker == VisitSpeaker.guest
-                    ? AlignmentDirectional.centerStart
-                    : AlignmentDirectional.centerEnd,
-                child: Align(
-                  alignment: line.speaker == VisitSpeaker.guest
-                      ? AlignmentDirectional.centerStart
-                      : AlignmentDirectional.centerEnd,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: line.speaker == VisitSpeaker.guest
-                          ? scheme.primary.withValues(alpha: dark ? 0.14 : 0.08)
-                          : scheme.onSurface.withValues(alpha: dark ? 0.07 : 0.045),
-                      shape: AppShape.bubble,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text(line.text, style: theme.textTheme.bodyMedium?.copyWith(height: 1.5)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          for (var i = 0; i < lines.length; i++)
+            arriving ? _Arrival(key: ValueKey(i), child: lineAt(i)) : lineAt(i),
         ],
       ),
     );
   }
+}
+
+/// One line coming in: it fades up into place the first time it's built.
+class _Arrival extends StatefulWidget {
+  const _Arrival({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Arrival> createState() => _ArrivalState();
+}
+
+class _ArrivalState extends State<_Arrival> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this);
+  late final _curve = CurvedAnimation(parent: _controller, curve: AppMotion.enter);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller.isDismissed) {
+      _controller.duration = AppMotion.of(context, AppMotion.emphasized);
+      unawaited(_controller.forward());
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _curve,
+    child: AnimatedBuilder(
+      animation: _curve,
+      builder: (context, child) =>
+          Transform.translate(offset: Offset(0, (1 - _curve.value) * AppMotion.rise), child: child),
+      child: widget.child,
+    ),
+  );
 }

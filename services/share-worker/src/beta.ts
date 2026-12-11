@@ -171,6 +171,8 @@ async function unlock(request: Request, env: Env, ctx: Ctx): Promise<Response> {
 
   const body = await readBody(request);
   const grant = await lookupKey(env, body.key ?? null);
+  // An unreadable grant still denies access, but is not a wrong-key attempt.
+  if (grant === undefined) return json(403, { error: 'invalid_key' });
   if (!grantActive(grant)) {
     // Five wrong keys, then ten minutes of nothing (src/beta-guard.ts).
     const counted = await guard(env, ip, 'fail');
@@ -211,7 +213,7 @@ export async function beta(request: Request, env: Env, ctx: Ctx): Promise<Respon
   if (method !== 'GET' && method !== 'HEAD') return plain(405, 'Method not allowed', { Allow: 'GET, HEAD' });
 
   if (path === '/beta') return pageResponse(request, lockPage(pickLang(request), inAppBrowser(request)));
-  if (path === '/beta/') return new Response(null, { status: 301, headers: { ...COMMON, Location: '/beta', 'Cache-Control': 'no-store' } });
+  if (path === '/beta/') return new Response(null, { status: 301, headers: { ...COMMON, Location: `/beta${url.search}`, 'Cache-Control': 'no-store' } });
   if (path === '/beta/beta.js') {
     return new Response(method === 'HEAD' ? null : PAGE_SCRIPT, {
       headers: { ...COMMON, 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' },

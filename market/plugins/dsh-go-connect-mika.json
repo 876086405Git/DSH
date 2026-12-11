@@ -1,0 +1,26 @@
+{
+  "name": "dsh-go-connect-mika",
+  "version": "1.5.0",
+  "title": {
+    "zh": "局域网模型共享",
+    "en": "LAN model sharing"
+  },
+  "summary": {
+    "zh": "把 dsh-go 宿主已接好的模型，以 OpenAI 兼容地址共享给局域网内的任意客户端：同一 Wi-Fi 下，或者手机开热点，其他手机、平板、电脑上的 dsh-go、Mika 以及任何支持 OpenAI 兼容接口的 AI 软件都能直接调用。模型名可换成中文友好名，并可逐家供应商、逐个模型控制对外可见范围。代理跑在引擎进程内，端口被占用会自动顺延，宿主网关端口启动时自动探测。平板或电脑用面板一键生成的设备令牌接入，库里只存哈希、可单独撤销、失败限速；本机才认网关 key。外部调用照常计入宿主用量账本，费用与 token 在自己这边看得见。另含 Mika 直连页：连上 Mika 的 MCP 后，宿主模型可直接供 Mika 使用，mika_ask / mika_task / mika_phone 三个工具也随之可用——给 Mika 发消息、下任务，不用截屏点屏。",
+    "en": "Shares the models your dsh-go host already has with any LAN client through one OpenAI-compatible address: over the same Wi-Fi or a phone hotspot, dsh-go on other phones, tablets and computers, Mika, and any OpenAI-compatible AI software can call them directly, with friendly Chinese model names and per-provider, per-model visibility control. The proxy runs in the engine process, moves to the next free port when taken, and auto-detects the host gateway port. Other devices join with a one-tap device token (hash-only storage, revocable per device, failed attempts rate limited); the gateway key works only on this device. External calls still land in the host's usage ledger, so cost and tokens stay visible. The Mika Direct tab also serves the host's models to Mika over MCP and enables the mika_ask / mika_task / mika_phone tools — message Mika and assign tasks without screen-driving."
+  },
+  "category": "models",
+  "tags": [
+    "provider",
+    "remote",
+    "mcp"
+  ],
+  "keywords": [
+    "局域网共享",
+    "OpenAI 兼容",
+    "Mika",
+    "代理"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/YOUNG-FELIX/dsh-go-connect-mika"
+}

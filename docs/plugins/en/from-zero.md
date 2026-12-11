@@ -8,7 +8,7 @@ The sequence is: write the bundle, test and check its view, install it on a host
 
 ## 1. Prepare the development environment
 
-The example targets **DSH and dsh-tools 0.2.1-rc.4** and needs Node 22.19 or later (this guide was verified on Node 24). DSH Go now ships 0.2.2-rc.1 (which needs Node 24.9 or later), and the repository's example plugins run their tests on it.
+The example targets **DSH and dsh-tools 0.2.2-rc.1** (the engine DSH Go currently ships, requiring Node 24.9 or later) while remaining compatible with 0.2.1-rc.2+ via `engines.dsh`; the repository's example plugins run their tests on 0.2.2-rc.1. HarmonyOS does not support installing or removing third-party plugin packages on-device—develop and test on a desktop or Android host.
 
 `engines.dsh` and the dsh-tools dependencies name a **tested version range**, the same as the example plugins in this repository: `">=0.2.1-rc.2 <0.3.0-0"`. DSH compares versions with semver when it installs a plugin, so a single exact version gets the plugin refused as soon as the engine moves on (rc.2 → rc.4, say) even if not a line changed. The lower bound is the oldest version you tested; the upper bound stops before the next minor version, because a 0.x minor may break things. To support a version outside the range, run the same tests on it first, then widen the range.
 
@@ -219,7 +219,7 @@ card; the DSH web client keeps the ordinary text result.
 `text_metrics` 统计码点、UTF-8 字节和行数，不保存输入、不发网络请求。
 码点不是字形；空文本为0行。输入上限8000个UTF-16码元。
 
-Development baseline: DSH and dsh-tools 0.2.1-rc.4, Node 22.19+. Supports DSH >=0.2.1-rc.2 <0.3.0-0.
+Development baseline: DSH and dsh-tools 0.2.2-rc.1, Node 24.9+. Supports DSH >=0.2.1-rc.2 <0.3.0-0.
 Run `npm install --ignore-scripts` and `npm test` before installing this local bundle.
 This tutorial package is private; choose a unique name and a license before publishing.
 ```
@@ -355,19 +355,24 @@ The example has no `prepare` or `prepublishOnly` build scripts, so these command
 
 ## 7. Verify the market index dsh-go actually consumes
 
-> Submission and listing in the official market (dsh-go-market) are covered in [Publishing and listing](market.md). This section is about the default discovery index only.
+> Submission rules for the official market (`dsh-go-market`) — including the 10 categories, 18 tags, local single-file pre-check (`node scripts/check.mjs plugins/<filename>.json`), and auto-merge rollout — are covered in [Publishing and listing](market.md).
 
-The app currently reads dshfind's **format-1 index** at `https://api.dshfind.com/market/dsh-index.json`. Website discovery and inclusion in this index have different requirements.
+The app's plugin market has two independent views — **DSH Go Market** and **Community** — that load without blocking each other and consume the following **format-1 indexes**:
 
-Add the `dsh-plugin` topic to your own public GitHub repository and check the npm package's `repository` backlink. dshfind processes discoveries on a subsequent refresh; this is not a fixed delivery-time guarantee. Its discovery code also recognizes npm's `dsh-plugin` and `dsh-bundle` keywords.
+- **Official market (`DSH Go Market` view)**: `https://dl.chimneys.ai/market/index.json` (fallback `https://go.chimneys.ai/market/index.json`). After a `dsh-go-market` PR auto-merges, wait for GitHub Pages (~10 min) and the CDN/Worker refresh (~10 min); the app caches locally for 6 hours and pull-to-refresh revalidates immediately.
+- **Default community source (`Community` view — DSH Market Pro)**: `https://dsh-market-pro.com/index.json` (with built-in Fastly/jsDelivr mirror fallbacks and local ETag caching). Maintained open-source under the MIT License by Bruce Van, not affiliated with DeepSeek or DSH Go, and listing does not imply a security audit. It provides clear categories, China-accessible mirrors, and both npm and Git sources (Git-sourced installs require GitHub access on the target host).
+- **Alternative community source (`Community` view — dshfind, one-tap switch)**: `https://api.dshfind.com/market/dsh-index.json`. Covers the broad npm package ecosystem, though direct access from mainland China may be blocked. To be discovered by dshfind, add the `dsh-plugin` topic to your public GitHub repository and verify the npm package's `repository` backlink (processed on a subsequent refresh with no fixed delivery-time guarantee; discovery also checks npm's `dsh-plugin` and `dsh-bundle` keywords). Inclusion rules (as of October 2026): recognized as a plugin, no risk flag, ships a bundle, published to npm, matching repository backlink, valid package name and exact version, excluding `@deepseek-ai/*`; runtime compatibility is checked by the installer, and risk flags come from the market.
 
-Inclusion rules (as of October 2026): a recognized plugin, no risk flag, a bundle, a published npm package, a matching repository backlink, and a valid package name and exact version. Built-in `@deepseek-ai/*` packages are excluded. Installation checks runtime compatibility separately; the risk flag comes from the market and cannot be set by the author.
-
-Look up the exact package name:
+Look up the exact package name in any format-1 index (defaults to DSH Market Pro; swap `DSH_MARKET_INDEX_URL` as needed):
 
 ```sh
-DSH_PLUGIN_PACKAGE_NAME=@your-scope/dsh-text-metrics node --input-type=module <<'JS'
-const response = await fetch('https://api.dshfind.com/market/dsh-index.json')
+# Official market: https://dl.chimneys.ai/market/index.json
+# DSH Market Pro (default community catalog): https://dsh-market-pro.com/index.json
+# dshfind (switchable community catalog): https://api.dshfind.com/market/dsh-index.json
+DSH_PLUGIN_PACKAGE_NAME=@your-scope/dsh-text-metrics \
+DSH_MARKET_INDEX_URL=https://dsh-market-pro.com/index.json \
+node --input-type=module <<'JS'
+const response = await fetch(process.env.DSH_MARKET_INDEX_URL)
 if (!response.ok) throw new Error(`index HTTP ${response.status}`)
 const index = await response.json()
 const entry = index.plugins?.find(p => p.name === process.env.DSH_PLUGIN_PACKAGE_NAME)
@@ -375,7 +380,7 @@ console.log(entry ? JSON.stringify(entry, null, 2) : 'Not in this index yet')
 JS
 ```
 
-Finally search for the package in the app, verify version, source and target host, install it and make a fresh tool call. A website page, an npm release, an index entry and a working app installation are four separate states; confirm each one. If the package stays unlisted, contact dshfind through its feedback channel with the public repository URL, the exact npm version and the index result. No listing request to dsh-go is needed.
+Finally search for the package in the app, check the active view, community source, version, source type, and target host (pull down to refresh if newly published), install it and make a fresh tool call. A website page, an npm release, an index entry and a working app installation are four separate states; confirm each one. To appear in the official market, open a PR on `dsh-go-market` per [Publishing and listing](market.md). If a third-party community catalog does not list your package, contact that source's maintainer with your public repository URL, exact npm version, and index query output; no listing request to `dsh-Go` is needed.
 
 ## 8. Troubleshooting
 
@@ -387,10 +392,10 @@ Finally search for the package in the app, verify version, source and target hos
 | Tool succeeds without a card | Metadata of a new call; view exceptions or size limits correctly fall back to `{}` |
 | One part of the card is a placeholder | Run the checker for the precise JSON path, fix that node and make another call |
 | Code changes have no effect | Files actually loaded by the engine and module reload behavior |
-| Website lists it but the app does not | npm backlink, bundle, exact version, format-1 index result and current app filters |
+| Website lists it but the app does not | npm backlink, bundle, exact version, format-1 index result, current app view/source/filters, and official market publish window / pull-to-refresh |
 
 ## References
 
 Compare the implementation with this repository's [quick start](quickstart.md), [host support](hosts.md), [checklist](checklist.md), the SDK and the [weather example](../../../examples/plugins/dsh-go-example-weather/).
 
-Bundle/profile behavior is documented in the [official DSH publishing guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md). Market requirements come from [dshfind's discovery documentation](https://github.com/hikariming/dshfind/blob/3ee8543f3ec60792cae0523d4a149cba0d68770c/README.zh-CN.md) and its [index generator](https://github.com/hikariming/dshfind/blob/3ee8543f3ec60792cae0523d4a149cba0d68770c/scripts/lib/dsh-index.mjs).
+Bundle/profile behavior is documented in the [official DSH publishing guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md). Official market: [dsh-go-market](https://github.com/ccch1mneyyy/dsh-go-market). Third-party community sources: [DSH Market Pro / awesome-dsh-plugin-pro](https://github.com/bruc3van/awesome-dsh-plugin-pro) (MIT, Bruce Van), plus [dshfind's discovery documentation](https://github.com/hikariming/dshfind/blob/3ee8543f3ec60792cae0523d4a149cba0d68770c/README.zh-CN.md) and its [index generator](https://github.com/hikariming/dshfind/blob/3ee8543f3ec60792cae0523d4a149cba0d68770c/scripts/lib/dsh-index.mjs).

@@ -12,6 +12,14 @@ export type PreviewSource = typeof PREVIEW_CONTRACT.sources[number];
 export interface PublicPreview { path: string; sha256: string; size: number; width: number; height: number }
 export const KINDS = ['pet', 'companion', 'theme'] as const;
 export type WorkshopKind = typeof KINDS[number];
+export const CATEGORIES = {
+  pet: ['ai', 'game', 'animal', 'anime', 'original', 'other'],
+  companion: ['dsh', 'fandom', 'original', 'other'],
+  theme: ['minimal', 'glass', 'retro', 'fandom', 'other'],
+} as const;
+export type WorkshopCategory = (typeof CATEGORIES)[WorkshopKind][number];
+export const validCategory = (k: WorkshopKind, value: unknown): value is WorkshopCategory =>
+  typeof value === 'string' && (CATEGORIES[k] as readonly string[]).includes(value);
 export const LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'LicenseRef-Author-Permission'] as const;
 export class WorkshopError extends Error {
   constructor(readonly code: string, readonly status = 400, readonly headers: Record<string, string> = {}) { super(code); }
@@ -37,7 +45,7 @@ export async function sha256(bytes: Uint8Array | string): Promise<string> {
 export interface SubmissionMeta {
   kind: WorkshopKind; id: string; version: string; minApp: string;
   title: { zh: string; en: string }; author: string; license: string; source: string;
-  description?: string; tags?: string[]; previewSource?: PreviewSource;
+  category?: WorkshopCategory; description?: string; tags?: string[]; previewSource?: PreviewSource;
   sha256: string; size: number; rightsConfirmed: true;
 }
 export function validMeta(value: unknown): value is SubmissionMeta {
@@ -45,6 +53,7 @@ export function validMeta(value: unknown): value is SubmissionMeta {
     !record(value.title) || !text(value.title.zh, 120) || !text(value.title.en, 120) ||
     !text(value.author, 256) || typeof value.license !== 'string' || !LICENSES.includes(value.license as typeof LICENSES[number]) ||
     !text(value.source, 2048) || !hash(value.sha256) || !whole(value.size, 1, UPLOAD_CAP) || value.rightsConfirmed !== true ||
+    value.category !== undefined && value.category !== '' && !validCategory(value.kind, value.category) ||
     value.description !== undefined && value.description !== '' && !text(value.description, 512) ||
     value.previewSource !== undefined && value.previewSource !== (value.kind === 'pet' ? 'pet-idle' : value.kind === 'theme' ? 'theme-preview' : 'companion-preview') ||
     value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > 8 ||
@@ -59,6 +68,7 @@ export function metadata(value: unknown): SubmissionMeta {
   return { kind: value.kind, id: value.id, version: value.version, minApp: value.minApp,
     title: { zh: value.title.zh, en: value.title.en }, author: value.author, license: value.license,
     source: value.source, sha256: value.sha256, size: value.size, rightsConfirmed: true,
+    ...(value.category ? { category: value.category } : {}),
     ...(value.description ? { description: value.description } : {}), ...(value.tags?.length ? { tags: [...value.tags] } : {}),
     ...(value.previewSource === undefined ? {} : { previewSource: value.previewSource }) };
 }

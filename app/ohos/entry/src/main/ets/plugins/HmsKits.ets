@@ -1,5 +1,4 @@
-// UNCOMPILED_HMS: public Kit names follow hms-contracts.md (Scan Kit: Huawei's Scan Kit
-// reference); device loading remains unverified.
+// Lazy HMS Kit dynamic loaders (compiled via --hms-stubs; verify Kit loading on device).
 // Type imports do not load a Kit. Each feature loads only at its first actual use.
 import type { pdfService } from '@kit.PDFKit';
 import type { systemShare } from '@kit.ShareKit';

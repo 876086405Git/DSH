@@ -104,7 +104,7 @@
   "pluginsMarketLoadFailed": "Couldn’t open the plugin directory",
   "pluginsMarketInvalid": "Invalid directory format",
   "pluginsAll": "All",
-  "pluginsMarketCount": "{count, plural, =1{1 plugin} other{{count} plugins}} · from dshfind",
+  "pluginsMarketCount": "{count, plural, =1{1 plugin} other{{count} plugins}} · from {source}",
   "pluginsHideWeb": "Hide Web plugins",
   "pluginsShowWebCount": "{count, plural, =1{Show 1 Web plugin} other{Show {count} Web plugins}}",
   "pluginsNoCategoryPlugins": "No plugins in this category",
@@ -377,5 +377,24 @@
         "type": "int"
       }
     }
-  }
+  },
+  "pluginsWorkshopSection": "Workshop items",
+  "pluginsWorkshopCount": "{count, plural, =1{1 workshop item} other{{count} workshop items}}",
+  "@pluginsWorkshopCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopNotFound": "Not found in Workshop",
+  "pluginsWorkshopUnavailable": "Not available from Workshop",
+  "pluginsWorkshopNeedHostForPlugins": "Connect a host that can install plugins",
+  "pluginsWorkshopShareTitle": "Share setup",
+  "pluginsWorkshopShareDefaultName": "My setup",
+  "pluginsWorkshopShareNameHint": "Setup name (optional)",
+  "pluginsWorkshopKindPet": "Pixel pet",
+  "pluginsWorkshopKindCompanion": "Companion",
+  "pluginsWorkshopKindTheme": "Theme",
+  "pluginsWorkshopInstallFailed": "Couldn’t install from Workshop"
 }

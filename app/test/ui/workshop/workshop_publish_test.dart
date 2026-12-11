@@ -13,6 +13,7 @@ import 'package:dsh_app/state/workshop_preferences.dart';
 import 'package:dsh_app/state/workshop_publication.dart';
 import 'package:dsh_app/state/workshop_publish_sources.dart';
 import 'package:dsh_app/state/workshop_publish_state.dart';
+import 'package:dsh_app/themes/theme_pack.dart';
 import 'package:dsh_app/ui/workshop/workshop_auto_cover.dart';
 import 'package:dsh_app/ui/workshop/workshop_publish_page.dart';
 import 'package:dsh_app/ui/workshop/workshop_publish_preview.dart';
@@ -1643,6 +1644,45 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  testWidgets('theme source prefills description, tags, bilingual title, category, and allows recommended tag chips', (tester) async {
+    final pack = ThemePack.parse({
+      'schema': 1,
+      'id': 'cobalt-codex',
+      'name': 'Cobalt Codex',
+      'title': {'zh': '钴蓝手稿', 'en': 'Cobalt Codex'},
+      'description': '纸墨风长文阅读主题',
+      'tags': ['纸墨'],
+      'author': 'Studio',
+      'license': 'MIT',
+      'source': 'https://example.com/cobalt',
+      'surfaces': {'preset': 'paper'},
+      'typography': {'readingFont': 'serif'},
+    });
+    final world = _World()
+      ..capabilities()
+      ..sources = [WorkshopPublishSource.fromThemePack(pack)];
+    await _open(tester, world);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkshopPublishPage)));
+
+    await _tapVisible(tester, find.text('Cobalt Codex'));
+    expect((tester.widget<TextField>(_field('title-zh'))).controller?.text, '钴蓝手稿');
+    expect((tester.widget<TextField>(_field('title-en'))).controller?.text, 'Cobalt Codex');
+    expect((tester.widget<TextField>(_field('description'))).controller?.text, '纸墨风长文阅读主题');
+    expect((tester.widget<TextField>(_field('tags'))).controller?.text, '纸墨');
+
+    // Toggle a recommended tag chip ("衬线") and switch category chip ("玻璃").
+    await _tapVisible(tester, find.widgetWithText(ChoiceChip, '玻璃'));
+    await _tapVisible(tester, find.widgetWithText(ChoiceChip, '衬线'));
+    expect((tester.widget<TextField>(_field('tags'))).controller?.text, '纸墨, 衬线');
+
+    await tester.tap(find.text('下一步'));
+    await _settle(tester);
+    final meta = container.read(workshopPublishProvider).preparedMetadata!;
+    expect(meta.category, 'glass');
+    expect(meta.description, '纸墨风长文阅读主题');
+    expect(meta.tags, ['纸墨', '衬线']);
   });
 }
 

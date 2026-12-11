@@ -1,5 +1,5 @@
-// Goldens for first run set up while the runtime unpacks: 外观 and 连接
-// DeepSeek with the unpack capsule, the sign-in waiting for the runtime, the
+// Goldens for first run set up while the runtime unpacks: 要精简一点吗 (and
+// what to put away), 外观 and 连接 DeepSeek with the unpack capsule, the sign-in waiting for the runtime, the
 // waiting page, a failed unpack's capsule, and the status sheet.
 //
 //   flutter test --update-goldens test/onboarding/parallel_setup_golden_test.dart
@@ -12,6 +12,7 @@ import 'package:dsh_app/ui/onboarding/appearance_step.dart';
 import 'package:dsh_app/ui/onboarding/connect_page.dart';
 import 'package:dsh_app/ui/onboarding/onboarding_scaffold.dart';
 import 'package:dsh_app/ui/onboarding/runtime_setup_page.dart';
+import 'package:dsh_app/ui/onboarding/slim_step.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,8 @@ import 'parallel_setup_support.dart';
 
 Widget _beside(Widget page, {int step = 2}) =>
     OnboardingProgress(step: step, steps: 3, runtime: true, onRemote: () {}, child: page);
+
+Widget _slim() => _beside(SlimStepPage(onDone: () {}), step: 1);
 
 Widget _appearance() => _beside(AppearanceStepPage(onDone: () {}));
 
@@ -46,6 +49,21 @@ final _failed = _with(const LocalRuntimeState(loaded: true, status: failedStatus
 
 Future<void> _openSheet(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('setup-capsule')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
+}
+
+/// 精简, 继续, then 酒馆 and 社区 ticked.
+Future<void> _pickSlim(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('slim-option-slim')));
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.byKey(const ValueKey('slim-continue')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
+  for (final feature in ['tavern', 'community']) {
+    await tester.tap(find.byKey(ValueKey('slim-feature-$feature')));
+  }
+  // The button turns on: let its colours finish.
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 600));
 }
@@ -82,6 +100,11 @@ void _light(
 }
 
 void main() {
+  goldenBoth('setup_slim', _slim, overrides: _with(unpackingState(0.18)));
+  _light('setup_slim', _slim, _with(unpackingState(0.18)), english: true);
+  goldenBoth('setup_slim_pick', _slim, overrides: _with(unpackingState(0.18)), before: _pickSlim);
+  _light('setup_slim_pick', _slim, _with(unpackingState(0.18)), english: true, before: _pickSlim);
+
   goldenBoth('setup_appearance', _appearance, overrides: _with(unpackingState(0.42)));
   _light('setup_appearance', _appearance, _with(unpackingState(0.42)), english: true);
   _light(

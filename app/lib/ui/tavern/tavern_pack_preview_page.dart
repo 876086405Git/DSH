@@ -1,5 +1,4 @@
-// 组合预览 (STAGE3-APP-INTEGRATION §5): what the packs compose into for a
-// real character (and chat), with the scope being edited as proposed.
+// 组合预览: what the packs compose into for a real character (and chat), with the scope being edited as proposed.
 // Nothing is saved or run; definition diagnostics and composition
 // conflicts stay apart, and an unvalidated current value never reads as fine.
 

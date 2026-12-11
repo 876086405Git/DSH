@@ -1,5 +1,5 @@
-// One workshop item: what it is, who made it, and the one button that
-// installs or updates it (docs/design/workshop-app.md).
+// One workshop item: what it is, who made it, engagement & reactions, live
+// theme preview (for themes), and the button that installs or updates it.
 //
 // The sheet follows the item by identity, not by the entry it was opened
 // with: a refresh may bring a new version while it is open. Installing goes
@@ -12,8 +12,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/attachments.dart' show formatBytes;
+import '../../state/market_stats.dart';
 import '../../state/workshop_catalog_state.dart';
 import '../../state/workshop_install_state.dart';
 import '../../workshop/workshop_models.dart';
@@ -22,18 +24,22 @@ import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
 import '../common/list_page_row.dart';
-import '../plugins/plugin_detail_sheet.dart' show PluginHero, PluginStats;
+import '../common/pressable.dart';
+import '../plugins/engagement_widgets.dart';
+import '../plugins/plugin_detail_sheet.dart' show PluginStats;
 import '../plugins/plugin_widgets.dart' show PluginBadge, PluginBadgeTone;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'workshop_publish_text.dart' show workshopLicenseText;
 import 'workshop_text.dart';
+import 'workshop_theme_preview_sheet.dart';
 import 'workshop_widgets.dart';
 
 /// Opens [item]'s detail. [onReport] shows 举报 in the title row.
 Future<void> showWorkshopItemSheet(BuildContext context, WorkshopItemState item, {ValueChanged<WorkshopEntry>? onReport}) {
   return showAppSheet<void>(
     context,
-    heightFactor: 0.82,
+    heightFactor: 0.84,
     builder: (_) => WorkshopItemSheet(identity: item.entry.metadata.identity, opened: item, onReport: onReport),
   );
 }
@@ -75,6 +81,25 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
     final accepted = await ref.read(workshopInstallProvider.notifier).install(entry);
     if (!mounted || accepted) return;
     showBriefNotice(context, context.l10n.workshopInstallBusy);
+  }
+
+  Future<void> _previewTheme(WorkshopItemState item, {required bool canInstall, required String installLabel}) async {
+    Feel.tap();
+    final wantInstall = await showWorkshopThemePreviewSheet(
+      context,
+      item.entry,
+      canInstall: canInstall,
+      installLabel: installLabel,
+    );
+    if (wantInstall == true && mounted) {
+      await _install(item.entry);
+    }
+  }
+
+  void _selectTag(String tag) {
+    Feel.tick();
+    ref.read(workshopCatalogProvider.notifier).selectTagFromDetail(tag);
+    Navigator.of(context).pop();
   }
 
   Future<void> _askReplace(WorkshopReplacementRequest request) async {
@@ -123,6 +148,7 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
               : switch (now.entry?.metadata.kind) {
                   'pet' => l10n.workshopInstallDonePet,
                   'companion' => l10n.workshopInstallDoneCompanion,
+                  'theme' => l10n.workshopInstallDoneTheme,
                   _ => l10n.workshopInstallDone,
                 },
         );
@@ -131,6 +157,13 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
       default:
         break;
     }
+  }
+
+  String _shortDate(L10n l10n, DateTime value) {
+    final local = value.toLocal();
+    return local.year == DateTime.now().year
+        ? l10n.monthDay(local)
+        : l10n.hubPluginYearMonth(local.year, '${local.month}');
   }
 
   @override
@@ -148,6 +181,27 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
     final title = workshopTitleOf(meta, locale);
     final installed = item.installed;
     final source = Uri.tryParse(meta.source);
+    final target = workshopStatsTarget(meta.kind, meta.id);
+    final stats = ref.watch(marketItemStatsProvider(target));
+    final updatedAt = item.entry.effectiveUpdatedAt;
+    final blocked = gone || item.unavailable != null;
+    final canInstall = (item.updateAvailable && !blocked) || (installed == null && !blocked);
+    final installLabel = item.updateAvailable && !blocked
+        ? l10n.workshopUpdateTo(meta.version)
+        : installed != null
+        ? l10n.workshopInstalledVersion(installed.receipt.version)
+        : l10n.workshopGet;
+    final canPreviewTheme = meta.kind == 'theme' && !gone && (item.unavailable == null || installed != null);
+
+    final statCells = <(String, String)>[
+      if (stats.downloads > 0) (formatCompactCount(stats.downloads, locale: locale), l10n.marketStatsDownloads),
+      (meta.version, l10n.workshopStatVersion),
+      (formatBytes(meta.size), l10n.workshopStatSize),
+      if (updatedAt != null)
+        (_shortDate(l10n, updatedAt), l10n.workshopStatUpdated)
+      else if (stats.downloads == 0)
+        (workshopLicenseText(l10n, meta.license), l10n.workshopStatLicense),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,6 +209,10 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
         SheetHeader(
           workshopKindText(l10n, meta.kind),
           actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: EngagementLikeButton(target: target, stats: stats, compact: true),
+            ),
             if (widget.onReport case final report? when !gone)
               IconButton(
                 tooltip: l10n.workshopReport,
@@ -167,22 +225,20 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
             children: [
-              PluginHero(
+              _WorkshopHero(
                 avatar: WorkshopEntryAvatar(item.entry, size: 64),
                 title: title,
-                subtitle: l10n.workshopByAuthor(meta.author),
+                authorLine: l10n.workshopByAuthor(meta.author),
+                authorIslandNo: stats.authorIslandNo,
                 badges: [
+                  if (meta.category case final cat?) PluginBadge(workshopCategoryText(l10n, cat)),
                   if (item.updateAvailable) PluginBadge(l10n.commonUpdate, tone: PluginBadgeTone.official),
                   if (installed != null && !item.updateAvailable) PluginBadge(l10n.commonInstalled),
                 ],
               ),
               WorkshopPreviewPanel(item.entry),
               const SizedBox(height: 20),
-              PluginStats([
-                (meta.version, l10n.workshopStatVersion),
-                (formatBytes(meta.size), l10n.workshopStatSize),
-                (meta.license, l10n.workshopStatLicense),
-              ]),
+              PluginStats(statCells),
               const SizedBox(height: 20),
               if (gone)
                 WorkshopNote(
@@ -214,22 +270,34 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
               ),
               if (meta.tags.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Wrap(spacing: 6, runSpacing: 6, children: [for (final tag in meta.tags) PluginBadge(tag)]),
-              ],
-              if (source != null && source.hasScheme && source.host.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                ListPageCard(
-                  margin: EdgeInsets.zero,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
+                    for (final tag in meta.tags)
+                      _ClickableTagChip(tag: tag, onTap: () => _selectTag(tag)),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 20),
+              EngagementReactionsSection(target: target, stats: stats, isWorkshop: true),
+              const SizedBox(height: 16),
+              ListPageCard(
+                margin: EdgeInsets.zero,
+                children: [
+                  ListPageRow(
+                    title: l10n.workshopStatLicense,
+                    value: workshopLicenseText(l10n, meta.license),
+                  ),
+                  if (source != null && source.hasScheme && source.host.isNotEmpty)
                     ListPageRow(
                       title: l10n.workshopSource,
                       meta: source.host,
                       chevron: true,
                       onTap: () => unawaited(launchUrl(source, mode: LaunchMode.externalApplication)),
                     ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ],
           ),
         ),
@@ -251,6 +319,11 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
                           gone: gone,
                           failure: mine && install.phase == WorkshopInstallPhase.failed ? install.error : null,
                           onInstall: () => unawaited(_install(item.entry)),
+                          onPreviewTheme: canPreviewTheme
+                              ? () => unawaited(
+                                  _previewTheme(item, canInstall: canInstall, installLabel: installLabel),
+                                )
+                              : null,
                         ),
                 );
               },
@@ -262,15 +335,122 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
   }
 }
 
-/// The bottom of the sheet at rest: why the last try failed (if it did), and
-/// 获取 / 更新到 x / 已安装.
+class _WorkshopHero extends StatelessWidget {
+  const _WorkshopHero({
+    required this.avatar,
+    required this.title,
+    required this.authorLine,
+    this.authorIslandNo,
+    this.badges = const [],
+  });
+
+  final Widget avatar;
+  final String title;
+  final String authorLine;
+  final int? authorIslandNo;
+  final List<Widget> badges;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return Row(
+      children: [
+        avatar,
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(height: 1.3),
+              ),
+              const SizedBox(height: 3),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    authorLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                  ),
+                  if (authorIslandNo case final no?) WorkshopWhaleIslandMark(no),
+                ],
+              ),
+              if (badges.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: badges),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ClickableTagChip extends StatelessWidget {
+  const _ClickableTagChip({required this.tag, required this.onTap});
+
+  final String tag;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Semantics(
+      button: true,
+      label: tag,
+      child: Pressable(
+        haptic: false,
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: scheme.surfaceContainerHighest,
+            shape: Squircle.border(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+            child: Text(
+              tag,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bottom of the sheet at rest: why the last try failed (if it did),
+/// optional live preview for themes, and 获取 / 更新到 x / 已安装.
 class _Action extends StatelessWidget {
-  const _Action({super.key, required this.item, required this.gone, required this.failure, required this.onInstall});
+  const _Action({
+    super.key,
+    required this.item,
+    required this.gone,
+    required this.failure,
+    required this.onInstall,
+    this.onPreviewTheme,
+  });
 
   final WorkshopItemState item;
   final bool gone;
   final String? failure;
   final VoidCallback onInstall;
+  final VoidCallback? onPreviewTheme;
 
   @override
   Widget build(BuildContext context) {
@@ -300,6 +480,16 @@ class _Action extends StatelessWidget {
             tone: WorkshopNoteTone.danger,
             padding: const EdgeInsets.only(bottom: 10),
           ),
+        if (onPreviewTheme case final preview?) ...[
+          OutlinedButton.icon(
+            key: const ValueKey('workshop-theme-preview-button'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+            icon: const Icon(AppIcons.preview, size: 18),
+            label: Text(l10n.workshopThemePreviewAction, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onPressed: preview,
+          ),
+          const SizedBox(height: 8),
+        ],
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: size),
           onPressed: onPressed,

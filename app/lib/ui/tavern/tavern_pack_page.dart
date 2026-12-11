@@ -1,5 +1,4 @@
-// One installed pack version (STAGE3-APP-INTEGRATION §3, §6): what it is,
-// the characters it can make, its resources and what the import noticed;
+// One installed pack version: what it is, the characters it can make, its resources and what the import noticed;
 // hand the original file on, or withdraw this version (kept, not deleted).
 
 import 'dart:async';

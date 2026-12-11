@@ -1765,7 +1765,14 @@
   "botsPluginCatalogFailed": "插件目录没打开",
   "botsTapRetry": "点一下重试",
   "botsFeaturedPlugins": "精选插件",
-  "botsPluginSource": "插件信息来自 dshfind",
+  "botsPluginSource": "插件信息来自 {source}",
+  "@botsPluginSource": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
   "botsPromptIdeas": "玩法",
   "botsUpdates": "更新动态",
   "botsLink": "链接",
@@ -3362,6 +3369,44 @@
   "companionGreetBack": "嗯？又回来啦。",
   "companionGreetEasterEgg": "刚才听见你在关于页敲了十下门……找到藏起来的船票啦？",
   "companionGreetStargazer": "哇，看到你给 DSH Go 点亮的那颗星星啦！有你在前面打光，深海一点都不黑了。",
+  "companionGreetWorkshopLikes": "好消息呀！你的工坊作品已经收获 {total} 个喜欢啦，大家都挺喜欢的呢。",
+  "@companionGreetWorkshopLikes": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopLikesWork": "好消息呀！你的「{title}」已经收获 {total} 个喜欢啦，大家都挺喜欢的呢。",
+  "@companionGreetWorkshopLikesWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopDownloads": "哇，你的工坊作品已经被大家装了 {total} 次啦，真厉害！",
+  "@companionGreetWorkshopDownloads": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "companionGreetWorkshopDownloadsWork": "哇，你的「{title}」已经被大家装了 {total} 次啦，真厉害！",
+  "@companionGreetWorkshopDownloadsWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "companionWake": "嗯……我没睡着，就是眯了一下。",
   "companionPat1": "嘿嘿……再摸一会儿也可以。",
   "companionPat2": "唔，好舒服。",
@@ -6537,6 +6582,8 @@
   "hubSessionChangedFiles": "改动文件",
   "hubSessionTrajectoryHint": "每一轮的步骤和用时会排在这里",
   "hubSessionLoadEarlier": "加载更早的轮次",
+  "hubSessionShowInChat": "在对话中查看",
+  "hubSessionShowSteps": "查看步骤",
   "hubSessionError": "出错",
   "hubSessionInterrupted": "被中断",
   "hubSessionOutputLimit": "达到输出上限",
@@ -6606,7 +6653,7 @@
   "hubSettingsOrApiKey": "或填写 API Key",
   "hubPluginShare": "分享插件",
   "hubPluginDetails": "插件详情",
-  "hubPluginFeatured": "dshfind 推荐",
+  "hubPluginFeatured": "编辑推荐",
   "hubPluginWebOnly": "仅网页版",
   "hubPluginStars": "星标",
   "hubPluginSource": "来源",
@@ -6913,6 +6960,9 @@
   "easterEggBadgeVoyagerTitle": "远海造访者",
   "easterEggBadgeVoyagerDesc": "造访过 chimneys.ai 海岸，或连接过远方主机",
   "easterEggBadgeVoyagerHint": "线索：点开上方 chimneys.ai 逛逛，或连接一台远程主机",
+  "easterEggBadgeWorkshopTitle": "工坊创作者",
+  "easterEggBadgeWorkshopDesc": "你的创意工坊作品已上架，分享给更多船长了",
+  "easterEggBadgeWorkshopHint": "线索：在「创意工坊」投稿并通过审核，点亮创作者印记",
   "stargazerBadgeTitle": "星海同行者",
   "stargazerBadgeDesc": "在 GitHub 为 DSH Go 点亮星光 · 已镌刻 @{login}",
   "@stargazerBadgeDesc": {
@@ -7006,7 +7056,7 @@
   "whaleIslandMoodMorning": "清晨",
   "whaleIslandCamOverview": "全览",
   "whaleIslandCamWhale": "小鲸鱼",
-  "whaleIslandCamPlaque": "浮雕铭牌",
+  "whaleIslandCamPlaque": "铭牌",
   "whaleIslandSyncNumber": "同步鲸屿编号",
   "whaleIslandSyncingNumber": "正在领取全球鲸屿编号…",
   "whaleIslandClaimSyncError": "Star 已核验成功！鲸屿发号服务暂时未连上，可随时轻点「同步鲸屿编号」补领全球顺号。",
@@ -7047,14 +7097,22 @@
   "whaleIslandStarPromptCardTitle": "点亮 Star，领走你的全球唯一 3D 小屋",
   "whaleIslandStarPromptCardSub": "829,440 种绝版组合 · 专属金属浮雕编号铭牌",
   "whaleIslandStarPromptPreviewBtn": "先逛 3D 小屋",
-  "whaleIslandPosterBtn": "海报",
-  "whaleIslandPosterTitle": "鲸屿藏品海报",
+  "whaleIslandPosterBtn": "卡片",
+  "whaleIslandPosterTitle": "鲸屿卡片",
   "whaleIslandPosterSave": "保存到相册",
-  "whaleIslandPosterShare": "分享藏品卡片",
-  "whaleIslandPosterSaved": "已保存藏品海报到相册",
+  "whaleIslandPosterShare": "分享卡片",
+  "whaleIslandPosterSaved": "已保存到相册",
   "whaleIslandPosterSaveFailed": "保存失败，可改用系统分享",
+  "whaleIslandPosterUnlitHint": "点亮 Star，领取你的编号",
+  "whaleIslandCardUnnumbered": "鲸屿 · 待编号",
+  "whaleIslandCardPalette": "卡片配色",
+  "whaleIslandCardVerseCreamStudio": "午后的光落在画布上，\n什么都不急。",
+  "whaleIslandCardVerseMidnightGalaxy": "夜很深的时候，\n星星和灯都还醒着。",
+  "whaleIslandCardVerseForestLetter": "信写到一半，\n窗外的树又绿了一些。",
+  "whaleIslandCardVerseSunsetAmber": "太阳落下去的时候，\n屋子亮了起来。",
+  "whaleIslandCardVerseDeepseaCabin": "舱外是很深的海，\n舱里是很暖的灯。",
+  "whaleIslandCardVerseSakuraLoft": "茶凉了一半，\n花还在落。",
   "whaleIslandPosterSubtitle": "829,440 种绝版基因 · 全球唯一顺号藏品",
-  "whaleIslandPosterUnlitHint": "未点星预览版 · 点亮 GitHub Star 刻上专属编号",
   "whaleIslandGithubIdTag": "ID #{id}",
   "@whaleIslandGithubIdTag": {
     "placeholders": {
@@ -7575,6 +7633,46 @@
       }
     }
   },
+  "marketViewOfficial": "DSH Go 市场",
+  "marketViewCommunity": "社区目录",
+  "marketAllCategories": "全部分类",
+  "marketResetFilters": "重置筛选",
+  "marketNoFilteredPlugins": "没有符合筛选条件的插件",
+  "marketSourcePro": "DSH Market Pro",
+  "marketSourceDshfind": "dshfind",
+  "marketSwitchSource": "切换数据源",
+  "marketSourceNotePro": "第三方社区目录由 Bruce Van 以 MIT 协议维护，非 DSH Go 官方服务，收录不代表安全审查。",
+  "marketSourceNoteDshfind": "第三方社区目录来自 dshfind，非 DSH Go 官方服务，收录不代表安全审查。",
+  "marketOfficialEmpty": "官方目录暂时没有插件",
+  "marketTagsTitle": "标签",
+  "marketFeaturesTitle": "适配能力",
+  "marketFeatureNativeSlots": "原生入口",
+  "marketFeatureNativeCards": "原生卡片",
+  "marketFeatureMedia": "媒体生成",
+  "marketFeatureSettingsPage": "原生设置页",
+  "marketGitBadge": "Git",
+  "marketGitInstallNote": "此插件来自 Git 仓库，安装时需要连接 GitHub。",
+  "marketSortLabel": "排序",
+  "marketSortDefault": "默认",
+  "marketSortTrending": "热门",
+  "marketSortDownloads": "最多安装",
+  "marketSortLikes": "最多赞",
+  "marketSortNewest": "最新",
+  "marketStatsDownloads": "安装",
+  "marketStatsLikes": "赞",
+  "marketLikeAction": "赞",
+  "marketLikedAction": "已赞",
+  "marketLikeRateLimited": "操作太频繁，请稍后再试",
+  "marketLikeFailed": "未能保存，请稍后再试",
+  "marketReactionsTitle": "大家怎么看",
+  "marketReactionsHint": "最多选 2 个",
+  "marketReactionsLimitNotice": "最多选择 2 个口碑标签",
+  "marketReactionStable": "稳定省心",
+  "marketReactionAdapted": "适配极佳",
+  "marketReactionUseful": "实用高效",
+  "marketReactionCute": "颜值在线",
+  "marketReactionPolished": "细节精致",
+  "marketReactionFun": "好玩有趣",
   "mediaGenerateTile": "生成",
   "mediaAiGenerated": "AI 生成",
   "mediaCostEstimate": "约 {amount}",
@@ -9711,11 +9809,14 @@
   "pluginsMarketLoadFailed": "插件目录没打开",
   "pluginsMarketInvalid": "目录格式有误",
   "pluginsAll": "全部",
-  "pluginsMarketCount": "{count} 个插件 · 来自 dshfind",
+  "pluginsMarketCount": "{count} 个插件 · 来自 {source}",
   "@pluginsMarketCount": {
     "placeholders": {
       "count": {
         "type": "int"
+      },
+      "source": {
+        "type": "String"
       }
     }
   },
@@ -10408,6 +10509,25 @@
   "pluginsLoadUnreported": "状态未报告",
   "pluginsLoadNoRuntimeDetail": "主机未返回运行时错误详情，请查看引擎日志。",
   "pluginsLoadRemoteLogs": "请在这台主机上查看引擎日志。",
+  "pluginsWorkshopSection": "创意工坊作品",
+  "pluginsWorkshopCount": "{count} 件工坊作品",
+  "@pluginsWorkshopCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsWorkshopNotFound": "工坊目录中未找到",
+  "pluginsWorkshopUnavailable": "当前无法从工坊安装",
+  "pluginsWorkshopNeedHostForPlugins": "需要连接可安装插件的主机",
+  "pluginsWorkshopShareTitle": "分享桌搭",
+  "pluginsWorkshopShareDefaultName": "我的桌搭",
+  "pluginsWorkshopShareNameHint": "合集名称（选填）",
+  "pluginsWorkshopKindPet": "像素宠物",
+  "pluginsWorkshopKindCompanion": "伙伴",
+  "pluginsWorkshopKindTheme": "主题包",
+  "pluginsWorkshopInstallFailed": "没能从工坊安装",
   "plugslotsSurfaceComposerTools": "加号面板",
   "plugslotsSurfaceSessionActions": "对话操作",
   "plugslotsSurfaceTurnNote": "回合尾注",
@@ -12342,6 +12462,8 @@
   "searchKwPluginsMarket": "插件市场,安装插件,市场,获取插件",
   "searchKwUsageStats": "统计,使用统计,匿名,隐私,数据,改进,遥测,分析",
   "searchKwQuickPanel": "左滑,快捷入口,手势,滑动,目录,自定义目录,快捷,常用入口",
+  "searchNeedsSlimShown": "已在精简模式里收起",
+  "searchKwSlimMode": "精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛",
   "selfUpdateTransport": "安装路线",
   "selfUpdateSystem": "正常安装（默认）",
   "selfUpdateShizuku": "Shizuku",
@@ -12609,6 +12731,20 @@
   "shellEngineLogs": "引擎日志",
   "shellWelcomeMessage": "把 DeepSeek 智能体\n装进口袋",
   "shellGetStarted": "开始",
+  "shellOfficialChannelsTitle": "认准官方下载渠道",
+  "shellOfficialChannelsMessage": "近期出现冒充 DSH Go 的盗版网站和改版安装包，存在投毒风险。请仅通过下方唯一官方渠道下载，切勿从第三方获取。",
+  "shellOfficialDownloadSection": "唯一官方下载渠道",
+  "shellOfficialGithubRepo": "GitHub 仓库",
+  "shellOfficialWebsite": "官方网站",
+  "shellOfficialAuthorSection": "作者本人主页 · {author}",
+  "@shellOfficialAuthorSection": {
+    "placeholders": {
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "shellOfficialChannelsContinue": "我已了解，继续",
   "shellUsagePrivacyNotice": "使用与隐私说明",
   "shellUsageTermsTitle": "开源许可与使用",
   "shellUsageTermsBody": "DSH Go 是基于 DeepSeek Harness 的非官方开源应用（AGPL-3.0）。你所选的模型、远程主机和插件适用各自条款。",
@@ -13181,6 +13317,31 @@
       }
     }
   },
+  "slimTitle": "精简模式",
+  "slimFooter": "开着的才会出现；关掉的会从侧栏、设置和小技巧里收起。数据都留着，再打开就回来。收起伙伴小屋时，「她一直在」会一起关掉。",
+  "slimInterfaceValue": "{mode} · 精简",
+  "@slimInterfaceValue": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "slimPets": "桌宠",
+  "slimWhaleIsland": "鲸屿卡片",
+  "slimCompanionDetail": "陪你聊天、会记得你的她",
+  "slimTavernDetail": "导入角色卡，开始一段故事",
+  "slimPetsDetail": "聊天页里陪你干活的小宠物",
+  "slimWhaleIslandDetail": "独一无二、只属于你的 3D 小岛",
+  "slimCommunityDetail": "论坛和交流群",
+  "slimStepTitle": "要精简一点吗？",
+  "slimStepMessage": "DSH Go 能做的事不少，用不上的可以先收起来，随时能在 设置 › 界面 里改。",
+  "slimStepFull": "完整",
+  "slimStepFullDetail": "所有功能都在",
+  "slimStepSlimDetail": "挑掉用不上的功能",
+  "slimPickTitle": "哪些用不上？",
+  "slimPickMessage": "勾上的会先收起来，数据都留着，随时能在 设置 › 界面 里打开。",
+  "slimPickConfirm": "收起所选",
   "porchTab": "门廊",
   "porchTitle": "门廊",
   "porchPulse": "此刻 {online} 位同频 · 今天 {today} 位来过海边",
@@ -13359,7 +13520,7 @@
   "porchVisitNoteLabel": "顺便带句话",
   "porchVisitNoteHint": "可以不填，让她自己发挥",
   "porchVisitGo": "出发去串门",
-  "porchVisitCost": "她出门用你的模型额度；邻居来你家串门，不耗你的电和额度。",
+  "porchVisitCost": "她出门串门、在家接待客人，都用你的模型额度。",
   "porchAwayStatus": "去{owner}家串门了",
   "@porchAwayStatus": {
     "placeholders": {
@@ -13372,7 +13533,7 @@
   "porchPairTitle": "结契",
   "porchPairMine": "我的结契码",
   "porchPairScan": "扫一扫",
-  "porchPairExpiry": "{minutes} 分钟内有效 · 用一次就失效",
+  "porchPairExpiry": "{minutes} 分钟内有效 · 可以发给好几位朋友",
   "@porchPairExpiry": {
     "placeholders": {
       "minutes": {
@@ -13380,6 +13541,27 @@
       }
     }
   },
+  "porchPairArrived": "刚结成邻居：{names}",
+  "@porchPairArrived": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "porchNeighborSearch": "找邻居：名字、称呼或标签",
+  "porchNeighborSearchEmpty": "没有对得上「{query}」的邻居",
+  "@porchNeighborSearchEmpty": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "porchNeighborPin": "置顶",
+  "porchNeighborUnpin": "取消置顶",
+  "porchNeighborPinned": "已置顶",
+  "porchNeighborUnpinned": "已取消置顶",
   "porchPairCopy": "复制口令",
   "porchPairCopied": "已复制，发给朋友就好",
   "porchPairPasteHint": "或者粘贴朋友发来的口令",
@@ -13455,6 +13637,36 @@
   "porchPairGotIt": "知道了",
   "porchPendingWaiting": "等对方回应",
   "porchPendingWithdraw": "撤回",
+  "porchVisitNow": "正在串门",
+  "porchVisitWaiting": "等{name}回话…",
+  "@porchVisitWaiting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "porchVisitThinking": "{name}在想下一句…",
+  "@porchVisitThinking": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "porchVisitJournal": "{name}在写这趟的手账…",
+  "@porchVisitJournal": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "porchVisitStalled": "串门时有一句话没说出来",
+  "porchReceiveGuests": "她自己接待客人",
+  "porchReceiveGuestsHint": "邻居来串门时，她亲口回话",
+  "porchShareMemories": "串门时可以聊起你们的事",
+  "porchShareMemoriesHint": "挑一件最近的小事聊，隐去私人信息",
   "speechReadAloud": "朗读",
   "speechReadAloudStop": "停止朗读",
   "speechReadSection": "朗读",
@@ -18894,7 +19106,21 @@
   "workshopKindAll": "全部",
   "workshopKindPet": "像素宠物",
   "workshopKindCompanion": "伙伴",
-  "workshopSearchHint": "搜索名称或作者",
+  "workshopKindTheme": "主题包",
+  "workshopSearchHint": "搜索作品、作者或标签",
+  "workshopCategoryAll": "全部分类",
+  "workshopCategoryAi": "AI",
+  "workshopCategoryGame": "游戏",
+  "workshopCategoryAnimal": "动物",
+  "workshopCategoryAnime": "动漫",
+  "workshopCategoryDsh": "DSH",
+  "workshopCategoryFandom": "同人",
+  "workshopCategoryMinimal": "极简",
+  "workshopCategoryGlass": "玻璃",
+  "workshopCategoryRetro": "复古",
+  "workshopCategoryOriginal": "原创",
+  "workshopCategoryOther": "其他",
+  "workshopResetFilters": "重置筛选",
   "workshopGet": "获取",
   "workshopRefresh": "刷新",
   "workshopByAuthor": "{author} 制作",
@@ -18908,7 +19134,7 @@
   "workshopEmptyTitle": "这里还空着",
   "workshopEmptyMessage": "暂时还没人投稿，来做第一个分享作品的人吧。",
   "workshopNoMatchTitle": "没有找到",
-  "workshopNoMatchMessage": "换个名字或作者再试试。",
+  "workshopNoMatchMessage": "换个关键词或调整筛选再试试。",
   "workshopUnavailableTitle": "暂时打不开工坊",
   "workshopNotOpenTitle": "工坊还没有开放",
   "workshopNotOpenMessage": "这个版本还没有接入工坊服务。",
@@ -18924,6 +19150,7 @@
   "workshopStatVersion": "版本",
   "workshopStatSize": "大小",
   "workshopStatLicense": "许可",
+  "workshopStatUpdated": "更新",
   "workshopAbout": "简介",
   "workshopNoDescription": "作者没有写简介。",
   "workshopSource": "来源",
@@ -18970,6 +19197,19 @@
   "workshopInstallDone": "装好了",
   "workshopInstallDonePet": "装好了！去「宠物」页就能换上。",
   "workshopInstallDoneCompanion": "装好了！去「伙伴小屋」就能见到她。",
+  "workshopInstallDoneTheme": "装好了！去「外观」页就能换上。",
+  "workshopThemePreviewAction": "临时预览",
+  "workshopThemePreviewTitle": "主题临时预览",
+  "workshopThemePreviewLoading": "正在准备预览…",
+  "workshopThemePreviewTabChat": "对话",
+  "workshopThemePreviewTabNew": "新对话",
+  "workshopThemePreviewLight": "浅色",
+  "workshopThemePreviewDark": "深色",
+  "workshopThemePreviewApplyApp": "应用到全 App 试看",
+  "workshopThemePreviewApplyHint": "仅内存试看，不写入主题库；关闭预览自动还原。",
+  "workshopThemePreviewStop": "结束预览",
+  "workshopThemePreviewInstall": "直接安装",
+  "workshopThemePreviewActiveBanner": "正在全 App 试看，关闭后自动还原",
   "workshopInstallDoneRefreshIssue": "装好了，但列表没能刷新，重新进来就能看到。",
   "workshopInstallCancelled": "已取消，没有改动本机的内容。",
   "workshopInstallBusy": "上一个安装或卸载还没结束，等它完成再试。",
@@ -19119,8 +19359,14 @@
   "workshopInstalledRemovedRefreshIssue": "已卸载，但列表没能刷新，下拉刷新一下。",
   "workshopInstalledRemovedLocalIssue": "已卸载，但有些地方没能跟着更新，重新打开 App 就好。",
   "workshopInstalledDismissFailure": "知道了",
+  "workshopInstalledShareSetup": "分享我的桌搭",
+  "workshopInstalledShareSetupHint": "把已装工坊作品与插件打包成分享码",
   "workshopMinePublish": "投稿",
   "workshopMinePublishHint": "审核通过后出现在「发现」里",
+  "workshopMineCreatorStats": "作品数据",
+  "workshopMineCreatorWorks": "已通过作品",
+  "workshopMineCreatorDownloads": "总安装",
+  "workshopMineCreatorLikes": "总获赞",
   "workshopMineSignInTitle": "投稿记在 GitHub 账号上",
   "workshopMineSignInMessage": "登录后就能看到自己发过的作品。",
   "workshopMineConsentTitle": "还差一步确认",
@@ -19251,8 +19497,11 @@
   "workshopPublishSourceLink": "来源链接",
   "workshopPublishSourceHelper": "选填，留空就用你的 GitHub 主页；以 https:// 开头",
   "workshopPublishSectionAbout": "介绍（选填）",
+  "workshopPublishCategory": "分类",
+  "workshopPublishCategoryHelper": "选填，方便大家按分类找到你的作品",
   "workshopPublishTags": "标签",
   "workshopPublishTagsHelper": "用逗号分开，最多 8 个",
+  "workshopPublishRecommendedTags": "推荐标签",
   "workshopPublishNext": "下一步",
   "workshopPublishPreparing": "正在打包…",
   "workshopPublishBadTitle": "名称不能为空，最多 120 个字",
@@ -19262,6 +19511,7 @@
   "workshopPublishBadLicense": "选一个许可",
   "workshopPublishBadSource": "填一个以 https:// 开头的链接",
   "workshopPublishBadDescription": "简介最多 512 个字",
+  "workshopPublishBadCategory": "选一个有效分类",
   "workshopPublishBadTags": "最多 8 个标签，每个不超过 32 个字，不能重复",
   "workshopPublishBadRights": "先确认你有权分享这份内容",
   "workshopPublishFiles": "包里的文件",

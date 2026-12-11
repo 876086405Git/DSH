@@ -437,8 +437,8 @@ class StoryDefinition {
   }
 
   /// Settles exactly one successful, authorized main invocation. The owner
-  /// supplies the final T17 state and sets [countTurn] false for every other
-  /// path. This method never writes that state or evaluates T17 rules again.
+  /// supplies the final card state and sets [countTurn] false for every other
+  /// path. This method never writes that state or re-evaluates card-state rules.
   StoryResult settle({
     required Object? state,
     required bool runtimeExists,

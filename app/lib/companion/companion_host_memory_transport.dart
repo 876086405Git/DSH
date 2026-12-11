@@ -100,6 +100,8 @@ class CompanionHostMemoryTransport implements CompanionAgentModelTransport {
           configuration: _configuration(result.errorCode, result.httpStatus),
           notSent: result.dispatched == false,
           terminal: result.terminal,
+          code: result.errorCode,
+          httpStatus: result.httpStatus,
         );
       }
       // A complete refusal, truncation or empty answer belongs to the common
@@ -110,6 +112,8 @@ class CompanionHostMemoryTransport implements CompanionAgentModelTransport {
         configuration: _configuration(error.code, error.httpStatus),
         notSent: error.notSent,
         terminal: error.terminal,
+        code: error.code,
+        httpStatus: error.httpStatus,
       );
     } finally {
       abort.abort();

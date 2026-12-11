@@ -1,0 +1,24 @@
+{
+  "name": "dsh-selfnote",
+  "version": "0.16.24",
+  "title": {
+    "zh": "自述记忆",
+    "en": "Selfnote"
+  },
+  "summary": {
+    "zh": "模型写给自己看的跨会话记忆：自动采集本人原话、审核门控后注入回每回合；桌面设置页与 dsh-go 原生面板可查看待审、自述与预算。",
+    "en": "Cross-session self-narrative memory for the model: capture the user's own words, gate them through review, and inject them back each turn; desktop settings and native dsh-go panels expose pending items, notes and budget."
+  },
+  "category": "memory",
+  "tags": [
+    "long-memory",
+    "android"
+  ],
+  "keywords": [
+    "自述记忆",
+    "跨会话记忆",
+    "审核门控"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/xyzOvO/dsh-selfnote"
+}

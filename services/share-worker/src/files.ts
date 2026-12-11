@@ -205,7 +205,7 @@ export async function serveObject(request: Request, env: Env, ctx: Ctx, options:
     }
     if (hit) {
       const res = new Response(hit.body, hit);
-      res.headers.set('Cache-Control', cacheControl);
+      res.headers.set('Cache-Control', hit.status === 416 ? 'no-store' : cacheControl);
       res.headers.set('X-Cache', 'HIT');
       return res;
     }

@@ -102,11 +102,17 @@ export function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-async function readGrant(env: Env, kvKey: string): Promise<Grant | null> {
+/** Undefined means the KV read failed; a completed read may still find no grant. */
+async function readGrant(env: Env, kvKey: string): Promise<Grant | null | undefined> {
   if (!env.QUOTA) return null;
+  let raw: string | null;
   try {
-    const raw = await env.QUOTA.get(kvKey);
-    if (!raw) return null;
+    raw = await env.QUOTA.get(kvKey);
+  } catch {
+    return undefined;
+  }
+  if (!raw) return null;
+  try {
     const grant = JSON.parse(raw) as Grant;
     return typeof grant === 'object' && grant !== null && typeof grant.label === 'string' ? grant : null;
   } catch {
@@ -114,8 +120,8 @@ async function readGrant(env: Env, kvKey: string): Promise<Grant | null> {
   }
 }
 
-/** The grant behind a typed key, or null (unknown, malformed). */
-export async function lookupKey(env: Env, input: unknown): Promise<Grant | null> {
+/** The grant behind a typed key, null (unknown, malformed), or undefined (KV read failed). */
+export async function lookupKey(env: Env, input: unknown): Promise<Grant | null | undefined> {
   const normalized = normalizeKey(input);
   if (!normalized || !env.BETA_SECRET) return null;
   return readGrant(env, KEY_PREFIX + (await keyId(env.BETA_SECRET, normalized)));
@@ -141,6 +147,7 @@ export async function channelAuthorized(env: Env, request: Request, now = Date.n
   // The KV refresh window cannot extend an expiry we already know.
   if (memo && now - memo.at < CHANNEL_MEMO_MS) return memo.ok && (memo.expiresAt === null || now < memo.expiresAt);
   const grant = await readGrant(env, CHANNEL_PREFIX + id);
+  if (grant === undefined) return false; // Deny this request without caching a store outage.
   const ok = grantActive(grant, now);
   if (channelMemo.size > 1000) channelMemo.clear();
   channelMemo.set(id, { ok, at: now, expiresAt: grant?.expires ? Date.parse(grant.expires) : null });

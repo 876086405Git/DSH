@@ -14,6 +14,7 @@ import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/agents_state.dart';
 import '../../state/app_notes.dart';
+import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 import '../../state/features_state.dart';
 import '../../state/session_detail_state.dart';
@@ -42,6 +43,7 @@ import '../common/sheet_title_bar.dart';
 import '../common/side_insets.dart';
 import '../common/status_chip.dart';
 import '../common/tool_glyph.dart';
+import '../features/feature_format.dart' show formatWhen;
 import '../features/jobs_page.dart' show JobCards;
 import '../plugins/seats/session_plugins_tab.dart';
 import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
@@ -332,6 +334,17 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
       jobs: ref.watch(jobsProvider(widget.sessionId).select((jobs) => jobs.value?.isNotEmpty ?? false)),
       plugins: !ref.watch(sessionPluginPlanProvider(widget.sessionId)).isEmpty,
     );
+    // A turn picked to read in the chat: a page or a sheet over the chat steps
+    // back for it (the list lands while the page leaves); beside it, it stays.
+    ref.listen(chatRevealProvider, (_, reveal) {
+      if (reveal != null &&
+          reveal.toTurn &&
+          reveal.sessionId == widget.sessionId &&
+          _mode != SessionDetailMode.panel &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop();
+      }
+    });
     final theme = Theme.of(context);
     final surfaces = DshSurfaces.of(context);
     final padding = MediaQuery.paddingOf(context);
@@ -823,14 +836,16 @@ class TrajectoryTab extends ConsumerWidget {
       for (final item in items)
         if (item is UserChatItem) item,
     ];
-    String? promptOf(TurnTrace trace) {
+    UserChatItem? promptOf(TurnTrace trace) {
       for (final p in prompts) {
-        if (p.seq >= trace.startSeq && (trace.endSeq == null || p.seq <= trace.endSeq!)) {
-          return withoutAppNotes(p.text);
-        }
+        if (p.seq >= trace.startSeq && (trace.endSeq == null || p.seq <= trace.endSeq!)) return p;
       }
       return null;
     }
+
+    // Read in the chat, its prompt at the top; what covers the chat steps back.
+    void open(UserChatItem prompt) =>
+        ref.read(chatRevealProvider.notifier).reveal(sessionId, promptSeq: prompt.seq, toTurn: true);
 
     final ordered = turns.reversed.toList();
     return ListView(
@@ -842,14 +857,20 @@ class TrajectoryTab extends ConsumerWidget {
             index: i,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: _TurnCard(
-                sessionId: sessionId,
-                trace: trace,
-                prompt: promptOf(trace),
-                tools: tools,
-                skew: skew,
-                initiallyExpanded: i == 0,
-              ),
+              child: switch (promptOf(trace)) {
+                final prompt => _TurnCard(
+                  sessionId: sessionId,
+                  trace: trace,
+                  prompt: prompt == null ? null : withoutAppNotes(prompt.text),
+                  onOpen: prompt == null ? null : () => open(prompt),
+                  tools: tools,
+                  skew: skew,
+                  // A list of turns to pick from: finished ones start folded,
+                  // so the older ones are a short scroll away. One still
+                  // running starts open, its steps arriving live.
+                  initiallyExpanded: trace.running,
+                ),
+              },
             ),
           ),
         if (more.$1)
@@ -869,6 +890,9 @@ class TrajectoryTab extends ConsumerWidget {
   }
 }
 
+/// One turn: its number and when it started, what was asked, what it took. A
+/// tap reads it in the chat ([onOpen]); the chevron's strip at the right opens
+/// its steps here. Without a prompt to land on, the whole card opens the steps.
 class _TurnCard extends StatefulWidget {
   const _TurnCard({
     required this.sessionId,
@@ -876,12 +900,14 @@ class _TurnCard extends StatefulWidget {
     required this.tools,
     required this.skew,
     this.prompt,
+    this.onOpen,
     this.initiallyExpanded = false,
   });
 
   final String sessionId;
   final TurnTrace trace;
   final String? prompt;
+  final VoidCallback? onOpen;
   final Map<String, ToolChatItem> tools;
   final Duration skew;
   final bool initiallyExpanded;
@@ -935,6 +961,77 @@ class _TurnCardState extends State<_TurnCard> {
         ? LiveElapsed(since: trace.start, skew: widget.skew, builder: (context, elapsed) => child(elapsed))
         : child(null);
 
+    void toggle() => setState(() => _expanded = !_expanded);
+    final onOpen = widget.onOpen;
+    final label = AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary));
+
+    final summary = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              // On a narrow screen the time gives way first; the duration and
+              // the chevron keep their place at the end.
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.hubSessionTurn(trace.turn),
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        ' · ${formatWhen(trace.start, now: runClock())}',
+                        style: label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (state != null && tone != null) ...[
+                      const SizedBox(width: 8),
+                      StatusChip(tone: tone, label: state),
+                    ],
+                  ],
+                ),
+              ),
+              live(duration),
+              const SizedBox(width: 2),
+              AnimatedRotation(
+                turns: _expanded ? 0.5 : 0,
+                duration: AppMotion.of(context, AppMotion.collapse),
+                curve: AppMotion.collapseCurve,
+                child: Icon(AppIcons.expand, size: 18, color: colors.onSurfaceVariant),
+              ),
+            ],
+          ),
+          if (prompt != null && prompt.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              prompt,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.5, color: colors.onSurface),
+            ),
+          ],
+          if (facts.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              facts.join(' · '),
+              style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
+            ),
+          ],
+        ],
+      ),
+    );
+
     return GlassSurface(
       tier: GlassTier.card,
       borderRadius: AppShape.radiusLg,
@@ -946,62 +1043,38 @@ class _TurnCardState extends State<_TurnCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              button: true,
-              expanded: _expanded,
-              child: InkWell(
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            l10n.hubSessionTurn(trace.turn),
-                            style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary)),
-                          ),
-                          if (state != null && tone != null) ...[
-                            const SizedBox(width: 8),
-                            StatusChip(tone: tone, label: state),
-                          ],
-                          const Spacer(),
-                          live(duration),
-                          const SizedBox(width: 2),
-                          AnimatedRotation(
-                            turns: _expanded ? 0.5 : 0,
-                            duration: AppMotion.of(context, AppMotion.collapse),
-                            curve: AppMotion.collapseCurve,
-                            child: Icon(AppIcons.expand, size: 18, color: colors.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                      if (prompt != null && prompt.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          prompt,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontSize: 15,
-                            height: 1.5,
-                            color: colors.onSurface,
-                          ),
-                        ),
-                      ],
-                      if (facts.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          facts.join(' · '),
-                          style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
-                        ),
-                      ],
-                    ],
+            if (onOpen == null)
+              Semantics(
+                button: true,
+                expanded: _expanded,
+                child: InkWell(onTap: toggle, child: summary),
+              )
+            else
+              // The chevron draws where it always has; its strip lies over the
+              // card's right edge and takes the taps there.
+              Stack(
+                children: [
+                  Semantics(
+                    container: true,
+                    button: true,
+                    hint: l10n.hubSessionShowInChat,
+                    child: InkWell(onTap: onOpen, child: summary),
                   ),
-                ),
+                  PositionedDirectional(
+                    top: 0,
+                    bottom: 0,
+                    end: 0,
+                    width: 48,
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      expanded: _expanded,
+                      label: _expanded ? l10n.commonCollapse : l10n.hubSessionShowSteps,
+                      child: InkWell(onTap: toggle),
+                    ),
+                  ),
+                ],
               ),
-            ),
             ExpandReveal(
               open: _expanded,
               child: Column(

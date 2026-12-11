@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dsh_client/dsh_client.dart' show DshClosedException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,12 +11,16 @@ import '../../usage/usage_stats.dart';
 import '../companion_light.dart' show CompanionHostError, CompanionHostFailure, CompanionUsage;
 import '../companion_memory_worker.dart' show CompanionAuxiliaryError, CompanionMemoryTransport;
 import 'social_generation.dart';
-import 'social_types.dart' show SocialException, SocialFailure;
+import 'social_types.dart' show SocialException, SocialFailure, VisitCancelled;
 
 String socialLanguage() => appL10n.localeName;
 
 SocialModel socialModel(Ref ref) {
   return ({required system, required input, required maxTokens, cancelled}) async {
+    var wasCancelled = false;
+    unawaited(cancelled?.then((_) {
+      wasCancelled = true;
+    }));
     // Her own route: a third-party model she talks with works here too, not only a DeepSeek key.
     final CompanionMemoryTransport transport;
     try {
@@ -27,13 +32,16 @@ SocialModel socialModel(Ref ref) {
     } on DshClosedException {
       throw const SocialException(SocialFailure.offline);
     }
+    if (wasCancelled) throw const VisitCancelled();
     if (!transport.configured) throw const SocialException(SocialFailure.noModel);
     int? status;
     String? rejection;
     try {
+      // A Host keeps request IDs across app launches, even when the wall clock repeats.
+      final random = Random.secure();
+      final requestId = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       final reply = await transport.call(
-        // A Host keeps every request ID it has seen: unique across launches, not just this one.
-        requestId: 'social-${DateTime.now().microsecondsSinceEpoch}-${_request++}',
+        requestId: 'social-$requestId',
         reservedModel: ref.read(settingsProvider).companionLightModel,
         // A Host's text-only round takes the memory kinds; a card or a visit is a plain followup.
         category: 'followup',
@@ -63,11 +71,12 @@ SocialModel socialModel(Ref ref) {
       // Her Host route changed mid-request (a reconnect): nothing to retry on its own.
       throw const SocialException(SocialFailure.offline);
     } on CompanionAuxiliaryError catch (error) {
-      if (status == 429 || rejection != null) throw const SocialException(SocialFailure.rateLimited);
-      if (status == 413) throw const SocialReplyUnavailable();
+      status ??= error.httpStatus;
+      if (const {'companion/auxiliary-busy', 'RATE_LIMIT'}.contains(error.code) || status == 429 || rejection != null) {
+        throw const SocialException(SocialFailure.rateLimited);
+      }
+      if (status == 413 || error.code == 'request-limit') throw const SocialReplyUnavailable();
       throw SocialException(error.configuration ? SocialFailure.noModel : SocialFailure.offline);
     }
   };
 }
-
-int _request = 0;

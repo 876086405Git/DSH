@@ -182,8 +182,75 @@ final wallpaperAccentProvider = FutureProvider<Color?>((ref) {
   return ref.watch(dynamicColorChannelProvider).wallpaperAccent();
 });
 
-/// 当前生效的主题包(未选择或已卸载时为 null)。
+/// 纯内存临时主题预览覆写（严禁持久化到 SharedPreferences 或主题库目录）。
+class ThemePreviewOverride {
+  const ThemePreviewOverride({
+    required this.pack,
+    this.fonts = const {},
+    this.onDispose,
+  });
+
+  final ThemePack pack;
+  final Map<String, String> fonts;
+  final FutureOr<void> Function()? onDispose;
+}
+
+class ThemePreviewOverrideController extends Notifier<ThemePreviewOverride?> {
+  ThemePreviewOverride? _active;
+
+  @override
+  ThemePreviewOverride? build() {
+    ref.onDispose(() {
+      final current = _active;
+      _active = null;
+      if (current?.onDispose case final dispose?) {
+        unawaited(Future.sync(dispose));
+      }
+    });
+    return null;
+  }
+
+  /// 启动零持久化临时预览；若已有前一次预览会话，先自动释放旧会话资源。
+  void startThemePreview({
+    required ThemePack pack,
+    Map<String, String> fonts = const {},
+    FutureOr<void> Function()? onDispose,
+  }) {
+    final previous = _active;
+    final next = ThemePreviewOverride(
+      pack: pack,
+      fonts: Map.unmodifiable(fonts),
+      onDispose: onDispose,
+    );
+    _active = next;
+    state = next;
+    if (previous?.onDispose case final dispose?) {
+      unawaited(Future.sync(dispose));
+    }
+  }
+
+  /// 退出临时预览：立即恢复原主题并释放临时目录与临时字体。
+  void clearThemePreview() {
+    final previous = _active;
+    if (previous == null) return;
+    _active = null;
+    state = null;
+    if (previous.onDispose case final dispose?) {
+      unawaited(Future.sync(dispose));
+    }
+  }
+}
+
+/// 纯内存临时主题预览状态；非空时覆写 [activeThemePackProvider] / [activeThemeFontsProvider]。
+final themePreviewOverrideProvider =
+    NotifierProvider<ThemePreviewOverrideController, ThemePreviewOverride?>(
+      ThemePreviewOverrideController.new,
+    );
+
+/// 当前生效的主题包(临时预览优先；未选择或已卸载时为 null)。
 final activeThemePackProvider = Provider<ThemePack?>((ref) {
+  final preview = ref.watch(themePreviewOverrideProvider);
+  if (preview != null) return preview.pack;
   final id = ref.watch(appearanceProvider.select((s) => s.themePackId));
   if (id == null || id.isEmpty) return null;
   final builtIn = ThemePack.builtInById(id);
@@ -191,20 +258,24 @@ final activeThemePackProvider = Provider<ThemePack?>((ref) {
   return ref.watch(themePackByIdProvider(id)).value;
 });
 
-/// 当前生效主题包已动态加载的包内字体族映射。
+/// 当前生效主题包已动态加载的包内字体族映射(临时预览优先)。
 final activeThemeFontsProvider = Provider<Map<String, String>>((ref) {
+  final preview = ref.watch(themePreviewOverrideProvider);
+  if (preview != null) return preview.fonts;
   final id = ref.watch(appearanceProvider.select((s) => s.themePackId));
   if (id == null || id.isEmpty || ThemePack.builtInById(id) != null) return const {};
   return ref.watch(themeLoadedFontsProvider(id)).value ?? const {};
 });
 
 /// 当前生效的配色。壁纸色还没读到(或读不到)时先用上一次的预设。
+/// 临时预览期间严禁把临时主色写入 SharedPreferences（`appearance.notify_color`）。
 final accentProvider = Provider<AppAccent>((ref) {
+  final previewing = ref.watch(themePreviewOverrideProvider) != null;
   final s = ref.watch(appearanceProvider);
   final themePack = ref.watch(activeThemePackProvider);
   if (themePack != null) {
     final packAccent = AppAccent.fromThemePack(themePack);
-    if (s.loaded) unawaited(_publishNotifyColor(packAccent));
+    if (s.loaded && !previewing) unawaited(_publishNotifyColor(packAccent));
     return packAccent;
   }
   final preset = AppAccent.preset(s.presetId);
@@ -216,7 +287,7 @@ final accentProvider = Provider<AppAccent>((ref) {
       null => preset,
     },
   };
-  if (s.loaded) unawaited(_publishNotifyColor(accent));
+  if (s.loaded && !previewing) unawaited(_publishNotifyColor(accent));
   return accent;
 });
 

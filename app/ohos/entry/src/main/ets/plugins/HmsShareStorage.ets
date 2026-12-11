@@ -1,4 +1,4 @@
-// UNCOMPILED_HMS / 未在真机核实。文件操作仅使用公开 OH API；Linux 测试使用真实文件与原生 opener。
+// Share file staging uses public OH file APIs only (tested on Linux with real files and native opener).
 import fs from '@ohos.file.fs';
 import common from '@ohos.app.ability.common';
 import { BusinessError } from '@ohos.base';

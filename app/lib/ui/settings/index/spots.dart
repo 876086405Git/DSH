@@ -2,7 +2,7 @@
 // person may look for, in one table. A row takes its title from here (the
 // `spot:` of SettingsTile and friends), so the page and the index can't drift
 // apart; search, page links (`dshgo://open/<id>`) and the guide's paths all
-// read the same entries. docs/design/settings-ia.md §4.5.
+// read the same entries.
 //
 // Pure data: no page widgets here (they are in settings_pages.dart), so any
 // row can import it.
@@ -46,7 +46,13 @@ enum SpotCondition {
   animationsOn,
 
   /// Only in builds that come with a Workshop.
-  workshopBuilt;
+  workshopBuilt,
+
+  /// Only while 精简模式 hasn't put the pet away.
+  petsShown,
+
+  /// Only while 精简模式 hasn't put 社区 away.
+  communityShown;
 
   String label(L10n l10n) => switch (this) {
     localHost => l10n.searchNeedsLocal,
@@ -56,6 +62,7 @@ enum SpotCondition {
     openChat => l10n.searchNeedsChat,
     animationsOn => l10n.searchNeedsAnimations,
     workshopBuilt => l10n.searchNeedsWorkshop,
+    petsShown || communityShown => l10n.searchNeedsSlimShown,
   };
 }
 
@@ -370,7 +377,7 @@ const pluginFormPrefix = 'plugin:';
 
 // ── Pages ────────────────────────────────────────────────────────────────────
 
-// The hub's groups, by intent (docs/design/settings-ia.md §4.2).
+// The hub's groups, by intent.
 String _ai(L10n l) => l.hubGroupAi;
 String _abilities(L10n l) => l.hubGroupCapabilities;
 String _look(L10n l) => l.hubSettingsAppearance;
@@ -528,6 +535,7 @@ final _pages = <SettingsPageMeta>[
     ohosKeywords: (l) => l.harmonyKwPets,
     freq: Freq.medium,
     links: const ['pets'],
+    condition: SpotCondition.petsShown,
   ),
   // 通用
   SettingsPageMeta(
@@ -725,6 +733,7 @@ abstract final class Spots {
     group: _help,
     title: (l) => l.hubSettingsCommunity,
     keywords: (l) => l.searchKwCommunity,
+    condition: SpotCondition.communityShown,
   );
 
   // 模型.
@@ -954,6 +963,13 @@ abstract final class Spots {
   );
 
   // 界面.
+  static final slimMode = SettingSpot(
+    'slim-mode',
+    page: SettingsPageId.interface,
+    title: (l) => l.slimTitle,
+    keywords: (l) => l.searchKwSlimMode,
+    link: 'slim-mode',
+  );
   static final uiMode = SettingSpot(
     'ui-mode',
     page: SettingsPageId.interface,
@@ -1370,6 +1386,7 @@ final _rows = <SettingSpot>[
   Spots.petOverlayFraming,
   Spots.petMake,
   Spots.workshop,
+  Spots.slimMode,
   Spots.uiMode,
   Spots.hardwareEnterSends,
   Spots.chatSuggestions,

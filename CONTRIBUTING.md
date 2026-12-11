@@ -18,7 +18,7 @@
 
 ## 提交问题
 
-使用仓库的 Bug 或功能建议模板。说明 App 版本、Android 版本、主机连接方式，以及可以重复的最小步骤。界面问题附截图或短视频；提交前检查并遮盖隐私信息。
+使用仓库的 Bug 或功能建议模板。说明 App 版本、系统平台与版本、主机连接方式，以及可以重复的最小步骤。界面问题附截图或短视频；提交前检查并遮盖隐私信息。
 
 涉及凭据泄漏、越权访问、未授权操作或其他安全问题，请按 [SECURITY.md](SECURITY.md) 私密报告。
 
@@ -39,6 +39,7 @@
 - 对行为改动补充能覆盖问题的测试；仅改文字或布局时，给出相应检查或截图即可。
 - 修改客户端、桥接或插件协议时，同时检查兼容性和另一端的调用方。
 - 不手工编辑生成文件；修改其源文件并运行对应生成器。
+- 保持文档与注释精简：不提交一次性过程报告、进度日记或单补丁合同文档（行为不变量写入回归测试与 PR 说明）；代码注释只写 Why / 边界 / 坑点，避免复述代码、施工波次号或过期文档链接。
 - 新增或移植第三方内容时，说明项目、版本或提交、源文件和许可证，并保留必要的署名、许可及修改说明。确认来源条款与目标目录许可兼容；移动文件不会自动改变许可。
 
 ## 常用检查
@@ -57,11 +58,12 @@ PR 上的 Flutter 测试按目录打包运行（`app/tool/bundle_tests.py`）：
 
 **真机调界面（热重载）：** `tooling/dev-run.sh` 把 debug 包覆盖安装到手机上已有的 release 版，再挂上 Flutter，按 `r` 几秒内生效。它用 `adb install -r` 加 `flutter attach`，不用 `flutter run`，因为后者安装失败时会先卸载，清掉手机上的数据。debug 模式动画偏卡，只用来看布局、尺寸和颜色，判断流畅度要打 release 包。需要 `app/android/key.properties` 和手机上的包同一把 key。
 
-**Dart 通信包：**
+**Dart 包：**
 
 ```bash
 (cd packages/dsh_client && dart pub get && dart analyze && dart test)
 (cd packages/dsh_remote && dart pub get && dart analyze && dart test)
+(cd packages/dsh_tavern && dart pub get && dart analyze && dart test)
 ```
 
 **插件 SDK：**
@@ -91,6 +93,12 @@ python3 app/tool/guide_sync.py --check
 ```bash
 node sdk/plugin-kit/scripts/sync-skill.mjs
 node sdk/plugin-kit/scripts/sync-skill.mjs --check
+```
+
+**文档卫生检查：** 改动文档、架构地图或源码中的文档链接后运行：
+
+```bash
+python3 tooling/check_docs_hygiene.py
 ```
 
 **鸿蒙：** 改了 `app/ohos/` 先跑严格 ArkTS 编译；改了 `runtime/ohos/`、引擎补丁或鸿蒙通道，跑全量门禁（输入和结果说明见 [GATES.zh.md](tooling/ohos/GATES.zh.md)）。鸿蒙改动不能改变 Android 的行为和运行时字节。

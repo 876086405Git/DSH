@@ -65,6 +65,7 @@ import '../../state/safe_mode_state.dart';
 import '../../state/session_modes.dart';
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
+import '../../state/slim_mode_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/voice_state.dart';
 import '../../state/prompt_enhance_state.dart';
@@ -2315,6 +2316,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                       suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
                                           ? defaultSuggestions
                                           : const [],
+                                      tips: defaultTips(hidden: ref.watch(slimModeProvider.select((s) => s.hidden))),
                                       connecting: connAsync.isLoading,
                                       starting: starting,
                                       tidying: tidying,

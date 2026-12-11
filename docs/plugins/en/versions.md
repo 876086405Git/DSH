@@ -97,9 +97,8 @@ Cards live in the conversation log; a chat opened a year later must still draw. 
 
 | DSH | Status |
 |---|---|
-| 0.2.2-rc.1 | The engine DSH Go ships: the slot catalog (109 slots) and the web island recipes are checked against it |
-| 0.2.1-rc.4 | Development baseline: the slot catalog (103 slots) and the web island recipes are checked against it |
-| 0.2.1-rc.2 | Verified (tool card path, plugin install, bridge) |
+| 0.2.2-rc.1 | Current baseline (the engine DSH Go ships): slot catalog (109 slots) and web island recipes are checked against it; HarmonyOS on-device supports toggling bundled plugins only (no on-device install/remove) |
+| 0.2.1-rc.2 / rc.4 | Compatibility-verified baseline (tool card path, plugin install, bridge) |
 | Other 0.2.x | Declare in `engines.dsh`; `presentationMeta` exists since 0.2.0 |
 
 If the official `@dsh-std/ui` settles a panel format, we move to it; the renderer and this format stay.

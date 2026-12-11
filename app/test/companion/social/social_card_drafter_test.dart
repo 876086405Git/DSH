@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:dsh_app/companion/social/social_card_codec.dart';
 import 'package:dsh_app/companion/social/social_card_drafter.dart';
@@ -24,6 +25,13 @@ const _reply = {
   'tags': ['leaves', 'rain'],
 };
 
+const _invalidUtf16Cards = [
+  r'{"ownerAlias":"Fern","publicPersona":"Keeps a tea tin.","tags":["tea"],'
+      r'"greetingLine":"REJECTED_UTF16\ud800"}',
+  r'{"ownerAlias":"Fern","publicPersona":"Keeps a tea tin.","tags":["","bad\udc00","rain"],'
+      r'"greetingLine":"Tea is warm."}',
+];
+
 SocialModel _replies(List<String> replies, List<String> inputs, {List<String>? systems}) {
   return ({required system, required input, required maxTokens, cancelled}) async {
     systems?.add(system);
@@ -38,7 +46,7 @@ void main() {
     final systems = <String>[];
     var locale = 'zh_CN';
     final drafter = ModelSocialCardDrafter(
-      _replies(List.filled(3, jsonEncode(_reply)), inputs, systems: systems),
+      _replies(List.filled(3, jsonEncode({..._reply, 'fishName': 'Model rename'})), inputs, systems: systems),
       () => locale,
     );
     final first = await drafter.draft(base: _base, persona: '', variant: 0);
@@ -56,9 +64,64 @@ void main() {
     expect(first.ownerAlias, 'Fern');
     expect(next.ownerAlias, 'River');
     expect(first.fishName, _base.fishName);
+    expect(next.fishName, _base.fishName);
     expect(first.githubLogin, _base.githubLogin);
     expect(first.fishId, _base.fishId);
     expect(first.island, same(_base.island));
+  });
+
+  for (final (locale, name) in [('zh_CN', '她'), ('en', 'her')]) {
+    test('uses the localized default name for an unnamed card in $locale', () async {
+      final inputs = <String>[];
+      final draft =
+          await ModelSocialCardDrafter(
+            _replies([
+              jsonEncode({..._reply, 'fishName': 'Model rename'}),
+            ], inputs),
+            () => locale,
+          ).draft(
+            base: _base.copyWith(fishName: ''),
+            persona: '',
+            variant: 0,
+          );
+      expect(inputs, hasLength(1));
+      expect((jsonDecode(inputs.single)['fishName'], draft.fishName), (name, name));
+    });
+  }
+
+  test('blank optional tags do not discard a complete card or pull in later tags', () async {
+    for (final (tags, expected) in const [
+      (['', 'tea'], ['tea']),
+      (['  ', '\t\n', '\r', 'rain'], <String>[]),
+      (['', ' tea ', '🌾', 'rain'], ['tea', '🌾']),
+    ]) {
+      final inputs = <String>[];
+      final response = jsonEncode({..._reply, 'tags': tags});
+      final draft = await ModelSocialCardDrafter(
+        _replies([response, response], inputs),
+        () => 'en',
+      ).draft(base: _base, persona: '', variant: 0);
+      expect(draft.tags, expected);
+      expect(draft.publicPersona, _reply['publicPersona']);
+      expect(draft.greetingLine, _reply['greetingLine']);
+      expect(inputs, hasLength(1));
+    }
+  });
+
+  test('blank tags do not hide a non-string tag in the same reply', () async {
+    final inputs = <String>[];
+    final draft = await ModelSocialCardDrafter(
+      _replies([
+        jsonEncode({
+          ..._reply,
+          'tags': ['', null],
+        }),
+        jsonEncode(_reply),
+      ], inputs),
+      () => 'en',
+    ).draft(base: _base, persona: '', variant: 0);
+    expect(draft.tags, _reply['tags']);
+    expect(inputs, hasLength(2));
   });
 
   test('keeps public numeric identifiers while masking contact-like model input', () async {
@@ -189,6 +252,60 @@ void main() {
     expect(inputs.length, 2);
     expect(inputs.last, inputs.first);
     expect(inputs.last, isNot(contains('malformed-private-draft')));
+  });
+
+  test('unrenderable model fields use one correction and preserve valid Unicode', () async {
+    const greeting = 'Cafe\u0301 tea 👩🏽‍🌾';
+    final valid = jsonEncode({
+      ..._reply,
+      'greetingLine': greeting,
+      'tags': ['', 'tea', '🌾', 'unused'],
+    });
+    for (final invalid in _invalidUtf16Cards) {
+      // These are valid ASCII JSON responses; jsonDecode introduces the surrogate.
+      expect(invalid.codeUnits.every((unit) => unit < 128), isTrue);
+      final inputs = <String>[];
+      final draft = await ModelSocialCardDrafter(
+        _replies([invalid, valid], inputs),
+        () => 'en',
+      ).draft(base: _base, persona: '', variant: 0);
+      expect(inputs, hasLength(2));
+      expect(inputs.last, inputs.first);
+      expect(inputs.last, isNot(contains('REJECTED_UTF16')));
+      expect(draft.greetingLine, greeting);
+      expect(draft.tags, ['tea', '🌾']);
+      for (final text in [draft.greetingLine, ...draft.tags]) {
+        final paragraph = (ui.ParagraphBuilder(ui.ParagraphStyle())..addText(text)).build();
+        paragraph.dispose();
+      }
+    }
+  });
+
+  test('two unrenderable cards keep the existing noModel failure and request limit', () async {
+    final inputs = <String>[];
+    await expectLater(
+      ModelSocialCardDrafter(
+        _replies(_invalidUtf16Cards, inputs),
+        () => 'en',
+      ).draft(base: _base, persona: '', variant: 0),
+      throwsA(isA<SocialException>().having((error) => error.failure, 'failure', SocialFailure.noModel)),
+    );
+    expect(inputs, hasLength(2));
+  });
+
+  test('clipped malformed suffixes and unselected tags do not discard a usable card', () async {
+    const response =
+        r'{"ownerAlias":"Fern","publicPersona":"Keeps tea.",'
+        r'"greetingLine":"Tea is warm. Take a seat by the window.\ud800",'
+        r'"tags":["","tea","rain","\udc00"]}';
+    final inputs = <String>[];
+    final draft = await ModelSocialCardDrafter(
+      _replies([response], inputs),
+      () => 'en',
+    ).draft(base: _base, persona: '', variant: 0);
+    expect(inputs, hasLength(1));
+    expect(draft.greetingLine, 'Tea is warm.');
+    expect(draft.tags, ['tea', 'rain']);
   });
 
   test('two invalid shapes end in noModel, while transport errors propagate immediately', () async {

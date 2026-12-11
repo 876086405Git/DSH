@@ -73,7 +73,7 @@ python3 tooling/phone_task_benchmark/report.py \
 elapsed 不作完整差分；不按请求数乘统一延时反推。使用 `--time-accounting` 的
 两份 JSON 可生成同一严格等价子集的分项差值。
 
-固定版本的实量、受限行和时间归因见[三路线对照](../../docs/phone-eval/task-benchmark.md)。
+基准口径与横向对比见 [docs/phone-eval/benchmark.md](../../docs/phone-eval/benchmark.md) 与 [docs/phone-eval/compare.md](../../docs/phone-eval/compare.md)。
 
 ## 后置核验和回退
 
@@ -107,7 +107,7 @@ python3 tooling/phone_task_benchmark/run.py \
 
 ## 统一模型延时与 CI 运行
 
-[模型延时实验](../../docs/phone-eval/model-delay.md)固定 24 个共同目标场景，
+统一模型延时实验固定 24 个共同目标场景，
 分别真实执行 legacy 控制、A/B/C/D 统一主/快延时和持续 Loading 负控。
 `delay_sensitivity.py` 保留失败与未知，不动态筛选子集；粗网格和加密点也必须实际运行。
 `run.py --main-delay-ms M --fast-delay-ms F` 同时覆盖所有主侧请求与快档 HTTP 请求，
@@ -123,7 +123,7 @@ Dart 端仍使用上述 JSON 行传输和 Flutter 服务边界替身，不宣称
 先真实执行read-plan训练，经现有编译器编译，再以fresh设备调用`run {skill,params}`。
 拒编原因、偏离、恢复请求及六段账全部保留。它要求真实Gradle classpath，不使用
 standalone jar。独立手动工作流默认选择`measurement=replay`；旧57点选择`delay-matrix`。
-测法、边界与固定来源结果见[技能回放对照](../../docs/phone-eval/skill-replay.md)。
+测法与基准说明见 [docs/phone-eval/benchmark.md](../../docs/phone-eval/benchmark.md)。
 
 导出器在项目编译前和Test导出时检查相关源码的Git状态，回放再检查一次，并核对
 三个时点的head/tree。检查范围为`app/android`、`tooling/phone_task_benchmark`与

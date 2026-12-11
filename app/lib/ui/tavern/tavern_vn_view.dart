@@ -1,4 +1,4 @@
-// 视觉小说 layout (docs/design/roleplay-ui.md §4): the character's picture on
+// 视觉小说 layout (docs/design/roleplay.md): the character's picture on
 // the stage, one paragraph at a time in a glass box at the bottom; tap the box
 // for the next one, typed out at 酒馆设置's speed (a tap while it types shows
 // it whole). 自动 turns the pages on their own; 跳过 goes to the newest. A card

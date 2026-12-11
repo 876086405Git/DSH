@@ -1,0 +1,25 @@
+{
+  "name": "dsh-local-ai",
+  "version": "0.2.33",
+  "title": {
+    "zh": "本地模型（Ollama）",
+    "en": "Local models (Ollama)"
+  },
+  "summary": {
+    "zh": "Ollama 接入：发现、拉取、删除与查看本地模型，按任务类型或关键词路由请求，并自动回退到云端。",
+    "en": "Ollama integration: discover, pull, remove and inspect local models, route requests by task type or keyword, and fall back to the cloud automatically."
+  },
+  "category": "models",
+  "tags": [
+    "provider",
+    "desktop"
+  ],
+  "keywords": [
+    "Ollama",
+    "本地模型",
+    "路由",
+    "自动回退"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/PerryLink/dsh-local-ai"
+}

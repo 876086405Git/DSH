@@ -1,52 +1,16 @@
-// Which profile entries are plugins the person may configure here
-// (docs/design/plugin-config.md §7). An allowlist, denied by default: the
-// plugin settings page lists, reads and writes an entry only when both of
-// these say it is a plugin's, and either one refusing is a refusal —
+// Deny-by-default allowlist of profile entries configurable as user plugins.
+// An entry is listed/read/written only when BOTH sources agree (either refusing
+// is a refusal); DSH core rows, app-mounted rows, and unknown rows are excluded:
 //
-//   * the plugin manager (`pluginManager/listBundles`), in the list the Host
-//     confirmed last: a bundle the person chose carries it
-//     ([PluginConfigScope.owns]; per bundle `official`, `optional`,
-//     `installed`, `source`, `enabled`, `error`, and the `rows` its patch
-//     inserts: `rowId` = the entry id, `moduleName`);
-//   * the Host's list (`GET /dsh-go/v1/plugin-config`), where it says so:
-//     the entry's `package` is the one the row loads, and from bridge R7
-//     (runtime r14) its `owner` is `optional` or `installed`, its `kind`
-//     `plugin` and its `bundle` the one carrying the row.
-//
-// Everything else — DSH's own core and runtime rows, the rows the App mounts
-// for itself (the bridge, sign-in, phone control), anything unrecognised —
-// is neither listed nor read nor written.
-//
-// Only the list the Host confirmed last counts (CR-a17797b): one kept on
-// screen after a failed refresh, one being read again, an optimistic switch
-// not yet answered, or one from another connection makes nothing a plugin
-// ([PluginScopeStatus]).
-//
-// What a list item carries. Up to R6: `entryId`, `package`, `label` (= the
-// id), `state`, `configurable`, `reason` — nothing that tells core from
-// plugin (`package` cannot: the core, the official optional bundles and the
-// App's phone-control row all load `@deepseek-ai/*` modules, and a row
-// loaded by path has none), hence the bundles. R7 adds, decided by the Host
-// from the same `listBundles`, for every entry it lists:
-//
-//   owner     core | optional | installed | overlay — overlay: no single
-//             enabled bundle is proven to declare it (home and command-line
-//             patches, the App's `--patch` rows)
-//   bundle    that bundle's name; null when unproven
-//   kind      plugin | core | overlay
-//   source    official-optional-bundle | installed-bundle | unverified
-//   writable  false on whatever is not configurable, and on a configurable
-//             entry a host or command-line overlay covers (`reason`
-//             `overridden`; `host-unavailable` when the engine cannot take
-//             the write): readable, not writable (PluginConfigEntry.readOnly)
-//   label     the declaring bundle's top-level `meta.title` (a string or
-//             `{en, zh}`), else the id — every entry of a bundle shares it
-//
-// and refuses itself (403 `entry-unavailable`) what is not a plugin's. Its
-// word only narrows the App's: `owner` core or overlay, an `owner` or `kind`
-// the App does not know, another `bundle` — refused. A list without these
-// fields (an older bridge) is scoped exactly as before. Measured on real r13
-// and r14 Hosts (app/test/plugin_config/fixtures/).
+//   * Confirmed plugin list (`pluginManager/listBundles`): only the Host's last
+//     confirmed answer on this connection counts ([PluginScopeStatus]); stale,
+//     refreshing, failed, or optimistic lists admit nothing. A bundle owns its
+//     uniquely declared rows when enabled, error-free, and optional or installed.
+//   * Host entry list (`GET /dsh-go/v1/plugin-config`): `package` must match the
+//     row's module; when present, `owner` must be `optional` or `installed`,
+//     `kind` must be `plugin`, and `bundle` must match the owning bundle.
+//     Older bridges omitting ownership metadata fall back to bundle-list scoping;
+//     `writable == false` (e.g. host/CLI overlay) keeps the entry read-only.
 
 import 'package:dsh_client/dsh_client.dart' show PluginBundle;
 import 'package:flutter/foundation.dart';
@@ -127,12 +91,12 @@ class PluginConfigScope {
       bundle.error == null &&
       ((bundle.official && bundle.optional) || (bundle.installed && bundle.source != null));
 
-  /// The R7 owners whose entries can be a plugin's. `core` and `overlay`
-  /// never are; neither is an owner the App does not know.
+  /// Host `owner` values eligible as user plugins (`core`, `overlay`, and
+  /// unknown values are rejected).
   static const pluginOwners = {'optional', 'installed'};
 
-  /// What the Host says of an entry (bridge R7) leaves it a plugin's: no
-  /// [owner] or [kind] at all (an older bridge), or a plugin's.
+  /// Whether Host ownership metadata permits this entry as a plugin (null
+  /// values come from older bridges and defer to bundle-list scoping).
   static bool hostAllows({String? owner, String? kind}) =>
       (owner == null || pluginOwners.contains(owner)) && (kind == null || kind == 'plugin');
 

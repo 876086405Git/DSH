@@ -9,9 +9,7 @@ Ask the AI anything, send images and files, and steer or stop it while it works.
 
 Tap the menu button at the top left of the chat (or swipe in from the left edge) to open the chat list, then tap **New chat**. There's also a new-chat button at the top right of the chat.
 
-Type your message and tap the send button. The chat is created when you send the first message, so opening a new chat never leaves an empty one behind.
-
-With a hardware keyboard, Enter adds a line break and Ctrl+Enter or ⌘+Enter sends. See Hardware keyboard below for more controls.
+Type your message and tap the send button. The chat is created when you send the first message, so opening a new chat never leaves an empty one behind. With a hardware keyboard, Enter adds a line break and Ctrl+Enter or ⌘+Enter sends by default; you can switch Enter to send in Settings (see Hardware keyboard below).
 
 ## Choose a model
 
@@ -21,38 +19,43 @@ On a phone, tap into the composer, then tap the model under it. On a tablet or w
 
 Tap the plus button next to the composer and choose **Photos**, **Take photo** or **File**. You can attach up to 9 items per message. Under **This chat** in the same panel you can change this chat's **Permissions** and turn **Plan mode** on or off; while system actions are on, a **System actions** card is there too, and **Confirmation** in it opens their page.
 
-- On DSH Remote, **File** appears when the host's Remote plugin supports uploads. The app adds no separate 20 MB limit; the normal 200 MB attachment limit still applies. The host decides whether it can accept the file based on its plugin version and current network path (Relay/TURN typically allow up to 20 MB). Files are uploaded in chunks to the current chat's working directory when you send. Existing files are never overwritten; the host assigns a new name on collision. If an upload fails, the question is not sent. Older hosts accept images only; update their Remote plugin and reconnect.
-- If the current model can't view images, they're sent to the AI as files. Switch to a model that can view images to let the AI see them.
+- On DSH Remote, **File** appears when the host's Remote plugin supports uploads. The normal 200 MB per-file attachment limit applies, while the host checks its plugin version and network path (Relay/TURN typically allow up to 20 MB). Files upload in chunks to the current chat's working folder and auto-rename on collision without overwriting; if an upload fails, the message is not sent. Older hosts accept images only — update their Remote plugin and reconnect.
+- If the current model can't view images, they're sent to the AI as files. Switch to a vision-capable model to let the AI see them.
 
-Tap an image to view it full screen. Pinch to zoom in or out, up to 8x; double-tap to zoom to 2.5x around the touch point, then double-tap again to fit. Swipe left or right through images in the same attachment group, reply or tool output; the page count is shown. Workspace and web images in a reply form separate groups. While zoomed in, dragging pans the picture instead of turning pages; return to fit before swiping. Save and the long-press menu apply to the current picture.
+Tap an image to view it full screen: pinch to zoom up to 8x, or double-tap to zoom to 2.5x and double-tap again to fit. Swipe left or right through images in the same attachment group, reply or tool output; tool image reads also preview inline in the chat stream, with thumbnail strips on folded tool groups and turn summaries. Workspace and web images in a reply form separate groups; while zoomed in, dragging pans instead of swiping. Save and the long-press menu apply to the current picture.
 
-When the composer is empty and speech recognition is available, the send button becomes a microphone. Tap it and speak; your words fill the composer so you can check them before sending. When you're signed in to DeepSeek or have an API key, DeepSeek's recognizer is used by default (the recording is sent to DeepSeek; you're told the first time); otherwise the system's recognition. When the recognition service isn't available, **Change** on the notice opens the voice settings.
+When the composer is empty and speech recognition is available, the send button becomes a microphone. Tap it and speak; your words fill the composer so you can check them before sending. When signed in to DeepSeek or using an API key, DeepSeek's recognizer is used by default (audio is sent to DeepSeek; you're told the first time); otherwise the system's recognition is used. If unavailable, **Change** on the notice opens Voice settings.
 
 ## Read aloud and voice calls
 
-Under each reply there is a **Read aloud** key: tap it to hear the reply, tap again to stop. It's also in the reply's long-press menu, and in the tavern when you long-press a character's message. Code blocks, tables and link addresses are left out. DeepSeek's voice is used by default, paid by your signed-in DeepSeek account, or the API key in Settings when signed out; you can switch to the phone's own voice, which costs nothing and works offline:
+Under each reply there is a **Read aloud** key: tap to hear the reply, tap again to stop. It's also in the reply's long-press menu and on Tavern character messages. Code blocks, tables and raw URLs are skipped. DeepSeek's voice is used by default (billed to your signed-in DeepSeek account, or the API key in Settings when signed out); you can also switch to the phone's own voice, which costs nothing and works offline:
 
 <!-- nav: commonSettings,voiceSettingsTitle,speechVoiceTitle -->
-`Settings › Voice › Reading voice`
+`Settings › Voice › Reading voice` · [Open](dshgo://open/voice-reading)
 
-**Voice call** in the plus panel opens a call: just speak, pause, and it is sent; the answer is read while it is written. Start talking while the AI speaks and it stops to listen (turn off **Interrupt by speaking** in Settings); tap the light in the middle to skip an answer. At the bottom are **Mute**, **Hang up** and **Speaker** / **Earpiece**. Approvals and questions appear on the call page. The key at the top right changes the **Call background**: **Deep sea**, **My picture**, or your **Companion** from the companion room, who speaks along with the voice. **Keep call in background** is on by default, using a continuous background task to keep calls alive when switching apps or locking the screen (if the system denies or revokes the task, calls still end in the background); you can turn it off in Settings or Call settings. Live captions during a call come from the HarmonyOS recognizer (Mandarin) on the phone, with no model to download; the end of what you say is judged by volume and pauses, so in a noisy place you may need to pause a little longer. The text sent to the AI still comes from the recognition chosen in Voice settings; a cloud choice uploads the recording.
+**Voice call** in the plus panel opens a call: speak and pause to send, and answers are read as they stream. Speaking while the AI talks interrupts it to listen (turn off **Interrupt by speaking** in Settings); tap the center orb to skip a reply. Controls at the bottom are **Mute**, **Hang up** and **Speaker** / **Earpiece**, and approval or question cards appear right on the call screen. The top-right button changes **Call background** (**Deep sea**, **My picture**, or your **Companion**). **Keep call in background** is on by default, using a continuous background task to keep calls alive when switching apps or locking the screen (if the system denies or revokes the task, calls still end in the background); turn it off in Settings or Call settings. Live captions come from HarmonyOS's on-device recognizer (Mandarin) with no download needed; the text sent to the AI still uses the recognition mode in Voice settings (cloud modes upload the recording).
 
 ## Create images and video
 
-When the current host has the image and video plugin, the plus panel has a **Create** tile. Tap it to enter create mode: a capsule above the composer shows the settings, such as "Image · 3:4 · 2 images". Tap the capsule to change the type, model, aspect, number and quality, and for video the length and sound; then describe what you want and send; the settings show under your message. The × on the capsule leaves create mode and keeps what you typed. You can also just ask the AI, "draw a cat napping on the windowsill".
+When the current host has the image and video plugin, the plus panel adds a **Create** tile. Tap it to enter create mode: a capsule above the composer shows settings such as "Image · 3:4 · 2 images". Tap the capsule to switch type, model, aspect, count and quality (plus duration and sound for video), or tap × to leave create mode while keeping your text. You can also just ask the AI, "draw a cat napping on the windowsill".
 
-Add reference images from the plus panel as usual. For video, the first image is the **First** frame and the second the **Last** frame.
+Add reference images from the plus panel as usual; for video, the first image is the **First** frame and the second is the **Last** frame.
 
-Created images appear in the chat with a line that says **AI-generated**, the model and the aspect, plus an estimated cost when the price is reliable. Tap an image to view it full screen and swipe through the batch. Under the images you can save to Photos, share or **Regenerate**; More has **Edit**, **Copy prompt** and **Details**. When a description doesn't pass content review, tap **Revise** on the card to get it back in the composer. If an image fails to load, **Reload image** reads the file again without generating again or incurring generation charges. Tapping a video opens the in-app player, where you can play, pause and seek; if it won't play, tap **Open in another app**. Images and videos can both be saved to the gallery; the system asks you to confirm each save. Remote videos download only when you open them, never just for scrolling previews.
+- Results show **AI-generated**, the model, aspect and an estimated cost when available; tap any image to swipe through the batch full screen.
+- Under images you can save, share or **Regenerate**; More has **Edit**, **Copy prompt** and **Details**. If a prompt fails moderation, tap **Revise** to edit it in the composer; if an image fails to load, **Reload image** re-reads the file without generating again or charging again.
+- Tap a video for in-app playback, pause and seeking (if it won't play, tap **Open in another app**); saving to the gallery asks for system confirmation each time. Remote videos download only when you open them.
 
-If the host doesn't have the plugin yet, **Create** offers **Install on this host**. Services and API keys are set under Capabilities in [Settings](10-settings.md).
+If the host lacks the plugin, **Create** offers **Install on this host**. Configure providers and API keys in [Settings](10-settings.md):
+
+<!-- nav: commonSettings,mediaSettingsTitle -->
+`Settings › Images and video` · [Open](dshgo://open/media)
 
 ## Commands
 
-Type `/` in the composer for the command list, or `@` to reference a file or another chat. Common commands:
+Type `/` in the composer for commands, or `@` to reference a file or another chat. Common commands:
 
-- `/compact`: compact the chat above to free up context.
-- `/export`: export this chat's full history as a ZIP to share, or to save where you choose in the system dialog.
+- `/compact`: compact earlier turns to free up context.
+- `/export`: export this chat's full history as a ZIP to share, or save where you choose in the system dialog.
 - `/plan`: enter or leave Plan mode.
 - `/goal`: set or view the goal for a long-running task.
 - `/permission`: switch the permission preset.
@@ -60,77 +63,67 @@ Type `/` in the composer for the command list, or `@` to reference a file or ano
 
 ## Steer or stop the AI while it works
 
-Sending while the AI is replying is a **Steer**: it doesn't interrupt, and the AI sees your message at its next step. Touch and hold the send button to choose a **Send mode**:
+Sending while the AI is replying is a **Steer** (does not interrupt; the AI sees it next step). Hold the send button to choose a **Send mode**:
 
-- **Steer**: the AI sees it next step, without interrupting
+- **Steer**: the AI sees it next step without interrupting
 - **Interrupt and send**: stops the current task and handles this first
-- **Queue**: sends after this turn
+- **Queue**: sends after this turn finishes
 
-Steered and queued messages appear at the bottom of the chat, where you can **Send now**, **Steer instead** or **Undo**. An undone message goes back to the composer for editing.
-
-While the AI replies with an empty composer, the send button becomes a stop button. Tap it to stop the current turn. Queued messages then start the next turn.
+Steered and queued messages sit at the bottom of the chat where you can **Send now**, **Steer instead** or **Undo** back into the composer. When the composer is empty during a reply, Send becomes Stop; stopping lets queued messages start the next turn.
 
 ## Answer questions and approvals
 
-Question cards: pick an answer, or tap **Other answer** to write your own, then tap **Submit**. When exactly one question is waiting, with no pending approval, attachments, quote or create mode, you can also answer in the composer; **Send text as an answer** stays visible while you type. Attachments, a quote or create mode show **Send a new message**; choosing another send mode by holding Send still sends a message. Once the host records the answer, the chat keeps an **Answered** receipt with your answer, visible even when the turn’s process is folded.
-
-Approval cards: check the command, files and reason, then tap **Allow once** or **Decline**.
-
-**Allow for chat** approves ordinary tool approvals for the rest of this chat, including requests already waiting. **Auto-approving** appears above the composer; tap it to turn it off. Approvals are asked again after the app restarts. A chat with **Full access** or **Auto review** also shows a capsule above the composer; tap it to change the chat's permissions. To skip approvals in all new chats on this phone's engine, set the new-chat default to **Full access** under Permissions in [Settings](10-settings.md).
-
-### Separate authorization for scheduled tasks
-
-With the patched bundled engine, creating a task or changing its name, instructions or timing requires a separate confirmation. The question shows the complete instructions, rule, time zone and resolved trigger time. Review them, select "授权 / Authorize", then submit. Full access, Auto review and chat-wide auto-approval cannot replace this confirmation. While saving in the task editor, the confirmation appears there; tasks requested in a chat are confirmed in that chat.
-
-Rejection, no answer, a two-minute authorization timeout or an unavailable confirmation interface does not save the change. A trigger time that has already passed must be proposed and confirmed again. A rejected edit leaves the existing task unchanged. Cancelling a save, leaving the editor or switching hosts attempts to reject that page's outstanding requests; it cannot undo an operation another client already confirmed first.
-
-Authorization covers only the displayed task, not arbitrary future actions. It does not reduce the target chat's permissions or replace system isolation of credentials and tool execution. Existing tasks are not retrospectively authorized; inspect them and delete any you do not recognize. Remote hosts need the same engine fix: updating only the phone UI does not enforce authorization on an unpatched remote engine.
+- Question cards: choose an option or tap **Other answer**, then **Submit**. When exactly one question is waiting and there is no pending approval, attachment, quote or create mode, you can reply directly in the composer (**Send text as an answer** stays shown); with attachments, a quote, create mode or another hold-Send mode it sends a normal message. An **Answered** receipt stays in the chat.
+- Approval cards: review the command, files and reason, then tap **Allow once** or **Decline**. **Allow for chat** approves waiting and future ordinary tool approvals in this chat and shows **Auto-approving** above the composer (tap to turn off; resets on app restart). Chats in **Full access** or **Auto review** also show a permission pill above the composer; new-chat defaults live in [Settings](10-settings.md).
+- Scheduled-task authorization: creating or editing a scheduled task on the patched engine always asks for a separate "授权 / Authorize" confirmation — **Full access**, **Auto review** and chat auto-approval do not bypass it. See [Automations](18-schedules.md).
 
 ## Copy, quote and regenerate
 
-The row under a reply copies, shares, branches and regenerates in one tap. Touch and hold an AI reply for **Copy**, **Select text**, **Quote**, **Share**, **Regenerate** and **Branch here**. Plugins with a native UI add their actions below.
+The action row under a reply copies, shares, branches and regenerates in one tap. Hold an AI reply for **Copy**, **Select text**, **Quote**, **Share**, **Regenerate** and **Branch here** (plus any native plugin actions). You can also select any passage in a message and tap **Quote** to quote just that excerpt. See [Sharing and replay](07-sharing.md) for sharing rules.
 
-Touch and hold the text of your sent message, then tap **Edit and resend** in the toolbar. **More** opens the full menu.
+Hold your sent message text and tap **Edit and resend** in the toolbar, or **More** for the full menu.
 
-- **Regenerate** only works on the last reply in the chat and resends the original question right away. It's unavailable while the AI is replying, while messages are steered or queued, or when the question had files attached. When regeneration starts, the notice offers **Back to original chat**.
-- **Edit and resend** puts your original message in the composer so you can change it. Add attachments again. Before sending, tap **Back to original chat** on the notice to cancel. The notice goes after about four seconds; after that, open the original from the chat list. Sending the edit adds a version and keeps the original.
-- Both actions keep all versions under the same chat entry in the native UI. Tap **Previous reply version** or **Next reply version** below the reply to switch. If there’s an edited version, the buttons are below your message instead. Continue chatting from the selected version. Deleting the chat from the list removes only the selected version; the other versions stay. The version index is stored on this device and doesn't sync from other devices.
-- **Branch here** still creates a separate chat and leaves the original as is. The notice has **Back to original chat**; after the notice disappears, you can still find the original in the chat list. Older standalone branches stay separate too.
+- **Regenerate**: available on the last reply only (not while replying, steering/queueing, or when the question had file attachments). The notice offers **Back to original chat**.
+- **Edit and resend**: loads your message into the composer (re-add attachments if needed). Tap **Back to original chat** on the notice to cancel before sending; sending adds a new version while keeping the original.
+- In-place versions: both actions keep versions under the same chat entry. Tap **Previous reply version** or **Next reply version** under the reply (or under your message for edits) to switch and continue from that version. Deleting the chat deletes only the selected version; version indexes stay on this device.
+- **Branch here**: creates a separate chat and leaves the original unchanged.
 
 ## All features
 
-The round button at the bottom of the chat list opens **All features**, where everything from the web version lives: chat details, files the AI produced, files, the terminal, background tasks, skills, subagents, schedules and more. See [All features](14-all-features.md).
+The round button at the bottom of the chat list opens **All features** for DSH Web features on the phone; see [All features](14-all-features.md).
 
-## Organize the chat list
+## Organize the chat list and Days you came by
 
-Touch and hold a chat for **Pin**, **Rename**, **Move to folder**, **Share**, **Select**, **Archive** and **Delete permanently**.
+- **Days you came by**: tap the active-day header at the top of the drawer to open the **Days you came by** monthly bubble calendar and live GitHub Star count.
+- Single and batch actions: hold a chat for **Pin**, **Rename**, **Move to folder**, **Share**, **Select**, **Archive** and **Delete permanently**.
+  - **Archive**: stops an active turn; tap **Undo** within 4 seconds to restore it untouched (leaving the app archives immediately). Find archived chats in **Search chats** and tap **Restore and open**.
+  - **Delete permanently**: removes the chat record and its subagent chats from the host and cannot be undone. Working folders, produced files, branches, shared attachments and cloud shares stay (delete cloud shares separately). Running chats must be stopped first; chats with scheduled tasks are refused; older unsupported hosts report unsupported and never silently fall back to archive. Batch **Delete** stops the rest of the batch if the connection drops mid-way — refresh before retrying.
+- Filter and folders: filter at the top by **All**, **Running**, **Pending** and **Unread**; the ⋯ at the end of the folder row sorts by **Recent activity** or **Date created**, with **New folder** and **Manage folders**.
 
-- **Archive** stops a turn in progress. Tap **Undo** on the notice within 4 seconds to keep the chat as it was, turn included; leaving the app archives it at once.
-- **Delete permanently** removes the chat record from this host and cannot be undone — unlike archive. The working folder, generated files, branched chats, shared attachments and published cloud shares stay; delete cloud shares separately.
-- Deletion asks for confirmation first. A running chat must be stopped. Subagent chats are deleted along with the chat; a chat that still has scheduled tasks is refused by the host. It needs a host that supports it: on an older host the action says so and archive stays the only option — it never falls back to archive silently.
-- After selecting several chats, **Delete** in the action bar removes them in one go; failures are listed one by one and only acknowledged chats leave the list. If the connection drops and the result is unconfirmed, the rest of the batch stops — refresh the list before deciding.
-- To get an archived chat back, tap **Search chats**, find it and tap **Restore and open**.
-- Filter the list with **All**, **Running**, **Pending** and **Unread**. The ⋯ at the end of a folder row sorts by **Recent activity** or **Date created**, and has **New folder** and **Manage folders**.
-
-## Swipe-left shortcuts
+## Swipe-left shortcuts and chat side panel
 
 <!-- nav: commonSettings,hubSettingsInterface,hubQuickPanel -->
 `Settings › Interface › Swipe-left shortcuts`
 
-Swipe right to left over the chat and **Shortcuts** slides in from the right; tap one to open that page. It starts with **Plugins**, **Local engine** and **Settings**. Swiping on code blocks, tables and other content that scrolls sideways still scrolls them. Back closes the panel first.
+Swipe right to left over a chat to slide in **Shortcuts** (horizontally scrollable code blocks and tables still scroll first; disabled when the drawer is pinned on wide screens). You can turn off **Open with a left swipe** and pick or reorder bottom entries under **What it lists** (**Plugins**, **Local engine** and **Settings** by default).
 
-You can turn off **Open with a left swipe**, and under **What it lists** tick what to show and drag to reorder. There's no swipe while the chat list stays open at the side.
+With a chat open, the panel shows **Info** and **Plugins** tabs, with terminal and full chat details at the top right:
 
-With a conversation open, the panel is about that conversation, in two parts, **Info** and **Plugins**, with the terminal and the full page at the top right. Info leads with the basics: the whole title (tap it to rename), time, steps, changed files, output speed (tokens/sec), context use and tokens spent, each figure opening its tab of chat details; then workspace, model, thinking depth, permissions, plan mode, agent preset, host and DSH version, where model, thinking depth, permissions and plan mode can be changed right there. When the workspace is a GitHub repository and its branch has a pull request, a **PR** row follows the workspace: its state as the icon (green: open, grey: draft, red: closed, the purple merge icon: merged), then its number, how many checks passed and the review (say “#123 · CI 4/5 · Review required”), with a dot for CI (red: something failed, yellow: running, green: all passed). Tap it for Open on GitHub; an open one also lists the failed checks, with the rest folded under “N more” (up to 100), then the review and whether it can merge. A closed or merged PR shows only while the branch’s current commit is in it, so new work on a reused branch name no longer shows that old PR. While the panel is open it refreshes every minute, and right after each turn. Public repositories need no sign-in; for a private one, sign in to GitHub from that row (it asks for the repo scope, and the token stays on the device). Signed out, GitHub allows 60 requests an hour per network, so it refreshes every five minutes. Below, a card for each thing the conversation has: **Progress** (the goal, the to-dos still open), **Background jobs** (background commands such as a dev server, running ones first, then ended ones; tap one for its output) and **Subagents**; a card’s title opens chat details, which also has the list of changed files and the context breakdown. Plugins has every plugin panel, switched along its top when there are several. The shortcuts you ticked sit along the bottom. On a phone the header has no model chip, with the status and workspace under the title, and any background jobs still running; while you type, the composer shows the model and thinking depth at its foot: tap them to change, or use Info.
+- **Basics**: full title (tap to rename), time, steps, changed files, output speed (tokens/sec), context use and tokens spent — each number jumps to its tab in chat details.
+- Quick controls: workspace, model, thinking depth, permissions, plan mode, agent preset, host and DSH version; model, thinking depth, permissions and plan mode can be changed right here.
+- GitHub PR tracking: when the workspace is a GitHub repo and its branch has a pull request, a **PR** row shows state (open/draft/closed/merged) and CI status dot. Tap for failed checks (with the rest folded up to 100), review/merge status and Open on GitHub; closed or merged PRs show only while the branch's current commit is in them. Public repos need no sign-in (60 req/hr, 5-minute refresh); private repos can sign in to GitHub (`repo` scope, token kept on device, refreshes every minute and after each turn).
+- Status cards: **Progress** (goal and open to-dos), **Background jobs** (running first; tap for output) and **Subagents** appear when present; tap a card title to open chat details.
+- **Plugins**: holds all plugin panels (switch along the top when there are several), with your shortcut entries at the bottom.
 
 ## Hardware keyboard
 
-Focus the chat's composer before using these shortcuts:
+Focus the chat composer before using shortcuts:
 
-- Enter: add a line break.
-- Ctrl+Enter or ⌘+Enter: send. The numeric keypad's Enter works too. The host must be connected and the draft must contain text or attachments; it won't send while voice input is active.
-- While the AI is replying, press Esc twice within half a second to stop the current turn. Holding Esc doesn't count as two presses; one press won't leave the composer.
+- By default, Enter adds a line break and Ctrl+Enter or ⌘+Enter (including keypad Enter) sends. Enable the switch below to send with Enter and use Shift+Enter for a line break:
 
-Send and stop shortcuts don't run while an input method is composing text or choosing a candidate. Finish composing first.
+<!-- nav: commonSettings,hubSettingsInterface,hubHardwareEnterSends -->
+`Settings › Interface › Send with hardware Enter`
 
-With the `@` reference picker open, ↑ and ↓ select an item, and Enter or Tab inserts it. On a folder, Tab opens the folder instead. Esc closes the picker first; to stop the reply, press Esc twice again after closing it.
+- Sending requires a connected host and text or attachments, and pauses during voice input or IME composition.
+- While the AI is replying, press Esc twice within half a second to stop the turn (holding Esc doesn't count; one press stays in the composer).
+- With the `@` picker open, ↑ / ↓ select, Enter or Tab inserts, and Tab opens a selected folder. Esc closes the picker first; press Esc twice afterwards to stop a reply.

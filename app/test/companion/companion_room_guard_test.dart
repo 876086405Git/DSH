@@ -1,4 +1,4 @@
-// The room around a stage that left (docs/design/companion-floating.md,
+// The room around a stage that left (docs/design/companion.md,
 // 小屋接线): a dead renderer shows the failed screen, and 重试 there brings a
 // new stage, never the old one; without her pack there is nothing to retry;
 // a pack that can't be removed while something still reads it stays, and the

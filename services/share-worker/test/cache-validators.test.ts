@@ -59,6 +59,7 @@ it('keeps If-None-Match ahead of If-Modified-Since on a native cache hit', async
       { name: 'matching tag precedes date', headers: { Range: 'bytes=2-5', 'If-None-Match': full.headers.get('etag')!, 'If-Modified-Since': past }, status: 304, bytes: new Uint8Array() },
       { name: 'date alone', headers: { Range: 'bytes=2-5', 'If-Modified-Since': future }, status: 304, bytes: new Uint8Array() },
       { name: 'ordinary range', headers: { Range: 'bytes=2-5' }, status: 206, bytes: bytes.slice(2, 6) },
+      { name: 'unsatisfiable cached range', headers: { Range: 'bytes=32-' }, status: 416, bytes: new Uint8Array() },
       { name: 'ordinary full hit', headers: {}, status: 200, bytes },
       { name: 'invalid tag does not fall back to date', headers: { Range: 'bytes=2-5', 'If-None-Match': 'invalid-tag', 'If-Modified-Since': future }, status: 206, bytes: bytes.slice(2, 6) },
     ];
@@ -68,7 +69,8 @@ it('keeps If-None-Match ahead of If-Modified-Since on a native cache hit', async
       expect(response.headers.get('x-cache'), control.name).toBe('HIT');
       expect(response.headers.get('x-test-r2-reads'), control.name).toBe('0');
       expect(response.status, control.name).toBe(control.status);
-      expect(response.headers.get('content-range'), control.name).toBe(control.status === 206 ? 'bytes 2-5/32' : null);
+      expect(response.headers.get('content-range'), control.name).toBe(control.status === 206 ? 'bytes 2-5/32' : control.status === 416 ? 'bytes */32' : null);
+      expect(response.headers.get('cache-control'), control.name).toBe(control.status === 416 ? 'no-store' : 'public, max-age=31536000, immutable');
       expect(body, control.name).toEqual(control.bytes);
     }
   } finally {

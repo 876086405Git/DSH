@@ -1,4 +1,4 @@
-// UNCOMPILED_HMS、未在真机核实。PDFKit 独立于公开文件/选择器/媒体接口；使用安全 openUserFile。
+// PDFKit is isolated from public file/picker/media APIs (HMS stub-compiled; verify on device); uses safe openUserFile.
 import fs from '@ohos.file.fs';
 import picker from '@ohos.file.picker';
 import fileUri from '@ohos.file.fileuri';

@@ -36,7 +36,7 @@ enum _SetupView { choose, waiting, installing, done, failed }
 /// ([RuntimeChoiceView]).
 ///
 /// With [waiting], it is first run's last stop: everything else is set and
-/// only the unpack is left (docs/design/onboarding-parallel-setup.md).
+/// only the unpack is left.
 class RuntimeSetupPage extends ConsumerStatefulWidget {
   const RuntimeSetupPage({
     super.key,

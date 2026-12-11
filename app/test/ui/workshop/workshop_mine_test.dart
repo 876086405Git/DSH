@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dsh_app/state/easter_egg_state.dart';
+import 'package:dsh_app/state/market_stats.dart';
 import 'package:dsh_app/state/workshop_account_state.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/workshop_submissions_state.dart';
@@ -10,9 +12,10 @@ import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../chat/support/harness.dart' show testTheme, usePhoneView;
-import '../../workshop/support.dart' show workshopCaps;
+import '../../chat/support/harness.dart' show testApp, testTheme, usePhoneView;
+import '../../workshop/support.dart' show workshopCaps, workshopMeta, workshopSubmissionJson;
 import 'workshop_mine_support.dart';
 
 const _lost = WorkshopException('workshop_timeout', resultUnknown: true);
@@ -611,6 +614,96 @@ void main() {
       await settle(tester);
       expect(find.text(en.workshopMineAboutApproved), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('已通过作品展示创作者作品数据汇总，去重同作品多版本并触发创作者彩蛋徽章与里程碑报喜', (tester) async {
+      usePhoneView(tester);
+      SharedPreferences.setMockInitialValues({});
+      WorkshopSubmission approvedRow({
+        required String sid,
+        required String kind,
+        required String id,
+        required String version,
+        required String zhTitle,
+        required String updatedAt,
+      }) => WorkshopSubmission.fromJson({
+        ...workshopSubmissionJson(
+          id: sid,
+          status: 'approved',
+          metadata: {
+            ...workshopMeta(kind: kind, id: id, version: version),
+            'title': {'zh': zhTitle, 'en': id},
+          },
+        ),
+        'owner': {'accountOrigin': authAccount.toString(), 'accountId': 42, 'username': 'test-user'},
+        'updatedAt': updatedAt,
+      });
+
+      final world = WorkshopPageWorld()
+        ..client.readPage = (cursor, status) async => WorkshopSubmissionPage([
+          // Two approved versions of pet/cat should count as 1 unique work without double-counting stats.
+          approvedRow(
+            sid: personalFirstId,
+            kind: 'pet',
+            id: 'cat',
+            version: '1.0.0',
+            zhTitle: '小猫',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          ),
+          approvedRow(
+            sid: personalSecondId,
+            kind: 'pet',
+            id: 'cat',
+            version: '1.1.0',
+            zhTitle: '小猫新版',
+            updatedAt: '2026-12-05T00:00:00.000Z',
+          ),
+          approvedRow(
+            sid: personalThirdId,
+            kind: 'theme',
+            id: 'cobalt-codex',
+            version: '1.0.0',
+            zhTitle: '钴蓝手稿',
+            updatedAt: '2026-12-06T00:00:00.000Z',
+          ),
+        ], null);
+
+      final stats = MarketStatsSnapshot(
+        generatedAt: DateTime.utc(2026, 12, 10),
+        workshop: const {
+          'pet/cat': ItemEngagementStats(downloads: 40, likes: 8),
+          'theme/cobalt-codex': ItemEngagementStats(downloads: 80, likes: 15),
+        },
+      );
+
+      await tester.pumpWidget(
+        testApp(
+          _page(),
+          overrides: [
+            ...world.overrides,
+            marketStatsProvider.overrideWith((ref) async => stats),
+          ],
+        ),
+      );
+      await settle(tester);
+
+      // Creator stats card renders deduplicated totals: 2 works, 120 downloads, 23 likes.
+      expect(find.byKey(const ValueKey('workshop-creator-stats-card')), findsOneWidget);
+      expect(find.text(zh.workshopMineCreatorStats), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('120'), findsOneWidget);
+      expect(find.text('23'), findsOneWidget);
+
+      // Easter egg creator badge unlocked and milestone echo queued for 伙伴小屋!
+      final container = ProviderScope.containerOf(tester.element(find.byType(WorkshopMineSliver)));
+      final egg = container.read(easterEggProvider);
+      expect(egg.hasBadge(EasterEggBadgeId.workshopCreator), isTrue);
+      expect(egg.workshopLikeMilestone, 10);
+      expect(egg.workshopDownloadMilestone, 50);
+      expect(egg.pendingWorkshopEcho, isNotNull);
+      expect(egg.pendingWorkshopEcho!.kind, WorkshopMilestoneKind.likes);
+      expect(egg.pendingWorkshopEcho!.topWorkTitle, '钴蓝手稿');
+      expectNoCodes(tester);
     });
   });
 }

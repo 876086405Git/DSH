@@ -76,7 +76,13 @@ class SocialIsland {
 }
 
 class SocialNeighbor {
-  const SocialNeighbor({required this.card, required this.pairedAt, this.lastVisitAt, this.visitsToday = 0});
+  const SocialNeighbor({
+    required this.card,
+    required this.pairedAt,
+    this.lastVisitAt,
+    this.visitsToday = 0,
+    this.pinned = false,
+  });
 
   final SocialCard card;
   final DateTime pairedAt;
@@ -86,6 +92,9 @@ class SocialNeighbor {
 
   /// Trips to them since local midnight, for the per-neighbor daily cap.
   final int visitsToday;
+
+  /// Kept at the top of the neighbor list.
+  final bool pinned;
 }
 
 /// What she takes along. [none] is「空手随便逛逛」.
@@ -166,11 +175,21 @@ class SocialPace {
 
 /// A trip under way. The room shows her away until it ends.
 class SocialOuting {
-  const SocialOuting({required this.neighbor, required this.gift, required this.startedAt});
+  const SocialOuting({
+    required this.neighbor,
+    required this.gift,
+    required this.startedAt,
+    this.visitId,
+    this.transcript = const [],
+    this.waitingForReply = false,
+  });
 
   final SocialNeighbor neighbor;
   final VisitGift gift;
   final DateTime startedAt;
+  final String? visitId;
+  final List<VisitLine> transcript;
+  final bool waitingForReply;
 }
 
 /// The pairing code shown as a QR and as text to copy.
@@ -208,6 +227,9 @@ class CompanionSocialState {
     this.pace = const SocialPace(),
     this.sharePulse = true,
     this.hidden = false,
+    this.receiveGuests = true,
+    this.shareVisitMemories = false,
+    this.hasRetryableVisits = false,
   });
 
   /// False until this phone's social identity is loaded.
@@ -242,6 +264,16 @@ class CompanionSocialState {
 
   /// 深潜隐身: the hosted card is withdrawn and no heartbeats go out.
   final bool hidden;
+
+  /// Whether this companion may generate replies to visiting neighbors.
+  final bool receiveGuests;
+
+  /// Whether the controller may offer a short redacted local memory to a visit.
+  final bool shareVisitMemories;
+
+  /// A local guest or host generation is paused until an explicit retry or
+  /// the next app start, so a bad answer isn't sent back to the model in a loop.
+  final bool hasRetryableVisits;
 
   int get unread => postcards.where((p) => !p.read).length;
 }
@@ -299,13 +331,20 @@ abstract class CompanionSocialController extends Notifier<CompanionSocialState> 
 
   /// Starts a trip; returns once she has left. [note] is「顺便带句话」.
   Future<void> sendVisit(String fishId, {required VisitGift gift, String? note});
+
+  /// Explicit permission to retry a failed local generation. Background sync
+  /// and acknowledging an error do not retry a rejected model answer.
+  Future<void> retryVisit({String? visitId});
   void acknowledgeHomecoming();
   Future<void> markRead(String postcardId);
   Future<void> keepPostcard(String postcardId);
   Future<void> setPace(SocialPace pace);
   Future<void> setSharePulse(bool on);
   Future<void> setHidden(bool on);
+  Future<void> setReceiveGuests(bool on);
+  Future<void> setShareVisitMemories(bool on);
   Future<void> removeNeighbor(String fishId, {bool block = false});
+  Future<void> setPinned(String fishId, {required bool pinned});
 }
 
 /// What a trip produced, before it becomes two postcards (ours, and the one
@@ -347,6 +386,90 @@ abstract interface class VisitRunner {
     required SocialCard host,
     required VisitGift gift,
     String? note,
+    Completer<void>? cancel,
+  });
+}
+
+/// One new line from the phone's own fish, with a gift name only when first chosen.
+class VisitReply {
+  const VisitReply({required this.line, this.giftName});
+
+  final VisitLine line;
+  final String? giftName;
+}
+
+/// Only the missing lines of a four-line visit; accepted lines are never replaced.
+class VisitCompletion {
+  VisitCompletion({required List<VisitLine> suffix, required this.guestGift, required this.hostGift})
+    : suffix = List.unmodifiable(suffix);
+
+  final List<VisitLine> suffix;
+  final String guestGift;
+  final String hostGift;
+}
+
+/// A local report and positions of verbatim lines in the completed transcript.
+class VisitSummary {
+  VisitSummary({required this.reportForOwner, required List<int> memoryIndices, this.reportForHostOwner})
+    : memoryIndices = List.unmodifiable(memoryIndices);
+
+  final String reportForOwner;
+  final List<int> memoryIndices;
+
+  /// Optional legacy note written by the visitor to the host's owner.
+  final String? reportForHostOwner;
+}
+
+/// Stateless generation for two phones taking turns. The caller owns accepted
+/// prefixes, locked gift names, provenance, cancellation and persistent scheduling.
+abstract interface class AsyncVisitRunner implements VisitRunner {
+  /// Writes only the next slot in guest/host/guest/host order. [visitorNote] is
+  /// the visiting owner's note; it is peer data when this phone is the host.
+  /// [recentContext] is optional local material already selected and authorized
+  /// by the caller. The runner never retrieves memories itself.
+  Future<VisitReply> reply({
+    required SocialCard guest,
+    required SocialCard host,
+    required VisitSpeaker selfRole,
+    required String persona,
+    required List<VisitLine> prefix,
+    required VisitGift gift,
+    String? guestGift,
+    String? hostGift,
+    String? visitorNote,
+    String? recentContext,
+    Completer<void>? cancel,
+  });
+
+  /// The visiting phone fills only missing slots. An empty string means empty
+  /// hands; null means an as-yet unchosen gift.
+  Future<VisitCompletion> completeRemaining({
+    required SocialCard guest,
+    required SocialCard host,
+    required String persona,
+    required List<VisitLine> prefix,
+    required VisitGift gift,
+    String? guestGift,
+    String? hostGift,
+    String? visitorNote,
+    String? recentContext,
+    Completer<void>? cancel,
+  });
+
+  /// Summarizes four accepted lines in this fish's voice for its own owner.
+  /// Only the guest may request the additional legacy postcard. Memory indices
+  /// refer to this input list; dates, identities and quote origins stay with the caller.
+  Future<VisitSummary> summarize({
+    required SocialCard guest,
+    required SocialCard host,
+    required VisitSpeaker selfRole,
+    required String persona,
+    required List<VisitLine> transcript,
+    required String guestGift,
+    required String hostGift,
+    String? visitorNote,
+    String? recentContext,
+    bool includeHostPostcard = false,
     Completer<void>? cancel,
   });
 }

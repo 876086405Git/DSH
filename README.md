@@ -255,7 +255,7 @@ Android 8 及以上。手机直接下载 Release 页面上的安装包即可，�
 
 ## 从源码构建
 
-以下流程面向 **Linux x86_64**。当前工具链脚本默认安装 JDK 17、Flutter 3.47.7 和 Android SDK/NDK；App 要求 Dart `^3.13.5`。准备 Bash、Git、curl、tar、unzip、xz、Python 3、zstd（Python 未提供 `compression.zstd` 时用于解包 zstd 压缩的 deb）、file 和常见 GNU 命令；重新解析 Ubuntu 软件包锁时还需要 gpgv。
+以下流程面向 **Linux x86_64**。当前工具链脚本默认安装 JDK 17、Flutter 3.47.7 和 Android SDK/NDK；App 要求 Dart `^3.13.4`。准备 Bash、Git、curl、tar、unzip、xz、Python 3、zstd（Python 未提供 `compression.zstd` 时用于解包 zstd 压缩的 deb）、file 和常见 GNU 命令；重新解析 Ubuntu 软件包锁时还需要 gpgv。
 
 先取得完整源码和项目资源。`app/pubspec.yaml` 声明的字体、图片等都是构建输入，运行时包由下面的脚本生成。
 
@@ -295,16 +295,16 @@ DSH_BETA_TOKEN_FILE= bash tooling/build-apk.sh --dry-run -f all
 
 | 路径 | 内容 |
 | --- | --- |
-| `app/` | Flutter 界面、Android Kotlin 实现与开发中的 iOS Swift/WidgetKit 实现 |
-| `packages/dsh_client/` | DSH Web API 的 Dart 客户端 |
-| `packages/dsh_remote/` | DSH Remote 的 Dart 客户端 |
-| `runtime/` | Android Linux 运行时、iOS 运行时特化、引擎补丁与 App 桥接 |
+| `app/` | Flutter 界面，以及 Android（Kotlin）、iOS（Swift/WidgetKit）、HarmonyOS（ArkTS）宿主实现 |
+| `packages/` | 纯 Dart 包：`dsh_client`（DSH Web API）、`dsh_remote`（DSH Remote）、`dsh_tavern`（酒馆引擎）、`dartssh2`（本地补丁） |
+| `runtime/` | Android/iOS/HarmonyOS 运行时组装、引擎补丁、App 桥接与主机侧媒体插件（`runtime/media/`） |
 | `sdk/plugin-kit/` | 原生插件作者工具包；在仓库中使用，未发布到 npm |
 | `examples/plugins/` | 插件示例 |
-| `docs/guide/`、`docs/plugins/`、`docs/pets/`、`docs/live2d/` | 用户指南、插件开发、宠物包与 Live2D 伙伴制作 |
+| `market/` | 插件市场目录与静态扫描工具 |
+| `docs/guide/`、`docs/plugins/`、`docs/pets/`、`docs/live2d/` | 用户指南、插件开发、宠物包与 Live2D 伙伴制作（架构地图见 [docs/architecture.md](docs/architecture.md)） |
 | `docs/assets/` | 本页用到的展示图、桌宠动图和社群二维码 |
-| `tooling/` | 工具链、Android APK/iOS 开发构建与诊断脚本 |
-| `services/`、`site/`、`infra/` | 配套分享服务、网站和部署材料 |
+| `tooling/` | 工具链、Android/iOS/HarmonyOS 构建、门禁与诊断脚本 |
+| `services/`、`site/`、`infra/` | 配套分享与工坊 Worker 服务、官网和部署材料 |
 
 ## 参与贡献
 

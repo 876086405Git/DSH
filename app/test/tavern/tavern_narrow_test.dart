@@ -1,4 +1,4 @@
-// docs/design/roleplay-ui.md §12: every tavern screen fits a 360-wide phone
+// docs/design/roleplay.md: every tavern screen fits a 360-wide phone
 // with the system's text at 1.3×. An overflow fails the test on its own.
 
 import 'package:dsh_app/tavern/tavern_preview.dart';

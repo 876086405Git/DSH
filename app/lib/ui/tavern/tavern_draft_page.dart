@@ -1,5 +1,4 @@
-// A draft (STAGE2-IMPLEMENTATION-R3 §6): its changes by resource, each with
-// what it was and what it becomes; the ones ticked go to the real card or
+// A draft: its changes by resource, each with what it was and what it becomes; the ones ticked go to the real card or
 // book with 应用, or to a new one with 另存为新的. The AI changes the draft
 // from the box at the bottom and never the real thing.
 

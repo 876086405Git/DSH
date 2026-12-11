@@ -1,4 +1,4 @@
-// 编辑角色 (docs/design/roleplay-ui.md §9): the card's text in groups. Only
+// 编辑角色 (docs/design/roleplay.md): the card's text in groups. Only
 // what changed is saved (Tavern.updateCharacterFields); everything else on the
 // card (lorebook, extensions, pictures, fields this page does not show) stays
 // exactly as it was, and existing chats keep their text.

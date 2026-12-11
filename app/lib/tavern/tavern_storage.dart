@@ -1,5 +1,4 @@
-// 酒馆设置 › 数据 › 存储占用 (docs/design/roleplay-roadmap.md P1, 设置重组):
-// how much room `<app support>/tavern` takes, by what is in it.
+// 酒馆设置 › 数据 › 存储占用: how much room `<app support>/tavern` takes, by what is in it.
 
 import 'dart:io';
 import 'dart:isolate';

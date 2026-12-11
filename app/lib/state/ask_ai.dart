@@ -1,8 +1,7 @@
 // 「问 AI」: a question about the app, put in a new conversation's composer
 // (not sent) so the agent answers it from the bundled user guide
 // (docs/guide, the dsh-go-guide skill). The UI side — closing the pages and
-// handing the request to the chat — is ui/common/ask_ai.dart; the design is
-// docs/design/risk-notices-and-ask-ai.md §4.
+// handing the request to the chat — is ui/common/ask_ai.dart.
 //
 // How the guide reaches the agent depends on the host:
 //

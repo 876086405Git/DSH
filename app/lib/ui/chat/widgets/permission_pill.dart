@@ -1,5 +1,4 @@
-// The permission pill above the composer (docs/design/settings-ia.md §4.4):
-// the conversation is looser than 工作区内修改 — 「⚠ 完全权限 ›」 — and a tap
+// The permission pill above the composer: the conversation is looser than 工作区内修改 — 「⚠ 完全权限 ›」 — and a tap
 // opens its permissions. Grown out of [AutoApprovePill], which still says
 // 「自动允许中 ×」 while this client allows everything itself. While a reply
 // generates, either one sits right of the activity strip ([StripRiskChip]).

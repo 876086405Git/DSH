@@ -1,6 +1,5 @@
-// First run on this phone sets up while the runtime unpacks
-// (docs/design/onboarding-parallel-setup.md): 本机 starts the unpack once and
-// moves on; 外观 and 连接 DeepSeek follow with the unpack in a capsule; done
+// First run on this phone sets up while the runtime unpacks: 本机 starts the unpack once and
+// moves on; 精简模式, 外观 and 连接 DeepSeek follow with the unpack in a capsule; done
 // early waits on its own page; a sign-in waits for the runtime; failures,
 // resuming after the app went away, and the remote way.
 
@@ -11,6 +10,7 @@ import 'package:dsh_app/state/appearance_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_app/state/slim_mode_state.dart';
 import 'package:dsh_app/ui/onboarding/access_step.dart';
 import 'package:dsh_app/ui/onboarding/appearance_step.dart';
 import 'package:dsh_app/ui/onboarding/connect_page.dart';
@@ -18,6 +18,7 @@ import 'package:dsh_app/ui/onboarding/onboarding_flow.dart';
 import 'package:dsh_app/ui/onboarding/onboarding_scaffold.dart';
 import 'package:dsh_app/ui/onboarding/runtime_setup_page.dart';
 import 'package:dsh_app/ui/onboarding/setup_progress.dart';
+import 'package:dsh_app/ui/onboarding/slim_step.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/ui/shell/root_gate.dart';
 import 'package:flutter/material.dart';
@@ -29,7 +30,7 @@ import 'local_optional_support.dart';
 import 'parallel_setup_support.dart';
 
 const _capsule = ValueKey('setup-capsule');
-const _seen = OnboardingPrefs(loaded: true, welcomeSeen: true);
+const _seen = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true);
 
 Finder _capsuleText(String text) => find.descendant(of: find.byKey(_capsule), matching: find.text(text));
 
@@ -46,7 +47,7 @@ void main() {
   setUp(useSavedHost);
 
   group('where a launch resumes', () {
-    const fresh = OnboardingPrefs(loaded: true, welcomeSeen: true);
+    const fresh = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true);
     OnboardingStep? at(SetupStep step, RuntimeStatus status, {bool key = false, bool skipped = false}) =>
         initialOnboardingStep(
           status: status,
@@ -56,6 +57,7 @@ void main() {
 
     test('back on the page it was on, whatever the unpack did meanwhile', () {
       for (final status in [missingStatus, installingStatus, failedStatus, stoppedStatus]) {
+        expect(at(SetupStep.slim, status), OnboardingStep.slim, reason: '${status.phase}');
         expect(at(SetupStep.appearance, status), OnboardingStep.appearance, reason: '${status.phase}');
         expect(at(SetupStep.access, status), OnboardingStep.access, reason: '${status.phase}');
         expect(at(SetupStep.connect, status), OnboardingStep.apiKey, reason: '${status.phase}');
@@ -128,6 +130,52 @@ void main() {
       expect(tester.getSemantics(read), isSemantics(label: '正在准备运行环境，已完成 42%', isButton: true));
     });
 
+    testWidgets('要精简一点吗 first: step 2 of 5, beside the unpack, kept on a relaunch; 完整 changes nothing', (tester) async {
+      final rig = await pumpGate(tester);
+      await chooseThisPhone(tester, atSlim: true);
+      rig.runtime.unpack(0.2);
+      await frames(tester, 3);
+      expect(find.byType(SlimStepPage), findsOneWidget);
+      expect(find.text('要精简一点吗？'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 2 步，共 5 步'), findsOneWidget);
+      expect(_capsuleText('运行环境 20%'), findsOneWidget);
+      expect(rig.prefs.setupStep, SetupStep.slim);
+
+      await keepEverything(tester);
+      expect(find.byType(AppearanceStepPage), findsOneWidget);
+      expect(rig.prefs.setupStep, SetupStep.appearance);
+      expect(rig.container.read(slimModeProvider).on, isFalse);
+      expect(rig.runtime.calls, ['install']);
+    });
+
+    testWidgets('精简: what won\'t be used is ticked and put away, then 外观', (tester) async {
+      final rig = await pumpGate(tester);
+      await chooseThisPhone(tester, atSlim: true);
+      await tester.tap(find.byKey(const ValueKey('slim-option-slim')));
+      await frames(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('slim-continue')));
+      await frames(tester);
+      expect(find.text('哪些用不上？'), findsOneWidget);
+      // Nothing ticked yet: nothing to put away.
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('access-primary'))).onPressed, isNull);
+
+      // 返回 comes back to the choice, 精简 still chosen.
+      await tester.tap(find.widgetWithText(TextButton, '返回'));
+      await frames(tester);
+      expect(find.text('要精简一点吗？'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('slim-continue')));
+      await frames(tester);
+
+      await tester.tap(find.byKey(const ValueKey('slim-feature-tavern')));
+      await tester.tap(find.byKey(const ValueKey('slim-feature-community')));
+      await frames(tester, 3);
+      await tester.tap(find.byKey(const ValueKey('access-primary')));
+      await frames(tester);
+      expect(find.byType(AppearanceStepPage), findsOneWidget);
+      expect(rig.container.read(slimModeProvider).hidden, {SlimFeature.tavern, SlimFeature.community});
+      expect(rig.prefs.setupStep, SetupStep.appearance);
+    });
+
     testWidgets('the usage and privacy notice does not stop the unpack', (tester) async {
       final rig = await pumpGate(tester);
       await chooseThisPhone(tester, keepNotice: true);
@@ -158,7 +206,7 @@ void main() {
       expect(rig.runtime.calls, ['install']);
     });
 
-    testWidgets('after 外观, what DSH Go should do: step 3 of 4, beside the unpack, kept on a relaunch', (tester) async {
+    testWidgets('after 外观, what DSH Go should do: step 4 of 5, beside the unpack, kept on a relaunch', (tester) async {
       final rig = await pumpGate(tester);
       await chooseThisPhone(tester);
       rig.runtime.unpack(0.3);
@@ -166,7 +214,7 @@ void main() {
       await frames(tester);
       expect(find.byType(AccessStepPage), findsOneWidget);
       expect(find.text('想让 DSH Go 帮你做哪些事'), findsOneWidget);
-      expect(find.bySemanticsLabel('第 3 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 4 步，共 5 步'), findsOneWidget);
       expect(_capsuleText('运行环境 30%'), findsOneWidget);
       expect(rig.prefs.setupStep, SetupStep.access);
       expect(rig.runtime.calls, ['install']);
@@ -174,7 +222,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, '跳过'));
       await frames(tester);
       expect(find.byType(ConnectPage), findsOneWidget);
-      expect(find.bySemanticsLabel('第 4 步，共 4 步'), findsOneWidget);
+      expect(find.bySemanticsLabel('第 5 步，共 5 步'), findsOneWidget);
     });
 
     testWidgets('choices on 外观 apply at once', (tester) async {
@@ -410,6 +458,13 @@ void main() {
   });
 
   group('coming back after the app went away', () {
+    testWidgets('left on 要精简一点吗: that page again, unpacking again', (tester) async {
+      final rig = await pumpGate(tester, prefs: _seen.copyWith(setupStep: SetupStep.slim));
+      expect(find.byType(SlimStepPage), findsOneWidget);
+      expect(rig.runtime.calls, ['install']);
+      expect(find.byKey(_capsule), findsOneWidget);
+    });
+
     testWidgets('unpack died with the app: same page, unpacking again', (tester) async {
       final rig = await pumpGate(tester, prefs: _seen.copyWith(setupStep: SetupStep.appearance));
       expect(find.byType(AppearanceStepPage), findsOneWidget);
@@ -461,7 +516,7 @@ void main() {
   });
 
   group('the other ways are as they were', () {
-    testWidgets('远程主机: no unpack, no setup step', (tester) async {
+    testWidgets('远程主机: no unpack, no setup step; 要精简一点吗, then home', (tester) async {
       final rig = await pumpGate(tester);
       await tester.tap(find.byKey(const ValueKey('runtime-option-remote')));
       await tester.pump(const Duration(milliseconds: 300));
@@ -470,6 +525,11 @@ void main() {
       expect(find.byType(RemoteScreen), findsOneWidget);
       await tester.tap(find.text('电脑'));
       await frames(tester);
+      expect(find.byType(SlimStepPage), findsOneWidget);
+      // Two questions on this way, and no unpack to show.
+      expect(find.bySemanticsLabel('第 2 步，共 2 步'), findsOneWidget);
+      expect(find.byKey(_capsule), findsNothing);
+      await keepEverything(tester);
       expect(find.text('home'), findsOneWidget);
       expect(rig.container.read(activeHostProvider), isNot(HostRef.local));
       expect(rig.runtime.calls, isEmpty);

@@ -1,6 +1,6 @@
 # dsh_client
 
-Pure-Dart client for the DeepSeek Harness `dsh web` API. It is verified against DSH 0.2.0-rc.2 and 0.2.1-rc.2.
+Pure-Dart client for the DeepSeek Harness `dsh web` API (current engine pin: DSH 0.2.2-rc.1; baseline capture fixtures in `test/fixtures/`).
 
 ## Layers
 

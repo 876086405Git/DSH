@@ -1,6 +1,10 @@
 {
   "workshopMinePublish": "Submit",
   "workshopMinePublishHint": "Shows up in Discover once approved",
+  "workshopMineCreatorStats": "Creator stats",
+  "workshopMineCreatorWorks": "Approved works",
+  "workshopMineCreatorDownloads": "Total installs",
+  "workshopMineCreatorLikes": "Total likes",
   "workshopMineSignInTitle": "Submissions belong to a GitHub account",
   "workshopMineSignInMessage": "Sign in to see what you have sent in.",
   "workshopMineConsentTitle": "One more step",

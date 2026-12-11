@@ -102,7 +102,7 @@ class SeatPolicy {
   static const p1Panel = SeatPolicy(priority: SeatPriority.p1, islands: {IslandForm.panel}, needsOccupancy: true);
   static const p1MaskedPage = SeatPolicy(priority: SeatPriority.p1, islands: {IslandForm.page}, needsOccupancy: true);
 
-  /// A conversation view (docs/design/plugin-ui-v3.md §3.3): a page island,
+  /// A conversation view (docs/design/plugin-seams.md): a page island,
   /// found by the name the occupancy reports; DSH Web shows one view at a
   /// time, so nothing official is hidden.
   static const p1ViewPage = SeatPolicy(
@@ -189,7 +189,7 @@ abstract final class Slots {
   /// Declarative panels (§4.3): the app's own surface, served by the bridge.
   static const dshGoPanel = 'dsh-go.panel';
 
-  /// Where the app has a seat today (docs/design/plugin-ui-v3.md §1.2, A):
+  /// Where the app has a seat today (docs/design/plugin-seams.md):
   /// a plugin's web part anywhere else is listed under 「网页版界面」 in its
   /// details instead.
   static const seated = {
@@ -211,7 +211,7 @@ abstract final class Slots {
   };
 
   /// The chat page's 「插件」 sheet: one panel island of the app's own
-  /// showing all of [chatPanel] (docs/design/plugin-ui-v3.md §3.4). Not a
+  /// showing all of [chatPanel] (docs/design/plugin-seams.md). Not a
   /// DSH slot: only `recipes.json` knows it.
   static const chatSheet = 'dsh-go.chat';
 

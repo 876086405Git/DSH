@@ -1,0 +1,24 @@
+{
+  "name": "dsh-go-usage-hud",
+  "version": "0.2.2",
+  "title": {
+    "zh": "用量与费用",
+    "en": "Usage & Cost HUD"
+  },
+  "summary": {
+    "zh": "dsh-Go 原生界面的用量与费用面板：状态条、每轮费用脚注与一键复制，纯 JS、无安装脚本。",
+    "en": "Usage and cost panel for the dsh-Go native UI: status strip, per-turn cost note and one-tap copy. Pure JS, no install scripts."
+  },
+  "category": "usage",
+  "tags": [
+    "quota",
+    "android"
+  ],
+  "keywords": [
+    "用量面板",
+    "每轮费用",
+    "状态条"
+  ],
+  "screenshots": [],
+  "homepage": "https://github.com/xuduanfeng/dsh-go-usage-hud"
+}

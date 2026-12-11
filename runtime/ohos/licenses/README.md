@@ -6,7 +6,7 @@
 
 运行时范围从 `runtime/ohos/process/package-lock.json` 的 just-bash 3.6.0、isomorphic-git 1.44.9、re2js 1.3.3 沿非可选依赖和非可选 peer 边计算，共 91 个包路径。可选边单列在 `manifest.json`；esbuild 0.27.3 和实际主机构建用的 @esbuild/linux-x64 0.27.3 另列，不计入 91。
 
-本次只新增 re2js 1.3.3 的直接声明：119 个已有 resolved 包记录、版本和 integrity 均保持不变。它在 M4-1 前已由 just-bash 固定依赖安装，M4-1 的私有 Unicode 适配从该包固定 sourcemap 重建，没有全局改写原包。其改动说明与可重现构建见 `../process/M4-1.md`，本目录完整保留 re2js 的 MIT 通知。
+本次只新增 re2js 1.3.3 的直接声明：119 个已有 resolved 包记录、版本和 integrity 均保持不变。它在私有适配前已由 just-bash 固定依赖安装，OHOS 私有 Unicode 适配从该包固定 sourcemap 重建，没有全局改写原包。其改动说明与归属见 `../process/README.md` 与 `../process/regex-src/NOTICE.md`，本目录完整保留 re2js 的 MIT 通知。
 
 每份原始文档的字节数、SHA-256、来源包/文件及摘取范围见 [manifest.json](manifest.json)。原包未附完整通知时不补造作者、年份或授权。AUTHORS、TypeScript ThirdPartyNoticeText、run 嵌入通知、双许可文本、源码中的许可注释均按实际来源保留。
 

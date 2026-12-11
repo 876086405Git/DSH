@@ -1,5 +1,4 @@
-// 用草稿看提示词 (STAGE2-IMPLEMENTATION-R3 §5): the prompt the next turn of
-// one of the character's chats would send with the ticked changes in, put
+// 用草稿看提示词: the prompt the next turn of one of the character's chats would send with the ticked changes in, put
 // together on a copy. Nothing is sent and the chat is not touched. Card
 // scripts do not run here; a card that needs them says so.
 

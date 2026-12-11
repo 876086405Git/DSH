@@ -83,8 +83,7 @@ categories against actual clock advancement and does not calculate a complete de
 for unknown elapsed. It does not infer time by multiplying request counts by one delay.
 Supply both `--time-accounting` JSON files to obtain phase deltas for the same verified set.
 
-See the [three-route comparison](../../docs/phone-eval/task-benchmark.en.md) for the
-fixed-version observations, limited row, and time attribution.
+See [docs/phone-eval/benchmark.en.md](../../docs/phone-eval/benchmark.en.md) and [docs/phone-eval/compare.en.md](../../docs/phone-eval/compare.en.md) for benchmark methodology and comparisons.
 
 ## Verification and fallbacks
 
@@ -124,7 +123,7 @@ retaining the Search-results assertion and production budgets. It should return
 
 ## Uniform model delays and CI execution
 
-[Model-delay experiments](../../docs/phone-eval/model-delay.en.md) fix the 24 common-goal
+Uniform model-delay experiments fix the 24 common-goal
 cases and actually execute a legacy control, A/B/C/D uniform main/fast delays, and the
 persistent-Loading negative control. `delay_sensitivity.py` retains failures and unknowns;
 it never selects a smaller successful cohort. Coarse-grid and refinement points also require
@@ -144,8 +143,8 @@ the same 24 cases, executes read-plan training, compiles through the existing co
 then calls `run {skill,params}` on a fresh device. Rejections, deviations, recovery
 requests and the phase ledger remain visible. It requires the real Gradle classpath,
 not the standalone jar. The manual workflow defaults to `measurement=replay`; select
-`delay-matrix` for the existing 57 points. See the [replay comparison](../../docs/phone-eval/skill-replay.en.md)
-for measurement scope, limitations and results tied to a fixed source.
+`delay-matrix` for the existing 57 points. See [docs/phone-eval/benchmark.en.md](../../docs/phone-eval/benchmark.en.md)
+for measurement scope and methodology.
 
 The exporter checks Git state before project compilation and at Test export; replay
 checks it again and requires the same head/tree at all three points. The scope is

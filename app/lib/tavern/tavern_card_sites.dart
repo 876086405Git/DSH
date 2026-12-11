@@ -1,4 +1,4 @@
-// Card sites' character pages (docs/design/roleplay-ui.md §1, 从链接导入):
+// Card sites' character pages (docs/design/roleplay.md, 从链接导入):
 // a page on Chub or RisuRealm is read through the site's own download, so
 // what is pasted can be the page rather than the file. Only sites whose
 // downloads were checked against the live site (2026-11-12) are here; any

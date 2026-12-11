@@ -1,6 +1,5 @@
-// First run on this phone sets up while the runtime unpacks
-// (docs/design/onboarding-parallel-setup.md). Shared here: the one way an
-// unpack starts, where it stands in first-run terms, the time-left estimate,
+// First run on this phone sets up while the runtime unpacks. Shared here: the
+// one way an unpack starts, where it stands in first-run terms, the time-left estimate,
 // and the quiet capsule + status sheet that keep it in view on the pages that
 // run beside it.
 

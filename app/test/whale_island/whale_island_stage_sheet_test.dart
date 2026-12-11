@@ -220,20 +220,24 @@ void main() {
         ('star_unlocked', 1),
       ]);
 
-      // Certificate engraving strip includes GitHub ID and serial number.
+      // The caption under the room's name: number, handle, days together.
       expect(find.byKey(const ValueKey('stargazer-certificate-plate')), findsOneWidget);
-      expect(find.textContaining('ID #4242'), findsOneWidget);
+      expect(find.textContaining('第 42 号鲸屿 · @'), findsOneWidget);
       expect(find.byType(GlassSurface), findsWidgets);
       expect(find.byType(BackdropGroup), findsWidgets);
 
-      // Tap Poster shortcut button -> captures 960x960 snapshot and opens collector poster sheet.
+      // Tap the card button -> takes the transparent cut-out and opens the card sheet.
       expect(find.byKey(const ValueKey('whale-island-poster-button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('whale-island-poster-button')));
       await tester.pumpAndSettle();
       expect(
         commands.any(
           (c) =>
-              c.$1 == 'captureWebP' && c.$2 is Map && (c.$2! as Map)['width'] == 960 && (c.$2! as Map)['height'] == 870,
+              c.$1 == 'captureWebP' &&
+              c.$2 is Map &&
+              (c.$2! as Map)['width'] == 1080 &&
+              (c.$2! as Map)['height'] == 885 &&
+              (c.$2! as Map)['from'] == 'cutout',
         ),
         isTrue,
       );

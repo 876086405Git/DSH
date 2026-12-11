@@ -7,6 +7,15 @@ const workshopPreviewSide = 512;
 const workshopPreviewPixels = 262144;
 const workshopPreviewBytes = 2 * 1024 * 1024;
 const workshopPreviewSources = {'pet': 'pet-idle', 'companion': 'companion-preview', 'theme': 'theme-preview'};
+const workshopCategoriesByKind = <String, List<String>>{
+  'pet': ['ai', 'game', 'animal', 'anime', 'original', 'other'],
+  'companion': ['dsh', 'fandom', 'original', 'other'],
+  'theme': ['minimal', 'glass', 'retro', 'fandom', 'other'],
+};
+bool workshopCategoryValid(String kind, Object? value) {
+  final allowed = workshopCategoriesByKind[kind];
+  return allowed != null && value is String && allowed.contains(value);
+}
 const workshopLicenses = {
   'CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT', 'Apache-2.0',
   'BSD-2-Clause', 'BSD-3-Clause', 'LicenseRef-Author-Permission',
@@ -153,6 +162,7 @@ class WorkshopMetadata {
       author = value['author'] as String, license = value['license'] as String, source = value['source'] as String,
       sha256 = value['sha256'] as String, size = value['size'] as int, description = value['description'] as String,
       tags = List.unmodifiable((value['tags'] as List).cast<String>()),
+      category = value['category'] as String?,
       previewSource = value['previewSource'] as String?;
 
   factory WorkshopMetadata.fromJson(Object? value, {bool submission = true}) {
@@ -163,6 +173,22 @@ class WorkshopMetadata {
     // Unknown public kinds retain their existing unsupported-kind projection;
     // this client does not interpret their future preview source modes.
     final previewSource = supported ? m['previewSource'] : null;
+    final hasCategory = m.containsKey('category');
+    final rawCategory = hasCategory ? m['category'] : null;
+    final String? category;
+    if (!hasCategory || rawCategory == '') {
+      category = null;
+    } else if (rawCategory is! String) {
+      workshopInvalid(submission ? 'workshop_bad_metadata' : 'workshop_bad_catalog');
+    } else if (supported) {
+      final known = workshopCategoryValid(m['kind'] as String, rawCategory);
+      if (!known && (submission || !workshopId(rawCategory))) {
+        workshopInvalid(submission ? 'workshop_bad_metadata' : 'workshop_bad_catalog');
+      }
+      category = rawCategory;
+    } else {
+      category = workshopId(rawCategory) ? rawCategory : null;
+    }
     if (!workshopId(m['kind']) || !workshopId(m['id']) || WorkshopVersion.tryParse(m['version']) == null ||
         WorkshopVersion.tryParse(m['minApp']) == null || title is! Map ||
         !workshopText(title['zh'], 120) || !workshopText(title['en'], 120) ||
@@ -177,12 +203,13 @@ class WorkshopMetadata {
       workshopInvalid(submission ? 'workshop_bad_metadata' : 'workshop_bad_catalog');
     }
     return WorkshopMetadata._({...m, 'title': {'zh': title['zh'], 'en': title['en']}, 'description': description,
-      'tags': tags, 'previewSource': previewSource});
+      'tags': tags, 'category': category, 'previewSource': previewSource});
   }
   final String kind, id, version, minApp, author, license, source, sha256, description;
   final Map<String, String> title;
   final List<String> tags;
   final int size;
+  final String? category;
   final String? previewSource;
   String get identity => '$kind/$id';
   String get release => '$identity/$version';
@@ -191,6 +218,7 @@ class WorkshopMetadata {
   Map<String, Object?> toJson({bool submission = true}) => {
     'kind': kind, 'id': id, 'version': version, 'minApp': minApp, 'title': title,
     'author': author, 'license': license, 'source': source, 'sha256': sha256, 'size': size,
+    if (category != null) 'category': category,
     if (description.isNotEmpty) 'description': description,
     if (tags.isNotEmpty) 'tags': tags,
     if (previewSource != null) 'previewSource': previewSource,
@@ -219,21 +247,40 @@ class WorkshopPreview {
 }
 
 class WorkshopEntry {
-  WorkshopEntry._(this.metadata, this.blockedVersions, this.preview);
+  WorkshopEntry._(this.metadata, this.blockedVersions, this.preview, this.publishedAt, this.updatedAt);
   factory WorkshopEntry.fromJson(Object? value) {
     final m = workshopMap(value), meta = WorkshopMetadata.fromJson(value, submission: false), blocked = m['blockedVersions'];
     if (m['url'] != meta.archivePath || blocked is! List || blocked.length > 4000 ||
         blocked.any((v) => WorkshopVersion.tryParse(v) == null) || blocked.toSet().length != blocked.length) {
       workshopInvalid('workshop_bad_catalog');
     }
+    final publishedAt = m.containsKey('publishedAt') && m['publishedAt'] != null
+        ? workshopTime(m['publishedAt'])
+        : null;
+    final updatedAt = m.containsKey('updatedAt') && m['updatedAt'] != null
+        ? workshopTime(m['updatedAt'])
+        : null;
     return WorkshopEntry._(meta, Set.unmodifiable(blocked.cast<String>()),
-      meta.supported && m.containsKey('preview') ? WorkshopPreview.fromJson(m['preview'], metadata: meta) : null);
+      meta.supported && m.containsKey('preview') ? WorkshopPreview.fromJson(m['preview'], metadata: meta) : null,
+      publishedAt, updatedAt);
   }
   final WorkshopMetadata metadata;
   final Set<String> blockedVersions;
   final WorkshopPreview? preview;
-  Map<String, Object?> toJson() => {...metadata.toJson(submission: false), 'url': metadata.archivePath,
-    'blockedVersions': blockedVersions.toList(), if (preview != null) 'preview': preview!.toJson()};
+  final DateTime? publishedAt;
+  final DateTime? updatedAt;
+  /// Prefer [publishedAt] (release approval timestamp) so metadata-only
+  /// backfills or edits (`patch-meta`) that bump [updatedAt] never flatten
+  /// the newest sort timeline; fall back to [updatedAt] for older fixtures.
+  DateTime? get effectiveUpdatedAt => publishedAt ?? updatedAt;
+  Map<String, Object?> toJson() => {
+    ...metadata.toJson(submission: false),
+    'url': metadata.archivePath,
+    'blockedVersions': blockedVersions.toList(),
+    if (preview != null) 'preview': preview!.toJson(),
+    if (publishedAt != null) 'publishedAt': publishedAt!.toUtc().toIso8601String(),
+    if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
+  };
 }
 
 class WorkshopWithdrawal {
@@ -260,8 +307,31 @@ class WorkshopCatalog {
     if (m['schema'] != 1 || small is! List || large is! List || small.length + large.length > 1000 || gone is! List || gone.length > 4000) {
       workshopInvalid('workshop_bad_catalog');
     }
-    final rows = [...small, ...large];
-    final entries = rows.map(WorkshopEntry.fromJson).toList(), withdrawals = gone.map(WorkshopWithdrawal.fromJson).toList();
+    final smallEntries = small.map(WorkshopEntry.fromJson).toList();
+    final largeEntries = large.map(WorkshopEntry.fromJson).toList();
+    final List<WorkshopEntry> entries;
+    if (largeEntries.isEmpty) {
+      entries = smallEntries;
+    } else {
+      // Merge server-partitioned large entries (>20 MiB) back into identity
+      // order so they never sink permanently to the bottom of the catalog.
+      entries = <WorkshopEntry>[];
+      var i = 0, j = 0;
+      while (i < smallEntries.length && j < largeEntries.length) {
+        if (smallEntries[i].metadata.identity.compareTo(largeEntries[j].metadata.identity) <= 0) {
+          entries.add(smallEntries[i++]);
+        } else {
+          entries.add(largeEntries[j++]);
+        }
+      }
+      while (i < smallEntries.length) {
+        entries.add(smallEntries[i++]);
+      }
+      while (j < largeEntries.length) {
+        entries.add(largeEntries[j++]);
+      }
+    }
+    final withdrawals = gone.map(WorkshopWithdrawal.fromJson).toList();
     if (entries.map((e) => e.metadata.identity).toSet().length != entries.length ||
         withdrawals.map((e) => e.release).toSet().length != withdrawals.length) {
       workshopInvalid('workshop_bad_catalog');
@@ -329,7 +399,7 @@ class WorkshopAccountCapabilities {
 
 class WorkshopCapabilities {
   WorkshopCapabilities._(this.features, this.kinds, this.licenses, this.account, this.archiveBytes,
-    this.expandedBytes, this.maxMocVersion, this.preview);
+    this.expandedBytes, this.maxMocVersion, this.preview, this.categories);
   factory WorkshopCapabilities.fromJson(Object? value) {
     final m = workshopMap(value), limits = workshopMap(m['limits']);
     final kinds = m['kinds'], licenses = m['licenses'];
@@ -339,15 +409,30 @@ class WorkshopCapabilities {
         m['maxMocVersion'] is! int || (m['maxMocVersion'] as int) < 1) {
       workshopInvalid();
     }
+    Map<String, List<String>>? categories;
+    if (m['categories'] case final rawCats?) {
+      final catMap = workshopMap(rawCats);
+      final parsed = <String, List<String>>{};
+      for (final entry in catMap.entries) {
+        final list = entry.value;
+        if (!workshopId(entry.key) || list is! List || list.any((c) => !workshopId(c))) {
+          workshopInvalid();
+        }
+        parsed[entry.key] = List.unmodifiable(list.cast<String>());
+      }
+      categories = Map.unmodifiable(parsed);
+    }
     return WorkshopCapabilities._(WorkshopFeatures.fromJson(m['features']), Set.unmodifiable(kinds.cast<String>()), Set.unmodifiable(licenses.cast<String>()),
       WorkshopAccountCapabilities.fromJson(m['account']), limits['archiveBytes'] as int, limits['expandedBytes'] as int, m['maxMocVersion'] as int,
-      m.containsKey('preview') ? WorkshopPreviewCapabilities.fromJson(m['preview']) : null);
+      m.containsKey('preview') ? WorkshopPreviewCapabilities.fromJson(m['preview']) : null, categories);
   }
   final WorkshopFeatures features;
   final Set<String> kinds, licenses;
   final WorkshopAccountCapabilities account;
   final int archiveBytes, expandedBytes, maxMocVersion;
   final WorkshopPreviewCapabilities? preview;
+  final Map<String, List<String>>? categories;
+  List<String> categoriesFor(String kind) => categories?[kind] ?? workshopCategoriesByKind[kind] ?? const [];
 }
 
 enum WorkshopSubmissionStatus { draft, pending, approved, rejected, withdrawn }

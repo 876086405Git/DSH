@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart' show StringCharacters;
 
+import '../../l10n/l10n.dart';
 import 'social_generation.dart';
 import 'social_types.dart';
 
@@ -32,11 +33,14 @@ class ModelSocialCardDrafter implements SocialCardDrafter {
   @override
   Future<SocialCard> draft({required SocialCard base, required String persona, required int variant}) async {
     final english = !language().toLowerCase().startsWith('zh');
-    final fishName = socialVisibleField(socialOutput(base.fishName));
+    final name = base.fishName.isEmpty
+        ? lookupL10n(english ? AppLocale.en : AppLocale.zhCN).companionDefaultName
+        : base.fishName;
+    final fishName = socialVisibleField(socialOutput(name));
     final alias = socialVisibleField(socialOutput(base.ownerAlias).trim());
     final island = base.island;
-    // Identity and attestation fields come from the published base. Only prose
-    // crosses the generator boundary; numeric account names are valid handles.
+    // Identity and attestation fields stay local. Only prose crosses the generator
+    // boundary; numeric account names are valid handles.
     final input = jsonEncode({
       'fishName': fishName,
       'ownerAlias': alias,
@@ -71,7 +75,9 @@ Variation $variant is for the writer only. Keep this number off the card.''';
           fishName: fishName,
           ownerAlias: alias.isEmpty ? _field(fields['ownerAlias'], 24) : alias,
           publicPersona: _field(fields['publicPersona'], 60),
-          tags: List.unmodifiable(tags.take(3).map((tag) => _field(tag, 12))),
+          tags: List.unmodifiable(
+            tags.take(3).where((tag) => tag is! String || tag.trim().isNotEmpty).map((tag) => _field(tag, 12)),
+          ),
           greetingLine: _field(fields['greetingLine'], 30),
         );
       } on SocialReplyUnavailable {
