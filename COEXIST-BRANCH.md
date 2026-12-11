@@ -6,23 +6,23 @@
 
 最新共存版 APK 在 Releases 里，不用自己构建：
 
-**[⬇️ DSH Go 共存版 v1.8.1 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.1)**
+**[⬇️ DSH Go 共存版 v1.8.2 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.2)**
 
 ```
-文件：dsh-go-1.8.1-coexist-arm64.apk
-大小：692.1 MB（725,716,960 字节）
-SHA-256：94a7c97bfab32cb9797a21de99d841e1b59091b14d3185ea331956ecf4fc9b70
+文件：dsh-go-1.8.2-coexist-arm64.apk
+大小：692.7 MB（726,372,816 字节）
+SHA-256：228657fbd01a4fc1a737f3997bdba09adfedf47f68c22fc4fd9de24040ba8d5c
 ```
 
 国内直连慢或超时的话，在下载地址前加 `https://gh-proxy.com/`：
 
 ```
-https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v1.8.1/dsh-go-1.8.1-coexist-arm64.apk
+https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v1.8.2/dsh-go-1.8.2-coexist-arm64.apk
 ```
 
-旧版本兜底：[coexist-v1.7.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.7.0)（1.7.0）、[coexist-v1.6.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)（1.6.1）、[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）、[coexist-v1.1.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.1.0)（1.1.0）。
+旧版本兜底：[coexist-v1.8.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.1)（1.8.1）、[coexist-v1.7.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.7.0)（1.7.0）、[coexist-v1.6.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)（1.6.1）、[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）、[coexist-v1.1.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.1.0)（1.1.0）。
 
-> Release 标签用 `coexist-` 前缀（`coexist-v1.8.1`），和本仓库插件的 `v1.8.1` 区分开。
+> Release 标签用 `coexist-` 前缀（`coexist-v1.8.2`），和本仓库插件的 `v1.8.2` 区分开。
 
 ---
 > **和本仓库 `main` 分支的关系**：`main` 是「DSH 插件集合」（`plugins/` 下三个独立 DSH 桌面插件），和这个分支**内容零重叠、互不影响**。这个分支是完整的 Android 应用源码，不含任何插件代码。
@@ -197,16 +197,17 @@ flutter build apk --release \
 
 | 项 | 值 |
 |---|---|
-| 官方基线 | `v1.8.1`（`bfa93efbc`）；本分支基于它合并，当前 HEAD 见下表 |
+| 官方基线 | `v1.8.2`（`2a5a8514c`）；本分支基于它合并，当前 HEAD 见下表 |
 | 本分支 HEAD | 见 `git log -1`（随文档一起提交，不写死 SHA） |
-| versionName / versionCode | `1.8.1` / `12101245` |
-| APK 体积 / SHA-256 | 692.1 MB（725,716,960 字节）/ `94a7c97bfab32cb9797a21de99d841e1b59091b14d3185ea331956ecf4fc9b70` |
+| versionName / versionCode | `1.8.2` / `12111110` |
+| APK 体积 / SHA-256 | 692.7 MB（726,372,816 字节）/ `228657fbd01a4fc1a737f3997bdba09adfedf47f68c22fc4fd9de24040ba8d5c` |
 | 备份分支 | `backup/coexist-v1.3.0-1126-0157`（1.3.0 状态，回滚用） |
-| 合并规模 | `v1.7.0 → v1.8.1`：1350 文件、+153547/−20220；11 文件冲突已解 |
-| 真机验证 | Redmi 25053RT47C（Android 17 / arm64-v8a）：1.8.1 覆盖安装成功、启动与使用正常（2026-12-10）；提示词增强改写与内置模型语音未逐项手测 |
+| 合并规模 | `v1.8.1 → v1.8.2`：1291 文件、+43019/−41995；5 文件冲突已解（AGENTS.md 采用官方新版 + l10n 按 JSON 键合并） |
+| 验证 | 1.8.1：Redmi 25053RT47C（Android 17 / arm64-v8a）覆盖安装、启动与使用正常（2026-12-10）。1.8.2：模拟器验收通过（x64 测试包：安装/启动/引导/首页六入口/设置→语音第 6 档 Bundled model/关于页 1.8.2；logcat 24299 行无 FATAL/ANR；arm64 包在模拟器同样装上并能进主界面）——**真机尚未安装 1.8.2** |
 | v1.4.0 升级中的修复 | 官方 v1.4.0 给 `_apply` 加了 `input.text != _draftText` 守卫，移植的内置模型分支漏写 `_draftText`，转写结果会丢失；已补（见提交 `fix(voice)`） |
 | v1.7.0 官方变化提示 | 官方这版把域名迁到 `chimneys.ai`（新源 `dl.chimneys.ai`，旧 `dl.dshtui.com` 已 NXDOMAIN），并自带 `.run` 内测并存包；本分支的关更新逻辑不受影响 |
 | v1.8.1 官方变化提示 | 语音桥实现搬到 `app/lib/voice/voice_bridge.dart`（旧路径只剩 re-export）、bridge 路由改懒加载、新增 `silero_vad.onnx` / `smart-turn-v3.2-cpu.onnx`；内置模型语音的离线 API 已随之迁到新位置 |
+| v1.8.2 官方变化提示 | 官方重写了 `AGENTS.md`（技能段改为 `.agents/skills` 链接清单）、新增精简模式与门廊真实对聊；l10n 又往 `parts/hub_*.arb` 追加新键。冲突解决只需 AGENTS.md 取官方 + arb 按 JSON 键合并，Dart 侧零冲突 |
 
 ---
 
