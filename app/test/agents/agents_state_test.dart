@@ -124,8 +124,46 @@ void main() {
       expect(lead.hasTeam, isTrue);
       expect(lead.leadId, parentId);
       expect(lead.team!.teammates, hasLength(2));
+      expect(lead.team!.teammates.map((m) => m.name), ['reviewer', 'tester']);
       final mate = container.read(headerAgentsProvider(testsId));
       expect(mate.leadId, parentId);
+    });
+
+    test('a current team counts only direct continuable children from either header', () {
+      final sessions = sampleAgentSessions();
+      sessions[parentId] = sessions[parentId]!.copyWith(
+        projections: const SessionProjections(12, {
+          'agentTeam': {'enabled': true, 'tasks': sampleTasks},
+          'subagentCatalog': [
+            {'id': testsId, 'mode': 'continuable', 'name': ' tester ', 'label': '补测试'},
+            {'id': reviewerId, 'mode': 'continuable', 'label': '审查'},
+            {'id': reviewerId, 'mode': 'continuable', 'name': 'duplicate'},
+            {'id': parentId, 'mode': 'continuable'},
+            {'id': brokenId, 'mode': 'one-shot'},
+            {'id': 'other', 'mode': 'external', 'name': 'external'},
+          ],
+        }),
+      );
+      final container = _container(sessions);
+      for (final id in [parentId, reviewerId]) {
+        final header = container.read(headerAgentsProvider(id));
+        expect(header.leadId, parentId);
+        expect(header.children, 2);
+        expect(header.running, 1);
+        final board = header.team!;
+        expect(board.members.map((m) => m.name), ['lead', 'tester', '审查']);
+        expect(board.teammates.map((m) => m.id), [testsId, reviewerId]);
+        expect(board.tasks, hasLength(4));
+      }
+    });
+
+    test('a disabled team keeps the ordinary subagent list', () {
+      final sessions = sampleAgentSessions();
+      final lead = sessions[parentId]!;
+      sessions[parentId] = lead.copyWith(projections: lead.projections.withValue('agentTeam', {'enabled': false}, 12));
+      final header = _container(sessions).read(headerAgentsProvider(parentId));
+      expect(header.hasTeam, isFalse);
+      expect(header.children, 3);
     });
 
     test('nothing to show for an unknown or lonely conversation', () {

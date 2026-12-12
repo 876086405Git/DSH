@@ -7,6 +7,8 @@ A workspace is a folder on the host where conversations read and write files —
 
 Pinned workspaces appear first, followed by groups and then the rest, each showing its folder path and conversation count.
 
+To switch workspaces, tap **All chats** or the current workspace name in the chat drawer. With five or more workspaces, you can search by name, folder path or group. The selection only changes when you tap a result.
+
 ## Managing workspaces
 
 Tap a workspace to open its actions:

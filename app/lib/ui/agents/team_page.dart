@@ -119,7 +119,7 @@ class _TeamPageState extends ConsumerState<TeamPage> {
       );
     }
     final leadId = ref.watch(subagentParentProvider(sessionId))?.address.parentSessionId ?? sessionId;
-    final async = ref.watch(teamProvider(leadId));
+    final async = ref.watch(teamPanelProvider(leadId));
     final team = async.value;
     if (team == null || team.enabled == false) {
       return AppPage.list(
@@ -422,7 +422,7 @@ class _MembersTab extends ConsumerWidget {
                       title: m.name,
                       badge: current ? const _CurrentTag() : null,
                       subtitle: Text(
-                        failed ? m.error! : [?duty, ?model].join(' · '),
+                        failed ? m.error! : [if (duty != m.name) ?duty, ?model].join(' · '),
                         style: failed ? TextStyle(color: colors.danger) : null,
                       ),
                       tone: agentTone(view.state),

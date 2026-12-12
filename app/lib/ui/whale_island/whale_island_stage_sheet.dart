@@ -422,6 +422,12 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
 
   void _onBridgeEvent(String name, int combo) {
     widget.onBridgeEvent?.call(name, combo);
+    if (name == 'star_unlocked') {
+      // The unlock sound has its own switch.
+      unawaited(_playUnlockHaptics());
+      return;
+    }
+    if (!Feel.prefs.value.haptics) return;
     switch (name) {
       case 'whale_pet':
         if (combo >= 3) {
@@ -441,8 +447,6 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       case 'lamp_toggle':
         unawaited(HapticFeedback.selectionClick());
         Feel.tick();
-      case 'star_unlocked':
-        unawaited(_playUnlockHaptics());
       default:
         break;
     }
@@ -456,11 +460,12 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       return;
     }
     _lastUnlockHapticAt = now;
-    unawaited(HapticFeedback.mediumImpact());
+    final haptics = Feel.prefs.value.haptics;
+    if (haptics) unawaited(HapticFeedback.mediumImpact());
     Feel.moment(Haptic.launch, Cue.done);
-    if (_inFlutterTest) return;
+    if (!haptics || _inFlutterTest) return;
     await Future<void>.delayed(const Duration(milliseconds: 110));
-    if (mounted) unawaited(HapticFeedback.lightImpact());
+    if (mounted && Feel.prefs.value.haptics) unawaited(HapticFeedback.lightImpact());
   }
 
   void _selectMood(WhaleIslandMood mood) {

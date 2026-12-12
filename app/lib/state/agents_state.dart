@@ -221,7 +221,7 @@ class HeaderAgents {
   /// Set in a subagent conversation: the breadcrumb back.
   final SubagentParent? parent;
 
-  /// Direct children and how many of them run.
+  /// Agents shown by the capsule and how many of them run (excluding the Lead).
   final int children;
   final int running;
 
@@ -242,42 +242,36 @@ class HeaderAgents {
       other.children == children &&
       other.running == running &&
       other.leadId == leadId &&
-      other.team?.teammates.length == team?.teammates.length &&
       (other.team == null) == (team == null);
 
   @override
-  int get hashCode => Object.hash(
-    parent?.address,
-    parent?.label,
-    parent?.parentTitle,
-    children,
-    running,
-    leadId,
-    team?.teammates.length,
-    team == null,
-  );
+  int get hashCode =>
+      Object.hash(parent?.address, parent?.label, parent?.parentTitle, children, running, leadId, team == null);
 }
 
 final headerAgentsProvider = Provider.autoDispose.family<HeaderAgents, String>((ref, sessionId) {
   final sessions = ref.watch(hostSessionsProvider);
   if (sessions.isEmpty) return const HeaderAgents();
   final parent = ref.watch(subagentParentProvider(sessionId));
-  final children = ref.watch(subagentLineageProvider(sessionId));
   // Teammates are the Lead's direct children: a teammate's panel is the
   // Lead's.
   final leadId = parent?.address.parentSessionId ?? sessionId;
   // DSH 0.3 carries the projection on every root; switched off it is no team.
-  final team = switch (sessions[leadId]?.projections.agentTeam) {
-    final t? when t.enabled != false => t,
-    _ => null,
-  };
-  return HeaderAgents(
-    parent: parent,
-    children: children.length,
-    running: children.where((c) => c.running).length,
-    team: team,
-    leadId: team == null ? null : leadId,
-  );
+  final hint = sessions[leadId]?.projections.agentTeam;
+  if (hint != null && hint.enabled != false) {
+    // Counting teammates needs neither a live team subscription nor the whole lineage.
+    final team = _withRoster(ref, leadId, hint);
+    final mates = team.teammates;
+    return HeaderAgents(
+      parent: parent,
+      children: mates.length,
+      running: mates.where((m) => sessions[m.id]?.running == true).length,
+      team: team,
+      leadId: leadId,
+    );
+  }
+  final children = ref.watch(subagentLineageProvider(sessionId));
+  return HeaderAgents(parent: parent, children: children.length, running: children.where((c) => c.running).length);
 });
 
 // -----------------------------------------------------------------------------
@@ -405,6 +399,30 @@ final teamProvider = NotifierProvider.autoDispose.family<TeamController, AsyncVa
   TeamController.new,
 );
 
+// Keep live board updates separate from the session list. A catalog change must
+// not restart the control stream, and an older explicit roster owns its phases.
+TeamSnapshot _withRoster(Ref ref, String leadId, TeamSnapshot board) {
+  if (board.enabled != true || board.members.isNotEmpty) return board;
+  final members = ref.watch(_catalogMembersProvider(leadId));
+  return TeamSnapshot(enabled: board.enabled, members: members, tasks: board.tasks, failure: board.failure);
+}
+
+final _catalogMembersProvider = Provider.autoDispose.family<List<TeamMember>, String>((ref, leadId) {
+  final lead = ref.watch(hostSessionsProvider.select((sessions) => sessions[leadId]?.projections));
+  final seen = {leadId};
+  return [
+    TeamMember(id: leadId, name: 'lead', lead: true, phase: 'active'),
+    for (final entry in lead?.subagentCatalog ?? const <SubagentCatalogEntry>[])
+      if (entry.mode == SubagentMode.continuable && seen.add(entry.id))
+        TeamMember(id: entry.id, name: entry.name ?? entry.label ?? entry.id, lead: false, phase: 'active'),
+  ];
+});
+
+final teamPanelProvider = Provider.autoDispose.family<AsyncValue<TeamSnapshot?>, String>((ref, leadId) {
+  final board = ref.watch(teamProvider(leadId));
+  return board.whenData((team) => team == null ? null : _withRoster(ref, leadId, team));
+});
+
 /// A roster row with its live activity.
 class TeamMemberView {
   const TeamMemberView({required this.member, required this.running, this.model, this.mode = SubagentMode.continuable});
@@ -489,21 +507,20 @@ class TeamMessagesSnapshot {
 /// conversation between members). Re-read when activity changes.
 final teamMessagesProvider = FutureProvider.autoDispose.family<TeamMessagesSnapshot, String>((ref, leadId) async {
   final conn = ref.watch(activeConnectionProvider).value;
-  final team = ref.watch(teamProvider(leadId)).value;
+  // Task edits alone should not reopen every inbox.
+  final members = ref.watch(teamPanelProvider(leadId).select((panel) => panel.value?.members));
+  if (conn == null || members == null) return const TeamMessagesSnapshot();
   // A new turn anywhere in the team may have carried a message.
   ref.watch(
     hostSessionsProvider.select(
-      (s) =>
-          [for (final m in team?.members ?? const <TeamMember>[]) '${m.id}:${s[m.id]?.running}:${s[m.id]?.updatedAt}']
-              .join('|'),
+      (s) => [for (final m in members) '${m.id}:${s[m.id]?.running}:${s[m.id]?.updatedAt}'].join('|'),
     ),
   );
-  if (conn == null || team == null) return const TeamMessagesSnapshot();
   final client = conn.client;
   final out = <TeamMessage>[];
   final unreadable = <String>{};
   await Future.wait([
-    for (final m in team.members)
+    for (final m in members)
       () async {
         if (!m.lead) {
           client.routeSubagent(SubagentAddress(parentSessionId: leadId, childSessionId: m.id));

@@ -20,6 +20,20 @@ const request = UserQuestionRequest(
   ],
 );
 
+Future<void> _fillCustom(WidgetTester tester, List<QuestionAnswer> answers) async {
+  await tester.pumpWidget(
+    testApp(
+      Scaffold(
+        body: QuestionCard(request: request, onAnswer: (_, value) async => answers.addAll(value)),
+      ),
+    ),
+  );
+  await tester.tap(find.text('其他回答'));
+  await pumpFrames(tester);
+  await tester.enterText(find.byType(TextField), '  保留旧数据  ');
+  await tester.pump();
+}
+
 void main() {
   setUpAll(loadTestFonts);
   testWidgets('selection and custom text survive scrolling and route remount', (tester) async {
@@ -70,6 +84,37 @@ void main() {
     expect(answers!.single.selected, ['PostgreSQL']);
     expect(answers!.single.custom, '补充说明');
   });
+
+  testWidgets('changing a single choice keeps custom text visible and submits both', (tester) async {
+    final answers = <QuestionAnswer>[];
+    await _fillCustom(tester, answers);
+    for (final option in ['PostgreSQL', 'SQLite']) {
+      await tester.tap(find.text(option));
+      await pumpFrames(tester);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '  保留旧数据  ');
+    }
+    await tester.tap(find.text('提交'));
+    await tester.pump();
+    expect(answers.single.selected, ['SQLite']);
+    expect(answers.single.custom, '保留旧数据');
+  });
+
+  testWidgets('a manually collapsed draft neither enables submit nor accompanies a choice', (tester) async {
+    final answers = <QuestionAnswer>[];
+    await _fillCustom(tester, answers);
+    final submit = find.widgetWithText(FilledButton, '提交');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    await tester.tap(find.text('其他回答'));
+    await pumpFrames(tester);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.text('SQLite'));
+    await tester.pump();
+    await tester.tap(submit);
+    await tester.pump();
+    expect(answers.single.selected, ['SQLite']);
+    expect(answers.single.custom, isNull);
+  });
+
   testWidgets('single choice exposes checked, exclusive, enabled and tap semantics', (tester) async {
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(

@@ -25,6 +25,6 @@ At the bottom of Theme settings under "Theme Packs & Workshop", switch between b
 
 In the Appearance group on the Settings page:
 
-- **Chat text size**: **Small**, **Standard**, **Large** or **Extra large**. Changes chat text only.
+- **Chat text size**: Enter a number from 8 to 32 (for example, 12.5), check the preview and tap **Save**. The former **Small** setting was 14.4. Tap **Restore default** and save to return to 16. Chat text still follows system font scaling. The header and message box are unchanged.
 - **Collapse steps when done**: on by default. When a reply finishes, thinking and tool calls fold into one line; tap to expand. While thinking, the block stays fixed-height showing the latest three lines; tap to expand or fold back.
 - **Pets**: see [Pets and Workshop](06-pets.md); for Companion room appearance, see [Companion room, Porch and Whale Island](19-companion.md).

@@ -165,10 +165,10 @@ DSH Remote connects to one host at a time; switching disconnects the previous on
 
 ### Signed-in devices
 
-<!-- nav: commonSettings,commonRemoteHost,devicesTitle -->
-`Settings › Remote host › Signed-in devices`
+<!-- nav: commonSettings,commonRemoteHost -->
+`Settings › Remote host` · [Open](dshgo://open/remote)
 
-On supporting hosts, view phones, desktops, and browsers that have signed in to this host (including the current device, online status, and last sign-in time) and remotely **Sign out** any device you don't recognize.
+On supported hosts, tap **Signed-in devices** to view phones, desktops, and browsers that have signed in to this host (including the current device, online status, and last sign-in time) and remotely **Sign out** any device you don't recognize.
 
 ## Conversation backups and restore
 

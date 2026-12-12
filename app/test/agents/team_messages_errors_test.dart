@@ -84,7 +84,7 @@ final _selectedConnection = NotifierProvider<_SelectedConnection, HostConnection
   () => throw UnimplementedError('test override required'),
 );
 
-Future<ProviderContainer> _open(WidgetTester tester, _Client client) async {
+Future<ProviderContainer> _open(WidgetTester tester, _Client client, {TeamSnapshot? board}) async {
   addTearDown(client.close);
   usePhoneView(tester);
   await tester.pumpWidget(
@@ -98,7 +98,7 @@ Future<ProviderContainer> _open(WidgetTester tester, _Client client) async {
         modelCatalogProvider.overrideWith((ref) async => testCatalog),
         localSafeModeProvider.overrideWithValue(false),
         hostSessionsProvider.overrideWithValue(sampleAgentSessions(withTeam: true)),
-        teamProvider.overrideWith2((leadId) => FakeTeam(leadId, sampleTeam())),
+        teamProvider.overrideWith2((leadId) => FakeTeam(leadId, board ?? sampleTeam())),
         installedPluginsProvider.overrideWith(() => FakeInstalled(const [])),
       ],
     ),
@@ -118,6 +118,22 @@ void _expectCalls(_Client client, int each) {
 void main() {
   setUpAll(loadTestFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('a live board without members uses the same catalog for rows and inbox routes', (tester) async {
+    final client = _Client();
+    final container = await _open(tester, client, board: const TeamSnapshot(enabled: true));
+    final team = container.read(teamPanelProvider(parentId)).requireValue!;
+    expect(team.members.map((m) => m.id), [parentId, reviewerId, testsId]);
+    _expectCalls(client, 1);
+    expect(find.text('SYNTHETIC $reviewerId'), findsOneWidget);
+    final tabs = find.byWidgetPredicate((widget) => widget is SegmentedPill);
+    await tester.tap(find.descendant(of: tabs, matching: find.text(appL10n.botsMembers)));
+    await pumpFrames(tester, 8);
+    expect(find.text('lead'), findsOneWidget);
+    expect(find.text('审查改动'), findsOneWidget);
+    expect(find.text('补连点的测试'), findsOneWidget);
+    expect(find.text('查 CI 日志'), findsNothing);
+  });
 
   for (final failure in [_Read.failed, _Read.closed]) {
     testWidgets('all members $failure shows failure and retry, not an empty inbox', (tester) async {

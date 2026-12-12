@@ -179,7 +179,7 @@ class HeaderAgentsKey extends StatelessWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final team = agents.hasTeam ? agents.team : null;
-    final count = team != null ? team.teammates.length : agents.children;
+    final count = agents.children;
     final running = agents.running > 0;
     final label = team != null
         ? (count > 0 ? l10n.botsTeamMemberCount(count) : l10n.botsAgentTeam)

@@ -40,8 +40,8 @@
 
 ## 连接器与 MCP
 
-<!-- nav: commonSettings,hubPlugins,connectorsTitle -->
-`设置 › 插件 › 连接器与 MCP`
+<!-- nav: commonSettings,hubPlugins -->
+`设置 › 插件` · [打开](dshgo://open/plugins)
 
 在**已安装**页签可打开**连接器与 MCP**，集中查看飞书、钉钉、Notion 等官方连接器的登录账号，以及当前主机上运行的 MCP 服务器状态（已连接及工具数、连接中、需要授权、缺少凭据、已停止或出错）。在更多操作中可对连接器或服务器执行**测试连接**或**重启**；官方连接器本身的启停开关仍在**DSH 官方**插件组中管理。
 

@@ -49,8 +49,8 @@ Over DSH Remote, plugins can only be turned on or off. To install or uninstall, 
 
 ## Connectors & MCP
 
-<!-- nav: commonSettings,hubPlugins,connectorsTitle -->
-`Settings › Plugins › Connectors & MCP`
+<!-- nav: commonSettings,hubPlugins -->
+`Settings › Plugins` · [Open](dshgo://open/plugins)
 
 Open **Connectors & MCP** from the **Installed** tab to view accounts signed in to official connectors (such as Feishu, DingTalk, or Notion) alongside MCP servers running on the current host (connected tool count, connecting, needs authorization, missing credentials, stopped, or failed). Use **More actions** to **Test connection** or **Restart** a server; turning official connectors themselves on or off stays under the **DSH official** plugin group.
 

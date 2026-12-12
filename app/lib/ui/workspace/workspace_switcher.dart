@@ -13,8 +13,10 @@ import '../../state/drawer_view_state.dart';
 import '../../state/sessions_state.dart';
 import '../../state/workspaces_state.dart';
 import '../common/app_sheet.dart';
+import '../common/empty_view.dart';
 import '../common/list_page_row.dart';
 import '../common/row_marks.dart';
+import '../common/search_capsule.dart';
 import '../common/sheet_title_bar.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -117,19 +119,53 @@ Future<void> showWorkspaceSheet(BuildContext context, {required VoidCallback onM
   }
 }
 
-class WorkspaceSheet extends ConsumerWidget {
+class WorkspaceSheet extends ConsumerStatefulWidget {
   const WorkspaceSheet({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorkspaceSheet> createState() => _WorkspaceSheetState();
+}
+
+class _WorkspaceSheetState extends ConsumerState<WorkspaceSheet> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final workspaces = ref.watch(workspacesProvider.select((s) => s.workspaces));
-    final sections = ref.watch(workspaceSectionsProvider);
+    final searchable = workspaces.length >= 5 || _search.text.isNotEmpty;
+    final query = _search.text.trim().toLowerCase();
+    var sections = ref.watch(workspaceSectionsProvider);
     final selected = ref.watch(selectedWorkspaceProvider)?.workspaceId;
     final counts = ref.watch(workspaceCountsProvider);
     final total = ref.watch(sessionsProvider.select((s) => s.value?.length ?? 0));
     final local = ref.watch(activeConnectionProvider.select((c) => c.value?.isLocal ?? true));
     final prefs = ref.read(workspacePrefsProvider.notifier);
+
+    if (query.isNotEmpty) {
+      // Filtering before grouping could reorder groups. Pinned rows still match their saved group.
+      final groups = ref.watch(workspacePrefsProvider.select((p) => p.groups));
+      bool matches(String? text) => text?.toLowerCase().contains(query) ?? false;
+      final filtered = <WorkspaceSection>[];
+      for (final section in sections) {
+        final items = [
+          for (final w in section.items)
+            if (matches(workspaceTitle(w)) ||
+                matches(w.path) ||
+                matches(displayPath(w.path, local: local)) ||
+                matches(groups[w.workspaceId]))
+              w,
+        ];
+        if (items.isNotEmpty) filtered.add(WorkspaceSection(section.kind, section.title, items));
+      }
+      sections = filtered;
+    }
 
     void pick(String? id) {
       prefs.select(id);
@@ -137,28 +173,50 @@ class WorkspaceSheet extends ConsumerWidget {
     }
 
     const margin = EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12);
+    final height = MediaQuery.sizeOf(context).height * 0.8;
     return SafeArea(
       top: false,
+      minimum: EdgeInsets.only(bottom: searchable ? MediaQuery.viewInsetsOf(context).bottom : 0),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        // Keep the field still as the result list shrinks.
+        constraints: BoxConstraints(minHeight: searchable ? height : 0, maxHeight: height),
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SheetTitleBar(l10n.remoteWorkspace),
-              SheetGroup(
-                margin: margin,
-                children: [
-                  _ChoiceRow(
-                    icon: AppIcons.conversations,
-                    title: l10n.remoteWorkspaceAllChats,
-                    count: total,
-                    selected: selected == null,
-                    onTap: () => pick(null),
+              if (searchable)
+                Padding(
+                  padding: margin,
+                  child: SearchCapsule(
+                    controller: _search,
+                    hint: MaterialLocalizations.of(context).searchFieldLabel,
+                    onChanged: (_) => setState(() {}),
+                    onClear: () => setState(_search.clear),
                   ),
-                ],
-              ),
+                ),
+              if (query.isEmpty)
+                SheetGroup(
+                  margin: margin,
+                  children: [
+                    _ChoiceRow(
+                      icon: AppIcons.conversations,
+                      title: l10n.remoteWorkspaceAllChats,
+                      count: total,
+                      selected: selected == null,
+                      onTap: () => pick(null),
+                    ),
+                  ],
+                )
+              else if (sections.isEmpty)
+                EmptyView(
+                  icon: AppIcons.noResults,
+                  title: l10n.botsNoResults,
+                  compact: true,
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                ),
               for (final section in sections)
                 SheetGroup(
                   title: section.title,

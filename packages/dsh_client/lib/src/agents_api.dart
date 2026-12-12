@@ -52,17 +52,19 @@ enum SubagentMode {
 
 /// One direct child in a parent's `subagentCatalog` projection.
 class SubagentCatalogEntry {
-  const SubagentCatalogEntry({required this.id, required this.mode, this.label, this.createdAt});
+  const SubagentCatalogEntry({required this.id, required this.mode, this.label, this.name, this.createdAt});
 
   static SubagentCatalogEntry? fromJson(Object? json) {
     final map = asMap(json);
     final id = asString(map?['id']);
     if (map == null || id == null || id.isEmpty) return null;
     final label = asString(map['label'])?.trim();
+    final name = asString(map['name'])?.trim();
     return SubagentCatalogEntry(
       id: id,
       mode: SubagentMode.parse(map['mode']),
       label: label == null || label.isEmpty ? null : label,
+      name: name == null || name.isEmpty ? null : name,
       createdAt: asEpochMs(map['createdAt']),
     );
   }
@@ -78,6 +80,9 @@ class SubagentCatalogEntry {
 
   /// Durable creation label (the `description` the parent gave the task).
   final String? label;
+
+  /// Stable sibling name, distinct from the task description. Older hosts omit it.
+  final String? name;
   final DateTime? createdAt;
 }
 
