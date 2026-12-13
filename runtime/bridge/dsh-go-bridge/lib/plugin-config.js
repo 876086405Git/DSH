@@ -57,6 +57,39 @@ function plain(v,depth=0){
  if(record(v))return Object.fromEntries(Object.entries(v).filter(([k])=>!BAD.has(k)).map(([k,x])=>[k,plain(x,depth+1)]));
  return v;
 }
+// What a managed MCP server row (config-source.js: kind `mcp-server`) shows
+// and takes: its advanced options, not what the connectors plugin writes. The
+// row's schema passes `oauth` and `reconnect` through unchecked (the MCP client
+// checks them when the server starts), so the bounds here repeat the client's.
+const MS={type:'number',meta:{min:1,max:2147483647}};
+const MCP_SERVER_GRAPH=Object.freeze({uid:'server',refs:{
+ server:{type:'object',dict:{toolLoading:'loading',toolCallTimeoutMs:'ms',startupTimeoutMs:'ms',closeTimeoutMs:'ms',reconnect:'reconnect',oauth:'oauth'}},
+ loading:{type:'union',list:['eager','onDemand']},eager:{type:'const',value:'eager'},onDemand:{type:'const',value:'on-demand'},
+ ms:MS,flag:{type:'boolean'},attempts:{type:'number',meta:{min:1,max:Number.MAX_SAFE_INTEGER,step:1}},
+ reconnect:{type:'object',dict:{enabled:'flag',initialDelayMs:'ms',maxDelayMs:'ms',maxAttempts:'attempts'}},
+ oauth:{type:'object',dict:{requestTimeoutMs:'ms',authorizationTimeoutMs:'ms'}},
+}});
+function fits(g,id,value){
+ const n=g.refs[id];
+ if(n.type==='object')return record(value)&&Object.entries(value).every(([k,v])=>own(n.dict,k)&&fits(g,n.dict[k],v));
+ if(n.type==='union')return n.list.some(x=>fits(g,x,value));
+ if(n.type==='const')return value===n.value;
+ if(n.type==='boolean')return typeof value==='boolean';
+ const {min,max,step}=n.meta;
+ return typeof value==='number'&&value>=min&&value<=max&&(!step||Number.isInteger(value/step));
+}
+// `oauth` itself is the server's sign-in, which the connectors plugin writes:
+// only its timeouts are set here, on a server that already signs in.
+function checkMcpServer(g,raw,next,ops){
+ for(const op of ops){
+  const path=publicPath(op.path);
+  if(op.path[0]==='oauth'&&(op.path.length===1||!record(raw.oauth)))throw fault(400,'invalid-operation',path);
+  if(op.op==='set'&&!pathNodes(g,g.uid,op.path).some(id=>fits(g,id,op.value)))throw fault(422,'invalid-config',path);
+ }
+ // The client also refuses a first reconnect wait longer than the longest one (defaults 500 and 30000).
+ const touched=ops.find(op=>op.path[0]==='reconnect'),reconnect=record(next.reconnect)?next.reconnect:{};
+ if(touched&&(reconnect.initialDelayMs??500)>(reconnect.maxDelayMs??30000))throw fault(422,'invalid-config',publicPath(touched.path));
+}
 function graphOf(schema){
  const graph=schema.toJSON();if(!record(graph.refs)||!own(graph.refs,graph.uid))throw Error('unsupported-schema');
  const nodes=graph.refs, visiting=new Set(),visited=new Set();
@@ -265,9 +298,9 @@ export function createPluginConfig(ctx,{readBody,send}){
   else if(entry.disabled||entry.fiber?.state!==2){state=entry.fiber?.state===3?'failed':'inactive';reason='not-active';}
   else if(!schema||typeof schema.toJSON!=='function')reason='no-schema';
   else if(record(entry.options.config)&&own(entry.options.config,'__jsExpr'))reason='unsupported-schema';
-  else try{graph=graphOf(schema);}catch{reason='unsupported-schema';}
+  else try{graph=origin.kind==='mcp-server'?MCP_SERVER_GRAPH:graphOf(schema);}catch{reason='unsupported-schema';}
   if(reason&&state==='active')state='unsupported';
-  let writable=false;if(!reason&&origin.kind==='plugin')try{writable=service().dshGoAsyncChange===true&&service().canWrite?.(entry)===true;}catch{}
+  let writable=false;if(!reason&&(origin.kind==='plugin'||origin.kind==='mcp-server'))try{writable=service().dshGoAsyncChange===true&&service().canWrite?.(entry)===true;}catch{}
   return {summary:{entryId:entry.options.id,package:origin.package,owner:origin.owner,bundle:origin.bundle,kind:origin.kind,source:origin.source,label:labelOf(origin.label,entry),state,configurable:!reason,writable,...reason?{reason}:!writable?{reason:service().dshGoAsyncChange===true?'overridden':'host-unavailable'}:{}},schema,graph,origin};
  }
  async function rows(targetId){
@@ -297,6 +330,7 @@ export function createPluginConfig(ctx,{readBody,send}){
    // A queued edit can outlive its service while the target entry stays active.
    const current=await snapshot(id);if(serviceIdentity(service())!==serviceIdentity(editor))throw fault(409,'conflict');if(!current.body.writable)throw fault(409,'overridden');if(current.row.entry!==row.entry||current.body.revision!==input.revision)throw fault(409,'conflict');
    const next=operations(current.row.graph,raw,inherited,input.ops,current.body.value);
+   if(current.row.origin.kind==='mcp-server')checkMcpServer(current.row.graph,raw,next,input.ops);
    try{current.row.schema(next);}catch(error){throw fault(422,'invalid-config',validationPath(error,input.ops));}
    try{bytes=fileBytes(editor.documentPath);oldRaw=structuredClone(raw);}catch{throw fault(503,'host-unavailable');}
    changed=true;return next;

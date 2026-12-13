@@ -25791,7 +25791,7 @@ abstract class L10n {
   /// No description provided for @mcpDefaultsHint.
   ///
   /// In zh, this message translates to:
-  /// **'不填就用默认值。'**
+  /// **'不填就用框里浅色的值。'**
   String get mcpDefaultsHint;
 
   /// No description provided for @mcpTimeoutToolCall.
@@ -25901,6 +25901,36 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'时间太长了，最多约 24 天'**
   String get mcpSecondsTooLong;
+
+  /// No description provided for @mcpAdvanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'高级'**
+  String get mcpAdvanced;
+
+  /// No description provided for @mcpAdvancedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具加载、超时和断线重连'**
+  String get mcpAdvancedHint;
+
+  /// No description provided for @mcpAdvancedUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'现在改不了这些：服务器没有在运行，或者这台主机还不支持。'**
+  String get mcpAdvancedUnavailable;
+
+  /// No description provided for @mcpAdvancedReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台主机上，这些设置只能看，不能在 App 里改。'**
+  String get mcpAdvancedReadOnly;
+
+  /// No description provided for @mcpReconnectOrder.
+  ///
+  /// In zh, this message translates to:
+  /// **'第一次等待不能比最长等待还长'**
+  String get mcpReconnectOrder;
 
   /// No description provided for @mediaGenerateTile.
   ///

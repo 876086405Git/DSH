@@ -26,6 +26,7 @@ import '../../theme/theme.dart';
 import '../connector_accounts.dart';
 import 'custom_mcp_errors.dart';
 import 'mcp_probe.dart';
+import 'mcp_server_advanced_page.dart';
 
 /// Names that hold a secret: their environment rows start out as secrets.
 final _secretName = RegExp('key|token|secret|passw|auth|credential|cookie', caseSensitive: false);
@@ -93,6 +94,10 @@ class _McpServerFormPageState extends ConsumerState<McpServerFormPage> {
   late String _clean = _signature();
 
   bool get _editing => widget.existing != null;
+
+  /// The row a save or delete goes over: the one the page opened with, or the
+  /// one its advanced options page saved.
+  late CustomMcpServer? _base = widget.existing;
 
   Listenable get _edits => Listenable.merge([
     _rows,
@@ -172,7 +177,7 @@ class _McpServerFormPageState extends ConsumerState<McpServerFormPage> {
     if (errors.isNotEmpty) return;
     setState(() => _saving = true);
     try {
-      await ref.read(customMcpActionsProvider).save(draft, base: widget.existing);
+      await ref.read(customMcpActionsProvider).save(draft, base: _base);
       if (!mounted) return;
       Feel.tick();
       _clean = _signature();
@@ -211,7 +216,7 @@ class _McpServerFormPageState extends ConsumerState<McpServerFormPage> {
       _formError = null;
     });
     try {
-      await ref.read(customMcpActionsProvider).remove(existing);
+      await ref.read(customMcpActionsProvider).remove(_base ?? existing);
       if (!mounted) return;
       Feel.thud();
       _clean = _signature();
@@ -220,6 +225,24 @@ class _McpServerFormPageState extends ConsumerState<McpServerFormPage> {
       if (mounted) setState(() => _formError = customMcpErrorText(l10n, error));
     } finally {
       if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  Future<void> _openAdvanced(CustomMcpServer server) async {
+    final host = ref.read(activeConnectionProvider).value?.client;
+    if (!await openMcpServerAdvanced(context, server) || !mounted) return;
+    // A row read from another Host is no base for this form.
+    if (ref.read(activeConnectionProvider).value?.client != host) return;
+    try {
+      final list = await ref.read(customMcpActionsProvider).ensure();
+      final now = list.servers.where((row) => row.id == server.id).firstOrNull;
+      // Only the advanced options may have moved: a server whose other fields
+      // changed elsewhere keeps the old base, so this form's save still stops.
+      final before = _base;
+      if (now == null || before == null || jsonEncode(now.draft?.toJson()) != jsonEncode(before.draft?.toJson())) return;
+      if (mounted) setState(() => _base = now);
+    } catch (_) {
+      // The next save reads the list again and says what is wrong.
     }
   }
 
@@ -280,6 +303,22 @@ class _McpServerFormPageState extends ConsumerState<McpServerFormPage> {
               ],
             ),
             if (http) ..._remote(l10n, mono, busy, flagged) else ..._local(l10n, mono, busy, flagged),
+            // Its own page writes the row: not while this one holds changes.
+            if (existing != null && existing.state == 'on' && ref.watch(mcpServerRowApiProvider) != null)
+              ListenableBuilder(
+                listenable: _edits,
+                builder: (context, _) => SettingsSection(
+                  children: [
+                    SettingsTile(
+                      key: const ValueKey('mcp-advanced'),
+                      icon: AppIcons.configure,
+                      title: l10n.mcpAdvanced,
+                      subtitle: l10n.mcpAdvancedHint,
+                      onTap: !busy && _signature() == _clean ? () => _openAdvanced(existing) : null,
+                    ),
+                  ],
+                ),
+              ),
             // The manager's probe and restart run the saved row: not while
             // the page holds changes it would not test.
             if (existing != null && existing.state == 'on')

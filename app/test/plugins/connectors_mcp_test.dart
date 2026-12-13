@@ -12,10 +12,12 @@ import 'dart:async';
 
 import 'package:dsh_app/state/engine_settings_state.dart';
 import 'package:dsh_app/ui/plugins/connectors_page.dart';
+import 'package:dsh_app/ui/plugins/mcp/mcp_server_advanced_page.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../chat/support/harness.dart';
@@ -198,11 +200,11 @@ void main() {
   });
   tearDown(() => client.close());
 
-  Future<void> show(WidgetTester tester) async {
+  Future<void> show(WidgetTester tester, {List<Override> overrides = const []}) async {
     usePhoneView(tester);
     await client.mux.ready();
     await tester.pumpWidget(
-      testApp(const ConnectorsPage(), overrides: pluginOverrides(fakeHost(client))),
+      testApp(const ConnectorsPage(), overrides: [...pluginOverrides(fakeHost(client)), ...overrides]),
     );
     await pumpFrames(tester);
   }
@@ -636,6 +638,100 @@ void main() {
     await pumpFrames(tester);
     expect(find.text('这个服务器刚在别处改过，关掉重新打开再改'), findsOneWidget);
     expect(host.argsOf('settings/mutate'), hasLength(1));
+    await close(tester);
+  });
+
+  testWidgets("a custom server's advanced options come from its row, and only changes go back", (tester) async {
+    host.rows = [_docs];
+    final writes = <List<Map<String, Object?>>>[];
+    PluginConfigEntryDetail row(Map<String, Object?> value) => PluginConfigEntryDetail(
+      entryId: 'mcp-server-docs',
+      revision: 'r1',
+      schema: SchemaNode.fromJson({'type': 'object'}),
+      value: value,
+    );
+    final McpServerRowApi api = (
+      read: (id) async => row({'toolLoading': 'eager', 'startupTimeoutMs': 30000, 'oauth': <String, Object?>{}}),
+      write: (id, revision, ops) async {
+        expect((id, revision), ('mcp-server-docs', 'r1'));
+        writes.add([for (final op in ops) op.toJson()]);
+        return row(const {});
+      },
+    );
+    await show(tester, overrides: [mcpServerRowApiProvider.overrideWithValue(api)]);
+    await tapShown(tester, find.text('docs'));
+    await tapShown(tester, find.byKey(const ValueKey('mcp-advanced')));
+    // A server that signs in also shows its OAuth timeouts.
+    expect(find.text('等待授权（秒）'), findsOneWidget);
+    await tester.tap(find.text('用到时再加载'));
+    await pumpFrames(tester);
+    final toolCall = find.widgetWithText(TextField, '60');
+    await tester.ensureVisible(toolCall);
+    await tester.enterText(toolCall, '45');
+    await tester.tap(find.byKey(const ValueKey('mcp-advanced-save')));
+    await pumpFrames(tester);
+    expect(writes, [
+      [
+        {'op': 'set', 'path': ['toolLoading'], 'value': 'on-demand'},
+        {'op': 'set', 'path': ['toolCallTimeoutMs'], 'value': 45000},
+      ],
+    ]);
+    expect(find.byKey(const ValueKey('mcp-advanced')), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a connection that cannot reach the bridge offers no advanced options', (tester) async {
+    host.rows = [_docs];
+    await show(tester);
+    await tapShown(tester, find.text('docs'));
+    expect(find.byKey(const ValueKey('mcp-advanced')), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('after an advanced save the form saves over the new row, unless its other fields moved', (tester) async {
+    host.rows = [_docs];
+    final raw = _docs['raw']! as Map<String, Object?>;
+    var elsewhere = <String, Object?>{};
+    final McpServerRowApi api = (
+      read: (id) async => PluginConfigEntryDetail(
+        entryId: id,
+        revision: 'r1',
+        schema: SchemaNode.fromJson({'type': 'object'}),
+        value: const {'toolLoading': 'eager'},
+      ),
+      write: (id, revision, ops) async {
+        host.rows = [
+          {
+            ..._docs,
+            'raw': {...raw, 'toolLoading': 'on-demand', ...elsewhere},
+          },
+        ];
+        return PluginConfigEntryDetail(entryId: id, revision: 'r2', schema: SchemaNode.fromJson({'type': 'object'}));
+      },
+    );
+    await show(tester, overrides: [mcpServerRowApiProvider.overrideWithValue(api)]);
+    Future<void> advancedThenSave() async {
+      await tapShown(tester, find.text('docs'));
+      await tapShown(tester, find.byKey(const ValueKey('mcp-advanced')));
+      await tester.tap(find.text('用到时再加载'));
+      await pumpFrames(tester);
+      await tester.tap(find.byKey(const ValueKey('mcp-advanced-save')));
+      await pumpFrames(tester);
+      await tester.tap(find.text('保存'));
+      await pumpFrames(tester);
+    }
+
+    await advancedThenSave();
+    expect(host.argsOf('connectors/saveServer'), hasLength(1));
+
+    // Another client moved the address meanwhile: the form must not put the old one back.
+    host.rows = [_docs];
+    host.streams.pushServers();
+    await pumpFrames(tester);
+    elsewhere = {'url': 'https://mcp.example.com/v2'};
+    await advancedThenSave();
+    expect(find.text('这个服务器刚在别处改过，关掉重新打开再改'), findsOneWidget);
+    expect(host.argsOf('connectors/saveServer'), hasLength(1));
     await close(tester);
   });
 }

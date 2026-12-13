@@ -191,7 +191,7 @@
   "mcpToolLoadingOnDemand": "用到时再加载",
   "mcpToolLoadingHint": "工具很多的服务器适合「用到时再加载」：模型先只看到目录，要用时再取。",
   "mcpTimeouts": "超时（秒）",
-  "mcpDefaultsHint": "不填就用默认值。",
+  "mcpDefaultsHint": "不填就用框里浅色的值。",
   "mcpTimeoutToolCall": "每次工具调用",
   "mcpTimeoutStartup": "启动",
   "mcpTimeoutClose": "关闭",
@@ -209,5 +209,10 @@
   "mcpHostDeleteBody": "它会从主机设置里删掉，已保存的 OAuth 授权不受影响",
   "mcpWholeNumber": "重试次数要填正整数",
   "mcpPositiveSeconds": "时间要填大于 0 的秒数",
-  "mcpSecondsTooLong": "时间太长了，最多约 24 天"
+  "mcpSecondsTooLong": "时间太长了，最多约 24 天",
+  "mcpAdvanced": "高级",
+  "mcpAdvancedHint": "工具加载、超时和断线重连",
+  "mcpAdvancedUnavailable": "现在改不了这些：服务器没有在运行，或者这台主机还不支持。",
+  "mcpAdvancedReadOnly": "这台主机上，这些设置只能看，不能在 App 里改。",
+  "mcpReconnectOrder": "第一次等待不能比最长等待还长"
 }

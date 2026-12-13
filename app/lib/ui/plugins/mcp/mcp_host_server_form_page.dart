@@ -10,7 +10,6 @@ import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart' show CustomMcpServer, McpManagedServer;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -30,6 +29,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../connector_accounts.dart';
 import '../connectors_page.dart' show mcpServersProvider;
+import 'mcp_advanced_fields.dart';
 import 'mcp_probe.dart';
 
 /// Opens [existing]'s page, or an empty one to add a server; true when it
@@ -57,7 +57,7 @@ class McpHostServerFormPage extends ConsumerStatefulWidget {
 class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
   late final Map<String, Object?> _entry = widget.existing?.entry ?? const {};
   late final Map<String, Object?> _oauth = _map(_entry['oauth']);
-  late final Map<String, Object?> _reconnect = _map(_entry['reconnect']);
+  late final _advanced = McpAdvancedFields(_entry);
 
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
   late final _url = TextEditingController(text: _string(_entry['url']));
@@ -73,21 +73,11 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
   late final _env = TextEditingController(text: _envText);
   late final String _envText = [for (final MapEntry(:key, :value) in _map(_entry['env']).entries) '$key=$value'].join('\n');
   late final _cwd = TextEditingController(text: _string(_entry['cwd']));
-  late final _toolCall = _seconds(_entry['toolCallTimeoutMs']);
-  late final _startup = _seconds(_entry['startupTimeoutMs']);
-  late final _close = _seconds(_entry['closeTimeoutMs']);
-  late final _attempts = TextEditingController(text: _reconnect['maxAttempts'] is num ? '${_reconnect['maxAttempts']}' : '');
-  late final _initialDelay = _seconds(_reconnect['initialDelayMs']);
-  late final _maxDelay = _seconds(_reconnect['maxDelayMs']);
   late final _clientId = TextEditingController(text: _string(_oauth['clientId']));
   late final _scope = TextEditingController(text: _string(_oauth['scope']));
-  late final _requestTimeout = _seconds(_oauth['requestTimeoutMs']);
-  late final _authorizationTimeout = _seconds(_oauth['authorizationTimeoutMs']);
 
   late bool _http = widget.existing?.http ?? true;
   late bool _enabled = widget.existing?.enabled ?? true;
-  late bool _onDemand = _entry['toolLoading'] == 'on-demand';
-  late bool _reconnects = _reconnect['enabled'] != false;
   late bool _useOAuth = _entry['oauth'] is Map;
 
   /// Writes go only to the Host this page opened on.
@@ -104,14 +94,6 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
   static Map<String, Object?> _map(Object? value) => value is Map ? value.cast<String, Object?>() : const {};
   static String _string(Object? value) => value is String ? value : '';
 
-  static TextEditingController _seconds(Object? ms) => TextEditingController(
-    text: switch (ms) {
-      final int v when v % 1000 == 0 => '${v ~/ 1000}',
-      final num v => '${v / 1000}',
-      _ => '',
-    },
-  );
-
   List<TextEditingController> get _texts => [
     _name,
     _url,
@@ -120,22 +102,15 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
     _args,
     _env,
     _cwd,
-    _toolCall,
-    _startup,
-    _close,
-    _attempts,
-    _initialDelay,
-    _maxDelay,
     _clientId,
     _scope,
-    _requestTimeout,
-    _authorizationTimeout,
+    ..._advanced.texts,
   ];
 
   Listenable get _edits => Listenable.merge([_choices, ..._texts]);
 
   String _signature() =>
-      jsonEncode([for (final t in _texts) t.text, _http, _enabled, _onDemand, _reconnects, _useOAuth]);
+      jsonEncode([for (final t in _texts) t.text, _http, _enabled, _useOAuth, ..._advanced.signature]);
 
   void _choose(VoidCallback change) {
     setState(change);
@@ -171,20 +146,6 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
       pairs[key] = trim ? value.trim() : value;
     }
     return pairs;
-  }
-
-  /// The longest timer the Host takes, in milliseconds.
-  static const _maxMs = 2147483647;
-
-  /// Seconds as milliseconds: null when empty (the Host's default), -1 when
-  /// not a positive number, -2 when longer than the Host takes.
-  static int? _ms(TextEditingController field) {
-    final text = field.text.trim();
-    if (text.isEmpty) return null;
-    final value = double.tryParse(text);
-    if (value == null || value <= 0) return -1;
-    final ms = value * 1000;
-    return !ms.isFinite || ms > _maxMs ? -2 : ms.round();
   }
 
   String _fold(String name) => name.toLowerCase().replaceAll('_', '-');
@@ -238,8 +199,7 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
           ..remove('scope');
         if (_clientId.text.trim() case final id when id.isNotEmpty) oauth['clientId'] = id;
         if (_scope.text.trim() case final scope when scope.isNotEmpty) oauth['scope'] = scope;
-        _setMs(oauth, 'requestTimeoutMs', _requestTimeout, errors);
-        _setMs(oauth, 'authorizationTimeoutMs', _authorizationTimeout, errors);
+        if (_advanced.writeOAuthInto(oauth, l10n) case final problem?) errors[_F.number] = problem;
         entry['oauth'] = oauth;
       } else {
         entry.remove('oauth');
@@ -263,37 +223,9 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
         entry['cwd'] = _cwd.text.trim();
       }
     }
-    entry['toolLoading'] = _onDemand ? 'on-demand' : 'eager';
-    _setMs(entry, 'toolCallTimeoutMs', _toolCall, errors);
-    _setMs(entry, 'startupTimeoutMs', _startup, errors);
-    _setMs(entry, 'closeTimeoutMs', _close, errors);
-    final reconnect = {..._reconnect, 'enabled': _reconnects};
-    final attempts = int.tryParse(_attempts.text.trim());
-    if (_attempts.text.trim().isEmpty) {
-      reconnect.remove('maxAttempts');
-    } else if (attempts == null || attempts < 1) {
-      errors[_F.number] = l10n.mcpWholeNumber;
-    } else {
-      reconnect['maxAttempts'] = attempts;
-    }
-    _setMs(reconnect, 'initialDelayMs', _initialDelay, errors);
-    _setMs(reconnect, 'maxDelayMs', _maxDelay, errors);
-    entry['reconnect'] = reconnect;
+    if (_advanced.writeInto(entry, l10n) case final problem?) errors[_F.number] = problem;
     setState(() => _errors = errors);
     return errors.isEmpty ? entry : null;
-  }
-
-  void _setMs(Map<String, Object?> into, String key, TextEditingController field, Map<_F, String> errors) {
-    switch (_ms(field)) {
-      case null:
-        into.remove(key);
-      case -1:
-        errors[_F.number] = context.l10n.mcpPositiveSeconds;
-      case -2:
-        errors[_F.number] = context.l10n.mcpSecondsTooLong;
-      case final int ms:
-        into[key] = ms;
-    }
   }
 
   Future<void> _save() async {
@@ -374,17 +306,6 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
 
     InputDecoration flagged(_F field, {String? hint}) =>
         InputDecoration(hintText: hint, error: _errors[field] == null ? null : const SizedBox.shrink());
-    Widget seconds(String label, TextEditingController field, String fallback) => FormFieldBlock(
-      label: label,
-      child: TextField(
-        controller: field,
-        enabled: !busy,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-        style: mono,
-        decoration: InputDecoration(hintText: fallback),
-      ),
-    );
     Widget lines(_F? field, TextEditingController controller, String label, String hint) => FormFieldBlock(
       label: label,
       error: _errors[field],
@@ -490,68 +411,7 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
                 ),
               ],
             ),
-            SettingsSection(
-              title: l10n.mcpToolLoading,
-              footer: Text(l10n.mcpToolLoadingHint),
-              children: [
-                FormFieldGroup(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: SegmentedPill<bool>(
-                        segments: [
-                          PillSegment(false, l10n.mcpToolLoadingEager),
-                          PillSegment(true, l10n.mcpToolLoadingOnDemand),
-                        ],
-                        selected: _onDemand,
-                        onChanged: busy ? (_) {} : (v) => _choose(() => _onDemand = v),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            SettingsSection(
-              title: l10n.mcpTimeouts,
-              footer: Text(l10n.mcpDefaultsHint),
-              children: [
-                FormFieldGroup(
-                  children: [
-                    seconds(l10n.mcpTimeoutToolCall, _toolCall, '60'),
-                    seconds(l10n.mcpTimeoutStartup, _startup, '30'),
-                    seconds(l10n.mcpTimeoutClose, _close, '5'),
-                  ],
-                ),
-              ],
-            ),
-            SettingsSection(
-              title: l10n.mcpReconnect,
-              children: [
-                SettingsSwitchTile(
-                  title: l10n.mcpReconnectOn,
-                  value: _reconnects,
-                  onChanged: busy ? null : (v) => _choose(() => _reconnects = v),
-                ),
-                if (_reconnects)
-                  FormFieldGroup(
-                    children: [
-                      FormFieldBlock(
-                        label: l10n.mcpReconnectAttempts,
-                        child: TextField(
-                          controller: _attempts,
-                          enabled: !busy,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          style: mono,
-                          decoration: const InputDecoration(hintText: '10'),
-                        ),
-                      ),
-                      seconds(l10n.mcpReconnectFirst, _initialDelay, '0.5'),
-                      seconds(l10n.mcpReconnectLongest, _maxDelay, '30'),
-                    ],
-                  ),
-              ],
-            ),
+            ..._advanced.sections(context, busy: busy, choose: _choose),
             // Signing in to a new OAuth server takes a custom server's account,
             // so only an entry that has OAuth shows its options here.
             if (_http && _entry['oauth'] is Map)
@@ -575,8 +435,7 @@ class _McpHostServerFormPageState extends ConsumerState<McpHostServerFormPage> {
                           label: l10n.mcpScope,
                           child: TextField(controller: _scope, enabled: !busy, autocorrect: false, style: mono),
                         ),
-                        seconds(l10n.mcpOAuthRequestTimeout, _requestTimeout, '10'),
-                        seconds(l10n.mcpOAuthWait, _authorizationTimeout, '600'),
+                        ..._advanced.oauthFields(context, busy: busy),
                       ],
                     ),
                 ],

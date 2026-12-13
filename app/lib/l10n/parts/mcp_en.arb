@@ -191,7 +191,7 @@
   "mcpToolLoadingOnDemand": "When needed",
   "mcpToolLoadingHint": "For servers with many tools, load them when needed: the model sees a catalog first and fetches a tool when it uses it.",
   "mcpTimeouts": "Timeouts (seconds)",
-  "mcpDefaultsHint": "Leave empty for the default.",
+  "mcpDefaultsHint": "Leave a field empty to use the value shown faintly in it.",
   "mcpTimeoutToolCall": "Each tool call",
   "mcpTimeoutStartup": "Startup",
   "mcpTimeoutClose": "Shutdown",
@@ -209,5 +209,10 @@
   "mcpHostDeleteBody": "It is removed from the host settings. A saved OAuth authorization stays",
   "mcpWholeNumber": "Attempts must be a whole number above 0",
   "mcpPositiveSeconds": "Times must be seconds above 0",
-  "mcpSecondsTooLong": "That is too long: about 24 days at most"
+  "mcpSecondsTooLong": "That is too long: about 24 days at most",
+  "mcpAdvanced": "Advanced",
+  "mcpAdvancedHint": "How tools load, timeouts and reconnecting",
+  "mcpAdvancedUnavailable": "These can't be changed now: the server isn't running, or this host doesn't support it yet.",
+  "mcpAdvancedReadOnly": "On this host these can only be viewed, not changed from the app.",
+  "mcpReconnectOrder": "The first wait can't be longer than the longest wait"
 }
