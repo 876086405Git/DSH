@@ -1,7 +1,7 @@
 # Session deletion: Filter stale schedule/workspace writes; upstream whole-file publication can resurrect references (session-deletion-core, live).
-# Cold title cache: refresh external checkpoints; on miss observe JSONL without cache write-back.
-# Retain workspace-recovery-index: existing behavior pending 0.3 validation; regression not rerun.
-# Retain storage-json-postpublish: existing behavior pending 0.3 validation; regression not rerun.
+# Read a checkpoint without quarantining or rewriting malformed storage; upstream has no read-only refresh path (title-projection-refresh.test.mjs).
+# Route explicit workspace recovery to a separate physical index while retaining logical events and deletion filtering (workspace-recovery-storage.test.mjs).
+# Report post-rename sync failures as unknown-state; upstream otherwise permits writes through an uncertain handle (storage-json-postpublish.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-storage-json/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-storage-json/lib/index.js
 @@ -278,6 +278,19 @@

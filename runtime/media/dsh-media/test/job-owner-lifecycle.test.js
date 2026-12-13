@@ -4,7 +4,9 @@ import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { installMedia, Config } from '../src/index.js';
+import { MediaError } from '../src/errors.js';
 
 // Actual host service lifecycle; the Agent and media producer are controlled.
 const load = name => import(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
@@ -144,4 +146,39 @@ test('normal job kill keeps the failure card until explicit terminal removal', {
   f.ctx.jobs.remove(a.job.id, a.session.id);
   assert.equal(f.cache().size, 0);
   await assert.rejects(() => f.read(a));
+});
+
+test('selected execution host preserves session ownership of media results', { skip: !enabled }, async t => {
+  const { HostUnsupportedError } = await load('dsh-tools');
+  if (!HostUnsupportedError) return t.skip('This DSH version has no execution-host tool contract');
+  const require = createRequire(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai/dsh-tools/lib/index.js')));
+  const { ToolExecutionPipeline, executeToolBatch } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-tools/pipeline')));
+  const f = await fixture(t);
+  const a = await f.owner('selected'), b = await f.owner('other');
+  await Promise.all([f.wait(a), f.wait(b)]);
+  // A registry's public binding represents the selection; no remote process runs.
+  const tool = {
+    ...f.tools.get('get_media_result'),
+    resolveHost: () => ({ id: 'app-ssh-synthetic', cwd: '/synthetic/remote' }),
+  };
+  const pipeline = new ToolExecutionPipeline(f.ctx, {
+    get: name => name === tool.name ? tool : undefined,
+  });
+  async function readAs(owner, jobId, callId) {
+    const batch = await executeToolBatch({
+      agent: owner.exec.agent, signal: owner.exec.signal,
+      calls: [{ id: callId, name: 'get_media_result', arguments: JSON.stringify({ job_id: jobId }) }],
+    }, pipeline);
+    return batch.results[0].result;
+  }
+  const owned = await readAs(a, a.job.id, 'owned-result');
+  const foreign = await readAs(b, a.job.id, 'foreign-result');
+  assert.equal(owned.isError, false, JSON.stringify({ owned, foreign }));
+  assert.deepEqual(owned.value, value);
+  assert.deepEqual(owned.content, [{ type: 'text', text: value.text }]);
+  assert.deepEqual(owned.meta, { 'dsh-go/media': value.meta });
+  assert.equal(foreign.isError, true);
+  assert.equal(foreign.error.message, new MediaError('permission').message);
+  assert.equal(foreign.value, undefined);
+  assert.equal(foreign.meta, undefined);
 });

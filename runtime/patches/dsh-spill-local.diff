@@ -1,4 +1,4 @@
-# Retain spill-write-cleanup: existing behavior pending 0.3 validation; regression not rerun.
+# Remove an exclusively created spill file if writing or closing fails; upstream leaves an incomplete result (spill-write-failure.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-spill-local/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-spill-local/lib/index.js
 @@ -94,9 +94,14 @@

@@ -258,17 +258,27 @@ extension DshWorkspaceApi on DshClient {
       if (stopped) return;
       unawaited(items?.cancel());
       final stream = mux.open('workspaceFiles/changes', {'workspaceFileScopeId': sessionId, 'path': wire});
+      var hadError = false;
       items = stream.items.listen(
         (item) {
           final frame = DshWorkspaceWatchFrame.fromJson(item);
           if (frame != null && !stopped) out.add(frame);
         },
         onError: (Object error) {
+          hadError = true;
           // A lost link reopens with the next generation; anything else is
           // the Host's answer for this target.
           if (error is DshCarrierLostException || error is DshClosedException || stopped) return;
           stopped = true;
           out.addError(error);
+          unawaited(generations?.cancel());
+          unawaited(out.close());
+        },
+        onDone: () {
+          // A service can unload while the link stays live. Loss/close already
+          // took the error path; only normal EOF ends this owner.
+          if (hadError || stopped) return;
+          stopped = true;
           unawaited(generations?.cancel());
           unawaited(out.close());
         },

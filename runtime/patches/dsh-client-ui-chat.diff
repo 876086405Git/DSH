@@ -1,3 +1,4 @@
+# Label completed turns with no visible reply and keep a status notice in their tail; 0.3.0 reports ordinary completion or renders no tail (web-empty-reply-notice.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js
 +++ b/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js
 @@ -1,5 +1,5 @@

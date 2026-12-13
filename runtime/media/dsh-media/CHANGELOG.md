@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 — 2026-12-13
+
+- 修正持久化失败被归类为预算错误的情况，并统一启动和恢复时的存储错误提示。
+
 ## 0.3.2 — 2026-12-12
 
 - Accept DSH `0.3.0-alpha.1` and later `0.3.x` hosts while preserving the two existing old-host baselines. Include the matching Cordis and Schemastery versions.

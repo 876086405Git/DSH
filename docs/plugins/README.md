@@ -40,7 +40,7 @@ dsh-go 的原生界面可以显示 DSH 插件的内容：工具结果画成卡�
 插件（DSH 插件，跑在引擎里）
  ├─ 工具 presentationMeta → { "dsh-go/view": 视图 }   ─── 对话记录 ──▶ App：工具卡（任何主机）
  ├─ package.json "dshGo"：胶囊、菜单、状态条、面板     ─┐
- └─ ctx.dshGo：视图、数据推送、点按处理                 ├─ dsh-go 桥接 ──▶ App：原生插槽（本机引擎）
+ └─ ctx.dshGo：视图、数据推送、点按处理                 ├─ dsh-go 桥接 ──▶ App：原生插槽（需可达的兼容桥）
                                                       ─┘
 ```
 

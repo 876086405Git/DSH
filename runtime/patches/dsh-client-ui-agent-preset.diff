@@ -1,3 +1,5 @@
+# Wait for an older roster read before refreshing after save; 0.3.0 can synchronize a blank session from pre-write defaults (web-preset-save-freshness.test.mjs).
+# Skip blank-session synchronization after a failed roster refresh; 0.3.0 still selects from stale rows (web-preset-save-freshness.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js
 +++ b/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js
 @@ -317,6 +317,6 @@

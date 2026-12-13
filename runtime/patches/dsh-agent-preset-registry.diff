@@ -1,7 +1,8 @@
-# Retain preset-owner-dispose: existing behavior pending 0.3 validation; regression not rerun.
+# Reject retired owners before retaining a preset generation; upstream can leak a late mount (preset-owner-dispose.test.mjs).
+# Reject retired preset owners and reserve the driver during asynchronous selection.
 --- a/node_modules/@deepseek-ai/dsh-agent-preset-registry/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-agent-preset-registry/lib/index.js
-@@ -668,6 +668,7 @@
+@@ -728,6 +728,7 @@
  			}
  		}
  		async bind(ctx, generation) {
@@ -9,3 +10,37 @@
  			const key = scopeOf(ctx);
  			if (key === void 0) throw new Error("Agent preset binding requires a scoped context");
  			const binding = this.bindings.get(key);
+@@ -841,9 +842,12 @@
+ 				});
+ 				const current = this.definitions.get(agentPreset)?.generation;
+ 				if (current !== void 0 && this.generationFor(agent.ctx) === current && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset) return agentPreset;
+-				const preset = await this.recompose(agent.ctx, agentPreset);
+-				agent.session.append("agent-preset/selected", { agentPreset: preset.id });
+-				return preset.id;
++				// Keep the blank decision reserved while the preset audit yields.
++				return agent.runMaintenance(async () => {
++					const preset = await this.recompose(agent.ctx, agentPreset);
++					agent.session.append("agent-preset/selected", { agentPreset: preset.id });
++					return preset.id;
++				});
+ 			});
+ 			const guard = turn.catch(() => void 0);
+ 			this.switches.set(agent.id, guard);
+--- a/node_modules/@deepseek-ai/dsh-agent-preset-registry/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-agent-preset-registry/src/index.ts
+@@ -410,9 +410,12 @@
+       const current = this.definitions.get(agentPreset)?.generation
+       if (current !== undefined && this.generationFor(agent.ctx) === current
+         && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset) return agentPreset
+-      const preset = await this.recompose(agent.ctx, agentPreset)
+-      agent.session.append('agent-preset/selected', { agentPreset: preset.id })
+-      return preset.id
++      // Keep the blank decision reserved while the preset audit yields.
++      return agent.runMaintenance(async () => {
++        const preset = await this.recompose(agent.ctx, agentPreset)
++        agent.session.append('agent-preset/selected', { agentPreset: preset.id })
++        return preset.id
++      })
+     })
+     const guard = turn.catch(() => undefined)
+     this.switches.set(agent.id, guard)

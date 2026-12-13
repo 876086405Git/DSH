@@ -1,4 +1,4 @@
-# Retain stats-attempt-token: existing behavior pending 0.3 validation; regression not rerun.
+# Skip stream scans once this step has a first token; upstream keeps rescanning accepted attempts (stats-attempt-cost.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-session-stats/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-stats/lib/index.js
 @@ -94,8 +94,9 @@

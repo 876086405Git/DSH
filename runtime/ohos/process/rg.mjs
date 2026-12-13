@@ -90,6 +90,12 @@ import { RE2JS } from './build/re2js-unicode.mjs';
 // --sort=modified gathers metadata. One vanished file must not erase its peers.
 async function listFiles({ ctx, options, globs, paths, sort, nullPaths }) {
   validateRgGlobs(globs);
+  if (sort === 'path') {
+    // Native ascending path order preserves operands and sorts each directory
+    // before descending; sorting complete paths changes the bounded prefix.
+    const selected = await selectRgFiles(ctx, options, globs, paths.map(path => path === '.' ? './' : path), true);
+    return { ...selected, stdout: nullPaths ? selected.stdout : selected.stdout.replaceAll('\0', '\n') };
+  }
   const explicit = [], directories = [], diagnostics = [];
   for (const path of paths) {
     try {
@@ -104,10 +110,11 @@ async function listFiles({ ctx, options, globs, paths, sort, nullPaths }) {
     : await selectRgFiles(ctx, options, globs, directories);
   if (selected.stderr) diagnostics.push(selected.stderr);
   let listed = [...explicit, ...selected.stdout.split('\0').filter(Boolean)];
-  if (sort) {
+  if (sort === 'modified') {
     const facts = await Promise.all(listed.map(async path => {
       try {
-        return { path, key: Buffer.from(path), mtime: sort === 'modified' ? +(await ctx.fs.stat(ctx.fs.resolvePath(ctx.cwd, path))).mtime : 0 };
+        const stat = await ctx.fs.stat(ctx.fs.resolvePath(ctx.cwd, path));
+        return { path, key: Buffer.from(path), mtime: stat.mtimeMs ?? +stat.mtime };
       } catch (error) {
         if (!isRgFilesystemError(error)) throw error;
         return { error: rgDiagnostic(error) };

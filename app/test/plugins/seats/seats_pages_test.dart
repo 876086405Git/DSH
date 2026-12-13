@@ -527,6 +527,49 @@ void main() {
   });
 
   group('Cordis', () {
+    testWidgets('the rc.1 Cordis owner and key select only that plugin\'s island', (tester) async {
+      final plugins = [
+        CordisPlugin.fromJson(
+          cordisRow('weather-1', 's1', versions: [('pkg-1', '天气卡片', '显示天气')], current: 'pkg-1', running: 'pkg-1'),
+        )!,
+        CordisPlugin.fromJson(cordisRow('notify-2', 's1', versions: [('pkg-2', '构建提醒', '显示构建状态')]))!,
+      ];
+      await _pump(
+        tester,
+        const CordisPage(),
+        extra: cordisOverrides(plugins: plugins),
+        seats: seatOverrides(
+          inventory: seatInventory(
+            occupancy: {
+              // The real loader owner and guarded key; the dynamic module is
+              // absent from the installed bundles, as it is on the host.
+              Slots.cordisView: [occupant(Slots.cordisView, 'dyn/weather-1', 'weather-1.pkg-1')],
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('天气卡片'));
+      await _settle(tester);
+      // Keep the production planner and sheet selection. FakeIsland observes
+      // the selected target; it does not verify WebView loading or plugin code.
+      expect(find.byType(FakeIsland), findsOneWidget);
+      final spec = tester.widget<FakeIsland>(find.byType(FakeIsland)).spec;
+      expect(spec.form, IslandForm.page);
+      expect(spec.slot, Slots.cordisView);
+      expect(spec.package, 'dyn/weather-1');
+      expect(spec.cell, 'weather-1.pkg-1');
+      expect(spec.sessionId, 's1');
+      expect(find.text('在网页版打开'), findsOneWidget);
+
+      Navigator.pop(tester.element(find.byType(CordisIslandSeat)));
+      await _settle(tester);
+      await tester.tap(find.text('构建提醒'));
+      await _settle(tester);
+      expect(find.byType(FakeIsland), findsNothing);
+      expect(tester.getSize(find.byType(CordisIslandSeat)).height, 0);
+      expect(find.text('在网页版打开'), findsOneWidget);
+    });
+
     testWidgets('the region folds away when its island can\'t come up', (tester) async {
       await _pump(
         tester,

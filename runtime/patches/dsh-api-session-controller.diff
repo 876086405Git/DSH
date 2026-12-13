@@ -1,6 +1,6 @@
 # Prepare Direct project directories before mkdir; 0.3 uses guest names for native mkdir; test: direct-session-create.test.mjs.
 # Compare saved and requested Direct cwd in one physical identity; 0.3 canonicalizes only the request and rejects old guest headers; test: direct-session-create.test.mjs.
-# Cold title cache: refresh external checkpoints; on miss observe JSONL without cache write-back.
+# Refresh cold titles after external checkpoints change and fall back to read-only log observation; upstream lacks this refresh/fallback (title-projection-refresh.test.mjs).
 # Report default persistence separately from Session selection; upstream codecs strip the receipt and type modules return before saving (model-defaults.test.mjs).
 # Avoid duplicate cold-log stat when no reusable hint exists; the query owns the initial revision check (session-cold-hint-stat.test.mjs).
 # Preserve declared preset failures after ownership precedence instead of masking them as generic resume errors (session-preset-resume-errors.test.mjs).

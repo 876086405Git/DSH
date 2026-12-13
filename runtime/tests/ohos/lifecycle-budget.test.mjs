@@ -78,3 +78,54 @@ test('a closed budget owner rejects later tool deadlines rather than silently re
   const clock = fixture(t); clock.dispose();
   assert.throws(() => deadline(undefined, 100, 'TOOL_TIMEOUT'), { code: 'ERR_OHOS_LIFECYCLE_CLOSED' });
 });
+
+test('pause publishes one active cutoff before synchronous expiry listeners, preserving another deadline on resume', async t => {
+  const clock = fixture(t);
+  const overdue = deadline(undefined, 30, 'TOOL_TIMEOUT');
+  const aEndUpper = clock.now() + 30;
+  const bStartLower = clock.now();
+  const pending = deadline(undefined, 180, 'BASH_TIMEOUT');
+  const bEndLower = bStartLower + 180, bEndUpper = clock.now() + 180;
+  const observed = { fixture: 'artificial synchronous listener work, not device or consumer latency', aEndUpper, bEndLower, bEndUpper };
+  t.after(() => {
+    overdue[Symbol.dispose](); pending[Symbol.dispose]();
+    t.diagnostic(JSON.stringify(observed));
+  });
+  const sample = () => ({ wall: performance.now(), active: clock.now(), paused: clock.paused });
+  overdue.signal.addEventListener('abort', () => {
+    observed.listenerStart = sample();
+    const until = performance.now() + 220;
+    while (performance.now() < until) { /* bounded artificial synchronous cancellation work */ }
+    observed.listenerEnd = sample();
+  }, { once: true });
+  // Leave A's real timer queued while advancing beyond its latest possible end.
+  // Guard B's setup separately so a delayed setup is not the target failure.
+  while (clock.now() < aEndUpper + 8) { /* actual occupied event loop */ }
+  observed.beforePause = sample();
+  assert.equal(overdue.signal.aborted, false, 'A timer has not run before pause');
+  assert.equal(pending.signal.aborted, false);
+  assert(observed.beforePause.active >= aEndUpper, 'setup: A is already overdue');
+  assert(observed.beforePause.active < bEndLower, 'setup: B still has active budget');
+  clock.pause();
+  observed.afterPause = sample();
+  assert.equal(timeoutOf(overdue.signal, 'TOOL_TIMEOUT')?.timeoutMs, 30);
+  assert(observed.listenerStart && observed.listenerEnd, 'A listener ran synchronously inside pause');
+  assert(observed.listenerStart.active < bEndLower, 'setup: B still has budget at expiry listener entry');
+  assert(observed.listenerEnd.wall > bEndUpper, 'artificial listener crossed B original wall deadline');
+  assert.equal(observed.listenerStart.paused, true);
+  assert.equal(observed.listenerEnd.paused, true);
+  assert.equal(observed.listenerStart.active, observed.listenerEnd.active);
+  assert.equal(observed.afterPause.active, observed.listenerEnd.active);
+  assert(observed.afterPause.active < bEndLower, 'B keeps positive remaining active budget');
+  assert.equal(pending.signal.aborted, false);
+  await wait(25);
+  assert.equal(clock.now(), observed.afterPause.active);
+  clock.resume();
+  observed.afterResume = sample();
+  assert.equal(pending.signal.aborted, false, 'resume does not immediately expire B');
+  assert(observed.afterResume.active < bEndLower, 'B still has positive remaining budget after resume');
+  await wait(Math.max(0, bEndUpper - clock.now()) + 30);
+  observed.afterBudget = sample();
+  assert.equal(timeoutOf(pending.signal, 'BASH_TIMEOUT')?.timeoutMs, 180);
+  assert.equal(clock.pendingCount, 0);
+});

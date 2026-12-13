@@ -1,5 +1,6 @@
 # Negotiate caller metadata only on the managed stdio phone connection; upstream has no private metadata hook; phone-caller-context.test.mjs.
 # Deliver idempotent run ends through supervised generations, retaining only unacknowledged ends and cancelling on disposal; upstream lacks phone retirement; phone-caller-context.test.mjs.
+# Keep managed phone tools on their own stdio endpoint under execution-host selection; phone-mcp-exec-host.test.mjs.
 --- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
 @@ -1,3 +1,4 @@
@@ -26,7 +27,49 @@
  				}, {
  					signal: AbortSignal.any([execution.signal, opts.signal]),
  					timeout: opts.toolCallTimeoutMs,
-@@ -1313,6 +1320,8 @@
+@@ -709,24 +716,25 @@
+ 			};
+ 		};
+ 		sends.set(tool.name, send);
++		const definition = createMcpToolDefinition(ctx, {
++			name: publicName,
++			rawName: tool.name,
++			description: tool.description ?? "",
++			inputSchema: tool.inputSchema,
++			outputSchema: tool.outputSchema,
++			taskRequired: tool.execution?.taskSupport === "required",
++			call: async (args, execution) => {
++				try {
++					return await send(args, execution);
++				} catch (error) {
++					if (!(error instanceof McpSessionRefused)) throw error;
++					return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
++				}
++			}
++		});
+ 		definitions.set(publicName, {
+ 			rawName: tool.name,
+-			definition: createMcpToolDefinition(ctx, {
+-				name: publicName,
+-				rawName: tool.name,
+-				description: tool.description ?? "",
+-				inputSchema: tool.inputSchema,
+-				outputSchema: tool.outputSchema,
+-				taskRequired: tool.execution?.taskSupport === "required",
+-				call: async (args, execution) => {
+-					try {
+-						return await send(args, execution);
+-					} catch (error) {
+-						if (!(error instanceof McpSessionRefused)) throw error;
+-						return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
+-					}
+-				}
+-			})
++			definition: opts.dshGoPhoneCaller === true ? { ...definition, host: "independent" } : definition
+ 		});
+ 	}
+ 	if (!eligible()) return previous;
+@@ -1313,6 +1321,8 @@
  	let checkingCredentials;
  	let credentialsDirty = false;
  	const isCurrent = (record) => !disposed && current === record && !record.wire.lifetime.signal.aborted;
@@ -35,7 +78,7 @@
  	async function resolveBinding(signal) {
  		const resolved = await binding.resolve(signal);
  		const grant = oauth !== void 0 && resolved.transport === "streamable-http" ? await oauth.read(new URL(resolved.url).href, signal) : void 0;
-@@ -1379,6 +1388,7 @@
+@@ -1379,6 +1389,7 @@
  				disposers = await syncTools(record.wire.client, ctx, {
  					serverName: config.serverName,
  					toolCallTimeoutMs: config.toolCallTimeoutMs,
@@ -43,7 +86,7 @@
  					signal,
  					recovery: {
  						refusal: (error) => refusal(record, error),
-@@ -1624,6 +1634,7 @@
+@@ -1624,6 +1635,7 @@
  			record.wire.assertOpen();
  			serverInstructions = instructions;
  			record.connectedAt = Date.now();
@@ -51,7 +94,7 @@
  			status.update({
  				state: "connected",
  				toolCount: loader?.size ?? disposers.size,
-@@ -1690,6 +1701,7 @@
+@@ -1690,6 +1702,7 @@
  		} },
  		async dispose() {
  			disposed = true;
@@ -59,7 +102,7 @@
  			readiness.resolve({ error: /* @__PURE__ */ new Error("MCP client disposed") });
  			lifetime.abort(/* @__PURE__ */ new Error("MCP client disposed"));
  			stopTimers();
-@@ -1756,6 +1768,7 @@
+@@ -1756,6 +1769,7 @@
  /** Schema of {@link StdioConfig}. */
  const StdioSchema = z.object({
  	transport: z.const("stdio"),
@@ -256,3 +299,48 @@
                      timeout: opts.toolCallTimeoutMs, toolDefinition: callDefinition });
              }
              catch (error) {
+@@ -171,24 +177,26 @@
+             return { isError: true, content: [{ type: 'text', text: opts.redact(extractText(result.content, tool.name)) }] };
+         };
+         sends.set(tool.name, send);
+-        definitions.set(publicName, { rawName: tool.name, definition: createMcpToolDefinition(ctx, {
+-                name: publicName,
+-                rawName: tool.name,
+-                description: tool.description ?? '',
+-                inputSchema: tool.inputSchema,
+-                outputSchema: tool.outputSchema,
+-                taskRequired: tool.execution?.taskSupport === 'required',
+-                call: async (args, execution) => {
+-                    try {
+-                        return await send(args, execution);
+-                    }
+-                    catch (error) {
+-                        if (!(error instanceof McpSessionRefused))
+-                            throw error;
+-                        return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
+-                    }
+-                },
+-            }) });
++        const definition = createMcpToolDefinition(ctx, {
++            name: publicName,
++            rawName: tool.name,
++            description: tool.description ?? '',
++            inputSchema: tool.inputSchema,
++            outputSchema: tool.outputSchema,
++            taskRequired: tool.execution?.taskSupport === 'required',
++            call: async (args, execution) => {
++                try {
++                    return await send(args, execution);
++                }
++                catch (error) {
++                    if (!(error instanceof McpSessionRefused))
++                        throw error;
++                    return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
++                }
++            },
++        });
++        definitions.set(publicName, { rawName: tool.name,
++            definition: opts.dshGoPhoneCaller === true ? { ...definition, host: 'independent' } : definition });
+     }
+     // Phase 2: swap generations — but only for a generation still entitled to
+     // publish. The listing above is the slow await an abandonment can overtake;

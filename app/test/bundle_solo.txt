@@ -5,6 +5,7 @@
 # such files in a warning on the Flutter job.
 test/agents/lineage_test.dart
 test/chat/markdown_golden_test.dart
+test/phone/operator/phone_operator_bridge_test.dart
 test/plugins/native/composer_strip_lifecycle_test.dart
 test/providers/provider_model_test.dart
 test/runtime/runtime_controller_test.dart

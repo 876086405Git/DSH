@@ -1,4 +1,5 @@
-# Cold title cache: refresh external checkpoints while preserving deletion read/write guards.
+# Refresh the requested checkpoint before cold reads; upstream exposes only the already loaded record (title-projection-refresh.test.mjs).
+# Session deletion: Forget checkpoints and fence stale reads/writes; upstream has no delete lifecycle (session-deletion-core, live).
 --- a/node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js
 @@ -159,6 +159,10 @@

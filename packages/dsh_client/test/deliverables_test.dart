@@ -284,6 +284,27 @@ void main() {
       expect(chunks, isEmpty);
     });
 
+    test('Office preview preserves large remote bytes and missing fonts', () async {
+      final bytes = Uint8List.fromList(List.generate(fileWindowBytes + 7, (i) => (i * 7) % 256));
+      final carrier = _BytesCarrier(
+        {
+          'officeToPdf/render': (_) => {
+            'data': base64Encode(bytes),
+            'missingFonts': ['Calibri', '思源宋体'],
+          },
+        },
+        allowed: {'officeToPdf/render'},
+      );
+      final client = DshClient.withCarrier(carrier);
+      addTearDown(client.close);
+
+      final rendered = await client.renderOfficePdf('s', 'deck.pptx');
+      expect(rendered.pdf, bytes);
+      expect(rendered.missingFonts, ['Calibri', '思源宋体']);
+      expect(carrier.calls.map((call) => call.$1), ['officeToPdf/render']);
+      expect(carrier.calls.single.$2, {'workspaceFileScopeId': 's', 'path': 'deck.pptx', 'priority': 'foreground'});
+    });
+
     test('HTTP carrier: multipart readBytes windows and Office PDFs', () async {
       final content = Uint8List.fromList(List.generate(fileWindowBytes + 7, (i) => (i * 7) % 256));
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

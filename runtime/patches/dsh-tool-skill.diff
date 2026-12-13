@@ -1,4 +1,4 @@
-# Retain skill-catalog-unicode: existing behavior pending 0.3 validation; regression not rerun.
+# Keep the skill-description prefix well-formed; upstream can split a surrogate pair after whitespace normalization (skill-catalog-unicode-live.mjs).
 --- a/node_modules/@deepseek-ai/dsh-tool-skill/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tool-skill/lib/index.js
 @@ -1094,5 +1094,8 @@

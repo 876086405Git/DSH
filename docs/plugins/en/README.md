@@ -41,7 +41,7 @@ The dsh-go app can show a DSH plugin's content with native UI: tool results as c
 plugin (a DSH plugin, runs in the engine)
  ├─ tool presentationMeta → { "dsh-go/view": view }     ── conversation log ──▶ app: tool card (any host)
  ├─ package.json "dshGo": capsules, menu, strip, panels ─┐
- └─ ctx.dshGo: views, data, tap handlers                 ├─ dsh-go bridge ──▶ app: native slots (on-device engine)
+ └─ ctx.dshGo: views, data, tap handlers                 ├─ dsh-go bridge ──▶ app: native slots (requires a reachable compatible bridge)
                                                          ─┘
 ```
 

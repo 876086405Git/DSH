@@ -228,3 +228,42 @@ test('settings tab click without selected state and missing plugin detail degrad
     assert.ok(!out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
   }
 });
+
+// The actual island script selects among already drawn business views. The
+// harness models the DOM and clock; this does not execute a Cordis plugin.
+test('Cordis page selects the outlet under its exact business key', () => {
+  const out = island({
+    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1',
+    views: [
+      { pluginId: 'notify-2', packageId: 'pkg-2' },
+      { pluginId: 'weather-1', packageId: 'pkg-1' },
+    ],
+  });
+  assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
+  assert.equal(out.island, 'weather-1.pkg-1');
+  assert.deepEqual(out.shown, ['notify-2.pkg-2', 'weather-1.pkg-1']);
+  assert.deepEqual(out.clicks, []);
+});
+
+test('Cordis page does not show another outlet when the anchored target is absent', () => {
+  const out = island({
+    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1',
+    views: [{ pluginId: 'weather-1', packageId: 'pkg-10' }],
+  });
+  assert.ok(!out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
+  assert.ok(out.messages.some((m) => m.t === 'empty'), JSON.stringify(out));
+  assert.equal(out.island, null);
+});
+
+test('Cordis page preserves first visible outlet selection without business anchors', () => {
+  const out = island({
+    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1', anchors: false,
+    views: [
+      { pluginId: 'notify-2', packageId: 'pkg-2' },
+      { pluginId: 'weather-1', packageId: 'pkg-1' },
+    ],
+  });
+  assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
+  // Preserve the old algorithm; an unanchored DOM does not prove ownership.
+  assert.equal(out.island, 'notify-2.pkg-2');
+});

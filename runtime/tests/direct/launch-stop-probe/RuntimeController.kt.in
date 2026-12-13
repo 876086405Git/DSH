@@ -1,0 +1,50 @@
+package io.github.ccch1mneyyy.dsh_app.runtime
+
+import android.content.Context
+import android.os.MainQueue
+import java.util.ArrayDeque
+import java.util.concurrent.Executor
+
+/**
+ * Exact production methods below are inserted from RuntimeController.kt by the runner.
+ * The fixture supplies eligible state, a queued worker and the outgoing start boundary.
+ * It does not implement a second stop policy, Service lifecycle or process cleanup.
+ */
+class RuntimeController {
+@@PHASE@@
+    @JvmField var phase = Phase.INSTALLED
+    private var process: UnusedProcess? = null
+    private var resetting = false
+    private var runGen = 1
+    private var stopGen = -1
+    private var strikes = 0
+    private val safeState = SafeState.OFF
+    private val safShare = Share()
+    private val serviceRecovery = RuntimeServiceRecovery(null) { true }
+    val worker = QueuedWorker()
+    var starts = 0
+        private set
+
+@@AUTO_START@@
+
+@@STOP@@
+
+    fun start(env: Map<String, String>, phoneStorage: Boolean, mode: String?, visualReplies: Boolean) {
+        check(Thread.currentThread() === MainQueue.owner)
+        check(env.isEmpty() && !phoneStorage && mode == null && visualReplies)
+        starts++ // Observe the request boundary; do not pretend an Android Service ran.
+    }
+    private fun autoSafe(): Boolean = true
+    private fun setPhase(next: Phase) { phase = next }
+    companion object { fun get(context: Context): RuntimeController = context.controller }
+}
+
+enum class SafeState(val wire: String) { OFF("off") }
+class Share { val state = ShareState() }
+class ShareState { val runtimeBlocked = false }
+class UnusedProcess { fun stop(): Unit = error("this fixture only covers a queued launch") }
+class QueuedWorker : Executor {
+    private val tasks = ArrayDeque<Runnable>()
+    override fun execute(command: Runnable) { tasks.add(command) }
+    fun drain() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
+}

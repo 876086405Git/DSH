@@ -1,6 +1,6 @@
 {
   "name": "@ccch1mneyyy/dsh-media",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "DeepSeek Harness 图片生成、编辑与后台视频生成；DSH Go 媒体协议 v1",
   "type": "module",
   "main": "src/index.js",

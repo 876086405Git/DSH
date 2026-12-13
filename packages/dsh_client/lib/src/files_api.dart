@@ -228,8 +228,9 @@ extension DshFilesApi on DshClient {
       }
     }
     final value = asMapOrEmpty(result);
+    final raw = value['data'];
     return (
-      pdf: _bytesOf(value['data']),
+      pdf: raw is String && raw.length > 256 * 1024 ? await _decodeLargeFileWindow(raw) : _bytesOf(raw),
       missingFonts: [for (final font in asListOrEmpty(value['missingFonts'])) ?asString(font)],
     );
   }

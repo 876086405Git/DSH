@@ -1,6 +1,7 @@
-# Retain rrule-negative-position-range: existing behavior pending 0.3 validation; regression not rerun.
-# Retain rrule-weekly-first-period: existing behavior pending 0.3 validation; regression not rerun.
-# Retain rrule-mixed-byday: existing behavior pending 0.3 validation; regression not rerun.
+# Ignore BYSETPOS indices outside the candidate period; upstream negative slice clamping selects a nonexistent position (rrule-negative-position.test.mjs).
+# Rank the complete first week before applying DTSTART; upstream shifts BYSETPOS when the week is clipped (rrule-weekly-first-period.test.mjs).
+# Combine ordinal and plain BYDAY entries as alternatives; upstream intersects them and loses valid dates (rrule-mixed-byday.test.mjs).
+# rrule 2.8.1 uses the current year's span and a fixed 52-week quotient for the previous year, mislabeling January dates; runtime/tests/rrule-year-boundary.test.mjs.
 --- a/node_modules/rrule/dist/es5/rrule.js
 +++ b/node_modules/rrule/dist/es5/rrule.js
 @@ -2947,6 +2947,7 @@
@@ -39,3 +40,17 @@
          (byeaster !== null && !includes(ii.eastermask, currentDay)) ||
          ((notEmpty(bymonthday) || notEmpty(bynmonthday)) &&
              !includes(bymonthday, ii.mdaymask[currentDay]) &&
+--- a/node_modules/rrule/dist/es5/rrule.js
++++ b/node_modules/rrule/dist/es5/rrule.js
+@@ -2624,9 +2624,9 @@
+                 weekst = lyearlen + pymod(lyearweekday - options.wkst, 7);
+             }
+             else {
+-                weekst = yearlen - no1wkst;
++                weekst = lyearlen - lno1wkst;
+             }
+-            lnumweeks = Math.floor(52 + pymod(weekst, 7) / 4);
++            lnumweeks = Math.floor(Math.floor(weekst / 7) + pymod(weekst, 7) / 4);
+         }
+         else {
+             lnumweeks = -1;

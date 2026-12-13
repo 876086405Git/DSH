@@ -1,4 +1,4 @@
-# Retain otel-stable-attributes-imports: existing behavior pending 0.3 validation; regression not rerun.
+# Expose the stable attributes subpath for Node SDK consumers; upstream does not export this narrower entry (otel-stable-attributes-imports.test.mjs).
 --- a/node_modules/@opentelemetry/semantic-conventions/package.json
 +++ b/node_modules/@opentelemetry/semantic-conventions/package.json
 @@ -7 +7,2 @@

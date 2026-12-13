@@ -1,5 +1,5 @@
-# Retain schedule-authorization: existing behavior pending 0.3 validation; regression not rerun.
-# Retain schedule-authorization-availability: existing behavior pending 0.3 validation; regression not rerun.
+# Expose the schedule authorization-required outcome to the tool; upstream has no mapping for this host decision (schedule-authorization.test.mjs).
+# Distinguish unavailable and rejected schedule approval; upstream lacks these host outcome mappings (schedule-authorization.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js
 @@ -330,6 +330,7 @@

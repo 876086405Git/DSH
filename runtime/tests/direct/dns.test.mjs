@@ -46,13 +46,13 @@ async function server(t, ipv6 = false, lastOctet = 7, beforeReply = () => {}) {
   return { endpoint: ipv6 ? `[::1]:${socket.address().port}` : `127.0.0.1:${socket.address().port}`, queries };
 }
 
-function fixture(t, endpoint, watch = false) {
+function fixture(t, endpoint, watch = false, cache = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-dns-'));
   const resolvConf = path.join(dir, 'resolv.conf'); const hostsFile = path.join(dir, 'hosts');
   const endpoints = Array.isArray(endpoint) ? endpoint : [endpoint];
   fs.writeFileSync(resolvConf, endpoints.map((value) => `nameserver ${value}\n`).join('') + 'options timeout:2 attempts:2\n');
   fs.writeFileSync(hostsFile, '127.0.0.1 localhost fixture.local\n::1 localhost fixture.local\n');
-  const adapter = createLookup({ resolvConf, hostsFile, watch });
+  const adapter = createLookup({ resolvConf, hostsFile, watch, cache });
   t.after(() => { adapter.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { ...adapter, resolvConf };
 }
@@ -126,6 +126,22 @@ test('REFUSED falls through to the next configured server for A and AAAA', async
   ]);
   assert.deepEqual([...new Set(first.queries.map((query) => query.type))].sort(), [1, 28]);
   assert.deepEqual(second.queries.map((query) => query.type).sort(), [1, 28]);
+});
+
+test('REFUSED fallback TTL answers are cached across lookup APIs', { timeout: 5000 }, async (t) => {
+  const first = await server(t, false, 7, () => 'refused');
+  const second = await server(t, false, 8);
+  const adapter = fixture(t, [first.endpoint, second.endpoint], false, true);
+  const options = { all: true, order: 'ipv4first' };
+  const expected = [{ address: '192.0.2.8', family: 4 }, { address: '2001:db8::8', family: 6 }];
+  const initial = await promisify(adapter.lookup)('fallback.test', options);
+  assert.deepEqual(initial, expected);
+  const before = [first.queries.length, second.queries.length];
+  initial[0].address = '192.0.2.99';
+  assert.deepEqual(await adapter.promiseLookup('fallback.test', options), expected);
+  const after = [first.queries.length, second.queries.length];
+  t.diagnostic(JSON.stringify({ before, after }));
+  assert.deepEqual(after, before, 'positive fallback answers must avoid more UDP queries within their TTL');
 });
 
 test('REFUSED from every configured server remains EAI_AGAIN after trying both', async (t) => {

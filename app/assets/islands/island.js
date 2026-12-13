@@ -266,7 +266,14 @@
 
   function findSlot(slot) {
     var all = outlets(slot);
+    // Cordis draws one same-named outlet per business card. A page with
+    // business keys must not show another card when this target is absent.
+    var keyedCordis = slot === 'tool.view.cordis' && document.querySelector('[data-cordis-business-view]');
     for (var i = 0; i < all.length; i++) {
+      if (keyedCordis) {
+        var business = all[i].closest('[data-cordis-business-view]');
+        if (!business || business.getAttribute('data-cordis-business-view') !== st.cfg.cell) continue;
+      }
       if (ownTab(all[i], slot) && rendered(all[i], 0)) return all[i];
     }
     return null;

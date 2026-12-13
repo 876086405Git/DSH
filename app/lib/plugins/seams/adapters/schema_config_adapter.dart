@@ -17,6 +17,7 @@ import '../../../ui/common/list_page_row.dart';
 import '../../../ui/engine_settings/engine_settings_page.dart' show openSettingsPage;
 import '../../../ui/engine_settings/schema_form.dart' show schemaFormGroups;
 import '../../../ui/theme/app_icons.dart';
+import '../../native/native_state.dart' show nativeLocaleProvider;
 import '../seat_models.dart';
 import '../seat_planner.dart';
 import '../seat_state.dart';
@@ -67,8 +68,9 @@ class SchemaConfigSeat extends ConsumerWidget {
     final bundle = ref.watch(
       installedPluginsProvider.select((s) => s.value?.where((b) => b.name == occupant.package).firstOrNull),
     );
+    final locale = ref.watch(nativeLocaleProvider);
     String rowTitle(String ns) =>
-        bundle?.rows.where((r) => r.rowId == ns).firstOrNull?.meta?.title?.resolve() ?? namespaceTitle(ns);
+        bundle?.rows.where((r) => r.rowId == ns).firstOrNull?.meta?.title?.resolve(locale) ?? namespaceTitle(ns);
     final single = namespaces.length == 1;
     final l10n = context.l10n;
 
@@ -83,7 +85,7 @@ class SchemaConfigSeat extends ConsumerWidget {
               title: single ? l10n.commonSettings : rowTitle(ns),
               chevron: true,
               onTap: () => unawaited(
-                openSettingsPage(context, ns, title: single ? (bundle?.title() ?? occupant.label) : rowTitle(ns)),
+                openSettingsPage(context, ns, title: single ? (bundle?.title(locale) ?? occupant.label) : rowTitle(ns)),
               ),
             ),
         ],

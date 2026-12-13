@@ -56,8 +56,8 @@ export interface Caps {
   app: string
   /** BCP 47, e.g. "zh-CN". */
   locale: string
-  surfaces: string[]
-  components: string[]
+  surfaces: readonly string[]
+  components: readonly string[]
 }
 
 export type FileSelection = InvokeFileSelection
@@ -173,7 +173,7 @@ export function confirm(id: string, props?: ListProps<ViewConfirmComponent, 'id'
 export function confirm(props: Props<ViewConfirmComponent>): ViewConfirmComponent
 export function list(items: ViewListComponent['items'], props?: ViewNodeBase): ViewListComponent
 export function list(props: Props<ViewListComponent>): ViewListComponent
-export function keyValue(items: ViewKeyValueComponent['items'], props?: ViewNodeBase): ViewKeyValueComponent
+export function keyValue(items: Extract<ViewKeyValueComponent['items'], unknown[] | ViewBinding>, props?: ViewNodeBase): ViewKeyValueComponent
 export function keyValue(props: Props<ViewKeyValueComponent>): ViewKeyValueComponent
 export function progress(value: ViewProgressComponent['value'], props?: ListProps<ViewProgressComponent, 'value'>): ViewProgressComponent
 export function progress(props: Props<ViewProgressComponent>): ViewProgressComponent

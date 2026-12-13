@@ -1,4 +1,4 @@
-# Retain ralph-result-unicode: existing behavior pending 0.3 validation; regression not rerun.
+# Preserve the complete Unicode prefix within the existing result budget; upstream can split a surrogate pair (ralph-result-unicode-live.mjs).
 --- a/node_modules/@deepseek-ai/dsh-tool-ralph/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tool-ralph/lib/index.js
 @@ -240,7 +240,11 @@

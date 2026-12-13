@@ -1,4 +1,5 @@
-# Preserve confirmed plain Gemini text after a between-event socket loss; continue consuming later usage and reject ambiguous streams.
+# Keep confirmed plain Gemini text after an event-boundary socket loss; the SDK otherwise treats the next read error as stream failure (piai-completed-gemini-stream.test.mjs).
+# Keep later usage revisions and reject partial, ambiguous or cancelled streams; the same regression bounds recovery.
 --- a/node_modules/@google/genai/dist/node/index.mjs
 +++ b/node_modules/@google/genai/dist/node/index.mjs
 @@ -23850,6 +23850,8 @@

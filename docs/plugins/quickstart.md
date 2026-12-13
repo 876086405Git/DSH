@@ -35,7 +35,7 @@ import { weatherView } from './view.js'
 
 ctx.tools.register(defineTool({
   name: 'weather_forecast',
-  // …parameters、execute 不变
+  // …parameters、host、execute 不变
   output: {
     schema,
     render: (args, value) => [{ type: 'text', text: summary(value) }],   // 模型看到的
@@ -43,6 +43,8 @@ ctx.tools.register(defineTool({
   },
 }))
 ```
+
+卡片不改变原工具的执行目标；保留原工具的 `host` 分类。
 
 `toolCard()` 把视图放进 `{ "dsh-go/view": 视图 }`，并且兜住三件会让**整次工具调用失败**的事：
 

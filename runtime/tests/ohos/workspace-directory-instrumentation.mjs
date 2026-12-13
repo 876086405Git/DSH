@@ -28,6 +28,8 @@ export function observeDirectoryCalls(LocalFileSystem, WorkspaceFiles) {
   try {
     for (const method of ['list', 'inspect']) observe(WorkspaceFiles.prototype, 'api', method,
       args => ({ sessionId: args[0].sessionId, workspaceRoot: args[0].workspaceRoot, path: args[1] }));
+    observe(WorkspaceFiles.prototype, 'api', 'search',
+      args => ({ sessionId: args[0].sessionId, workspaceRoot: args[0].workspaceRoot, request: args[1] }));
     observe(WorkspaceFiles.prototype, 'api', 'confine', args => ({ workspaceRoot: args[1], path: args[2] }));
     for (const method of ['resolve', 'lstat']) observe(LocalFileSystem.prototype, 'provider', method,
       args => ({ path: args[0], cwd: args[1]?.cwd ?? null }));

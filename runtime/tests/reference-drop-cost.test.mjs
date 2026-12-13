@@ -28,6 +28,8 @@ for (const size of [1, 20, 200, 1000]) {
     t.diagnostic(JSON.stringify({ size, kept, dropped, ...counts }));
     assert.equal(counts.fullCalls, 1);
     assert.equal(counts.itemCalls, dropped);
+    assert.ok(counts.tailReferenceMoves + counts.retainedFilterCopies <= size,
+      'eviction must not repeatedly copy the surviving suffix');
   });
 }
 

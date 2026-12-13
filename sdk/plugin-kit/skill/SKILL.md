@@ -1,8 +1,8 @@
 ---
 # dsh-go:managed — the dsh-go app keeps this skill up to date; delete this line to keep your own edits.
 name: dsh-go-plugin
-description: 给 dsh-go 手机 App 写一个本地小插件，在**手机原生界面**里出现：输入框上方的胶囊、回复长按菜单里的操作、状态条、原生面板、工具结果卡片，还能朗读、开口即停、显示字幕；写完用自带的检查器检查，装进当前主机。用户要给 dsh-go App 加需要逻辑或数据的东西时先加载它，比如「输入框上面加个按钮，把剪贴板译成英文」「长按消息加个『存到笔记』」「输入框上方显示今天用了多少」「做个面板看我的待办」「这个工具的结果画成卡片」「加个按钮把回复读出来」。只用于 dsh-go 手机原生界面；用户要做 Cordis 插件、改 Harness 网页版 / 桌面端，或明确说的是网页插件时，用官方 cordis-plugin-development 技能，不要用本技能的目录和安装方式。Write a small local DSH plugin that shows up natively in the dsh-go phone app; for Cordis / Harness Web UI plugins use the official skill instead.
-whenToUse: The user wants to add something of their own to the dsh-go phone app (手机 App / 原生界面) that needs logic or data. For fixed buttons, layout, theme or hiding things use the dsh-go-ui skill (ui.json) instead. For Cordis plugins or the Harness Web UI / desktop, use the official cordis-plugin-development skill — different directory and install entry.
+description: 给 dsh-go 手机 App 写一个本地小插件，在**手机原生界面**里出现：输入框上方的胶囊、回复长按菜单里的操作、状态条、原生面板、工具结果卡片，还能朗读、开口即停、显示字幕；写完用自带的检查器检查，装进当前主机。用户要给 dsh-go App 加需要逻辑或数据的东西时先加载它，比如「输入框上面加个按钮，把剪贴板译成英文」「长按消息加个『存到笔记』」「输入框上方显示今天用了多少」「做个面板看我的待办」「这个工具的结果画成卡片」「加个按钮把回复读出来」。只用于 dsh-go 手机原生界面；用户要改 Harness 网页版 / 桌面端，或明确说的是网页插件时，用官方 cordis-plugin-development 技能，不要用本技能的目录和安装方式。Write a small local DSH plugin that shows up natively in the dsh-go phone app; for Harness Web UI / desktop plugins use the official skill instead.
+whenToUse: The user wants to add something of their own to the dsh-go phone app (手机 App / 原生界面) that needs logic or data. For fixed buttons, layout, theme or hiding things use the dsh-go-ui skill (ui.json) instead. For the Harness Web UI / desktop, use the official cordis-plugin-development skill — different directory and install entry.
 ---
 
 # 给 dsh-go 写一个本地小插件
@@ -11,17 +11,17 @@ whenToUse: The user wants to add something of their own to the dsh-go phone app 
 
 ## 和官方技能的分工（先判断界面载体）
 
-这个技能只负责 **dsh-go 手机 App 的原生界面**。创造模式里还会加载官方的 `cordis-plugin-development`，它负责 **Harness Web UI / 桌面端**的插件，两套的目录、清单和安装入口都不同。**先确定界面载体，再选技能**；不要按加载顺序、也不要混着用：
+这个技能只负责 **dsh-go 手机 App 的原生界面**。创造模式里还会加载官方的 `cordis-plugin-development`，它负责 **Harness Web UI / 桌面端**的插件。本技能的模板同样是带 `dsh.bundle.patch` 的 npm 组合包；原生界面使用 `dshGo` 清单和 `ctx.dshGo`，无需网页 `dsh.client`。**先确定界面载体，再按对应技能的目录和安装流程操作**：
 
 | 用户要的 | 用哪个 | 目录 / 安装 |
 |---|---|---|
 | 手机 App 里加胶囊、菜单项、状态条、原生面板、工具结果卡片、朗读 / 字幕 | 本技能 | `$DSH_HOME/dsh-go/plugins/<name>/`，`dsh plugin --profile web add <目录>` |
 | 改 dsh-go App 自己的样子（顶栏按钮、主题、隐藏元素） | `dsh-go-ui`（ui.json） | `$DSH_HOME/dsh-go/ui.json` |
-| Cordis / Harness Web UI 插件、装饰、槽位、MCP、页面 | 官方 `cordis-plugin-development` | 工作区建包 + `plugin_manager` → `install_bundle` |
+| Harness Web UI / 桌面端插件、装饰、槽位、页面，以及 MCP 等引擎扩展 | 官方 `cordis-plugin-development` | 工作区建包 + `plugin_manager` → `install_bundle` |
 | Agent 预设、Cordis 组合 | 官方组合类技能 | 官方流程 |
 
 - 用户没点名界面载体时：在本 App 里默认目标是 dsh-go 手机原生界面（`AGENTS.md` 也这么写）；但如果用户明确要网页版 / 桌面端，就按官方技能走。
-- 官方技能里的「不要在工作区外建包、不要在 `$DSH_HOME` 下建包、不要手写 profile 的 package.json / cordis.patch.yml」针对的是 **Cordis bundle**。dsh-go 原生插件不是 Cordis bundle：它就是放在 `$DSH_HOME/dsh-go/plugins/` 下的 npm 包，用 `dsh plugin --profile web add` 装。两条规则各管各的，不冲突，也不能互换目录和安装方式。
+- 本技能把原生插件放在 `$DSH_HOME/dsh-go/plugins/` 下，保留模板的 `dsh.bundle.patch` 和包内 `cordis.patch.yml`，用 `dsh plugin --profile web add` 安装；不要手写 profile 的 package.json / cordis.patch.yml。网页插件按官方技能在工作区建包并走 `install_bundle`；不要混用这两种开发流程的目录和安装方式。
 - 同一个「加个按钮」两边都能做时：在 dsh-go 里先做原生版本；用户还要网页版，再让官方技能另做一份。
 
 ## 先判断用哪个
@@ -38,7 +38,7 @@ whenToUse: The user wants to add something of their own to the dsh-go phone app 
 | 某个工具的结果画成卡片 | 本技能：工具 `output.presentationMeta` 返回 `{ "dsh-go/view": 视图 }`，不需要清单 |
 | 把回复读出来、开口就停、跟读字幕 | 本技能：`capabilities` + `media` / `micro` / `overlays`（见下文「声音与字幕」） |
 
-胶囊、菜单、状态条、面板只在装了 dsh-go 桥接的主机上出现：手机本机引擎有（`/etc/dsh-app/runtime.json` 存在就是）；其他主机只有工具卡。
+胶囊、菜单、状态条、面板需要主机安装兼容的 dsh-go 桥接，且 App 能访问桥的 HTTP 路由；实时流另需 WebSocket 路由可达。手机本机引擎随运行时提供桥（`/etc/dsh-app/runtime.json` 存在就是）；SSH 需远端已有兼容桥。未装桥或没有桥通道的主机只有工具卡；Relay 当前只有随对话记录显示的工具卡。
 
 ## 宿主版本
 
@@ -107,12 +107,13 @@ App 另有全局上限：输入框上方胶囊合计 8 个、加号面板工具�
 - `wants`：`clipboard`、`draft`（输入框文字）只给胶囊和 `composer.tools`；`message`（被长按的回复正文）只给菜单项。
 - `placement`：`session.tab`（对话详情页，scope 带 sessionId，缺省）、`features`（全部功能）、`chat.panel`（聊天页输入框上方「插件」胶囊打开的弹层，scope 带 sessionId）、`plugin`（插件自己入口里的面板，较新 App）。可写一个字符串或数组；老 App 不认识的值会忽略，只放在 `plugin` 的面板退回 `session.tab`。
 - `presentation`：`page`（推整页，缺省）或 `sheet`（弹层）；较新 App 才认，老 App 忽略，仍按页打开。
-- 视图函数按 `caps.surfaces` 判断 App 能不能画（`hasSurface(caps, 'chat.panel')` 之类），判断不到时退回 `session.tab`。
+- 视图函数按 `caps.components` 判断可绘制组件，按 `caps.surfaces` 判断贡献能力（例如 `hasSurface(caps, 'panels')`）。`chat.panel` 是清单中的 `placement` 值，`caps.surfaces` 不用于探测它；`plugin` 位置的协商与回退沿用上文规则。
 - 静态 `effect` 只能用 `insert` `command` `open` `link` `toast` `copy`。
 - `icon`：bolt star sparkle heart flag bookmark pin bell clock alarm calendar todo note document folder search code terminal globe chart lightbulb book puzzle robot chat mail translate image camera mic link summary wrench bug travel school home play refresh archive team wallet palette coin money speaker read copy quote share edit write save paste add remove delete clear fork regenerate reply select-text qr download downloads external info warning check done success error question pending running tip list table panel sidebar menu more expand collapse file folder-open workspace storage pdf zip slides article text diff gallery audio music video video-file play-video pause stop replay generate-image generate-video diagram plugin bot agent skill model tool workflow goal plan job automation command trajectory web web-search browser history time today timezone schedule repeat reminder user account group chats mention invite announcement reaction poll notification send community forum feedback wechat qq telegram discord phone computer cloud server power restart retry theme color text-size pet featured badge favorite settings
 
 不认识的图标会画成默认图标，不报错。不要用锁、钥匙、盾牌这类图标表达安全/私密：App 不保证这些语义，容易误导。
 - `minApp`：可选，最低 App 版本（如 `"1.0.16"`）。App 版本低于它时原生部分不显示，并提示用户更新 App。
+- `assets`：可选，包内已有的图片目录，例如 `"assets": "assets"`。把图片放在包内 `assets/icons/a.png`，视图用 `src: "asset:icons/a.png"` 引用；`asset:` 后的路径相对于这个目录。
 - `capabilities`：可选能力清单。`files` 表示要用系统选择器选文件/图片（见下文「选择文件与图片」）；旧 App、旧桥不协商时普通面板仍能打开。
 
 ## 处理（`ctx.dshGo`）
@@ -161,8 +162,12 @@ export function apply(ctx) {
 | `{ link: 'https://…' }` | 用户确认后浏览器打开，只收 https |
 | `{ open: 'panel:stats' }` / `{ open: '页面 id' }` | 打开本插件面板或 App 页面 |
 | `{ command: 'compact' }` | 在当前对话执行斜杠命令 |
-| `{ refresh: true }` / `{ patch: {…} }` | 面板重取视图 / 合并数据 |
+| `{ refresh: true }` / `{ patch: { today: 0 } }` | 重取来源面板的视图 / 合并数据；需要本次调用带有默认面板来源 |
+| `{ type: 'refresh', id: 'stats' }` / `{ refresh: 'stats' }` | 重取本插件声明的 `stats` 面板视图 |
+| `{ type: 'patch', id: 'stats', data: { today: 0 } }` | 合并数据到本插件声明的 `stats` 面板 |
 | 多个键写在一个对象里 | 按顺序都执行，例如 `{ copy: md, toast: '已复制' }` |
+
+面板 `actions` 有默认面板来源，胶囊 / 菜单的 `on(id)` 没有，需显式指定目标。简写只展开顶层效果键：`{ patch: X }` 把整个 `X` 当作数据，不会把里面的 `id` 当面板目标；指定目标时用上表的完整 `type` 写法。
 
 **慢活（调模型、联网）用延后效果**：先回 `pending`，App 显示等待；结果 ≤ 60 秒到，只能是 `insert` `copy` `toast` `patch`；每插件同时最多 2 个；`signal` 在取消 / 超时 / 断开时触发，收到就停。
 
@@ -204,7 +209,7 @@ ctx.dshGo.on('translate', (scope) => ({
 | `actions` | `items: [{ label, action, icon?, style?: primary\|plain }]`（≤ 4，至多一个 primary） |
 | `options` | `id` `options: [{ label, value? }]` `multi?` `selected?` |
 | `confirm` | `id` `confirmLabel?` `cancelLabel?` |
-| `image` | `src`：`/dsh-go/v1/…` 同源路径或 ≤ 64 KiB 的 `data:image/…`；`alt?` `aspect?` |
+| `image` | `src`：`asset:icons/a.png`（清单 `assets` 目录内的 png / jpg / jpeg / webp / gif）或 `data:image/png;base64,…`（也支持 jpeg / jpg / webp / gif；完整字符串 ≤ 65536 字符）；`alt?` `aspect?` |
 
 `action` 写动作 id 字符串，或 `{ "id": "open", "args": { … } }`（args ≤ 1 KiB）。上限：面板 32 KiB / 120 个组件 / 8 层；工具卡 8 KiB / 40 个 / 6 层，第 0 期不能点。
 
@@ -227,7 +232,7 @@ presentationMeta: (args, value) => {
 - 效果：`effects.pickFile('selected', { maxFiles: 2 })` 或 `effects.pickImage(...)`；不用 SDK 时返回 `{ type: 'pickFile', action: 'selected', maxFiles: 2 }`。`maxFiles` 默认 1，只收 1–4。
 - 回调在同一个面板的 `actions[action]`，或回落到 `ctx.dshGo.on(贡献 id, handler)`；`event.value` 是 `{ status: 'selected', files: [{ handle, name, bytes, mediaType, access }] }`、`cancelled` 或 `error`。
 - 在回调内用 `ctx.dshGo.readPickedFile(handle)` 取字节（独立副本）。句柄只在这一个待处理回调内有效：回调结束、超时、卸载或断线后就读不到；不要保存句柄，也不要拿 `name` 拼路径。
-- 旧 App、旧桥、DSH Remote 中转不协商此能力，面板照常打开。`dshGo.v` 仍是 `1`，不要填 `1.3`。
+- 在 App 已支持原生面板且可达兼容桥时，未协商 `files` 仍可显示不依赖文件选择的面板。DSH Remote 中转当前没有原生桥通道，原生面板不可用。`dshGo.v` 仍是 `1`，不要填 `1.3`。
 - 发起选择的调用必须来自用户手势（`userGesture`），不能在后台自行触发。
 
 ## 声音与字幕（v1.2，可选）

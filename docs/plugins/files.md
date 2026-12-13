@@ -4,7 +4,7 @@ NA v1.3 的 `files` 能力让插件在用户点按后打开系统选择器。用
 
 ## 声明与降级
 
-清单中声明 `"capabilities": ["files"]`。清单按钮加 `"requires": ["files"]`；面板内的选择按钮只在 `caps.features?.includes('files')` 时显示。不支持时显示普通说明文字。旧 App、旧桥、未实现原生适配器的平台和 DSH Remote 中转连接不会协商此能力；普通面板仍能打开。
+清单中声明 `"capabilities": ["files"]`。清单按钮加 `"requires": ["files"]`；面板内的选择按钮只在 `caps.features?.includes('files')` 时显示。在 App 已支持原生面板且可达兼容桥时，未协商 `files` 的连接可显示普通说明文字及不依赖文件选择的面板内容；这包括旧 App／旧桥或未实现文件选择适配器的平台。DSH Remote 中转当前没有原生桥通道，原生面板不可用。
 
 `files` 不改变视图格式。仅使用 v1 组件也能取文件。清单 `dshGo.v`、HTTP 路径和 WebSocket `v` 仍为 `1`，不能填写 `1.3`。
 

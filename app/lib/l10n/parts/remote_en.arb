@@ -611,14 +611,51 @@
   "execHostTitle": "Runs on",
   "execHostLocal": "This host",
   "execHostLocalHint": "Commands and files stay on the machine DSH runs on",
-  "execHostHint": "Where this session’s commands and file reads and writes happen. Remote hosts connect over SSH: pick a host, then a folder.",
+  "execHostHint": "Where this session’s commands and file reads and writes happen. Other computers connect over SSH: pick one, then a folder.",
   "execHostPickFolder": "Pick a folder",
   "execHostFailed": "That didn’t change. Try again",
-  "execHostListFailed": "Couldn’t read this host’s folders",
+  "execHostListFailed": "Couldn’t read this computer’s folders",
   "execHostNoFolders": "No folders in here",
   "execHostTruncated": "Too many folders; only some are listed",
   "execHostRunHere": "Run in “{folder}”",
   "execHostRunHereEmpty": "Run here",
+  "execHostLocalPhone": "This phone",
+  "execHostLocalPhoneHint": "Commands and files stay on this phone",
+  "execHostEmptyTitle": "No computers to run on yet",
+  "execHostEmptyRemote": "Add a Host to ~/.ssh/config on the computer DSH runs on, and it shows up here.",
+  "execHostEmptyLocal": "Computers you add under Remote show up here. Pick one and commands run there while the conversation stays on your phone.",
+  "execHostAdd": "Add a computer",
+  "execHostConnecting": "Connecting to {host}…",
+  "execHostPreparing": "The first connection sets up a place to run on this computer. It can take half a minute",
+  "execHostHome": "Home",
+  "execHostEnterPath": "Enter a path",
+  "execHostPathHint": "Full path",
+  "execHostHiddenCount": "{count, plural, =1{1 more hidden folder} other{{count} more hidden folders}}",
+  "execHostShowHidden": "Show",
+  "execHostErrNoFolder": "That folder isn’t on this computer",
+  "execHostErrUnknownHost": "This computer is no longer on the list",
+  "execHostErrRefused": "This session can’t change where it runs right now",
+  "execHostErrHostKey": "This computer’s host key doesn’t match the one on record, so it wasn’t connected",
+  "execHostErrAuth": "Sign-in was refused. Check the user name and key",
+  "execHostErrNoHost": "Couldn’t find this computer. Check the address",
+  "execHostErrConnRefused": "This computer refused the connection. Make sure SSH is on",
+  "execHostErrNetwork": "Couldn’t reach this computer. Check the network",
+  "execHostErrPrepare": "Couldn’t set up a place to run on this computer",
+  "execHostErrUnavailable": "Couldn’t reach this computer",
+  "@execHostConnecting": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "@execHostHiddenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@execHostRunHere": {
     "placeholders": {
       "folder": {

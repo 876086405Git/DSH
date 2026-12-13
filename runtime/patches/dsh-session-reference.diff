@@ -1,35 +1,46 @@
 # 0.3 reserializes the whole preview after each eviction; reference-drop-cost.test.mjs checks linear item accounting.
 # 0.3 re-encodes each binary-search trial; session-reference-encoding.test.mjs checks one encoding per search and exact UTF-8 output.
 # 0.3 repeats preview sizing in the truncation loop; reference-drop-cost.test.mjs checks cached size and unchanged retained content.
+# Evict in one stable pass: repeated splice shifts every surviving suffix; reference-drop-cost.test.mjs checks linear reference copies.
 --- a/node_modules/@deepseek-ai/dsh-session-reference/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-reference/lib/index.js
-@@ -185,7 +185,8 @@
+@@ -173,1 +173,1 @@
+-	const retained = original.map((item) => ({ ...item }));
++	let retained = original.map((item) => ({ ...item }));
+@@ -185,17 +185,22 @@
  	});
  	const fullData = data();
  	const size = () => Buffer.byteLength(stringifyTagSafeJson(data()), "utf8");
 -	while (size() > maxBytes) {
 +	let renderedBytes = size();
-+	while (renderedBytes > maxBytes) {
++	if (renderedBytes > maxBytes) {
  		const newestIndex = retained.length - 1;
- 		const dropIndex = retained.findIndex((item, index) => !item.checkpoint && index !== newestIndex);
- 		if (dropIndex < 0) break;
-@@ -194,8 +195,13 @@
- 		if (removed === void 0) throw new Error("session-reference retention selected a missing message");
- 		omittedMessages += 1;
- 		droppedOmittedBytes += Buffer.byteLength(removed.originalText, "utf8");
+-		const dropIndex = retained.findIndex((item, index) => !item.checkpoint && index !== newestIndex);
+-		if (dropIndex < 0) break;
+-		const removed = retained.splice(dropIndex, 1)[0];
+-		/* v8 ignore next 3 -- dropIndex came from this exact array and is non-negative. */
+-		if (removed === void 0) throw new Error("session-reference retention selected a missing message");
+-		omittedMessages += 1;
+-		droppedOmittedBytes += Buffer.byteLength(removed.originalText, "utf8");
 -	}
 -	while (size() > maxBytes) {
-+		// The newest item survives, so each removal also drops one comma.
-+		renderedBytes -= Buffer.byteLength(stringifyTagSafeJson({
-+			role: removed.role,
-+			text: removed.text
-+		}), "utf8") + 1;
++		retained = retained.filter((item, index) => {
++			if (renderedBytes <= maxBytes || item.checkpoint || index === newestIndex) return true;
++			omittedMessages += 1;
++			droppedOmittedBytes += Buffer.byteLength(item.originalText, "utf8");
++			// The newest item survives, so each removal also drops one comma.
++			renderedBytes -= Buffer.byteLength(stringifyTagSafeJson({
++				role: item.role,
++				text: item.text
++			}), "utf8") + 1;
++			return false;
++		});
 +	}
 +	while (renderedBytes > maxBytes) {
  		let longestIndex = -1;
  		let longestBytes = 0;
  		for (const [index, item] of retained.entries()) {
-@@ -206,7 +212,7 @@
+@@ -206,7 +211,7 @@
  			}
  		}
  		if (longestIndex < 0 || longestBytes === 0) return void 0;
@@ -38,7 +49,7 @@
  		const target = Math.max(0, longestBytes - overflow);
  		const item = retained[longestIndex];
  		/* v8 ignore next 3 -- longestIndex was selected from this exact array's entries. */
-@@ -219,6 +225,7 @@
+@@ -219,6 +224,7 @@
  			text: shortened.text,
  			omittedBytes: shortened.omittedBytes
  		};
@@ -46,7 +57,7 @@
  	}
  	const compacted = original.some((item) => item.checkpoint);
  	const omittedBytes = retained.reduce((sum, item) => sum + item.omittedBytes, 0) + droppedOmittedBytes;
-@@ -241,6 +248,7 @@
+@@ -241,6 +247,7 @@
  		text,
  		omittedBytes: 0
  	};
@@ -54,7 +65,7 @@
  	let low = 0;
  	let high = maxOutputBytes;
  	let best = {
-@@ -254,7 +262,7 @@
+@@ -254,7 +261,7 @@
  			headBytes: Math.ceil(retainedBytes / 2),
  			tailBytes: Math.floor(retainedBytes / 2)
  		});

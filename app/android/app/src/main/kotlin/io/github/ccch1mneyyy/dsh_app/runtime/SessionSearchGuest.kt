@@ -27,7 +27,7 @@ object SessionSearchGuest {
 # passes it with --patch on normal launches (never in safe mode). Edits do not survive.
 - id: session-query-sqlite
   config:
-    path: /root/.dsh/session-search.sqlite
+    path: !!js dshHomePath('session-search.sqlite')
     openAt: first-search
 """
 

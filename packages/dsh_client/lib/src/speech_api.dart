@@ -11,7 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'errors.dart';
+import 'endpoint_compat.dart';
 import 'json.dart';
 import 'session_api.dart';
 
@@ -198,17 +198,15 @@ extension SpeechApi on DshClient {
   /// Whether the carrier lets `speech/*` through (remote tunnels do not).
   bool get canTranscribe => supportsEndpoint('speech/catalog') && supportsEndpoint('speech/transcribe');
 
-  /// `speech/catalog`; null when the Host does not serve speech (bundle off,
-  /// older Host, tunnel).
+  /// `speech/catalog`; null when this endpoint is absent or the carrier cannot
+  /// reach speech. Service lifecycle, permission and protocol failures stay visible.
   Future<SpeechCatalog?> speechCatalog() async {
     if (!canTranscribe) return null;
+    const endpoint = 'speech/catalog';
     try {
-      return SpeechCatalog.fromJson(await rpc.call('speech/catalog'));
-    } on DshHttpException catch (e) {
-      if (e.statusCode == 404) return null;
-      rethrow;
-    } on DshRemoteException catch (e) {
-      if (e.isGatewayError) return null;
+      return SpeechCatalog.fromJson(await rpc.call(endpoint));
+    } catch (error) {
+      if (isRemoteEndpointAbsent(error, endpoint)) return null;
       rethrow;
     }
   }

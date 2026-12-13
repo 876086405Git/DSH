@@ -60,9 +60,10 @@ export async function admitGeneration(request, context) {
     };
   } catch (error) { throw budgetFailure(error); }
 }
-function budgetFailure(error) {
+export function budgetFailure(error) {
   if (!(error instanceof BudgetError)) return error;
   if (error.code === 'budget_exceeded') { try { fail('budget_exceeded'); } catch (safe) { return safe; } }
+  if (error.code === 'durability_unavailable') { try { fail('storage'); } catch (safe) { return safe; } }
   try { fail('budget'); } catch (safe) { return safe; }
 }
 
@@ -71,7 +72,8 @@ function budgetFailure(error) {
 export async function recoverAdmission(rid, context) {
   if (!/^m_[a-f0-9-]{36}$/.test(rid)) fail('invalid_request');
   const ledger = createBudgetLedger(join(context.hostStateDir, 'budget'));
-  const state = await ledger.snapshot({ signal: context.signal });
+  const state = await ledger.snapshot({ signal: context.signal })
+    .catch(error => { checkAbort(context.signal); throw budgetFailure(error); });
   const record = state.requests.find(row => row.rid === rid);
   if (!record || record.request.sessionId !== context.sessionId || !record.payload) fail('permission');
   if (!['submitted', 'settled'].includes(record.state) || !record.providerTaskId) fail('recovery_unavailable');
@@ -101,6 +103,12 @@ export async function recoverAdmission(rid, context) {
     finally { await handle?.close(); }
   }
   return { completed, request: record.payload, keyRef: record.request.keyRef, providerTaskId: record.providerTaskId,
-    admission: { rid, outputDate: record.outputDate, async settle() { await ledger.settle(rid, record.identity, { chargeMicros: record.estimateMicros, basis: 'estimate' }); }, async releaseUnsent() {} },
+    admission: { rid, outputDate: record.outputDate,
+      async settle() {
+        try { await ledger.settle(rid, record.identity, { chargeMicros: record.estimateMicros, basis: 'estimate' }); }
+        catch (error) { throw budgetFailure(error); }
+      },
+      async releaseUnsent() {},
+    },
   };
 }

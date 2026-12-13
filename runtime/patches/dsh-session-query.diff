@@ -1,5 +1,5 @@
 # Use one per-call ID membership set; upstream repeatedly scans the filter array (session-id-filter).
-# Keep the generated deletion cache eviction seam (session-deletion-*).
+# Session deletion: Forget observations; upstream cache does not consume deletion events (session-deletion-route, live).
 --- a/node_modules/@deepseek-ai/dsh-session-query/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-query/lib/index.js
 @@ -793,7 +793,11 @@

@@ -1,5 +1,9 @@
+# Reject unknown core append types before sequence assignment and publication; upstream lacks this admission check (session-event-admission.test.mjs).
+# Index repeated developer tool additions within one message; upstream repeats header filter/find scans (developer-header-cost.test.mjs).
+# Session deletion: Fence store entry; upstream cannot observe pending deletion (session-deletion-inbox).
 # Reject unknown core append types before publication and preserve deletion admission.
 # Resolve repeated developer tool additions by name within one message; keep historical headers and exact errors.
+# Match rc.1 codec head rules before native system writes so readable headless v4 logs stay readable; session-system-head.test.mjs.
 --- a/node_modules/@deepseek-ai/dsh-session-store/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-store/lib/index.js
 @@ -2,7 +2,7 @@
@@ -44,7 +48,25 @@
  		if (typeof definition.description !== "string" || !isRecord(definition.parameters)) throw new Error(`developer/message tool-addition "${block.toolName}" requires a complete tool definition in headerSeq ${headerSeq}`);
  		if (Object.hasOwn(definition, "deferLoading") && definition.deferLoading !== true) throw new Error("developer/message referenced tool deferLoading must be true when present");
  	}
-@@ -556,9 +574,27 @@
+@@ -131,6 +149,8 @@
+ 		};
+ 	}
+ 	if (MESSAGE_PROJECTION_EVENT_TYPES.has(event.type)) throw new Error(`session event "${event.type}" requires a message projection; load its owning plugin or supply its projection definition`);
++	// A loaded window cannot establish whether the full history has a system head.
++	if (baseSeq === 0 && event.type === "system/message" && state.nodes.length > 0 && read(state.nodes[0])?.type !== "system/message") throw new Error("system/message requires a protected first surface head");
+ 	if (surfaceOp === void 0) return;
+ 	if (surfaceOp === "append") return {
+ 		kind: "append",
+@@ -237,7 +257,7 @@
+ 		this._assertProjections();
+ 		if (this._lastProcessedSeq < this.baseSeq + this.log.length - 1) this._processDelta();
+ 		const lastProcessedSeq = SessionSeq(this.baseSeq + this.log.length + events.length - 1);
+-		if (events.every((event) => (event.surfaceOp === void 0 || event.surfaceOp === "append") && !this.projections.some((projection) => projection.type === event.type))) {
++		if (events.every((event) => event.type !== "system/message" && (event.surfaceOp === void 0 || event.surfaceOp === "append") && !this.projections.some((projection) => projection.type === event.type))) {
+ 			const plans = events.map((event, index) => planSurfaceEvent(this._state, event, SessionSeq(this.baseSeq + this.log.length + index), this.log, this.baseSeq, this.projections, events));
+ 			return () => {
+ 				for (const plan of plans) applySurfacePlan(this._state, plan);
+@@ -556,9 +576,27 @@
  		} else {
  			const { message, headerSeq } = event.data;
  			const declaredBy = headerSeq === void 0 ? void 0 : headerAt(this.headers, headerSeq);
@@ -73,7 +95,7 @@
  				if (id === void 0) throw new Error(`tool history: missing definition for ${block.toolName}`);
  				return [id];
  			});
-@@ -873,6 +909,7 @@
+@@ -873,6 +911,7 @@
  }
  /** Copy live append inputs before sequence assignment. */
  function snapshotAppend(type, data, opts, subject) {
@@ -81,7 +103,7 @@
  	const surfaceOp = opts?.surfaceOp;
  	const sourceEventSeqs = opts?.sourceEventSeqs;
  	const dataSnapshot = snapshotJsonValue(data);
-@@ -1273,6 +1310,7 @@
+@@ -1273,6 +1312,7 @@
  	}
  	enter(session) {
  		const id = session.id;

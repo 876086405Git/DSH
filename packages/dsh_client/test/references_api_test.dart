@@ -114,6 +114,51 @@ void main() {
       });
     });
 
+    test('speech: exact missing Remote endpoint is null', () async {
+      final carrier = _Carrier(
+        {},
+        failure: const DshRemoteException('gateway/invocation-unavailable', 'not served', {
+          'endpoint': 'speech/catalog',
+        }),
+      );
+      final client = DshClient.withCarrier(carrier);
+      addTearDown(client.close);
+      expect(await client.speechCatalog(), isNull);
+      expect(carrier.calls.map((call) => call.$1), ['speech/catalog']);
+      expect(carrier.calls.single.$2, isEmpty);
+    });
+
+    test('speech: a carrier without speech does not issue a request', () async {
+      final carrier = _Carrier({}, allowed: false);
+      final client = DshClient.withCarrier(carrier);
+      addTearDown(client.close);
+      expect(await client.speechCatalog(), isNull);
+      expect(carrier.calls, isEmpty);
+    });
+
+    // Service and caller lifecycle failures do not establish endpoint absence.
+    // Keep their identity for the caller's policy.
+    for (final error in [
+      for (final code in ['gateway/service-unavailable', 'gateway/definition-unavailable', 'gateway/peer-disposed'])
+        DshRemoteException(code, 'catalog failed', const {'endpoint': 'speech/catalog'}),
+      const DshRemoteException('gateway/invocation-unavailable', 'nested endpoint missing', {
+        'endpoint': 'other/catalog',
+      }),
+      const DshHttpException(403, 'forbidden'),
+      const DshRemoteException('remote-access/denied', 'denied'),
+      const DshTransportException('connection lost'),
+      const DshProtocolException('invalid response'),
+    ]) {
+      test('speech preserves $error without a fallback', () async {
+        final carrier = _Carrier({}, failure: error);
+        final client = DshClient.withCarrier(carrier);
+        addTearDown(client.close);
+        await expectLater(client.speechCatalog(), throwsA(same(error)));
+        expect(carrier.calls.map((call) => call.$1), ['speech/catalog']);
+        expect(carrier.calls.single.$2, isEmpty);
+      });
+    }
+
     test('speech preserves automatic selection and the sign-in requirement', () async {
       final carrier = _Carrier({
         'speech/catalog': (_) => {
@@ -235,8 +280,10 @@ void main() {
 }
 
 class _Carrier extends DshCarrier {
-  _Carrier(this.handlers);
+  _Carrier(this.handlers, {this.failure, this.allowed = true});
   final Map<String, Object? Function(Map<String, Object?>)> handlers;
+  final Object? failure;
+  final bool allowed;
   final calls = <(String, Map<String, Object?>)>[];
 
   @override
@@ -246,8 +293,13 @@ class _Carrier extends DshCarrier {
   DshTracer? get tracer => null;
 
   @override
+  bool allowsEndpoint(String endpoint) => allowed;
+
+  @override
   Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
     calls.add((endpoint, args));
+    if (failure case final DshRemoteException error) return RpcError(error);
+    if (failure case final error?) throw error;
     final handler = handlers[endpoint];
     if (handler == null) throw DshHttpException(404, 'endpoint $endpoint is not served by this Host');
     return RpcOk(handler(args));

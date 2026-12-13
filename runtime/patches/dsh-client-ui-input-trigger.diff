@@ -1,3 +1,4 @@
+# Re-admit failed candidate sources on a new query; 0.3.0 leaves their groups absent while another source keeps the menu open (input-trigger-source-recovery.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js
 +++ b/node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js
 @@ -1,5 +1,5 @@

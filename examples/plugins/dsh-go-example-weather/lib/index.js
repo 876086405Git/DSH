@@ -36,6 +36,7 @@ function toolCard(build) {
 export function apply(ctx) {
   ctx.tools.register(defineTool({
     name: 'weather_forecast',
+    host: 'independent',
     description:
       'Daily weather forecast for a city: conditions, high/low temperature and chance of rain, 1-7 days. ' +
       'Use it when the user asks about the weather. The user sees the result as a card, so do not repeat every number.',

@@ -28,6 +28,7 @@ PRELOAD = 'runtime/ohos/preload.mjs'
 RELOCATION_FILES = ('runtime/ios/storage/relocate.mjs', 'runtime/ios/storage/preload.mjs')
 PRELOAD_BEFORE = "await import('./publication/preload.mjs');\n"
 PRELOAD_AFTER = PRELOAD_BEFORE + "await import('../ios/storage/preload.mjs');\n"
+APP_EXEC_PRELOAD = "await import('./local-web-preload.mjs');\n"
 # Keep platform diagnostics local to the iOS output; each exact edit must match once.
 DIAGNOSTIC_EDITS = {
     'runtime/ohos/process/rg.mjs': (
@@ -265,6 +266,11 @@ def specialize(expanded, out, composer):
     preload = (expanded / 'files' / PRELOAD).read_text()
     if preload.count(PRELOAD_BEFORE) != 1 or '../ios/storage/preload.mjs' in preload:
         raise ValueError('iOS relocation preload differs from the shared input')
+    # The iOS runner also exposes openharmony; exclude OH profile preparation
+    # before creating either the ordinary or guest preload.
+    if preload.count(APP_EXEC_PRELOAD) != 1:
+        raise ValueError('iOS local profile preload differs from the shared input')
+    preload = preload.replace(APP_EXEC_PRELOAD, '')
     guest_preload = (Path(__file__).with_name('guest-preload.js.txt')).read_text()
     guest_boot = preload.replace(PRELOAD_BEFORE, PRELOAD_AFTER + guest_preload)
     preload = preload.replace(PRELOAD_BEFORE, PRELOAD_AFTER).encode()

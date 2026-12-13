@@ -1,5 +1,5 @@
-# Retain office-parent-font-import: existing behavior pending 0.3 validation; regression not rerun.
-# Retain office-data-buffer-scope: existing behavior pending 0.3 validation; regression not rerun.
+# Leave fontkit loading to the worker; upstream also imports it unused in the parent (parent module-load regression).
+# Release the raw data Buffer before asynchronous factory setup; upstream retains both copies with the session (worker preload-lifetime regression).
 --- a/node_modules/@deepseek-ai/libreoffice-kit/lib/index.js
 +++ b/node_modules/@deepseek-ai/libreoffice-kit/lib/index.js
 @@ -14 +13,0 @@

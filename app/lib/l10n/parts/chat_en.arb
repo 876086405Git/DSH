@@ -22,6 +22,7 @@
   "chatReadOriginalImageFailed": "Couldn’t read the original image. Try again.",
   "chatRegenerateFailed": "Couldn’t regenerate",
   "chatRegeneratedInNewChat": "Regenerating reply",
+  "chatRegenerateQueueUnknown": "Couldn’t check the new chat for carried-over queued messages, so your prompt is back in the box to send when ready",
   "chatOpenedInNewChatReattach": "Sending saves a new version. Add attachments again.",
   "chatOpenedInNewChat": "Editing. Send to save a new version.",
   "chatForkQueuedLeft": "{left, plural, =1{{message} (1 queued message stayed behind)} other{{message} ({left} queued messages stayed behind)}}",

@@ -32,6 +32,8 @@ DSH_GO_BRIDGE = "/opt/dsh-go/dsh-go-bridge"
 # runtime/boot/boot-cache.mjs: path cache for `dsh web` while it boots, preloaded by the dsh shim.
 BOOT_CACHE = "/opt/dsh-go/boot-cache.mjs"
 BOOT_CACHE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "boot", "boot-cache.mjs")
+LOCAL_WEB = "/opt/dsh-go/local-web.mjs"
+LOCAL_WEB_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "boot", "local-web.mjs")
 DIRECT_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "direct")
 PNPM_BINS = {"pnpm": "pnpm.mjs", "pnpx": "pnpx.mjs", "pn": "pnpm.mjs", "pnx": "pnpx.mjs"}
 # Only these app-owned paths may change during an engine upgrade. Python (including
@@ -1067,6 +1069,8 @@ def overlay_entries(runtime_info, with_python=False, with_pnpm=False, with_bridg
     # and DSH resolves the read-only /opt tree thousands of times while it boots.
     with open(BOOT_CACHE_SRC, "rb") as src:
         E[BOOT_CACHE.lstrip("/")] = Entry("file", 0o644, data=src.read(), origin="overlay")
+    with open(LOCAL_WEB_SRC, "rb") as src:
+        E[LOCAL_WEB.lstrip("/")] = Entry("file", 0o644, data=src.read(), origin="overlay")
     # Immutable direct-engine input; Android's per-install path config and
     # wrappers live separately under opt/dsh-app/direct.
     for name in sorted(os.listdir(DIRECT_SRC)):
@@ -1076,9 +1080,10 @@ def overlay_entries(runtime_info, with_python=False, with_pnpm=False, with_bridg
     f("usr/local/bin/dsh",
       "#!/bin/sh\n"
       "# dsh-app shim: run the bundled DeepSeek Harness CLI with the bundled Node.\n"
-      "# `dsh web` (the app's launch) preloads the boot cache, " + BOOT_CACHE + ".\n"
-      "if [ \"$1\" = web ]; then\n"
-      "  exec /opt/node/bin/node --import=" + BOOT_CACHE + " /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"$@\"\n"
+      "# `dsh web` prepares the local profile and preloads the boot cache.\n"
+      "if [ \"$1\" = web ] || { [ \"$1\" = --profile ] && [ \"$2\" = dsh-app-safe ] &&\n"
+      "    [ \"$3\" = --from-default-profile ] && [ \"$4\" = web ]; }; then\n"
+      "  exec /opt/node/bin/node --import=" + LOCAL_WEB + " /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"$@\"\n"
       "fi\n"
       "exec /opt/node/bin/node /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"$@\"\n", 0o755)
     if with_pnpm:
@@ -1108,7 +1113,9 @@ def overlay_entries(runtime_info, with_python=False, with_pnpm=False, with_bridg
                       "# fail the client composition.\n"
                       "- insert:\n"
                       "    - id: dsh-go-bridge\n"
-                      "      name: %s/lib/index.js\n" % DSH_GO_BRIDGE)
+                      "      name: %s/lib/index.js\n"
+                      "      config:\n"
+                      "        appExecHosts: true\n" % DSH_GO_BRIDGE)
             patch += bridge_shared_rows()
         f(DSH_WEB_PATCH.lstrip("/"), patch)
     d("root/.dsh", 0o700)

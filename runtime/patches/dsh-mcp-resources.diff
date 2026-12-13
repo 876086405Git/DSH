@@ -1,3 +1,4 @@
+# Resolve one MCP server from the nearest scope without merging unrelated providers; 0.3.0 materializes every visible entry (mcp-resource-lookup.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-mcp-resources/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-mcp-resources/lib/index.js
 @@ -176,7 +176,7 @@

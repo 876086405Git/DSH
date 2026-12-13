@@ -1,5 +1,5 @@
-# Retain repeat-json-own-key: existing behavior pending 0.3 validation; regression not rerun.
-# Retain repeat-preview-unicode: existing behavior pending 0.3 validation; regression not rerun.
+# Sort JSON into a null-prototype record; upstream drops a legitimate own __proto__ key and misidentifies repeats (repeat-json-own-key-live.mjs).
+# Keep surrogate pairs intact at the preview limit and count the actual omission; upstream can split a pair (repeat-preview-unicode-live.mjs).
 --- a/node_modules/@deepseek-ai/dsh-repeat-tool-reminder/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-repeat-tool-reminder/lib/index.js
 @@ -2157,7 +2157,7 @@

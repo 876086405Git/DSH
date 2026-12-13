@@ -1,5 +1,5 @@
-# Retain web-fetch-redirect-cleanup: existing behavior pending 0.3 validation; regression not rerun.
-# Retain web-fetch-unicode: existing behavior pending 0.3 validation; regression not rerun.
+# Cancel redirect bodies before reporting malformed Locations; upstream resolves the URL outside its cleanup path (web-fetch-redirect-cleanup.test.mjs).
+# Preserve complete surrogate pairs at the response-text cap; upstream can produce an invalid Unicode prefix (web-fetch-unicode.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-web-fetch-http/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-web-fetch-http/lib/index.js
 @@ -219,9 +219,9 @@

@@ -4,7 +4,7 @@ The NA v1.3 `files` capability opens a system chooser after a tap. Selected cont
 
 ## Declaration and fallback
 
-Declare `"capabilities": ["files"]`. Add `"requires": ["files"]` to manifest buttons. Inside a panel, show selection buttons only when `caps.features?.includes('files')`; otherwise show ordinary explanatory text. Older apps and bridges, platforms without a native adapter, and DSH Remote relay connections do not negotiate this capability. Ordinary panels remain available.
+Declare `"capabilities": ["files"]`. Add `"requires": ["files"]` to manifest buttons. Inside a panel, show selection buttons only when `caps.features?.includes('files')`. When the app supports native panels and can reach a compatible bridge, a connection without `files` can show explanatory text and panel content that does not require file selection. This applies to older apps or bridges and platforms without a file-selection adapter. DSH Remote relay currently has no native bridge channel, so native panels are unavailable there.
 
 File selection does not require view v2. The manifest's `dshGo.v`, HTTP path and WebSocket `v` remain `1`, never `1.3`.
 

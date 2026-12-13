@@ -1,6 +1,8 @@
 import { realDshTools, registeredTools } from './dsh-tools.js'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { fetchForecast } from '../lib/open-meteo.js'
 import { forecastText, forecastView } from '../lib/view.js'
 
@@ -114,4 +116,48 @@ test('a broken view never fails the tool call', async () => {
   const tool = (await registeredTools()).get('weather_forecast')
   // A value presentationMeta cannot project (days missing) -> no card, no throw.
   assert.deepEqual(tool.output.presentationMeta({}, { city: 'x' }), {})
+})
+
+test('selected execution host keeps public weather requests available', {
+  skip: !realDshTools && 'Set DSH_TOOLS_DIR to a DSH install with the execution-host pipeline',
+}, async (t) => {
+  const { ToolsService, HostUnsupportedError } = await import(realDshTools)
+  if (!HostUnsupportedError) return t.skip('This DSH version has no execution-host tool contract')
+  const require = createRequire(realDshTools)
+  const load = (name) => import(pathToFileURL(require.resolve(name)).href)
+  const { ToolExecutionPipeline, executeToolBatch, NativeToolRegistry } = await load('@deepseek-ai/dsh-tools/pipeline')
+  const { Context } = await load('@deepseek-ai/cordis')
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  // No model prompt is rendered; only its tool-registration boundary is supplied.
+  ctx.provide('systemPrompt', { tools: () => () => {} })
+  await ctx.plugin(ToolsService)
+  ctx.tools.setRoot(new NativeToolRegistry())
+  await ctx.plugin(await import('../lib/index.js'))
+  // A registry's public binding represents the selection; no SSH or Session is started.
+  const tool = {
+    ...ctx.tools.get('weather_forecast'),
+    resolveHost: () => ({ id: 'app-ssh-synthetic' }),
+  }
+  const pipeline = new ToolExecutionPipeline(ctx, {
+    get: (name) => name === tool.name ? tool : undefined,
+  })
+  const calls = []
+  const saved = globalThis.fetch
+  globalThis.fetch = fakeFetch(calls)
+  try {
+    const batch = await executeToolBatch({
+      calls: [{ id: 'weather-call', name: 'weather_forecast', arguments: JSON.stringify({ city: '杭州', days: 3 }) }],
+      signal: new AbortController().signal,
+    }, pipeline)
+    const { result } = batch.results[0]
+    assert.equal(result.isError, false, JSON.stringify({ result, requests: calls.length }))
+    assert.equal(calls.length, 2)
+    assert.equal(result.value.city, '杭州')
+    assert.equal(result.value.days.length, 3)
+    assert.match(result.content[0].text, /Forecast for 杭州/)
+    assert.equal(result.meta['dsh-go/view'].title, '杭州 · 未来 3 天')
+  } finally {
+    globalThis.fetch = saved
+  }
 })

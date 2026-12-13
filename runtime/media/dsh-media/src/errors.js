@@ -22,7 +22,7 @@ const MESSAGES = Object.freeze({
   provider: '生成服务未能完成请求。',
   response: '生成服务返回了无法识别的结果。',
   too_large: '生成结果超过大小上限。',
-  storage: '无法保存生成结果，请检查主机存储。',
+  storage: '主机存储无法完成媒体数据的可靠写入，请检查存储空间、权限与文件系统支持。',
   metadata: '生成结果的信息超过展示上限。',
   cleanup_failed: '生成未完成，部分文件未能清理，请检查主机存储。',
 });

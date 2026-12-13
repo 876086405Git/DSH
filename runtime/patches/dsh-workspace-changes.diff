@@ -1,4 +1,4 @@
-# Retain workspace-capture-recovery: existing behavior pending 0.3 validation; regression not rerun.
+# Delete a failed capture only when this call created it; upstream can reuse its partial content-addressed file (workspace-capture-recovery-live.mjs).
 --- a/node_modules/@deepseek-ai/dsh-workspace-changes/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-workspace-changes/lib/index.js
 @@ -1,6 +1,6 @@

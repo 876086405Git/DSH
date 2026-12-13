@@ -114,6 +114,7 @@ export function createSessionToolRoutes({ ctx, readJson, send }) {
           for (const tool of tools) {
             scope.tools.register({
               name: 'companion_' + tool.name,
+              host: 'independent',
               description: tool.description, parameters: tool.input_schema,
               output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
               isConcurrencySafe: () => false,

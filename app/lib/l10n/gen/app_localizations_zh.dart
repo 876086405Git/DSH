@@ -3968,6 +3968,9 @@ class L10nZh extends L10n {
   String get chatRegeneratedInNewChat => '正在重新回答';
 
   @override
+  String get chatRegenerateQueueUnknown => '没能确认新对话里有没有带过来的排队消息，问题已放回输入框，确认后再发';
+
+  @override
   String get chatOpenedInNewChatReattach => '发送后保留为新版本，附件需重新添加';
 
   @override
@@ -20868,7 +20871,7 @@ class L10nZh extends L10n {
   String get execHostLocalHint => '命令和文件读写都在 DSH 所在的机器上';
 
   @override
-  String get execHostHint => '这个会话的命令和文件读写在哪台机器上进行。远程主机通过 SSH 连接，选好主机再选目录。';
+  String get execHostHint => '这个会话的命令和文件读写在哪台机器上进行。其他电脑通过 SSH 连接，选好电脑再选目录。';
 
   @override
   String get execHostPickFolder => '选一个目录';
@@ -20877,7 +20880,7 @@ class L10nZh extends L10n {
   String get execHostFailed => '没换成，请重试';
 
   @override
-  String get execHostListFailed => '读不了这台主机的目录';
+  String get execHostListFailed => '读不了这台电脑的目录';
 
   @override
   String get execHostNoFolders => '这里没有子目录';
@@ -20892,6 +20895,79 @@ class L10nZh extends L10n {
 
   @override
   String get execHostRunHereEmpty => '在这里执行';
+
+  @override
+  String get execHostLocalPhone => '这台手机';
+
+  @override
+  String get execHostLocalPhoneHint => '命令和文件读写都在这台手机上';
+
+  @override
+  String get execHostEmptyTitle => '还没有可以用来执行的电脑';
+
+  @override
+  String get execHostEmptyRemote => '在 DSH 所在电脑的 ~/.ssh/config 里写一个 Host，它就会出现在这里。';
+
+  @override
+  String get execHostEmptyLocal => '在「远程」里添加的电脑会出现在这里。选中之后，命令在那台电脑上跑，对话还留在手机上。';
+
+  @override
+  String get execHostAdd => '添加电脑';
+
+  @override
+  String execHostConnecting(String host) {
+    return '正在连接 $host…';
+  }
+
+  @override
+  String get execHostPreparing => '第一次连接要在这台电脑上准备执行环境，可能要半分钟';
+
+  @override
+  String get execHostHome => '主目录';
+
+  @override
+  String get execHostEnterPath => '输入路径';
+
+  @override
+  String get execHostPathHint => '完整路径';
+
+  @override
+  String execHostHiddenCount(int count) {
+    return '还有 $count 个隐藏文件夹';
+  }
+
+  @override
+  String get execHostShowHidden => '显示';
+
+  @override
+  String get execHostErrNoFolder => '这台电脑上没有这个目录';
+
+  @override
+  String get execHostErrUnknownHost => '这台电脑已经不在可选列表里了';
+
+  @override
+  String get execHostErrRefused => '这个会话现在不能换执行的地方';
+
+  @override
+  String get execHostErrHostKey => '这台电脑的主机指纹和记下的对不上，没有连接';
+
+  @override
+  String get execHostErrAuth => '登录被拒绝，检查用户名和密钥';
+
+  @override
+  String get execHostErrNoHost => '找不到这台电脑，检查地址';
+
+  @override
+  String get execHostErrConnRefused => '这台电脑拒绝了连接，确认 SSH 服务开着';
+
+  @override
+  String get execHostErrNetwork => '连不上这台电脑，检查网络';
+
+  @override
+  String get execHostErrPrepare => '没能在这台电脑上准备好执行环境';
+
+  @override
+  String get execHostErrUnavailable => '连不上这台电脑';
 
   @override
   String get remotePairEntry => '扫码配对电脑';

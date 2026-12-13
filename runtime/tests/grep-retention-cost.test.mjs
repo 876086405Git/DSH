@@ -53,7 +53,17 @@ const body = matches => matches.map(m => `Line ${m.lineNumber}: ${m.line}`).join
 
 for (const count of [0, 1, 200, 250, 2000, 10000]) {
   test(`registered grep render and metadata retain exact prefix for ${count} matches`, async t => {
-    const { tool } = await fixture(t), matches = rows(count), counts = observe(t);
+    const { tool } = await fixture(t), matches = rows(count);
+    const reference = new ItemRetainer({ kind: 'head', maxItems: 250 });
+    for (const match of matches) reference.push(match);
+    const expectedRetention = reference.finish(), snapshots = [];
+    const finish = ItemRetainer.prototype.finish;
+    t.mock.method(ItemRetainer.prototype, 'finish', function () {
+      const result = finish.call(this);
+      snapshots.push(result);
+      return result;
+    });
+    const counts = observe(t);
     const snapshot = JSON.stringify(matches), kept = matches.slice(0, 250);
     const rendered = tool.output.render({}, { matches });
     const header = count > 250 ? `Found 250 of ${count} matches` : `Found ${count} ${count === 1 ? 'match' : 'matches'}`;
@@ -68,8 +78,9 @@ for (const count of [0, 1, 200, 250, 2000, 10000]) {
     });
     assert.equal(JSON.stringify(matches), snapshot);
     t.diagnostic(JSON.stringify({ count, render: renderCounts, metadata: counts }));
-    assert.equal(renderCounts.items, count);
-    assert.equal(counts.items, count);
+    assert.deepEqual(snapshots, [expectedRetention, expectedRetention], 'every native RetainedItems field stays exact');
+    assert.equal(renderCounts.items, Math.min(count, 250));
+    assert.equal(counts.items, Math.min(count, 250));
     assert.equal(renderCounts.previews, Math.min(count, 250));
     assert.equal(counts.previews, Math.min(count, 250));
   });
@@ -126,6 +137,6 @@ test('actual post-execute spill saves every previewed match while inline stays c
   assert.deepEqual(result.value.matches, matches);
   assert.equal(JSON.stringify(matches), before);
   t.diagnostic(JSON.stringify({ spill: counts }));
-  assert.equal(counts.items, 8 * 3);
+  assert.equal(counts.items, 2 * 3, 'each inline retention only visits the capped prefix');
   assert.equal(counts.previews, 2 + 2 + 8 + 2);
 });

@@ -101,13 +101,14 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
     }
   }
 
-  async function read(at) {
+  async function read(at, projectOnly) {
     if (canCache && cached !== undefined) {
       try {
         const info = await io.stat(path, { bigint: true });
         if (info.isFile() && info.ino !== 0n && info.dev === cached.dev && info.ino === cached.ino
           && info.size === cached.size && info.mtimeNs === cached.mtimeNs && info.ctimeNs === cached.ctimeNs) {
-          return cloneDoc(cached.doc);
+          // Only pure synchronous projections with detached outputs can borrow the cache.
+          return projectOnly ? cached.doc : cloneDoc(cached.doc);
         }
       } catch {
         // Fall through to authoritative open/read path to handle ENOENT or I/O errors identically.
@@ -160,10 +161,10 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
     }
   }
 
-  function transaction(operation) {
+  function transaction(operation, { projectOnly = false } = {}) {
     return serialized(path, async () => {
       const at = clock();
-      const doc = await read(at);
+      const doc = await read(at, projectOnly);
       return operation(doc, at);
     });
   }
@@ -186,9 +187,9 @@ export function createCompanionStore({ filePath, now = Date.now, io = fs } = {})
     now: clock,
     getRecallContext() {
       return transaction((doc, at) => ({ ...envelope(doc), storeId: doc.storeId.toLowerCase(),
-        asOf: at, ...selectRecallContext(doc.memories, at) }));
+        asOf: at, ...selectRecallContext(doc.memories, at) }), { projectOnly: true });
     },
-    getSnapshot() { return transaction((doc, at) => snapshot(doc, at)); },
+    getSnapshot() { return transaction(snapshot, { projectOnly: true }); },
     getMemories() { return transaction((doc) => ({ ...envelope(doc), memories: doc.memories })); },
     getContext(input) {
       const { query, limit } = validateContext(input);

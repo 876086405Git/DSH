@@ -1,4 +1,4 @@
-# Retain schemastery-json-context: existing behavior pending 0.3 validation; regression not rerun.
+# Release root JSON serialization context on exceptions without clearing a live outer owner; upstream skips cleanup (schemastery-json-context.test.mjs).
 --- a/node_modules/@deepseek-ai/schemastery/lib/index.cjs
 +++ b/node_modules/@deepseek-ai/schemastery/lib/index.cjs
 @@ -73,13 +73,15 @@

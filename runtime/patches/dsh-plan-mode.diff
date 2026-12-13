@@ -1,4 +1,5 @@
-# Restore successful queued plan choices and retain them after a later failed command.
+# Restore successful queued plan choices from their logged projection; upstream reads only the live pending map (plan-pending-restore.test.mjs).
+# Keep the last successful choice after a later command failure and retire stale projections; upstream clears wanted on failure (plan-failed-command-pending.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-plan-mode/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-plan-mode/lib/index.js
 @@ -83,7 +83,7 @@

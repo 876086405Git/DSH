@@ -48,9 +48,7 @@ class SSHChannelController {
     this.onFlush,
     this.printDebug,
   }) {
-    if (remoteInitialWindowSize > 0) {
-      _uploadLoop.activate();
-    }
+    _uploadLoop.activate();
   }
 
   /// Remaining local receive window size.
@@ -108,7 +106,9 @@ class SSHChannelController {
   /// A [StreamController] that accepts data from local end of the channel.
   final _localStream = StreamController<SSHChannelData>();
 
-  late final _locaStreamConsumer = SSHChannelDataConsumer(_localStream.stream);
+  late final _locaStreamConsumer = SSHChannelDataConsumer(
+    _localStream.stream.where((data) => data.bytes.isNotEmpty),
+  );
 
   /// Handler of channel requests from the remote side.
   late var _requestHandler = _defaultRequestHandler;
@@ -496,10 +496,8 @@ class SSHChannelController {
 
   late final _uploadLoop = OnceSimultaneously(() async {
     while (true) {
-      if (_remoteWindow <= 0) {
-        return;
-      }
-
+      // EOF does not consume window credit. At zero credit, read(0) can
+      // observe stream completion while retaining any next nonempty chunk.
       final dataToRead = min(_remoteWindow, remoteMaximumPacketSize);
       final data = await _locaStreamConsumer.read(dataToRead);
 
@@ -514,6 +512,11 @@ class SSHChannelController {
 
       if (_hasSentEOF) {
         return;
+      }
+
+      if (data.bytes.isEmpty) {
+        if (_remoteWindow <= 0) return;
+        continue; // A window adjustment may have arrived during read(0).
       }
 
       printDebug?.call('SSHChannel._uploadLoop: len=${data.bytes.length}');
