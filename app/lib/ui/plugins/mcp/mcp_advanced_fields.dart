@@ -53,6 +53,30 @@ String? _setMs(Map<String, Object?> into, String key, TextEditingController fiel
   return null;
 }
 
+/// Puts what a field holds into an entry; the reason it cannot, else null.
+typedef _Put = String? Function(Map<String, Object?> into, String key, TextEditingController field, L10n l10n);
+
+/// Puts [field]'s number of tries in [into] under [key] (none when empty); the
+/// reason it is not one the Host takes, else null.
+String? _setCount(Map<String, Object?> into, String key, TextEditingController field, L10n l10n) {
+  final text = field.text.trim();
+  final count = int.tryParse(text);
+  if (text.isEmpty) {
+    into.remove(key);
+  } else if (count == null || count < 1) {
+    return l10n.mcpWholeNumber;
+  } else {
+    into[key] = count;
+  }
+  return null;
+}
+
+/// The Host refuses a first reconnect wait longer than the longest one.
+bool _inOrder(Map<String, Object?> reconnect) {
+  final first = reconnect['initialDelayMs'], longest = reconnect['maxDelayMs'];
+  return (first is num ? first : 500) <= (longest is num ? longest : 30000);
+}
+
 class McpAdvancedFields {
   /// [inherited]: what the layers below hold, which an emptied field falls
   /// back to; the fields show it, else the Host's defaults.
@@ -114,26 +138,11 @@ class McpAdvancedFields {
     ('authorizationTimeoutMs', authorizationTimeout),
   ];
 
-  Map<String, Object?> _reconnectEntry(L10n l10n, List<String> problems) {
-    final reconnect = {..._reconnect, 'enabled': reconnects};
-    final text = attempts.text.trim();
-    final count = int.tryParse(text);
-    if (text.isEmpty) {
-      reconnect.remove('maxAttempts');
-    } else if (count == null || count < 1) {
-      problems.add(l10n.mcpWholeNumber);
-    } else {
-      reconnect['maxAttempts'] = count;
-    }
-    for (final (key, field) in [('initialDelayMs', initialDelay), ('maxDelayMs', maxDelay)]) {
-      if (_setMs(reconnect, key, field, l10n) case final problem?) problems.add(problem);
-    }
-    // The Host refuses a first wait longer than the longest one.
-    final first = reconnect['initialDelayMs'] ?? _map(inherited['reconnect'])['initialDelayMs'] ?? 500;
-    final longest = reconnect['maxDelayMs'] ?? _map(inherited['reconnect'])['maxDelayMs'] ?? 30000;
-    if (first is num && longest is num && first > longest) problems.add(l10n.mcpReconnectOrder);
-    return reconnect;
-  }
+  List<(String, TextEditingController, _Put)> get _reconnectFields => [
+    ('maxAttempts', attempts, _setCount),
+    ('initialDelayMs', initialDelay, _setMs),
+    ('maxDelayMs', maxDelay, _setMs),
+  ];
 
   /// Writes the options into [into], a whole entry; the first problem, else
   /// null.
@@ -143,7 +152,12 @@ class McpAdvancedFields {
     for (final (key, field) in _timeouts) {
       if (_setMs(into, key, field, l10n) case final problem?) problems.add(problem);
     }
-    into['reconnect'] = _reconnectEntry(l10n, problems);
+    final reconnect = {..._reconnect, 'enabled': reconnects};
+    for (final (key, field, put) in _reconnectFields) {
+      if (put(reconnect, key, field, l10n) case final problem?) problems.add(problem);
+    }
+    if (!_inOrder(reconnect)) problems.add(l10n.mcpReconnectOrder);
+    into['reconnect'] = reconnect;
     return problems.firstOrNull;
   }
 
@@ -153,8 +167,8 @@ class McpAdvancedFields {
     return problems.firstOrNull;
   }
 
-  /// One operation for each option the person changed (a reconnect change
-  /// sends the whole section), or the first problem.
+  /// One operation for each option the person changed, or the first problem.
+  /// An emptied field is unset, which puts back what the layers below hold.
   ({List<SettingsOp> ops, String? problem}) changes(L10n l10n) {
     final ops = <SettingsOp>[];
     final problems = <String>[];
@@ -162,21 +176,33 @@ class McpAdvancedFields {
     if (onDemand != (entry['toolLoading'] == 'on-demand')) {
       ops.add(SettingsOp.set(const ['toolLoading'], onDemand ? 'on-demand' : 'eager'));
     }
-    for (final (path, key, field) in [
-      for (final (key, field) in _timeouts) (const <String>[], key, field),
-      for (final (key, field) in _oauthTimeouts) (const ['oauth'], key, field),
+    // The reconnect section as it will be, to check its waits as the Host will.
+    final reconnect = {..._reconnect};
+    final reconnectBelow = _map(inherited['reconnect']);
+    var reconnectChanged = reconnects != (_reconnect['enabled'] != false);
+    if (reconnectChanged) ops.add(SettingsOp.set(const ['reconnect', 'enabled'], reconnects));
+    for (final (path, key, field, put) in [
+      for (final (key, field) in _timeouts) (const <String>[], key, field, _setMs),
+      for (final (key, field) in _oauthTimeouts) (const ['oauth'], key, field, _setMs),
+      for (final (key, field, put) in _reconnectFields) (const ['reconnect'], key, field, put),
     ]) {
       if (!changed(field)) continue;
       final value = <String, Object?>{};
-      if (_setMs(value, key, field, l10n) case final problem?) {
+      if (put(value, key, field, l10n) case final problem?) {
         problems.add(problem);
+        continue;
+      }
+      ops.add(value.containsKey(key) ? SettingsOp.set([...path, key], value[key]) : SettingsOp.unset([...path, key]));
+      if (path.firstOrNull != 'reconnect') continue;
+      reconnectChanged = true;
+      final now = value.containsKey(key) ? value[key] : reconnectBelow[key];
+      if (now == null) {
+        reconnect.remove(key);
       } else {
-        ops.add(value.containsKey(key) ? SettingsOp.set([...path, key], value[key]) : SettingsOp.unset([...path, key]));
+        reconnect[key] = now;
       }
     }
-    if (reconnects != (_reconnect['enabled'] != false) || [attempts, initialDelay, maxDelay].any(changed)) {
-      ops.add(SettingsOp.set(const ['reconnect'], _reconnectEntry(l10n, problems)));
-    }
+    if (reconnectChanged && !_inOrder(reconnect)) problems.add(l10n.mcpReconnectOrder);
     return problems.isEmpty ? (ops: ops, problem: null) : (ops: const [], problem: problems.first);
   }
 

@@ -12,7 +12,8 @@ const schema=Object.assign(value=>value,{toJSON:()=>({uid:1,refs:{1:{type:'objec
 const plain=Object.assign(value=>value,{toJSON:()=>({uid:1,refs:{1:{type:'object',dict:{title:2}},2:{type:'string'}}})});
 const docs=()=>({serverName:'docs',transport:'streamable-http',url:'https://mcp.example.test/mcp',headers:{Authorization:'Bearer SYNTHETIC_TOKEN'},oauth:{clientId:'synthetic-client',requestTimeoutMs:5000},toolLoading:'on-demand'});
 function entry(id,name,config,Config=schema){return {options:{id,name,config},fiber:{state:2,runtime:{Config,callback(){}},config}};}
-function fixture(){
+// below: what the layers under a row hold, by row id.
+function fixture(below={}){
  const entries=[
   entry('mcp-server-docs',SERVER,docs()),
   entry('mcp-server-plain',SERVER,{serverName:'plain',transport:'stdio',command:'tool'}),
@@ -20,7 +21,7 @@ function fixture(){
   entry('docs-server',SERVER,docs()),
   entry('mcp-server-host','unit-host',{title:'core'},plain),
  ];
- const editor={canWrite:()=>true,entries:()=>entries,configuration:()=>entries.map(entry=>({entry,inherited:{},override:entry.options.config})),async edit(entry,update){entry.options.config=await update(entry.options.config,{});entry.fiber.config=entry.options.config;}};
+ const editor={canWrite:()=>true,entries:()=>entries,configuration:()=>entries.map(entry=>({entry,inherited:below[entry.options.id]??{},override:entry.options.config})),async edit(entry,update){entry.options.config=await update(entry.options.config,below[entry.options.id]??{});entry.fiber.config=entry.options.config;}};
  const ctx={get:name=>name==='loader'?{entries:()=>entries}:name==='configEditor'?editor:undefined};
  const f=withSources(ctx,entries);editor.documentPath=join(f.root,'cordis.patch.yml');writeFileSync(editor.documentPath,'[]\n');
  // The manager ships inside the installation, and a core bundle declares its row;
@@ -64,6 +65,12 @@ for(const op of [
 for(const [path,value] of [[['toolLoading'],'lazy'],[['toolCallTimeoutMs'],0],[['startupTimeoutMs'],2147483648],[['closeTimeoutMs'],'5'],[['reconnect','maxAttempts'],1.5],[['reconnect','initialDelayMs'],-1],[['reconnect','enabled'],'yes'],[['oauth','requestTimeoutMs'],0]])test(`${path.join('.')} = ${JSON.stringify(value)} is refused with its path`,async()=>{
  const f=fixture(),answer=await write(f,'mcp-server-docs',[{op:'set',path,value}]);
  assert.equal(answer.status,422);assert.deepEqual(answer.body.error.path,path);assert.deepEqual(f.config('mcp-server-docs'),docs());
+});
+test('an unset reconnect option goes back to what the layers below hold, else away',async()=>{
+ const f=fixture({'mcp-server-plain':{reconnect:{maxAttempts:3}}});
+ assert.equal((await write(f,'mcp-server-plain',[{op:'set',path:['reconnect'],value:{maxAttempts:7,initialDelayMs:1000,maxDelayMs:8000}}])).status,200);
+ assert.equal((await write(f,'mcp-server-plain',[{op:'unset',path:['reconnect','maxAttempts']},{op:'unset',path:['reconnect','initialDelayMs']}])).status,200);
+ assert.deepEqual(f.config('mcp-server-plain').reconnect,{maxAttempts:3,maxDelayMs:8000});
 });
 test('a first reconnect wait longer than the longest one is refused, defaults included',async()=>{
  const f=fixture();

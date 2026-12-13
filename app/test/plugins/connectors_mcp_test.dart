@@ -10,8 +10,10 @@
 
 import 'dart:async';
 
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/engine_settings_state.dart';
 import 'package:dsh_app/ui/plugins/connectors_page.dart';
+import 'package:dsh_app/ui/plugins/mcp/mcp_advanced_fields.dart';
 import 'package:dsh_app/ui/plugins/mcp/mcp_server_advanced_page.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -734,5 +736,66 @@ void main() {
     expect(host.argsOf('connectors/saveServer'), hasLength(1));
     await close(tester);
   });
-}
 
+  group('an emptied reconnect field', () {
+    final l10n = lookupL10n(AppLocale.zhCN);
+    McpAdvancedFields fields(Map<String, Object?> reconnect, Map<String, Object?> below) =>
+        McpAdvancedFields({'reconnect': reconnect}, inherited: {'reconnect': below});
+    List<Map<String, Object?>> opsOf(McpAdvancedFields fields) {
+      final result = fields.changes(l10n);
+      expect(result.problem, isNull);
+      return [for (final op in result.ops) op.toJson()];
+    }
+
+    test('is unset alone, so it falls back to what the layers below hold', () {
+      final page = fields({'enabled': true, 'maxAttempts': 7, 'initialDelayMs': 1000}, {'maxAttempts': 3});
+      page.attempts.clear();
+      expect(opsOf(page), [
+        {'op': 'unset', 'path': ['reconnect', 'maxAttempts']},
+      ]);
+      page.dispose();
+    });
+
+    test('all emptied are each unset', () {
+      final page = fields(
+        {'enabled': true, 'maxAttempts': 7, 'initialDelayMs': 1000, 'maxDelayMs': 8000},
+        {'initialDelayMs': 2000, 'maxDelayMs': 20000},
+      );
+      for (final field in [page.attempts, page.initialDelay, page.maxDelay]) {
+        field.clear();
+      }
+      expect(opsOf(page), [
+        {'op': 'unset', 'path': ['reconnect', 'maxAttempts']},
+        {'op': 'unset', 'path': ['reconnect', 'initialDelayMs']},
+        {'op': 'unset', 'path': ['reconnect', 'maxDelayMs']},
+      ]);
+      page.dispose();
+    });
+
+    test('is checked with the kept wait as the Host will see them', () {
+      // The first wait falls back to the 5 s held below, which a 10 s longest wait allows.
+      final page = fields({'initialDelayMs': 1000, 'maxDelayMs': 10000}, {'initialDelayMs': 5000});
+      page.initialDelay.clear();
+      expect(opsOf(page), [
+        {'op': 'unset', 'path': ['reconnect', 'initialDelayMs']},
+      ]);
+      // A 4 s longest wait would put that 5 s first wait out of order: nothing is written.
+      page.maxDelay.text = '4';
+      final refused = page.changes(l10n);
+      expect(refused.problem, l10n.mcpReconnectOrder);
+      expect(refused.ops, isEmpty);
+      page.dispose();
+
+      // With nothing below, an emptied first wait is the Host's 0.5 s.
+      final bare = fields({'initialDelayMs': 100, 'maxDelayMs': 300}, const {});
+      bare.initialDelay.clear();
+      expect(bare.changes(l10n).problem, l10n.mcpReconnectOrder);
+      bare.maxDelay.text = '0.5';
+      expect(opsOf(bare), [
+        {'op': 'unset', 'path': ['reconnect', 'initialDelayMs']},
+        {'op': 'set', 'path': ['reconnect', 'maxDelayMs'], 'value': 500},
+      ]);
+      bare.dispose();
+    });
+  });
+}
