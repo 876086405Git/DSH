@@ -19,8 +19,8 @@
     "companion/dsh-api-gateway.diff": {
       "0.3.0-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js": {
-          "after": "8178b32a8d1954403ff27fb86b33bf4ac54df56bc990048fcd5c13dc56224d4d",
-          "before": "f1d260e44236134f824f49147b0bb2fc41b811d0d4b755d0eeca9b1cb3c4743c"
+          "after": "5057a4c103afd0dc2fc81a956224134ce31131975cd3acc6c6511a9491e3cd2d",
+          "before": "5f0700ef40eb1351f3f0900003914df7c8c7e432443cd976154190440b107ee2"
         }
       }
     },
@@ -291,7 +291,7 @@
     "dsh-api-gateway.diff": {
       "0.3.0-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js": {
-          "after": "f1d260e44236134f824f49147b0bb2fc41b811d0d4b755d0eeca9b1cb3c4743c",
+          "after": "5f0700ef40eb1351f3f0900003914df7c8c7e432443cd976154190440b107ee2",
           "before": "9040b94bf15da33ff8a0756e7cd408b269c149657d5ca3a1b1692892a22bf1b0"
         }
       }

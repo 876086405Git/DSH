@@ -21,7 +21,7 @@ class DshUiPlotZoomController extends ChangeNotifier {
 
   /// The ranges shown.
   @visibleForTesting
-  ({double x0, double x1, double y0, double y1})? get window => _view?._view;
+  ({double x0, double x1, double y0, double y1})? get window => _view?._view.value;
 
   /// The x range the curves were last sampled over.
   @visibleForTesting
@@ -78,7 +78,10 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
   static const _sampleGap = Duration(milliseconds: 32);
 
   late final _Window _home = (x0: widget.node.xMin, x1: widget.node.xMax, y0: widget.node.yMin, y1: widget.node.yMax);
-  late _Window _view = _home;
+  late final ValueNotifier<_Window> _view = ValueNotifier(_home);
+  final _sampleSignal = ValueNotifier<int>(0);
+  late final Listenable _repaint = Listenable.merge([_view, _sampleSignal]);
+  final _textCache = _PlotTextCache();
 
   /// Glides home and flicks; [_onMotion] turns its value into a window.
   late final AnimationController _motion = AnimationController.unbounded(vsync: this)
@@ -98,8 +101,14 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
   /// Has been touched: the hint under the plot fades.
   bool _used = false;
 
-  /// The last layout, for turning fingers into data.
+  /// Cached fullscreen geometry and inputs so pan/pinch/flick repaint directly
+  /// without widget rebuilds while keeping hit-testing up to date.
   _Geometry? _geo;
+  _Window? _geoWindow;
+  Size _lastSize = Size.zero;
+  _Styles? _lastStyles;
+  _Samples? _geoSamples;
+  late final List<(double, double, String?)> _marks = [for (final m in widget.node.marks) (m.x, m.y, m.label)];
 
   final _pointers = <int, Offset>{};
   _Window? _gestureFrom;
@@ -127,7 +136,44 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
   void dispose() {
     if (widget.controller?._view == this) widget.controller!._view = null;
     _motion.dispose();
+    _view.dispose();
+    _sampleSignal.dispose();
+    _textCache.dispose();
     super.dispose();
+  }
+
+  _Geometry _resolveGeo(Size size, _Styles styles) {
+    final view = _view.value;
+    final samples = _sampleFor(size.width);
+    if (_geo != null &&
+        _geoWindow == view &&
+        _lastSize == size &&
+        _lastStyles == styles &&
+        identical(_geoSamples, samples)) {
+      return _geo!;
+    }
+    _lastSize = size;
+    _lastStyles = styles;
+    _geoWindow = view;
+    _geoSamples = samples;
+    final frame = _Frame(
+      view.x0,
+      view.x1,
+      view.y0,
+      view.y1,
+      samples.ys,
+      widget.node.points,
+      _marks,
+      sampleFrom: samples.from,
+      sampleTo: samples.to,
+    );
+    return _geo = _Geometry.full(frame, size, styles, textCache: _textCache);
+  }
+
+  _Geometry? _currentGeo() {
+    final styles = _lastStyles;
+    if (styles != null && !_lastSize.isEmpty) return _resolveGeo(_lastSize, styles);
+    return _geo;
   }
 
   /// Shows [w]; one with an end past what a double holds is not taken.
@@ -135,8 +181,9 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
     if (!(w.x0.isFinite && w.x1.isFinite && w.y0.isFinite && w.y1.isFinite)) return;
     // A window with no width or height left (the digits ran out) is not taken.
     if (!(w.x1 > w.x0 && w.y1 > w.y0)) return;
-    setState(() => _view = w);
+    _view.value = w;
     widget.controller?._setMoved(!_atHome(w));
+    if (_scrub != null && mounted) setState(() {});
   }
 
   bool _atHome(_Window w) {
@@ -172,22 +219,23 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
   void _rest() {
     _onMotion = null;
     _moving = false;
-    if (mounted) setState(() => _samples = null);
+    _samples = null;
+    if (mounted) _sampleSignal.value++;
   }
 
   void _reset() {
-    if (_atHome(_view)) return;
-    final from = _view;
+    final from = _view.value;
+    if (_atHome(from)) return;
     _motion.stop();
     _run((t) => _show(_lerpWindow(from, _home, t)));
     _motion.value = 0;
-    setState(() => _scrub = null);
+    if (_scrub != null) setState(() => _scrub = null);
     _motion.animateTo(1, duration: AppMotion.of(context, AppMotion.collapse), curve: AppMotion.glide);
   }
 
   void _flick(Offset velocity) {
-    final geo = _geo!;
-    final from = _view;
+    final geo = _currentGeo()!;
+    final from = _view.value;
     final speed = velocity.distance;
     final direction = velocity / speed;
     final perX = (from.x1 - from.x0) / geo.plot.width;
@@ -226,7 +274,7 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
     _onMotion = null;
     _moving = true;
     _started = true;
-    _gestureFrom = _view;
+    _gestureFrom = _view.value;
     _gestureFocal = d.localFocalPoint;
     if (d.pointerCount >= 2) _pinched = true;
     _zoom = _Zoom.both;
@@ -237,15 +285,17 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
       if (angle < math.pi / 6) _zoom = _Zoom.x;
       if (angle > math.pi / 3) _zoom = _Zoom.y;
     }
-    setState(() {
-      _used = true;
-      _scrub = null;
-    });
+    if (!_used || _scrub != null) {
+      setState(() {
+        _used = true;
+        _scrub = null;
+      });
+    }
   }
 
   void _update(ScaleUpdateDetails d) {
     final from = _gestureFrom;
-    final geo = _geo;
+    final geo = _currentGeo();
     if (from == null || geo == null) return;
     final plot = geo.plot;
     final (sx, sy) = switch (_zoom) {
@@ -282,14 +332,14 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
   void _signal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
-      final geo = _geo;
+      final geo = _currentGeo();
       if (geo == null || event is! PointerScrollEvent) return;
       // A glide home or a flick under way would write over the zoom.
       if (_onMotion != null) {
         _motion.stop();
         _rest();
       }
-      final v = _view;
+      final v = _view.value;
       final factor = math.exp(event.scrollDelta.dy / 400);
       final plot = geo.plot;
       final fx = ((event.localPosition.dx - plot.left) / plot.width).clamp(0.0, 1.0);
@@ -298,13 +348,13 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
       final ay = v.y0 + fy * (v.y1 - v.y0);
       final spanX = _span((v.x1 - v.x0) * factor, _home.x1 - _home.x0, ax);
       final spanY = _span((v.y1 - v.y0) * factor, _home.y1 - _home.y0, ay);
-      _used = true;
+      if (!_used) setState(() => _used = true);
       _show((x0: ax - fx * spanX, x1: ax + (1 - fx) * spanX, y0: ay - fy * spanY, y1: ay + (1 - fy) * spanY));
     });
   }
 
   void _read(Offset at) {
-    final geo = _geo;
+    final geo = _currentGeo();
     if (geo != null) setState(() => _scrub = geo.xAt(at.dx));
   }
 
@@ -315,14 +365,14 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
 
   void _tapUp(TapUpDetails d) {
     final before = _scrubBefore;
-    final geo = _geo;
+    final geo = _currentGeo();
     if (before != null && geo != null && (geo.xOf(before) - d.localPosition.dx).abs() < 24) {
       setState(() => _scrub = null);
     }
   }
 
   void _doubleTap() {
-    if (_atHome(_view)) return;
+    if (_atHome(_view.value)) return;
     Feel.tick();
     _reset();
   }
@@ -333,7 +383,7 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
   /// while they still do; while the window moves, a new set at most every
   /// [_sampleGap] (the frames between draw the last one).
   _Samples _sampleFor(double width) {
-    final view = _view;
+    final view = _view.value;
     final span = view.x1 - view.x0;
     final count = (width * 2).round().clamp(64, 1600);
     if (_samples case final s?) {
@@ -357,13 +407,13 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
     ]);
   }
 
-  /// Builds again next frame (no timer), to sample once the gap has passed.
+  /// Repaints next frame (no timer, no widget rebuild), to sample once the gap has passed.
   void _queueSample() {
     if (_sampleQueued) return;
     _sampleQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _sampleQueued = false;
-      if (mounted) setState(() {});
+      if (mounted) _sampleSignal.value++;
     });
   }
 
@@ -373,7 +423,6 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
     final styles = _Styles.of(context);
     final theme = Theme.of(context);
     final media = MediaQuery.of(context);
-    final marks = [for (final m in node.marks) (m.x, m.y, m.label)];
     return Semantics(
       container: true,
       label: _semantics(node),
@@ -399,20 +448,8 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
               height: height,
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final view = _view;
-                  final samples = _sampleFor(box.maxWidth);
-                  final frame = _Frame(
-                    view.x0,
-                    view.x1,
-                    view.y0,
-                    view.y1,
-                    samples.ys,
-                    node.points,
-                    marks,
-                    sampleFrom: samples.from,
-                    sampleTo: samples.to,
-                  );
-                  final geo = _geo = _Geometry.full(frame, box.biggest, styles);
+                  final geo = _resolveGeo(box.biggest, styles);
+                  final view = _view.value;
                   final scrub = _scrub != null && _scrub! >= view.x0 && _scrub! <= view.x1 ? _scrub : null;
                   final ys = scrub == null ? null : [for (var i = 0; i < node.curves.length; i++) node.yOf(i, scrub)];
                   return Listener(
@@ -443,7 +480,15 @@ class _DshUiPlotZoomState extends State<DshUiPlotZoom> with SingleTickerProvider
                           children: [
                             Positioned.fill(
                               child: RepaintBoundary(
-                                child: CustomPaint(painter: _PlotPainter(geo, styles, 1, scrub, ys)),
+                                child: CustomPaint(
+                                  painter: _PlotPainter(
+                                    resolveGeo: (size) => _resolveGeo(size, styles),
+                                    styles: styles,
+                                    scrub: scrub,
+                                    scrubYs: ys,
+                                    repaint: _repaint,
+                                  ),
+                                ),
                               ),
                             ),
                             if (scrub != null)

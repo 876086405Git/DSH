@@ -222,7 +222,7 @@ void main() {
         ),
       );
       expect(find.byType(ProgressiveBlur), findsNWidgets(2));
-      expect(find.byType(BackdropFilter), findsNWidgets(14));
+      expect(find.byType(BackdropFilter), findsNWidgets(ProgressiveBlur.maxFallbackLayers * 2));
 
       // Default progressiveBlur: false keeps zero BackdropFilter.
       await tester.pumpWidget(
@@ -241,6 +241,114 @@ void main() {
         ),
       );
       expect(find.byType(BackdropFilter), findsNothing);
+    });
+
+    testWidgets('ProgressiveBlur caps Skia fallback layers and clips occludedEdge', (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          progressiveBlur: true,
+          child: const SizedBox(
+            width: 240,
+            height: 120,
+            child: ProgressiveBlur(
+              height: 120,
+              direction: AxisDirection.down,
+              maxSigma: 12,
+              layers: 12,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNWidgets(ProgressiveBlur.maxFallbackLayers));
+
+      await tester.pumpWidget(
+        _harness(
+          progressiveBlur: true,
+          child: const SizedBox(
+            width: 240,
+            height: 120,
+            child: ProgressiveBlur(
+              height: 120,
+              direction: AxisDirection.down,
+              maxSigma: 12,
+              layers: 12,
+              occludedEdge: 40,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNWidgets(ProgressiveBlur.maxFallbackLayers));
+      final clipped = tester.widgetList<ClipRect>(find.byType(ClipRect)).where((w) => w.clipper != null).toList();
+      expect(clipped, hasLength(1));
+      expect(clipped.single.clipper!.getClip(const Size(240, 120)), const Rect.fromLTRB(0, 0, 240, 80));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('BackdropVeil featherListenable repaints without rebuilding BackdropVeil', (tester) async {
+      final solid = ValueNotifier<double>(40);
+      final progress = ValueNotifier<double>(0);
+      addTearDown(solid.dispose);
+      addTearDown(progress.dispose);
+
+      var builds = 0;
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        previous?.call(element, builtOnce);
+        if (element.widget is BackdropVeil) builds++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+      await tester.pumpWidget(
+        _harness(
+          progressiveBlur: false,
+          child: SizedBox(
+            width: 320,
+            height: 200,
+            child: BackdropVeil(
+              solidHeight: solid,
+              feather: 36,
+              featherListenable: BackdropVeil.lerpFeather(progress, 24, 36),
+            ),
+          ),
+        ),
+      );
+      builds = 0;
+      for (final v in const [0.25, 0.5, 0.75, 1.0]) {
+        progress.value = v;
+        await tester.pump();
+      }
+      expect(builds, 0, reason: 'dynamic feather updates repaint CustomPainter directly');
+    });
+
+    testWidgets('BackdropVeil progressiveBlur updates occludedEdge dynamically when solidHeight changes', (
+      tester,
+    ) async {
+      final solid = ValueNotifier<double>(0);
+      addTearDown(solid.dispose);
+
+      await tester.pumpWidget(
+        _harness(
+          progressiveBlur: true,
+          child: SizedBox(
+            width: 320,
+            height: 200,
+            child: BackdropVeil(solidHeight: solid, feather: 14, progressiveBlur: true),
+          ),
+        ),
+      );
+      ProgressiveBlur blur() => tester.widget<ProgressiveBlur>(find.byType(ProgressiveBlur));
+      expect(blur().occludedEdge, 0.0);
+      expect(blur().height, 14.0);
+
+      solid.value = 60.0;
+      await tester.pump();
+      expect(blur().occludedEdge, 5.0);
+      expect(blur().height, 20.0);
+
+      solid.value = 0.0;
+      await tester.pump();
+      expect(blur().occludedEdge, 0.0);
+      expect(blur().height, 14.0);
     });
 
     testWidgets('BackdropVeil leaves zero 1px seam at fractional feather boundary over a wallpaper image', (

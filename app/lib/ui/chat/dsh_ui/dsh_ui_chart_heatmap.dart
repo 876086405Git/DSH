@@ -100,7 +100,7 @@ extension on _DshUiChartViewState {
   );
 }
 
-class _HeatGeometry {
+class _HeatGeometry implements _Disposable {
   _HeatGeometry(this.chart, double width, double? fill, _Styles styles) {
     final h = chart.heatmap!;
     scale = _heatScale(chart);
@@ -113,7 +113,7 @@ class _HeatGeometry {
       for (final c in h.columns) c.isEmpty ? null : styles.text(c, styles.category, maxWidth: 72),
     ];
     // l10n:keep font height measurement sample
-    final lineHeight = styles.text('国', styles.category).height;
+    final lineHeight = styles.textHeight('国', styles.category);
     top = columnPainters.any((p) => p != null) ? lineHeight + 4 : 0;
     final legendHeight = lineHeight + 10;
     cellWidth = (width - left) / columns;
@@ -150,7 +150,10 @@ class _HeatGeometry {
       final x = (p.width > cellWidth ? x0 + gap / 2 : x0 + (cellWidth - p.width) / 2)
           .clamp(0.0, math.max(0.0, width - p.width))
           .toDouble();
-      if (x < after + 6) continue;
+      if (x < after + 6) {
+        p.dispose();
+        continue;
+      }
       columnLabels[c] = (p, x);
       after = x + p.width;
     }
@@ -241,6 +244,18 @@ class _HeatGeometry {
     final r = ((p.dy - top) / cellHeight).floor();
     if (c < 0 || c >= columns || r < 0 || r >= rows) return null;
     return r * columns + c;
+  }
+
+  @override
+  void dispose() {
+    _disposePainters(rowLabels);
+    for (final label in columnLabels) {
+      label?.$1.dispose();
+    }
+    _disposePainters(cellText);
+    legendLow.$1.dispose();
+    legendHigh.$1.dispose();
+    legendShader.dispose();
   }
 }
 

@@ -281,9 +281,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
     };
     _storeSubscription = _store.chatCommits.listen((change) {
       if (_closed) return;
+      if (change.bodyOnly) return;
       final chatId = change.chatId;
       _paths.add(chatId);
-      if (change.bodyOnly) return;
       _directors.changed(chatId);
       _scripts.nativeChanged(chatId);
       if (!_mainBusy(chatId)) _notifyLists(resourcesChanged: false);
@@ -805,22 +805,18 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   void _cacheCharacterRecord(String id, StoredCharacter stored) =>
       _cacheCharacterDetail(id, Future.value(_detailCopy(stored)));
 
-  /// [record] as the detail cache keeps it: nothing reads the original
-  /// container from there (exports and edits read their own), so no copy of it.
+  /// [record] as the detail cache keeps it: runtime display, prompts and asset
+  /// path checks only need JSON plus asset/PNG presence, never binary payloads.
   static StoredCharacter _detailCopy(StoredCharacter record) {
     final card = record.card;
     return StoredCharacter(
       id: record.id,
-      card: TavernCard(
-        json: card.json,
-        assets: card.assets,
-        png: card.png,
-        avatar: card.avatar,
-        sourceFormat: card.sourceFormat,
-      ),
+      card: TavernCard(json: card.json, sourceFormat: card.sourceFormat),
       importedAt: record.importedAt,
       avatarPath: record.avatarPath,
       directoryPath: record.directoryPath,
+      assetPaths: record.assetPaths,
+      hasPng: record.hasPng,
     );
   }
 
@@ -832,7 +828,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       return cached;
     }
     late final Future<StoredCharacter?> result;
-    result = Future<StoredCharacter?>.sync(() => _library.read(id)).then(
+    result = Future<StoredCharacter?>.sync(() => _library.readMetadata(id)).then(
       (record) {
         if (record == null) {
           if (identical(_characterDetails[id], result)) _characterDetails.remove(id);
@@ -2526,7 +2522,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   });
 
   _DisplayChatView _displayView(String chatId) {
-    final version = _store.displayVersion(chatId);
+    final version = _store.displayStructureVersion(chatId);
     final previous = _displayChats.remove(chatId);
     final view = previous != null && identical(previous.version, version)
         ? previous
@@ -2676,6 +2672,8 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
       macroHistorySnapshot: context.historySnapshot(
         overlayNodeId: job.reasoning ? null : contextTarget,
         text: job.text,
+        streamingNodeId: active?.reply?.nodeId,
+        streamingText: active?.text == null ? null : () => active!.text!.toString(),
       ),
       packRegex: _resolveGameplayResources(gameplayCapture, settings, actorId: actorId, kinds: const {'regex'}).regex,
     );
@@ -2730,6 +2728,7 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
         characterOverride: job.characterOverride ?? (job.role == TavernRole.user ? environment.userName : null),
         expand: environment.regexExpand,
         isCancelled: cancelled,
+        pureMacroExpand: !environment.legacy,
       );
       cancelled();
       final failure = resourceFailure;
@@ -5895,15 +5894,29 @@ class _DisplayContext {
   final StoredDisplayHistory history;
   final String chatIdentity;
 
-  MacroHistorySnapshot historySnapshot({String? overlayNodeId, required String text}) {
-    MacroMessage message(StoredNode node) => MacroMessage(
-      text: node.message.nodeId == overlayNodeId ? text : node.message.text,
-      isUser: node.message.role == TavernRole.user,
-      isSystem: node.message.hidden || _systemMessage(node),
-      swipeId: node.message.siblingIndex,
-      swipeCount: node.message.siblingCount,
-      sentAt: node.message.at,
-    );
+  MacroHistorySnapshot historySnapshot({
+    String? overlayNodeId,
+    required String text,
+    String? streamingNodeId,
+    String Function()? streamingText,
+  }) {
+    String? cachedStreamingText;
+    MacroMessage message(StoredNode node) {
+      final nodeId = node.message.nodeId;
+      final effectiveText = nodeId == overlayNodeId
+          ? text
+          : streamingNodeId != null && nodeId == streamingNodeId
+          ? (cachedStreamingText ??= streamingText?.call() ?? node.message.text)
+          : node.message.text;
+      return MacroMessage(
+        text: effectiveText,
+        isUser: node.message.role == TavernRole.user,
+        isSystem: node.message.hidden || _systemMessage(node),
+        swipeId: node.message.siblingIndex,
+        swipeCount: node.message.siblingCount,
+        sentAt: node.message.at,
+      );
+    }
     ({int index, MacroMessage message})? entry(StoredNode? node) =>
         node == null ? null : (index: node.depth - 1, message: message(node));
     return MacroHistorySnapshot(

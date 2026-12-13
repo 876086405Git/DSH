@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
+import 'package:dsh_app/companion/companion_memory_id.dart';
 import 'package:dsh_app/companion/companion_widget.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/ui/companion/companion_memory_page.dart';
@@ -97,4 +98,107 @@ void main() {
       messenger.setMockMethodCallHandler(channel, null);
     }
   });
+
+  testWidgets('memory page pauses readiness recheck when offstage or backgrounded and avoids unchanged rebuilds', (
+    tester,
+  ) async {
+    const channel = MethodChannel('test/companion_memory_page_recheck');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => true);
+    final widget = CompanionWidget(channel);
+    const now = 1800000000000;
+    final db = sqlite3.openInMemory();
+    final store = CompanionMemoryStore(db, nowMilliseconds: () => now);
+    final memory = _CountingReadinessMemoryOwner(
+      store,
+      CompanionLocal.at(Directory.systemTemp),
+      nowMilliseconds: () => now,
+    );
+    final tickerEnabled = ValueNotifier<bool>(true);
+    var sqlStatements = 0;
+    try {
+      store.saveManual(
+        CompanionMemory(id: companionMemoryId(), text: '喜欢海边散步', kind: 'fact', keywords: const ['海边']),
+        expectedRowRev: null,
+        currentValueChange: true,
+        realityKnown: true,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [companionWidgetProvider.overrideWithValue(widget)],
+          child: MaterialApp(
+            theme: buildDarkTheme().copyWith(platform: TargetPlatform.android),
+            localizationsDelegates: L10n.localizationsDelegates,
+            supportedLocales: L10n.supportedLocales,
+            locale: const Locale('zh'),
+            home: ValueListenableBuilder<bool>(
+              valueListenable: tickerEnabled,
+              builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+              child: CompanionMemoryPage(memory: memory),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SliverList), findsOneWidget);
+      expect(memory.readinessChecks, 1);
+
+      // Start tracing SQLite statements after initial paint.
+      db.trace = SqliteTraceCallback((event) {
+        if (event is SqliteTraceStatement) sqlStatements++;
+        return 0;
+      });
+
+      // Recheck fires every 3s while visible & paused, but unchanged reason does not rebuild/re-query SQLite.
+      await tester.pump(const Duration(seconds: 6));
+      expect(memory.readinessChecks, 3);
+      expect(sqlStatements, 0, reason: 'unchanged _paused must not rebuild or re-query SQLite');
+
+      // Offstage (TickerMode disabled) cancels the 3s recheck timer.
+      tickerEnabled.value = false;
+      await tester.pump();
+      final checksOffstage = memory.readinessChecks;
+      await tester.pump(const Duration(seconds: 12));
+      expect(memory.readinessChecks, checksOffstage);
+
+      // Returning on-stage rechecks once immediately.
+      tickerEnabled.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(memory.readinessChecks, checksOffstage + 1);
+
+      // Backgrounding cancels the 3s recheck timer; resuming rechecks once immediately.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      final checksBg = memory.readinessChecks;
+      await tester.pump(const Duration(seconds: 12));
+      expect(memory.readinessChecks, checksBg);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(memory.readinessChecks, checksBg + 1);
+    } finally {
+      db.trace = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tickerEnabled.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await memory.clearWidget(widget);
+      memory.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
+}
+
+class _CountingReadinessMemoryOwner extends CompanionMemoryOwner {
+  _CountingReadinessMemoryOwner(super.store, super.local, {required super.nowMilliseconds});
+
+  int readinessChecks = 0;
+
+  @override
+  Future<({bool available, String? reason})> maintenanceReadiness() async {
+    readinessChecks++;
+    return (available: false, reason: 'phone_key_required');
+  }
 }

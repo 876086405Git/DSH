@@ -27,11 +27,15 @@ class ProgressiveBlur extends StatelessWidget {
     required this.direction,
     required this.height,
     this.maxSigma = 8,
-    this.layers = 7,
+    this.layers = maxFallbackLayers,
     this.intensity = 1,
+    this.occludedEdge = 0,
     this.enabled = true,
     this.child,
   });
+
+  /// Skia/OHOS 回退路径最多叠加的阶梯 [BackdropFilter] 层数（保持与既有 7 层渐进曲线一致）。
+  static const maxFallbackLayers = 7;
 
   /// 模糊增强的方向：
   /// - [AxisDirection.up]：靠近顶边最模糊、向下渐清（用于顶栏）；
@@ -45,11 +49,15 @@ class ProgressiveBlur extends StatelessWidget {
   /// 最贴边处叠加后的目标等效模糊半径 σ（逻辑像素）。
   final double maxSigma;
 
-  /// Skia 回退路径的阶梯模糊层数（默认 7 层，与着色器共用 `t^2.2` 缓入曲线）。
+  /// Skia 回退路径的阶梯模糊层数（默认 7 层，受 [maxFallbackLayers] 封顶，与着色器共用 `t^2.2` 缓入曲线）。
   final int layers;
 
   /// 模糊强度（0..1），供滚动状态平滑驱动，避免外包 `Opacity` 切断背景采样。
   final double intensity;
+
+  /// 贴边侧已被完全不透明遮罩盖住的逻辑像素厚度：裁出绘制区域以跳过被挡住的重采样像素，
+  /// 同时保持整条渐进模糊带的 `t^2.2` 起止坐标不变。
+  final double occludedEdge;
 
   /// 调用方按滚动状态动态启停（如列表未滚到栏下时传 false 避免额外离屏层）。
   final bool enabled;
@@ -62,6 +70,9 @@ class ProgressiveBlur extends StatelessWidget {
   static final Map<int, ui.ImageFilter> _filterCache = <int, ui.ImageFilter>{};
   static final ValueNotifier<ui.FragmentProgram?> _shaderProgram = ValueNotifier<ui.FragmentProgram?>(null);
   static bool _shaderRequested = false;
+
+  /// 启动阶段预热片段着色器，避免首次滚动才加载时短暂回退到多层 [BackdropFilter]。
+  static void warmUp() => _ensureShaderLoaded();
 
   static void _ensureShaderLoaded() {
     if (_shaderRequested || !ui.ImageFilter.isShaderFilterSupported) return;
@@ -128,6 +139,7 @@ class ProgressiveBlur extends StatelessWidget {
             direction: direction,
             maxRadiusPx: effectiveSigma * 2.0 * dpr,
             dpr: dpr,
+            occludedEdge: occludedEdge,
           );
         },
       );
@@ -158,29 +170,61 @@ class ProgressiveBlur extends StatelessWidget {
     );
   }
 
-  Widget _buildSteppedStrip(double effectiveSigma) => ClipRect(
-    child: Stack(
+  Widget _buildSteppedStrip(double effectiveSigma) {
+    final count = math.min(layers, maxFallbackLayers);
+    final trim = occludedEdge.clamp(0.0, height);
+    if (trim >= height) return const SizedBox.shrink();
+    final stack = Stack(
       fit: StackFit.expand,
       children: [
-        for (var i = 0; i < layers; i++)
+        for (var i = 0; i < count; i++)
           _positionLayer(
-            extent: height * layerFraction(i, layers),
+            extent: height * layerFraction(i, count),
             child: ClipRect(
               child: BackdropFilter(
-                filter: _filterFor(layerSigma(i, layers, effectiveSigma)),
+                filter: _filterFor(layerSigma(i, count, effectiveSigma)),
                 child: const SizedBox.expand(),
               ),
             ),
           ),
       ],
-    ),
-  );
+    );
+    return ClipRect(
+      clipper: trim > 0 ? _OccludedEdgeClipper(direction, trim) : null,
+      child: stack,
+    );
+  }
 
   Widget _positionLayer({required double extent, required Widget child}) => switch (direction) {
     AxisDirection.up => Positioned(top: 0, left: 0, right: 0, height: extent, child: child),
     AxisDirection.down => Positioned(bottom: 0, left: 0, right: 0, height: extent, child: child),
     AxisDirection.left => Positioned(left: 0, top: 0, bottom: 0, width: extent, child: child),
     AxisDirection.right => Positioned(right: 0, top: 0, bottom: 0, width: extent, child: child),
+  };
+}
+
+class _OccludedEdgeClipper extends CustomClipper<Rect> {
+  const _OccludedEdgeClipper(this.direction, this.trim);
+
+  final AxisDirection direction;
+  final double trim;
+
+  @override
+  Rect getClip(Size size) => _visibleRect(size, direction, trim);
+
+  @override
+  bool shouldReclip(_OccludedEdgeClipper old) => old.direction != direction || old.trim != trim;
+}
+
+Rect _visibleRect(Size size, AxisDirection direction, double occludedEdge) {
+  final vertical = direction == AxisDirection.up || direction == AxisDirection.down;
+  final trim = occludedEdge.clamp(0.0, vertical ? size.height : size.width);
+  if (trim <= 0) return Offset.zero & size;
+  return switch (direction) {
+    AxisDirection.up => Rect.fromLTRB(0, trim, size.width, size.height),
+    AxisDirection.down => Rect.fromLTRB(0, 0, size.width, size.height - trim),
+    AxisDirection.left => Rect.fromLTRB(trim, 0, size.width, size.height),
+    AxisDirection.right => Rect.fromLTRB(0, 0, size.width - trim, size.height),
   };
 }
 
@@ -192,16 +236,18 @@ class _ShaderProgressiveStrip extends SingleChildRenderObjectWidget {
     required this.direction,
     required this.maxRadiusPx,
     required this.dpr,
+    required this.occludedEdge,
   }) : super(child: const SizedBox.expand());
 
   final ui.FragmentProgram program;
   final AxisDirection direction;
   final double maxRadiusPx;
   final double dpr;
+  final double occludedEdge;
 
   @override
   _RenderShaderProgressiveStrip createRenderObject(BuildContext context) =>
-      _RenderShaderProgressiveStrip(program, direction, maxRadiusPx, dpr);
+      _RenderShaderProgressiveStrip(program, direction, maxRadiusPx, dpr, occludedEdge);
 
   @override
   void updateRenderObject(BuildContext context, _RenderShaderProgressiveStrip renderObject) {
@@ -209,12 +255,13 @@ class _ShaderProgressiveStrip extends SingleChildRenderObjectWidget {
       ..program = program
       ..direction = direction
       ..maxRadiusPx = maxRadiusPx
-      ..dpr = dpr;
+      ..dpr = dpr
+      ..occludedEdge = occludedEdge;
   }
 }
 
 class _RenderShaderProgressiveStrip extends RenderProxyBox {
-  _RenderShaderProgressiveStrip(this._program, this._direction, this._maxRadiusPx, this._dpr);
+  _RenderShaderProgressiveStrip(this._program, this._direction, this._maxRadiusPx, this._dpr, this._occludedEdge);
 
   ui.FragmentProgram _program;
   set program(ui.FragmentProgram value) {
@@ -242,6 +289,13 @@ class _RenderShaderProgressiveStrip extends RenderProxyBox {
   set dpr(double value) {
     if (_dpr == value) return;
     _dpr = value;
+    markNeedsPaint();
+  }
+
+  double _occludedEdge;
+  set occludedEdge(double value) {
+    if ((_occludedEdge - value).abs() < 0.05) return;
+    _occludedEdge = value;
     markNeedsPaint();
   }
 
@@ -310,8 +364,14 @@ class _RenderShaderProgressiveStrip extends RenderProxyBox {
       _filterHandle.layer = null;
       return;
     }
+    final clipRect = _visibleRect(size, _direction, _occludedEdge);
+    if (clipRect.isEmpty) {
+      _clipHandle.layer = null;
+      _filterHandle.layer = null;
+      return;
+    }
     final filter = _resolveFilter(startPx, endPx, axis, _maxRadiusPx);
-    _clipHandle.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, (context, offset) {
+    _clipHandle.layer = context.pushClipRect(needsCompositing, offset, clipRect, (context, offset) {
       final layer = _filterHandle.layer ??= BackdropFilterLayer();
       layer.filter = filter;
       context.pushLayer(layer, super.paint, offset);

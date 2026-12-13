@@ -15,6 +15,7 @@ import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_blocks.dart' show DshUiTableBlock;
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_chart.dart' show DshUiChartView;
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_fullscreen.dart';
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_fullscreen_fill.dart';
+import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_fullscreen_table.dart';
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_plot.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -594,5 +595,81 @@ void main() {
     await tester.tapAt(Offset(box.left + box.width * 2 / 3, box.center.dy));
     await tester.pump(const Duration(milliseconds: 400));
     expect(reading(), isNot(first));
+  });
+
+  testWidgets('panning DshUiPlotZoom repaints via ValueNotifier without rebuilding widget state', (tester) async {
+    await openDirect(tester, parabola);
+    final zoom = zoomOf(tester);
+    final before = zoom.window!;
+
+    final center = tester.getCenter(find.byType(DshUiPlotZoom));
+    // Initial pan flips controller.moved false -> true once (parent shows Reset button).
+    await tester.dragFrom(center, const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(zoom.moved, isTrue);
+
+    final afterFirst = zoom.window!;
+    var builds = 0;
+    final previous = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      previous?.call(element, builtOnce);
+      if (element.widget is DshUiPlotZoom) builds++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+    final drag = await tester.startGesture(center);
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(18, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    expect(zoom.window!.x0, lessThan(afterFirst.x0));
+    expect(zoom.window!.x0, lessThan(before.x0));
+    expect(builds, 0, reason: 'pan updates repaint CustomPainter directly without rebuilding DshUiPlotZoom');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('DshUiPlotView, DshUiChartView, and DshUiTableFull swap and unmount cleanly', (tester) async {
+    final alt = only<DshUiPlot>({
+      'v': 2,
+      'type': 'plot',
+      'x': [-2, 2],
+      'fn': 'x * 2',
+    });
+    await pumpPage(tester, DshUiPlotView(node: parabola, animate: true));
+    await tester.pump(const Duration(milliseconds: 60));
+    await pumpPage(tester, DshUiPlotView(node: alt));
+    await tester.pump();
+    final bar = only<DshUiChart>({
+      'type': 'chart',
+      'kind': 'bar',
+      'categories': ['Q1', 'Q2', 'Q3'],
+      'series': [
+        {
+          'values': [10, 20, 30],
+        },
+      ],
+    });
+    final radar = only<DshUiChart>({
+      'type': 'chart',
+      'kind': 'radar',
+      'categories': ['A', 'B', 'C', 'D'],
+      'series': [
+        {
+          'values': [3, 4, 2, 5],
+        },
+      ],
+    });
+    await pumpPage(tester, DshUiChartView(chart: bar));
+    await tester.pump();
+    await pumpPage(tester, DshUiChartView(chart: radar));
+    await tester.pump();
+    await pumpPage(tester, DshUiTableFull(node: table(4, 6)));
+    await tester.pump();
+    await pumpPage(tester, const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }

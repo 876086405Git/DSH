@@ -35,7 +35,7 @@ class _Socket extends StreamView<dynamic> implements WebSocket {
 }
 
 class _Connection extends DshConnection {
-  _Connection(this.socket) : super(Uri.parse('http://127.0.0.1'));
+  _Connection(this.socket, {Uri? baseUri, super.hostHeader}) : super(baseUri ?? Uri.parse('http://127.0.0.1'));
 
   final _Socket socket;
 
@@ -59,15 +59,16 @@ void main() {
   late _Connection connection;
   late DshMuxLink link;
 
-  setUp(() async {
-    socket = _Socket();
-    connection = _Connection(socket);
-    link = await DshHttpCarrier(connection).openLink(const MuxOptions());
-  });
-  tearDown(() async {
-    await link.close(WebSocketStatus.normalClosure, 'test finished');
-    connection.close(force: true);
-  });
+  group('mux frame decoding', () {
+    setUp(() async {
+      socket = _Socket();
+      connection = _Connection(socket);
+      link = await DshHttpCarrier(connection).openLink(const MuxOptions());
+    });
+    tearDown(() async {
+      await link.close(WebSocketStatus.normalClosure, 'test finished');
+      connection.close(force: true);
+    });
 
   test('small control frames retain immediate delivery', () {
     final frames = <Map<String, Object?>>[];
@@ -183,5 +184,40 @@ void main() {
     await socket.incoming.close();
     await lost.future;
     expect(order, ['item', 'lost']);
+  });
+  });
+
+  test('skips client pingInterval on direct loopback and preserves 15s on forwarded or remote hosts', () async {
+    Future<Duration?> openPingInterval(Uri baseUri, {String? hostHeader, MuxOptions options = const MuxOptions()}) async {
+      final sock = _Socket();
+      final conn = _Connection(sock, baseUri: baseUri, hostHeader: hostHeader);
+      final opened = await DshHttpCarrier(conn).openLink(options);
+      opened.start(onFrame: (_) {}, onLost: (_, _) {});
+      final interval = sock.pingInterval;
+      await opened.close(WebSocketStatus.normalClosure, 'done');
+      conn.close(force: true);
+      return interval;
+    }
+
+    for (final url in ['http://127.0.0.1:3080', 'http://[::1]:3080', 'http://localhost:3080']) {
+      expect(await openPingInterval(Uri.parse(url)), isNull, reason: url);
+    }
+
+    expect(
+      await openPingInterval(
+        Uri.parse('http://127.0.0.1:3080'),
+        options: const MuxOptions(loopbackPingInterval: Duration(seconds: 60)),
+      ),
+      const Duration(seconds: 60),
+    );
+
+    expect(
+      await openPingInterval(Uri.parse('http://127.0.0.1:54321'), hostHeader: '127.0.0.1:3080'),
+      const Duration(seconds: 15),
+    );
+
+    for (final url in ['http://192.168.1.5:3080', 'https://host.example:3080']) {
+      expect(await openPingInterval(Uri.parse(url)), const Duration(seconds: 15), reason: url);
+    }
   });
 }

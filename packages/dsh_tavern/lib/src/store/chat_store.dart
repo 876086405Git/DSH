@@ -319,6 +319,7 @@ class ChatStore {
   final _presetChanges = StreamController<void>.broadcast();
   final _changedChats = <String>{};
   final _displayVersions = <String, Object>{};
+  final _displayStructureVersions = <String, Object>{};
   Object _presetVersion = Object();
 
   /// Committed preset-library identity; unchanged by ordinary chat writes.
@@ -529,14 +530,21 @@ class ChatStore {
       _db.execute(depth == 0 ? 'COMMIT' : 'RELEASE SAVEPOINT $savepoint');
       completed = true;
       // Invalidate before callbacks can re-enter a display read or throw after
-      // the successful COMMIT. Streaming bodies change the same read view.
+      // the successful COMMIT. Streaming body-only checkpoints advance
+      // _displayVersions (for script/MVU/authoring readers that observe
+      // stream_text), while _displayStructureVersions stays stable because
+      // live display overlays the streaming body directly.
       if (depth == 0) {
         if (_presetsChanged) {
           _presetVersion = Object();
           _displayVersions.clear();
+          _displayStructureVersions.clear();
         } else {
           for (final chatId in _changedChats) {
             _displayVersions.remove(chatId);
+            if (!bodyOnly) {
+              _displayStructureVersions.remove(chatId);
+            }
           }
         }
       }
@@ -1542,6 +1550,14 @@ ORDER BY n.seq
     // A committed token must not hide writes made earlier in this transaction.
     // Temporary identities also prevent rollback views entering later caches.
     return _transactionDepth == 0 ? _displayVersions.putIfAbsent(chatId, Object.new) : Object();
+  }
+
+  /// Structural/state identity for display view caching. Unlike
+  /// [displayVersion], streaming `bodyOnly` checkpoints do not evict this token
+  /// because [TavernEngine] overlays live streaming bodies directly.
+  Object displayStructureVersion(String chatId) {
+    _ensureOpen();
+    return _transactionDepth == 0 ? _displayStructureVersions.putIfAbsent(chatId, Object.new) : Object();
   }
 
   /// Only fields used by display and its macro/state context. In particular,

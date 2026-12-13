@@ -32,6 +32,9 @@ class DshUiTableFull extends StatefulWidget {
 class _DshUiTableFullState extends State<DshUiTableFull> {
   final _h = ScrollController();
   final _v = ScrollController();
+  Object? _metricsKey;
+  late List<double> _widths;
+  late List<double> _heights;
 
   @override
   void dispose() {
@@ -62,35 +65,58 @@ class _DshUiTableFullState extends State<DshUiTableFull> {
     bool end(int c) => node.columns[c].align == DshUiAlign.end;
     String text(int r, int c) => r == 0 ? node.columns[c].label : node.rows[r - 1][c];
     TextStyle style(int r, int c) => r == 0 ? head : (end(c) ? figures : body);
-    TextPainter measure(int r, int c, double width) => TextPainter(
-      text: TextSpan(text: text(r, c), style: style(r, c)),
-      textDirection: direction,
-      textScaler: scaler,
-      textHeightBehavior: base.textHeightBehavior,
-    )..layout(maxWidth: width);
 
     return LayoutBuilder(
       builder: (context, box) {
         final rows = node.rows.length + 1;
-        final widths = [
-          for (var c = 0; c < columns; c++)
-            [for (var r = 0; r < rows; r++) measure(r, c, double.infinity).width]
+        final key = (node, box.maxWidth, head, body, figures, scaler, direction, base.textHeightBehavior);
+        if (_metricsKey != key) {
+          final painter = TextPainter(
+            textDirection: direction,
+            textScaler: scaler,
+            textHeightBehavior: base.textHeightBehavior,
+          );
+          try {
+            final widths = [
+              for (var c = 0; c < columns; c++)
+                [
+                      for (var r = 0; r < rows; r++)
+                        (painter
+                              ..text = TextSpan(text: text(r, c), style: style(r, c))
+                              ..layout())
+                            .width,
+                    ]
                     .reduce(math.max)
                     .clamp(_minText, c == 0 ? math.max(_minText, box.maxWidth * 0.4 - _padX * 2) : _maxText)
                     .toDouble() +
                 _padX * 2,
-        ];
-        final room = box.maxWidth - widths.fold(0.0, (a, b) => a + b);
-        if (room > 0) {
-          for (var c = 0; c < columns; c++) {
-            widths[c] += room / columns;
+            ];
+            final room = box.maxWidth - widths.fold(0.0, (a, b) => a + b);
+            if (room > 0) {
+              for (var c = 0; c < columns; c++) {
+                widths[c] += room / columns;
+              }
+            }
+            final heights = [
+              for (var r = 0; r < rows; r++)
+                [
+                      for (var c = 0; c < columns; c++)
+                        (painter
+                              ..text = TextSpan(text: text(r, c), style: style(r, c))
+                              ..layout(maxWidth: widths[c] - _padX * 2))
+                            .height,
+                    ].reduce(math.max) +
+                    _padY * 2,
+            ];
+            _widths = widths;
+            _heights = heights;
+            _metricsKey = key;
+          } finally {
+            painter.dispose();
           }
         }
-        final heights = [
-          for (var r = 0; r < rows; r++)
-            [for (var c = 0; c < columns; c++) measure(r, c, widths[c] - _padX * 2).height].reduce(math.max) +
-                _padY * 2,
-        ];
+        final widths = _widths;
+        final heights = _heights;
         Color fill(int r) => r > 0 && r.isEven ? tint : surface;
 
         Widget cell(int r, int c) => SizedBox(

@@ -176,30 +176,203 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   /// Whether the app is out of sight: a page that comes up meanwhile is told
   /// so before anything on it plays.
   bool _hidden = false;
+  bool _routeVisible = true;
+  bool _noScripts = false;
+  bool _audioSuspended = false;
+  bool _guardPaused = false;
+  bool _pausePending = false;
+  bool _helperGenerationsActive = false;
+  int _inFlightDeliveries = 0;
+  int _inFlightAnswers = 0;
+  int _inFlightAudioCalls = 0;
+  final _pendingAcks = <String>{};
+  final _pendingInvokes = <String>{};
+  final _pendingSpresets = <String>{};
+  Timer? _pendingTimer;
+  ({Set<String> acks, Set<String> invokes, Set<String> spresets})? _pendingSnapshot;
+  int _pauseSeq = 0;
+
+  static const _pendingGrace = Duration(seconds: 65);
+
+  bool get _wantPause => !_routeVisible || _hidden;
+
+  bool get _hasPendingRequests =>
+      _pendingAcks.isNotEmpty || _pendingInvokes.isNotEmpty || _pendingSpresets.isNotEmpty;
+
+  /// Never pause the native WebView while page bootstrap, rendering, or audio
+  /// bridge calls are running, nor (with scripts enabled) while streaming,
+  /// helper generations, deliveries, filters, or SPreset evaluations are active.
+  bool get _canvasBusy {
+    if (_starting != null || _rendering || _inFlightAudioCalls > 0) return true;
+    if (_noScripts) return false;
+    return widget.streaming.value != null ||
+        _helperGenerationsActive ||
+        _inFlightDeliveries > 0 ||
+        _inFlightAnswers > 0 ||
+        _hasPendingRequests;
+  }
+
+  void _cancelPendingTimer() {
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
+    _pendingSnapshot = null;
+  }
+
+  /// Bounds how long unanswered lifecycle/invoke/SPreset IDs can block pausing
+  /// when hidden (for instance after a host-side cancellation with a hung
+  /// handler). Only armed while hidden with pending IDs; zero timers in foreground.
+  void _syncPendingTimer() {
+    if (!_wantPause || _noScripts || !_hasPendingRequests) {
+      _cancelPendingTimer();
+      return;
+    }
+    final current = _pendingSnapshot;
+    if (current != null &&
+        (current.acks.any(_pendingAcks.contains) ||
+            current.invokes.any(_pendingInvokes.contains) ||
+            current.spresets.any(_pendingSpresets.contains))) {
+      return;
+    }
+    _cancelPendingTimer();
+    final snapshot = (
+      acks: Set<String>.of(_pendingAcks),
+      invokes: Set<String>.of(_pendingInvokes),
+      spresets: Set<String>.of(_pendingSpresets),
+    );
+    _pendingSnapshot = snapshot;
+    _pendingTimer = Timer(_pendingGrace, () {
+      _pendingTimer = null;
+      _pendingSnapshot = null;
+      if (!mounted) return;
+      _pendingAcks.removeAll(snapshot.acks);
+      _pendingInvokes.removeAll(snapshot.invokes);
+      _pendingSpresets.removeAll(snapshot.spresets);
+      _syncPause();
+    });
+  }
+
+  Future<void>? _audioSuspendOp;
+
+  Future<void> _setAudioSuspended(bool on) async {
+    final controller = _controller;
+    if (!_ready || controller == null) return;
+    if (_audioSuspended == on) {
+      await _audioSuspendOp;
+      return;
+    }
+    _audioSuspended = on;
+    final previous = _audioSuspendOp;
+    final op = () async {
+      await previous;
+      if (!mounted || !_ready || !identical(controller, _controller) || _audioSuspended != on) return;
+      await controller.runJavaScript('window.dsh&&dsh.audioSuspend($on)').catchError((_) {});
+    }();
+    _audioSuspendOp = op;
+    await op;
+    if (identical(_audioSuspendOp, op)) _audioSuspendOp = null;
+  }
+
+  void _syncPause() {
+    _syncPendingTimer();
+    final shouldPause = _wantPause && !_canvasBusy;
+    if (shouldPause) {
+      if (_guardPaused || _pausePending) return;
+      final seq = ++_pauseSeq;
+      _pausePending = true;
+      unawaited(_pauseWhenIdle(seq));
+      return;
+    }
+    final wantAudioUnsuspend = !_hidden && _routeVisible && _audioSuspended;
+    if (!_guardPaused && !_pausePending && !wantAudioUnsuspend) return;
+    _pausePending = false;
+    final seq = ++_pauseSeq;
+    unawaited(_resumeNow(seq));
+  }
+
+  Future<void> _pauseWhenIdle(int seq) async {
+    try {
+      // Suspend card audio in JS before native WebView.onPause() freezes JS.
+      await _setAudioSuspended(true);
+      if (!mounted || seq != _pauseSeq || !_wantPause || _canvasBusy) return;
+      _guardPaused = true;
+      await _guard.pause().catchError((_) {});
+    } finally {
+      if (seq == _pauseSeq) _pausePending = false;
+    }
+  }
+
+  Future<void> _resumeNow(int seq) async {
+    if (_guardPaused) {
+      _guardPaused = false;
+      await _guard.resume().catchError((_) {});
+      if (!mounted || seq != _pauseSeq) return;
+      if (_ready) {
+        unawaited(_render());
+        if (widget.streaming.value != null || _streamSent != null) _onStream();
+      }
+    }
+    if (!_hidden && _routeVisible) {
+      await _setAudioSuspended(false);
+    }
+  }
+
+  /// Wakes a paused WebView before running engine/script JS while hidden.
+  Future<void> _ensureResumed() async {
+    _pauseSeq++;
+    _pausePending = false;
+    if (_guardPaused) {
+      _guardPaused = false;
+      await _guard.resume().catchError((_) {});
+    }
+  }
 
   void _suspendAudio(bool on) {
     _hidden = on;
-    final controller = _controller;
-    if (!_ready || controller == null) return;
-    unawaited(controller.runJavaScript('window.dsh&&dsh.audioSuspend($on)').catchError((_) {}));
+    if (on) {
+      // Silence audio right away even when active script work defers onPause().
+      unawaited(_setAudioSuspended(true));
+    }
+    _syncPause();
   }
 
   Future<void> _restorePanelAudio(Map<String, Object?> saved) async {
     final controller = _controller, document = _document;
     if (!mounted || !_ready || controller == null) throw StateError('Canvas is not ready');
-    final accepted = await controller.runJavaScriptReturningResult(
-      '!!window.dsh&&dsh.page===$document&&(dsh.setAudioState(${jsonEncode(saved)},true),true)',
-    );
-    if (!mounted || controller != _controller || document != _document || (accepted != true && accepted != 'true')) {
-      throw StateError('Audio state was not restored');
+    _inFlightAudioCalls++;
+    try {
+      await _ensureResumed();
+      if (!mounted || !_ready || !identical(controller, _controller) || document != _document) {
+        throw StateError('Audio state was not restored');
+      }
+      final accepted = await controller.runJavaScriptReturningResult(
+        '!!window.dsh&&dsh.page===$document&&(dsh.setAudioState(${jsonEncode(saved)},true),true)',
+      );
+      if (!mounted || !identical(controller, _controller) || document != _document || !tavernCanvasAcknowledged(accepted)) {
+        throw StateError('Audio state was not restored');
+      }
+      _audioWritable = true;
+    } finally {
+      _inFlightAudioCalls--;
+      if (mounted) _syncPause();
     }
-    _audioWritable = true;
   }
 
   Future<void> _sendAudio(Map<String, Object?> command) async {
     final controller = _controller;
     if (!mounted || !_ready || controller == null) return;
-    await controller.runJavaScript('window.dsh&&dsh.audioControl(${jsonEncode(command)})');
+    _inFlightAudioCalls++;
+    try {
+      await _ensureResumed();
+      if (!mounted || !_ready || !identical(controller, _controller)) return;
+      // Clear JS audioHidden when foregrounded (for example after route-cover
+      // pausing) so audioControl('play') is not suppressed.
+      if (!_hidden) await _setAudioSuspended(false);
+      if (!mounted || !_ready || !identical(controller, _controller)) return;
+      await controller.runJavaScript('window.dsh&&dsh.audioControl(${jsonEncode(command)})');
+    } finally {
+      _inFlightAudioCalls--;
+      if (mounted) _syncPause();
+    }
   }
 
   /// The engine's delivery for this page's script context, into its copy;
@@ -208,17 +381,54 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final controller = _controller;
     if (!mounted || !_ready || controller == null) return false;
     final page = _document;
-    return tavernCanvasDeliver(
-      page,
-      delivery,
-      evaluate: controller.runJavaScriptReturningResult,
-      current: () => mounted && _ready && identical(controller, _controller) && page == _document,
-    );
+    final kind = delivery['kind'];
+    if (kind == 'helperState') {
+      _helperGenerationsActive = (delivery['activeIds'] as List?)?.isNotEmpty ?? false;
+    }
+    String? pendingAckId;
+    String? pendingInvokeId;
+    String? pendingSpresetId;
+    if (kind == 'lifecycle' && delivery['eventId'] is String) {
+      pendingAckId = delivery['eventId']! as String;
+      _pendingAcks.add(pendingAckId);
+    } else if (kind == 'invoke' && delivery['requestId'] is String) {
+      pendingInvokeId = delivery['requestId']! as String;
+      _pendingInvokes.add(pendingInvokeId);
+    } else if (kind == 'spreset' && delivery['request'] is Map) {
+      final id = (delivery['request']! as Map)['requestId'];
+      if (id is String) {
+        pendingSpresetId = id;
+        _pendingSpresets.add(pendingSpresetId);
+      }
+    }
+    _inFlightDeliveries++;
+    var delivered = false;
+    try {
+      await _ensureResumed();
+      if (!mounted || !_ready || !identical(controller, _controller) || page != _document) return false;
+      delivered = await tavernCanvasDeliver(
+        page,
+        delivery,
+        evaluate: controller.runJavaScriptReturningResult,
+        current: () => mounted && _ready && identical(controller, _controller) && page == _document,
+      );
+      return delivered;
+    } finally {
+      _inFlightDeliveries--;
+      if (!delivered) {
+        if (pendingAckId != null) _pendingAcks.remove(pendingAckId);
+        if (pendingInvokeId != null) _pendingInvokes.remove(pendingInvokeId);
+        if (pendingSpresetId != null) _pendingSpresets.remove(pendingSpresetId);
+      }
+      if (mounted) _syncPause();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _routeVisible = TickerMode.valuesOf(context).enabled && (ModalRoute.isCurrentOf(context) ?? true);
+    _syncPause();
     _open();
   }
 
@@ -233,6 +443,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     if (old.streaming != widget.streaming) {
       old.streaming.removeListener(_onStream);
       widget.streaming.addListener(_onStream);
+      _syncPause();
     }
     // The chat's character came (its summary loaded) or went (a group): the
     // page is built again with its card and scripts, or without.
@@ -276,6 +487,10 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final settings = ref.read(tavernSettingsProvider);
     if (!settings.loaded) return;
     final (noScripts, offline) = (settings.islandNoScripts, settings.islandOffline);
+    if (_noScripts != noScripts) {
+      _noScripts = noScripts;
+      _syncPause();
+    }
     // An ST theme's custom CSS, with its colours chosen and its CSS kept on.
     final themeCss = ref.read(tavernSettingsProvider.select((s) => s.palette)) == TavernPalette.st
         ? ref.read(tavernStThemeProvider)?.canvasCss ?? ''
@@ -432,6 +647,12 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   /// the engine forgets the chat's page state (SPreset entry decisions,
   /// PromptManager collections) before a new document comes.
   void _pageGone() {
+    _audioSuspended = false;
+    _helperGenerationsActive = false;
+    _pendingAcks.clear();
+    _pendingInvokes.clear();
+    _pendingSpresets.clear();
+    _cancelPendingTimer();
     widget.calls?.pageLost();
     if (widget.calls?.chatId case final chat?) _lifecycle?.resetSPresetPage(chat);
   }
@@ -475,11 +696,17 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
       case 'call':
         unawaited(_answer(data));
       case 'invoked':
+        if (data['requestId'] case final String id) _pendingInvokes.remove(id);
         widget.calls?.invoked(data);
+        _syncPause();
       case 'spreset':
+        if (data['requestId'] case final String id) _pendingSpresets.remove(id);
         widget.calls?.spreset(data);
+        _syncPause();
       case 'ack':
+        if (data['eventId'] case final String id) _pendingAcks.remove(id);
         widget.calls?.acknowledge(data);
+        _syncPause();
       case 'toast':
         final messenger = ScaffoldMessenger.maybeOf(context);
         if (messenger != null) _toasts.show(messenger, data);
@@ -537,6 +764,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final restoreTouched = _ready && !_audioWritable;
     _ready = false;
     _audioWritable = false;
+    _audioSuspended = false;
     _audio?.report(null, source: _sendAudio);
     bool current() => mounted && document == _document && identical(controller, _controller);
     if (widget.calls?.chatId case final chat?) {
@@ -568,12 +796,13 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     _avatars.reset();
     widget.calls?.hostButtons.value = const [];
     widget.calls?.pageReady();
-    if (_hidden) _suspendAudio(true);
+    if (_hidden) unawaited(_setAudioSuspended(true));
     _pushPersonas();
     _pushScripts();
     _pushOlder(complete: _olderDocument != _document);
     _render();
     _onStream();
+    _syncPause();
   }
 
   /// The chat's scripts (global, the current preset's, the card's), to who
@@ -598,15 +827,23 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     final document = _document;
     final calls = widget.calls;
     final method = request['method'];
-    final reply = calls == null
-        ? {
-            'id': request['id'],
-            'ok': false,
-            'error': {'code': 'unsupportedCapability', 'message': 'Nothing answers here.', 'committed': false},
-          }
-        : await calls.handle(request);
-    if (!mounted || controller == null || !identical(controller, _controller) || document != _document) return;
-    await controller.runJavaScript(tavernCanvasAnswerJs(method, reply)).catchError((_) {});
+    _inFlightAnswers++;
+    try {
+      final reply = calls == null
+          ? {
+              'id': request['id'],
+              'ok': false,
+              'error': {'code': 'unsupportedCapability', 'message': 'Nothing answers here.', 'committed': false},
+            }
+          : await calls.handle(request);
+      if (!mounted || controller == null || !identical(controller, _controller) || document != _document) return;
+      await _ensureResumed();
+      if (!mounted || !identical(controller, _controller) || document != _document) return;
+      await controller.runJavaScript(tavernCanvasAnswerJs(method, reply)).catchError((_) {});
+    } finally {
+      _inFlightAnswers--;
+      if (mounted) _syncPause();
+    }
   }
 
   /// The user's personas and this chat's, for the card scripts that ask
@@ -667,7 +904,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
   /// bridge is busy, the widget holds the latest list we still need to send.
   Future<void> _render() async {
     final controller = _controller;
-    if (!_ready || controller == null || _rendering) return;
+    if (!_ready || controller == null || _rendering || _guardPaused) return;
     final entries = widget.entries;
     final previous = _rendered;
     final json = tavernCanvasUpdate(previous, entries);
@@ -696,17 +933,19 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
           unawaited(_render());
         }
         if (widget.streaming.value != null) _onStream();
+        _syncPause();
       }
     }
   }
 
   /// The reply being written, at most every 50 ms (as ST reflows it).
   void _onStream() {
+    _syncPause();
     if (_streamTimer?.isActive ?? false) return;
     _streamTimer = Timer(const Duration(milliseconds: 50), () {
       final controller = _controller;
       final now = widget.streaming.value;
-      if (!mounted || !_ready || controller == null || now == _streamSent) return;
+      if (!mounted || !_ready || controller == null || _guardPaused || now == _streamSent) return;
       _streamSent = now;
       // A queued preview or cancellation belongs to the document that drew it.
       final call = 'window.dsh&&dsh.page===$_document&&dsh.stream(${jsonEncode(now?.$1 ?? '')},${jsonEncode(now?.$2)})';
@@ -749,11 +988,14 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     _audio?.report(null, source: _sendAudio);
     setState(() {
       _guard = WebViewGuard(onGone: _onGone);
+      _guardPaused = false;
+      _pausePending = false;
       _controller = null;
       _ready = false;
       _loaded = null;
       _sentAppearance = null;
     });
+    _syncPause();
     _open();
   }
 
@@ -777,6 +1019,7 @@ class _TavernCanvasViewState extends ConsumerState<_ChatCanvas> {
     _audioLifecycle.dispose();
     widget.streaming.removeListener(_onStream);
     _streamTimer?.cancel();
+    _cancelPendingTimer();
     _guard.dispose();
     WebViewGuard.release(_controller);
     _toasts.dispose();

@@ -49,11 +49,13 @@ class ExecHostBridgeController extends Notifier<Map<String, ExecHostBridgeStatus
 
     final lifecycle = AppLifecycleListener(onStateChange: follow);
     final kicks = owner.read(networkKicksProvider).listen((_) => bridge.kick());
+    final generations = local!.client.mux.generations.listen((_) => bridge.kick(retryUnsupported: true));
     owner.listen(hostsProvider, (_, value) => updateHosts(value));
     owner.onDispose(() {
       alive = false;
       lifecycle.dispose();
       unawaited(kicks.cancel());
+      unawaited(generations.cancel());
       unawaited(bridge.close());
     });
     // Publish only after this provider has returned its initial state.

@@ -236,6 +236,7 @@ class _PhoneDndPageState extends ConsumerState<PhoneDndPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(phoneSettingsObservingProvider);
     final l10n = context.l10n;
     final status = ref.watch(phoneProvider.select((s) => s.status));
     final bg = status.background;

@@ -514,7 +514,7 @@ class DshUiChartHeader extends StatelessWidget {
 (double, double) dshUiChartGutters(BuildContext context, DshUiChart chart) {
   final styles = _chartStyles(context);
   double widest(List<double> ticks) =>
-      dshUiAxisLabels(ticks).fold(0.0, (w, label) => math.max(w, styles.text(label, styles.tick).width));
+      dshUiAxisLabels(ticks).fold(0.0, (w, label) => math.max(w, styles.textWidth(label, styles.tick)));
   return switch (chart.kind) {
     DshUiChartKind.bar || DshUiChartKind.line || DshUiChartKind.area => () {
       final (left, right) = _xyAxes(chart);
@@ -598,14 +598,14 @@ class _DshUiChartViewState extends State<DshUiChartView> with TickerProviderStat
     duration: AppMotion.collapse,
     value: widget.animate ? 0 : 1,
   );
-  late final Animation<double> _t = CurvedAnimation(parent: _grow, curve: AppMotion.enter);
+  late final CurvedAnimation _t = CurvedAnimation(parent: _grow, curve: AppMotion.enter);
 
   /// The category, point (counted across series), axis or cell touched.
   int? _active;
 
   /// A live card changed the numbers: the chart glides from [_from] to them.
   late final AnimationController _morph = AnimationController(vsync: this, duration: AppMotion.standard, value: 1);
-  late final Animation<double> _morphed = CurvedAnimation(parent: _morph, curve: AppMotion.glide);
+  late final CurvedAnimation _morphed = CurvedAnimation(parent: _morph, curve: AppMotion.glide);
   DshUiChart? _from;
   List<double>? _fromScale;
 
@@ -623,9 +623,30 @@ class _DshUiChartViewState extends State<DshUiChartView> with TickerProviderStat
   Object? _layout;
   Object? _layoutKey;
 
+  /// Evicted geometry / text caches freed after the current frame finishes
+  /// painting, so a painter replaced mid-layout never touches a disposed
+  /// TextPainter.
+  final List<_Disposable> _garbage = [];
+  bool _drainScheduled = false;
+
+  void _evict(Object? old) {
+    if (old is! _Disposable) return;
+    _garbage.add(old);
+    if (_drainScheduled) return;
+    _drainScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _drainScheduled = false;
+      for (final item in _garbage) {
+        item.dispose();
+      }
+      _garbage.clear();
+    });
+  }
+
   T _cached<T extends Object>(Size size, _Styles styles, T Function() build) {
     final key = (_chart, size, styles);
     if (_layout is T && _layoutKey == key) return _layout! as T;
+    _evict(_layout);
     _layoutKey = key;
     return _layout = build();
   }
@@ -637,6 +658,7 @@ class _DshUiChartViewState extends State<DshUiChartView> with TickerProviderStat
   T _measured<T extends Object>(_Styles styles, T Function() build) {
     final key = (_chart, styles);
     if (_text is T && _textKey == key) return _text! as T;
+    _evict(_text);
     _textKey = key;
     return _text = build();
   }
@@ -674,10 +696,28 @@ class _DshUiChartViewState extends State<DshUiChartView> with TickerProviderStat
       _fromScale = null;
       _morph.value = 1;
     }
+    if (_chart.kind == DshUiChartKind.donut) {
+      _evict(_layout);
+      _evict(_text);
+      _layout = null;
+      _layoutKey = null;
+      _text = null;
+      _textKey = null;
+    }
   }
 
   @override
   void dispose() {
+    if (_layout case final _Disposable d) d.dispose();
+    if (_text case final _Disposable d) d.dispose();
+    _layout = null;
+    _text = null;
+    for (final item in _garbage) {
+      item.dispose();
+    }
+    _garbage.clear();
+    _t.dispose();
+    _morphed.dispose();
     _grow.dispose();
     _morph.dispose();
     super.dispose();
@@ -1283,6 +1323,24 @@ class _Styles {
     maxWidth: maxWidth,
   );
 
+  double textWidth(String sample, TextStyle style, {double? maxWidth}) {
+    final p = text(sample, style, maxWidth: maxWidth);
+    try {
+      return p.width;
+    } finally {
+      p.dispose();
+    }
+  }
+
+  double textHeight(String sample, TextStyle style) {
+    final p = text(sample, style);
+    try {
+      return p.height;
+    } finally {
+      p.dispose();
+    }
+  }
+
   TextPainter span(InlineSpan span, {double? maxWidth}) =>
       TextPainter(text: span, textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1, ellipsis: '…')
         ..layout(maxWidth: maxWidth ?? double.infinity);
@@ -1317,6 +1375,16 @@ class _Styles {
 
   @override
   int get hashCode => Object.hash(tick, category, value, label, grid, surface, ink, primary, dark, scaler);
+}
+
+abstract interface class _Disposable {
+  void dispose();
+}
+
+void _disposePainters(Iterable<TextPainter?> painters) {
+  for (final painter in painters) {
+    painter?.dispose();
+  }
 }
 
 /// Maps values onto [start]..[end] pixels (either way round) for [lo]..[hi].

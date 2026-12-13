@@ -159,12 +159,12 @@ void main() {
   test('a failed detail read is evicted and a later call can retry the repaired source', () async {
     final imported = await engine.importCard(_card('Retry'));
     await engine.close();
-    final original = File('${_cardDirectory(root, imported.id).path}/original.json');
-    final held = await original.rename('${original.path}.unavailable');
+    final card = File('${_cardDirectory(root, imported.id).path}/card.json');
+    final held = await card.rename('${card.path}.unavailable');
     engine = await open();
     expect((await engine.watchCharacters().first).single.name, 'Retry');
     await expectLater(engine.character(imported.id), throwsA(isA<FileSystemException>()));
-    await held.rename(original.path);
+    await held.rename(card.path);
     expect((await engine.character(imported.id))!.description, 'Retry full description');
   });
 
@@ -195,7 +195,10 @@ void main() {
     engine = await open();
     expect((await engine.watchCharacters().first).single.name, '知更');
     expect(await File('${root.path}/character-index/${imported.id}.json').exists(), true);
-    await expectLater(engine.character(imported.id), throwsA(isA<FileSystemException>()));
+    // Detail reads use metadata-only JSON without touching original or media bytes.
+    expect((await engine.character(imported.id))!.name, '知更');
+    // Full export still requires the binary media/original files on disk.
+    await expectLater(engine.exportCard(imported.id, format: TavernCardFormat.charx), throwsA(isA<FileSystemException>()));
   });
 
   test('moving the library changes summary and detail avatar paths to the new root', () async {
@@ -227,8 +230,8 @@ void main() {
     }
     // Refresh zero, so one is the oldest entry before the ninth distinct read.
     await engine.character(imported[0].id);
-    final zero = File('${_cardDirectory(root, imported[0].id).path}/original.json');
-    final one = File('${_cardDirectory(root, imported[1].id).path}/original.json');
+    final zero = File('${_cardDirectory(root, imported[0].id).path}/card.json');
+    final one = File('${_cardDirectory(root, imported[1].id).path}/card.json');
     await zero.rename('${zero.path}.unavailable');
     final heldOne = await one.rename('${one.path}.unavailable');
     await engine.character(imported[8].id);

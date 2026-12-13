@@ -340,6 +340,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(operatingSystemProvider) == 'ios') return _buildIOS();
+    ref.watch(phoneSettingsObservingProvider);
     final l10n = context.l10n;
     final state = ref.watch(phoneProvider);
     final dismiss = state.policies?.autoDismissEnabled;

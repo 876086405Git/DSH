@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:dsh_client/dsh_client.dart' show DshHttpException;
+
 import 'link_status.dart';
 import 'ssh/ssh_host_config.dart';
 import 'ssh/ssh_transport.dart';
@@ -52,13 +54,19 @@ class ExecHostBridge {
   int _failures = 0;
   bool _ready = false;
   bool _foreground = true;
+  bool _unsupported = false;
   bool _closed = false;
 
-  bool get _wanted => !_closed && _foreground && _hosts != null;
+  bool get _wanted => !_closed && _foreground && _hosts != null && _hosts!.isNotEmpty;
 
   /// null means the saved list could not be read, rather than an empty list.
   void updateHosts(List<SshHostConfig>? hosts) {
-    _hosts = hosts == null ? null : {for (final host in hosts) host.id: host};
+    final nextHosts = hosts == null ? null : {for (final host in hosts) host.id: host};
+    if (!_sameHosts(_hosts, nextHosts)) {
+      _unsupported = false;
+      _failures = 0;
+    }
+    _hosts = nextHosts;
     for (final owner in _owners.values.toList()) {
       final next = _hosts?[owner.config.id];
       if (next == null || _connectionKey(next) != _connectionKey(owner.config)) {
@@ -86,10 +94,14 @@ class ExecHostBridge {
     }
   }
 
-  void kick() {
+  void kick({bool retryUnsupported = false}) {
+    if (retryUnsupported) {
+      _unsupported = false;
+      _failures = 0;
+    }
     _retry?.cancel();
     _retry = null;
-    if (_wanted && _socket == null && _opening == null) unawaited(_connect());
+    if (!_unsupported && _wanted && _socket == null && _opening == null) unawaited(_connect());
   }
 
   Future<void> _connect() async {
@@ -109,10 +121,14 @@ class ExecHostBridge {
         onError: (Object _) => unawaited(_disconnect(generation: generation)),
         onDone: () => unawaited(_disconnect(generation: generation)),
       );
-    } catch (_) {
+    } catch (error) {
       if (generation == _generation) {
         _offline();
-        _scheduleRetry();
+        if (_isPermanentUpgradeRefusal(error)) {
+          _unsupported = true;
+        } else {
+          _scheduleRetry();
+        }
       }
     } finally {
       if (_opening == generation) _opening = null;
@@ -120,7 +136,7 @@ class ExecHostBridge {
   }
 
   void _scheduleRetry() {
-    if (!_wanted || _retry != null) return;
+    if (_unsupported || !_wanted || _retry != null) return;
     final seconds = math.min(10, 1 << math.min(_failures++, 4));
     _retry = Timer(Duration(seconds: seconds), () {
       _retry = null;
@@ -438,6 +454,27 @@ class ExecHostBridge {
 Object _connectionKey(SshHostConfig host) => (
   host.host, host.port, host.user, host.auth, host.compression, host.hostKeyType, host.hostKeyFingerprint,
 );
+
+bool _sameHosts(Map<String, SshHostConfig>? a, Map<String, SshHostConfig>? b) {
+  if (a == null || b == null) return a == null && b == null;
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    final other = b[entry.key];
+    if (other == null || other.name != entry.value.name || _connectionKey(other) != _connectionKey(entry.value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _isPermanentUpgradeRefusal(Object error) {
+  final status = switch (error) {
+    DshHttpException(:final statusCode) => statusCode,
+    WebSocketException(:final httpStatusCode) => httpStatusCode,
+    _ => null,
+  };
+  return status == 403 || status == 404;
+}
 
 class _SshOwner {
   _SshOwner(this.config);

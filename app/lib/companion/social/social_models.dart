@@ -7,6 +7,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/slim_mode_state.dart';
@@ -49,21 +50,76 @@ Future<void> resumeExistingSocial(WidgetRef ref) async {
   }
 }
 
-// Keep the porch's mail timer running when the person changes pulse sharing.
-final _porchMailProvider = Provider.autoDispose<void Function()>((ref) {
+// Keep the porch's mail timer running when the person changes pulse sharing,
+// pausing when offstage (TickerMode -> Riverpod onCancel) or backgrounded.
+final _porchMailProvider = Provider.autoDispose<({void Function() pause, void Function() resume})>((ref) {
   final controller = ref.read(companionSocialProvider.notifier);
-  void sync() => unawaited(controller.sync().catchError((Object _) {}));
-  scheduleMicrotask(() {
-    if (ref.mounted) sync();
+  var listening = true;
+  Timer? mail;
+  bool foreground() {
+    final phase = WidgetsBinding.instance.lifecycleState;
+    return phase == null || phase == AppLifecycleState.resumed;
+  }
+
+  void sync() {
+    if (!ref.mounted || !listening || !foreground()) return;
+    unawaited(controller.sync().catchError((Object _) {}));
+  }
+
+  void stopTimer() {
+    mail?.cancel();
+    mail = null;
+  }
+
+  void startTimer() {
+    if (!ref.mounted || !listening || !foreground() || mail != null) return;
+    mail = Timer.periodic(SocialStore.pulseInterval, (_) => sync());
+  }
+
+  void pause() {
+    if (!listening) return;
+    listening = false;
+    stopTimer();
+  }
+
+  void resume() {
+    if (listening) return;
+    listening = true;
+    if (foreground()) {
+      sync();
+      startTimer();
+    }
+  }
+
+  final lifecycle = AppLifecycleListener(
+    onStateChange: (_) {
+      if (foreground()) {
+        if (listening) {
+          sync();
+          startTimer();
+        }
+      } else {
+        stopTimer();
+      }
+    },
+  );
+  ref.onDispose(() {
+    listening = false;
+    stopTimer();
+    lifecycle.dispose();
   });
-  final mail = Timer.periodic(SocialStore.pulseInterval, (_) => sync());
-  ref.onDispose(mail.cancel);
-  return sync;
+  if (foreground()) {
+    scheduleMicrotask(sync);
+    startTimer();
+  }
+  return (pause: pause, resume: resume);
 });
 
 /// The room's subscription also refreshes incoming mail when the room opens.
 final oceanPulseProvider = StreamProvider.autoDispose<OceanPulse?>((ref) {
-  ref.onResume(ref.watch(_porchMailProvider));
+  final mail = ref.watch(_porchMailProvider);
+  ref.onCancel(mail.pause);
+  ref.onResume(mail.resume);
   final sharing = companionSocialProvider.select((s) => s.ready && s.sharePulse && !s.hidden);
   final enabled = ref.watch(sharing);
   return enabled ? watchSocialPulse(ref, enabled: () => ref.read(sharing)) : Stream.value(null);

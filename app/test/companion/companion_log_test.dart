@@ -1161,4 +1161,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('没有找到相关的记录。'), findsOneWidget);
   });
+
+  testWidgets('half and full log avoid full-list ShaderMask saveLayer while page veil keeps it', (tester) async {
+    const entries = [CompanionLogEntry.you('早安'), CompanionLogEntry.her('早安呀。')];
+    for (final layout in [CompanionLogLayout.half, CompanionLogLayout.full]) {
+      await tester.pumpWidget(room(entries, layout: layout));
+      await tester.pumpAndSettle();
+      expect(find.byType(ShaderMask), findsNothing, reason: '$layout uses zero-saveLayer top gradient overlay');
+    }
+    await tester.pumpWidget(room(entries, layout: CompanionLogLayout.page));
+    await tester.pumpAndSettle();
+    expect(find.byType(ShaderMask), findsOneWidget);
+  });
 }

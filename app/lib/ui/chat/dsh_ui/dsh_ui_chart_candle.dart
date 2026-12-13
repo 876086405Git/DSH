@@ -43,7 +43,7 @@ List<String> dshUiShortTimes(List<String> labels) {
   return short;
 }
 
-class _CandleGeometry {
+class _CandleGeometry implements _Disposable {
   _CandleGeometry(this.text, Size size, _Styles styles) : frame = _Frame(text, size, styles) {
     scale = _candleScale(chart);
     final plot = frame.plot;
@@ -71,6 +71,9 @@ class _CandleGeometry {
   _Scale price(List<double> scale) => _Scale(scale[0], scale[1], priceBottom, frame.plot.top);
 
   Color colorOf(DshUiCandle c) => c.close > c.open ? colors.$1 : (c.close < c.open ? colors.$2 : colors.$3);
+
+  @override
+  void dispose() => frame.dispose();
 }
 
 /// A [_FrameText] that remembers its chart.

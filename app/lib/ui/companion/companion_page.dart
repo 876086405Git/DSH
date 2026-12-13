@@ -291,6 +291,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     (CompanionMemoryStore, int, int, String?, String, String, int, HostRef, Object, bool) key,
     List<({String id, DateTime at, String text})> lines,
   })? _savedScreenLines;
+  ({(ChatController, int, SessionLogEvent?, SessionLogEvent?) key, Set<String> ids})? _savedHostScreenLineIds;
 
   /// What she's doing in her corner (the stage's word for it).
   String _home = 'idle';
@@ -2850,6 +2851,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       _logFull = false;
       _savedLightLog = null;
       _savedScreenLines = null;
+      _savedHostScreenLineIds = null;
     });
     _placeForLog();
   }
@@ -3031,6 +3033,22 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     return lines;
   }
 
+  Set<String> _hostScreenLineIds(ChatController controller) {
+    final events = controller.events;
+    final length = events.length;
+    final key = (controller, length, length == 0 ? null : events.first, length == 0 ? null : events.last);
+    final previous = _savedHostScreenLineIds;
+    if (previous != null && previous.key == key) return previous.ids;
+    final ids = {
+      for (final event in events.whereType<AssistantMessageEvent>())
+        if (event.message.id.startsWith(companionScreenLinePrefix) &&
+            companionLogHasVisibleText(companionLogScreenWords(event.message.text)))
+          event.message.id,
+    };
+    _savedHostScreenLineIds = (key: key, ids: ids);
+    return ids;
+  }
+
   Widget _log(String name, {required double bottomInset}) {
     final id = _sessionId;
     final layout = _logFull ? CompanionLogLayout.full : CompanionLogLayout.half;
@@ -3053,12 +3071,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               emotions: _moves.emotionLabels,
               actions: _moves.actionLabels,
               phoneScreenLines: _screenLines(id),
-              hostScreenLineIds: {
-                for (final event in controller.events.whereType<AssistantMessageEvent>())
-                  if (event.message.id.startsWith(companionScreenLinePrefix) &&
-                      companionLogHasVisibleText(companionLogScreenWords(event.message.text)))
-                    event.message.id,
-              },
+              hostScreenLineIds: _hostScreenLineIds(controller),
               artifacts: ref.watch(sessionArtifactsProvider(id)),
               olderToCome: chat.hasMoreHistory,
             ),

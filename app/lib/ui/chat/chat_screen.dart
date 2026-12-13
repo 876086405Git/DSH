@@ -2300,6 +2300,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     height: blurHeight,
                                     maxSigma: 8,
                                     intensity: t,
+                                    occludedEdge: t >= 0.999 ? _ChatLayout.bottomBlurOverlap - 1.0 : 0.0,
                                   ),
                                 );
                               },
@@ -2318,12 +2319,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     id: _Slot.veil,
                     child: sessionId == null || idleBlank
                         ? const SizedBox.shrink()
-                        : ValueListenableBuilder<double>(
-                            valueListenable: _bottomScrolled,
-                            builder: (context, t, _) {
-                              final feather = lerpDouble(_ChatLayout.bottomRestFeather, _ChatLayout.bottomFeather, t)!;
-                              return BackdropVeil(solidHeight: _veilHeight, feather: feather);
-                            },
+                        : BackdropVeil(
+                            solidHeight: _veilHeight,
+                            featherListenable: BackdropVeil.lerpFeather(
+                              _bottomScrolled,
+                              _ChatLayout.bottomRestFeather,
+                              _ChatLayout.bottomFeather,
+                            ),
                           ),
                   ),
                   LayoutId(

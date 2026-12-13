@@ -16,7 +16,7 @@ List<double> _boxScale(DshUiChart chart) {
   return [ticks.first, ticks.last];
 }
 
-class _BoxGeometry {
+class _BoxGeometry implements _Disposable {
   _BoxGeometry(this.text, Size size, _Styles styles) : horizontal = text.chart.boxplot!.horizontal {
     final ticks = text.frame.ticks;
     scale = [ticks.first, ticks.last];
@@ -69,14 +69,23 @@ class _BoxGeometry {
     final along = horizontal ? p.dy - plot.top : p.dx - plot.left;
     return (along / band).floor().clamp(0, n - 1);
   }
+
+  @override
+  void dispose() {
+    frame?.dispose();
+    _disposePainters(names);
+  }
 }
 
 /// What does not change with the size: the axis.
-class _BoxText {
+class _BoxText implements _Disposable {
   _BoxText(this.chart, _Styles styles) : frame = _FrameText(_boxTicks(chart), chart.categories, styles);
 
   final DshUiChart chart;
   final _FrameText frame;
+
+  @override
+  void dispose() => frame.dispose();
 }
 
 extension on _DshUiChartViewState {

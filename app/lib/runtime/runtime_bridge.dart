@@ -877,6 +877,9 @@ class RuntimeBridge {
   /// iOS and Android: report a local turn to the native background protection owner.
   Future<void> setTurnRunning(bool running) => _methods.invokeMethod<void>('turnRunning', {'running': running});
 
+  /// Android: report any active local turn regardless of selected shell host so DshService holds WakeLock.
+  Future<void> setLocalWorkRunning(bool running) => _methods.invokeMethod<void>('localWorkRunning', {'running': running});
+
   /// Deletes the runtime with everything in /root except [keep].
   Future<void> reset({ResetKeep keep = const ResetKeep()}) => _methods.invokeMethod<void>('reset', {'keep': keep.wire});
 

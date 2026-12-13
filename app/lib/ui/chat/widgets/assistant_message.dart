@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../performance/refresh_rate.dart';
 import '../../../speech/read_aloud.dart';
 import '../../speech/speech_ui.dart';
 import '../../common/expand_reveal.dart';
@@ -534,6 +535,7 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
   ).animate(CurvedAnimation(parent: _breath, curve: Curves.easeInOut));
   Timer? _wait;
   bool _shown = false;
+  final _passive = PassiveMotionHandle();
 
   @override
   void initState() {
@@ -542,12 +544,18 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
   }
 
   void _syncBreath() {
-    if (!_shown) return;
+    final tickersEnabled = TickerMode.valuesOf(context).enabled;
+    if (!_shown) {
+      _passive.setActive(false);
+      return;
+    }
     if (AppMotion.reduced(context)) {
       _breath.stop();
       _breath.value = 1;
-    } else if (!_breath.isAnimating) {
-      unawaited(_breath.repeat(reverse: true));
+      _passive.setActive(false);
+    } else {
+      if (!_breath.isAnimating) unawaited(_breath.repeat(reverse: true));
+      _passive.setActive(tickersEnabled);
     }
   }
 
@@ -571,6 +579,7 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
     super.didUpdateWidget(old);
     if (old.text == widget.text) return;
     _breath.stop();
+    _passive.setActive(false);
     if (_shown) setState(() => _shown = false);
     _arm();
   }
@@ -578,6 +587,7 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
   @override
   void dispose() {
     _wait?.cancel();
+    _passive.dispose();
     _breath.dispose();
     super.dispose();
   }

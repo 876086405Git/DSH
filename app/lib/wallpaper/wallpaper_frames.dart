@@ -17,6 +17,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../performance/refresh_rate.dart';
+
 /// A picture file and how large its frames are decoded.
 @immutable
 class FrameSource {
@@ -143,6 +145,7 @@ class FrameLoop extends ChangeNotifier implements ValueListenable<ui.Image?> {
       _frame = next.image;
       final side = math.max(next.image.width, next.image.height);
       _done = !loop || codec.frameCount < 2 || (maxSide != null && side > maxSide!);
+      if (!_done && last != null) RefreshRateService.instance.markPassiveFrame();
       notifyListeners();
       // What was drawn with it keeps the pixels alive; the handle goes now.
       last?.dispose();

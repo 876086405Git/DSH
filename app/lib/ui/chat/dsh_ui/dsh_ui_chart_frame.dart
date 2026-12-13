@@ -7,12 +7,12 @@ part of 'dsh_ui_chart.dart';
 
 /// What does not change with the width: the ticks and every label, measured
 /// once (a pinch on a wide chart lays out none of them again).
-class _FrameText {
+class _FrameText implements _Disposable {
   _FrameText(this.ticks, List<String> categories, _Styles styles) {
     tickLabels = [for (final label in dshUiAxisLabels(ticks)) styles.text(label, styles.tick)];
     labelWidth = tickLabels.fold<double>(0, (w, p) => math.max(w, p.width));
     // l10n:keep font height measurement sample
-    categoryHeight = styles.text('国', styles.category).height;
+    categoryHeight = styles.textHeight('国', styles.category);
     names = categories;
     this.categories = [for (final c in categories) styles.text(c, styles.category)];
     widest = this.categories.fold<double>(0, (w, p) => math.max(w, p.width));
@@ -25,10 +25,16 @@ class _FrameText {
   late final List<String> names;
   late final List<TextPainter> categories;
   late final double widest;
+
+  @override
+  void dispose() {
+    _disposePainters(tickLabels);
+    _disposePainters(categories);
+  }
 }
 
 /// The plot of a [_FrameText] at one size: a slot per category.
-class _Frame {
+class _Frame implements _Disposable {
   _Frame(this.text, Size size, _Styles styles) {
     plot = Rect.fromLTRB(text.labelWidth + 8, 8, size.width, size.height - text.categoryHeight - 8);
     final n = text.categories.length;
@@ -99,6 +105,16 @@ class _Frame {
           ..color = styles.guide
           ..strokeWidth = 1,
       );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (var i = 0; i < categoryLabels.length; i++) {
+      final label = categoryLabels[i];
+      if (label != null && !identical(label, text.categories[i])) {
+        label.dispose();
+      }
     }
   }
 }

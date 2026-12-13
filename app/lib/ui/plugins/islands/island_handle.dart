@@ -150,6 +150,8 @@ class IslandHandle extends ChangeNotifier {
 
   DateTime lastSeen = DateTime.now();
   bool paused = false;
+  bool _wantPaused = false;
+  bool _attached = false;
 
   IslandTheme _theme;
 
@@ -228,7 +230,15 @@ class IslandHandle extends ChangeNotifier {
       }
       return;
     }
-    if (id != null) await _platform.attach(id, dark: _theme.dark, textZoom: _theme.textZoom);
+    if (id != null) {
+      await _platform.attach(id, dark: _theme.dark, textZoom: _theme.textZoom);
+      if (_phase == IslandPhase.closed) return;
+      _attached = true;
+      if (_wantPaused && !paused) {
+        paused = true;
+        await _platform.pause(id);
+      }
+    }
     if (_phase != IslandPhase.loading) return;
     _readyTimer = Timer(recipe?.ready ?? IslandTiming.ready, () => _fail(IslandFailure.timeout));
     await controller.loadRequest(_loadUrl).catchError((Object _) => _fail(IslandFailure.load));
@@ -417,15 +427,20 @@ class IslandHandle extends ChangeNotifier {
   }
 
   Future<void> pause() async {
-    if (paused || _webViewId == null) return;
+    _wantPaused = true;
+    if (_phase == IslandPhase.closed || paused || !_attached) return;
+    final id = _webViewId;
+    if (id == null) return;
     paused = true;
-    await _platform.pause(_webViewId!);
+    await _platform.pause(id);
   }
 
   Future<void> resume() async {
-    if (!paused || _webViewId == null) return;
+    _wantPaused = false;
+    if (_phase == IslandPhase.closed || !paused) return;
     paused = false;
-    await _platform.resume(_webViewId!);
+    final id = _webViewId;
+    if (id != null && _attached) await _platform.resume(id);
   }
 
   /// Destroys the WebView once no view shows it (the views drop their

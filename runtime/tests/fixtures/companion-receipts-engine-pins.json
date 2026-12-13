@@ -5,7 +5,7 @@
     "node_modules/@deepseek-ai/cordis/lib/index.js": "22507e8afba2c336732120c55ca7e41e9a1bba6fed727f7e01446a521b3ec243",
     "node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js": "ab5efaa35abd734ab8b1a3734333e13c1f86c9b5eef05f69e32f3239a4ba8df9",
     "node_modules/@deepseek-ai/dsh-agent/lib/index.js": "337db845f34d05255be899166299be01c56b0d92c46dddcf2b7f07eafafd6587",
-    "node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js": "8178b32a8d1954403ff27fb86b33bf4ac54df56bc990048fcd5c13dc56224d4d",
+    "node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js": "5057a4c103afd0dc2fc81a956224134ce31131975cd3acc6c6511a9491e3cd2d",
     "node_modules/@deepseek-ai/dsh-api-remote-access/lib/index.js": "09973df0b98bcad0f5e4adb0daf05f218d733ba5e7822416c6d5a0804ca8b5d8",
     "node_modules/@deepseek-ai/dsh-api-remotes/lib/index.js": "44315170905d12db840659d5e31586d0749d62bff0d5258c6c8a6590bad46816",
     "node_modules/@deepseek-ai/dsh-app-boot/lib/index.js": "fd30cbbc7095d8965e9ce9602431ffb1ee47acedabeab1102c3e52d7d1232788",

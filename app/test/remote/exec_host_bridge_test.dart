@@ -7,6 +7,7 @@ import 'package:dsh_app/remote/exec_host_bridge.dart';
 import 'package:dsh_app/remote/link_status.dart';
 import 'package:dsh_app/remote/ssh/ssh_host_config.dart';
 import 'package:dsh_app/remote/ssh/ssh_transport.dart';
+import 'package:dsh_client/dsh_client.dart' show DshHttpException, DshTransportException;
 import 'package:flutter_test/flutter_test.dart';
 
 const _host = SshHostConfig(
@@ -17,6 +18,15 @@ const _host = SshHostConfig(
   auth: SshAuthMethod.password,
   hostKeyType: 'ssh-ed25519',
   hostKeyFingerprint: 'SHA256:synthetic-pinned-key',
+);
+const _secondHost = SshHostConfig(
+  id: 'backup-host',
+  name: 'Backup computer',
+  host: 'backup.invalid',
+  user: 'test-user',
+  auth: SshAuthMethod.password,
+  hostKeyType: 'ssh-ed25519',
+  hostKeyFingerprint: 'SHA256:synthetic-backup-key',
 );
 const _secrets = SshSecrets(password: 'synthetic-password', privateKey: 'synthetic-key', passphrase: 'synthetic-passphrase');
 
@@ -290,7 +300,7 @@ void main() {
   test('bootstrap commands reuse SSH and removing a host retires its active channels', () async {
     final rig = _Rig();
     addTearDown(rig.bridge.close);
-    await rig.start();
+    await rig.start(const [_host, _secondHost]);
     rig.open('first');
     (await rig.channel('first')).finish(0);
     await _until(() => rig.socket.messages('exit').isNotEmpty);
@@ -298,16 +308,18 @@ void main() {
     final second = await rig.channel('second');
     expect(rig.connects, 1);
     expect(rig.secretReads, 1);
-    rig.bridge.updateHosts([_host.copyWith(name: 'Renamed computer')]);
+    rig.bridge.updateHosts([_host.copyWith(name: 'Renamed computer'), _secondHost]);
     expect(second.closed, isFalse);
     expect(rig.transports.single.isClosed, isFalse);
     expect(rig.secretReads, 1);
-    rig.bridge.updateHosts(const []);
+    rig.bridge.updateHosts(const [_secondHost]);
     await _until(() => rig.socket.messages('error').isNotEmpty);
     expect(rig.transports.single.isClosed, isTrue);
     expect(second.closed, isTrue);
     expect(rig.socket.messages('error').single['code'], 'EXEC_HOST_SSH_HOST_REMOVED');
-    expect(rig.socket.messages('hosts').last['hosts'], isEmpty);
+    expect((rig.socket.messages('hosts').last['hosts'] as List).map((h) => (h as Map)['id']), [_secondHost.id]);
+    rig.bridge.updateHosts(const []);
+    expect(rig.socket.closed, isTrue);
   });
 
   test('a pin edit retires pooled SSH before another command can use it', () async {
@@ -367,5 +379,116 @@ void main() {
     expect(channel.closed, isTrue);
     expect(rig.socket.messages('error').single['code'], 'EXEC_HOST_SSH_CHANNEL_CLOSED');
     expect(rig.socket.messages('exit'), isEmpty);
+  });
+
+  test('does not open a socket when SSH hosts are empty; disconnects on last removal and reconnects on add', () async {
+    final rig = _Rig();
+    addTearDown(rig.bridge.close);
+    rig.bridge.updateHosts(const []);
+    await Future<void>.delayed(Duration.zero);
+    expect(rig.sockets, isEmpty);
+
+    await rig.start(const [_host]);
+    expect(rig.sockets, hasLength(1));
+    rig.open('active');
+    final active = await rig.channel('active');
+
+    rig.bridge.updateHosts(const []);
+    await _until(() => rig.transports.single.isClosed && active.closed && rig.socket.closed);
+    rig.bridge.kick();
+    await Future<void>.delayed(Duration.zero);
+    expect(rig.sockets, hasLength(1));
+
+    rig.bridge.updateHosts(const [_host]);
+    await rig.readySocket();
+    expect(rig.sockets, hasLength(2));
+  });
+
+  test('stops retrying on HTTP 404/403 until hosts change or local reconnect, while retrying transient errors', () async {
+    for (final error in <Object>[
+      const DshHttpException(404, 'not found'),
+      const DshHttpException(403, 'forbidden'),
+      const WebSocketException('HTTP 404', 404),
+      const WebSocketException('HTTP 403', 403),
+    ]) {
+      var attempts = 0;
+      var retryTimers = 0;
+      final sockets = <_Socket>[];
+      var shouldFail = true;
+      Map<String, ExecHostBridgeStatus> status = {};
+      await runZoned(
+        () async {
+          final bridge = ExecHostBridge(
+            connect: () async {
+              attempts++;
+              if (shouldFail) throw error;
+              final socket = _Socket();
+              sockets.add(socket);
+              return socket;
+            },
+            loadSecrets: (_) async => _secrets,
+            transportFactory: (_, _) async => _Transport(),
+            onStatus: (value) => status = value,
+          );
+          addTearDown(bridge.close);
+          bridge.updateHosts(const [_host]);
+          await _until(() => attempts == 1 && status[_host.id]?.code == 'EXEC_HOST_APP_OFFLINE');
+          expect(retryTimers, 0, reason: '$error must not schedule retry timer');
+
+          bridge.kick();
+          bridge.foreground(false);
+          bridge.foreground(true);
+          bridge.updateHosts(const [_host]);
+          await Future<void>.delayed(Duration.zero);
+          expect(attempts, 1, reason: '$error must stay suppressed until hosts change or reconnect');
+
+          // Host list change re-enables probing.
+          bridge.updateHosts(const [_host, _secondHost]);
+          await _until(() => attempts == 2);
+          expect(retryTimers, 0);
+
+          // Local connection reconnect re-enables probing and connects once engine supports it.
+          shouldFail = false;
+          bridge.kick(retryUnsupported: true);
+          await _until(() => sockets.length == 1);
+          expect(attempts, 3);
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (duration >= const Duration(seconds: 1) && duration <= const Duration(seconds: 10)) retryTimers++;
+            return parent.createTimer(zone, duration, callback);
+          },
+        ),
+      );
+    }
+
+    // Transient transport failure still schedules backoff retry.
+    var transientAttempts = 0;
+    final retryDelays = <Duration>[];
+    await runZoned(
+      () async {
+        final bridge = ExecHostBridge(
+          connect: () async {
+            transientAttempts++;
+            throw const DshTransportException('connection refused');
+          },
+          loadSecrets: (_) async => _secrets,
+          transportFactory: (_, _) async => _Transport(),
+        );
+        addTearDown(bridge.close);
+        bridge.updateHosts(const [_host]);
+        await _until(() => transientAttempts == 1 && retryDelays.isNotEmpty);
+        expect(retryDelays.single, const Duration(seconds: 1));
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          if (duration >= const Duration(seconds: 1)) {
+            retryDelays.add(duration);
+            return parent.createTimer(zone, const Duration(hours: 1), () {});
+          }
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
   });
 }

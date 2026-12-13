@@ -4,6 +4,10 @@ import 'dart:io' show Platform;
 import 'package:dsh_app/performance/performance_state.dart';
 import 'package:dsh_app/performance/refresh_rate.dart';
 import 'package:dsh_app/state/android_features.dart';
+import 'package:dsh_app/ui/common/status_dot.dart';
+import 'package:dsh_app/ui/common/streaming_cursor.dart';
+import 'package:dsh_app/ui/theme/theme.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -215,6 +219,77 @@ void main() {
       await service.setMode(RefreshRateMode.system);
       await tester.pump();
       expect(calls, ['setRefreshRateMode auto', 'setRefreshRateMode max', 'setRefreshRateMode system']);
+    });
+
+    testWidgets('passive-only tickers and passive wallpaper frames never activate 120 Hz', (tester) async {
+      final calls = record();
+      final service = RefreshRateService.instance..start();
+      final handle = PassiveMotionHandle()..setActive(true);
+      addTearDown(handle.dispose);
+      expect(service.passiveTickerCount, 1);
+
+      var at = Duration.zero;
+      for (var i = 0; i < 12; i++) {
+        at += cadence;
+        service.frameForTest(at, activeTickers: 1, pointerMoved: false);
+      }
+      await tester.pump();
+      expect(calls, ['setRefreshRateMode auto']);
+
+      // Passive frame mark (e.g. animated wallpaper at 30 fps) never activates 120 Hz alone.
+      handle.setActive(false);
+      for (var i = 0; i < 12; i++) {
+        at += const Duration(milliseconds: 33);
+        service.markPassiveFrame();
+        service.frameForTest(at, activeTickers: 0, pointerMoved: false);
+      }
+      await tester.pump();
+      expect(calls, ['setRefreshRateMode auto']);
+
+      // Real scroll/pointer motion or an additional active ticker still boosts 120 Hz cleanly.
+      handle.setActive(true);
+      for (var i = 0; i < RefreshRateService.motionFrames + 1; i++) {
+        at += cadence;
+        service.frameForTest(at, activeTickers: 2, pointerMoved: false);
+      }
+      await tester.pump();
+      expect(calls, ['setRefreshRateMode auto', 'setFrameActive true']);
+      await tester.pump(RefreshRateService.idleAfter);
+      expect(calls.last, 'setFrameActive false');
+
+      at += blink;
+      for (var i = 0; i < RefreshRateService.motionFrames + 1; i++) {
+        at += cadence;
+        service.frameForTest(at, activeTickers: 1, pointerMoved: true);
+      }
+      await tester.pump();
+      expect(calls.last, 'setFrameActive true');
+      await tester.pump(RefreshRateService.idleAfter);
+      expect(calls.last, 'setFrameActive false');
+    });
+
+    testWidgets('StreamingCursor and StatusDot(busy) register passive handles gated by TickerMode', (tester) async {
+      final service = RefreshRateService.instance;
+      Widget tree({required bool tickerEnabled}) => MaterialApp(
+        theme: buildLightTheme(),
+        home: TickerMode(
+          enabled: tickerEnabled,
+          child: const Row(
+            children: [
+              StreamingCursor(),
+              StatusDot(tone: StatusTone.busy),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(tree(tickerEnabled: true));
+      expect(service.passiveTickerCount, 2);
+
+      await tester.pumpWidget(tree(tickerEnabled: false));
+      expect(service.passiveTickerCount, 0);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(service.passiveTickerCount, 0);
     });
   });
 

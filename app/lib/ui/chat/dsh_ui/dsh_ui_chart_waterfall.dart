@@ -20,7 +20,7 @@ String _signedText(double? v, String? unit) {
 }
 
 /// What does not change with the width: the axis and every number.
-class _WaterfallText {
+class _WaterfallText implements _Disposable {
   _WaterfallText(this.chart, _Styles styles) : frame = _FrameText(_waterfallTicks(chart), chart.categories, styles) {
     final bars = dshUiWaterfallBars(chart);
     final values = chart.series.first.values;
@@ -33,11 +33,17 @@ class _WaterfallText {
   final DshUiChart chart;
   final _FrameText frame;
   late final List<TextPainter> valueLabels;
+
+  @override
+  void dispose() {
+    frame.dispose();
+    _disposePainters(valueLabels);
+  }
 }
 
 bool _isTotal(DshUiChart chart, int i) => i < chart.totals.length && chart.totals[i];
 
-class _WaterfallGeometry {
+class _WaterfallGeometry implements _Disposable {
   _WaterfallGeometry(this.text, Size size, _Styles styles) : frame = _Frame(text.frame, size, styles) {
     scale = [text.frame.ticks.first, text.frame.ticks.last];
     final neutral = Color.lerp(styles.surface, styles.ink, styles.dark ? 0.42 : 0.38)!;
@@ -63,6 +69,9 @@ class _WaterfallGeometry {
     final (a, b) = dshUiWaterfallBars(chart)[index];
     return frame.y(scale)(math.max(a, b));
   }
+
+  @override
+  void dispose() => frame.dispose();
 }
 
 extension on _DshUiChartViewState {

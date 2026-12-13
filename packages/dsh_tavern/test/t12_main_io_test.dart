@@ -49,7 +49,7 @@ void main() {
     );
   });
 
-  test('close owns a cancelled cold main card read through its later original file read', () async {
+  test('close owns a cancelled cold main card read through its metadata and card file reads', () async {
     final h = await _open();
     final before = (await h.engine.path(h.chatId)).map((message) => message.nodeId).toList();
     await h.reopen();
@@ -58,28 +58,35 @@ void main() {
     final character = '${h.root.path}/characters/${h.characterId}';
     expect(await File('$character/original.json').exists(), isTrue);
     final log = _eventLog();
-    // Admission first reads policy authority only; gate the full detail read.
+    // Admission first reads policy authority only; gate library.json -> card.json
+    // in metadata-only read while verifying original.json is never touched.
+    final metadata = _ReadGate('metadata', log);
     final card = _ReadGate('card', log, skipReads: 1);
     final original = _ReadGate('original', log);
     await _withGates(
       h,
-      {'$character/card.json': card, '$character/original.json': original},
-      drain: () => _drainCharacter(card, original),
+      {
+        '$character/library.json': metadata,
+        '$character/card.json': card,
+        '$character/original.json': original,
+      },
+      drain: () => _drainCharacter(metadata, card),
       body: () async {
         final events = T24Events(h.engine.send(h.chatId, 'cancel before the cold card returns'));
-        await card.entered.future.timeout(_deadline);
-        expect(card.reads, 1);
-        expect(card.finished.isCompleted, isFalse);
+        await metadata.entered.future.timeout(_deadline);
+        expect(metadata.reads, 1);
+        expect(metadata.finished.isCompleted, isFalse);
+        expect(card.reads, 0);
         expect(original.reads, 0);
         expect(h.model.generated, 0);
         expect((await h.engine.inspectTurn(h.chatId))!.status, TavernInspectionStatus.preparing);
 
-        final close = _DrainReceipt<void>(h.engine.close(), 'close', [card, original], log);
+        final close = _DrainReceipt<void>(h.engine.close(), 'close', [metadata, card], log);
         await _cancelled(events, log);
         expect(
-          card.finished.isCompleted,
+          metadata.finished.isCompleted,
           isFalse,
-          reason: 'The terminal cancelled event must not wait for the original File future.',
+          reason: 'The terminal cancelled event must not wait for the character metadata File future.',
         );
         expect(h.model.generated, 0);
         // In the old-product probe the exact same close postcondition below is
@@ -88,18 +95,19 @@ void main() {
 
         await _expectReserved(h.root, log);
         expect(close.returned, isFalse, reason: log.join(' -> '));
-        card.release();
-        await original.entered.future.timeout(_deadline);
-        expect(card.successfulReads, 1);
-        expect(card.finished.isCompleted, isTrue);
-        expect(original.reads, 1);
-        expect(original.finished.isCompleted, isFalse);
+        metadata.release();
+        await card.entered.future.timeout(_deadline);
+        expect(metadata.successfulReads, 1);
+        expect(metadata.finished.isCompleted, isTrue);
+        expect(card.reads, 1);
+        expect(card.finished.isCompleted, isFalse);
         await _expectReserved(h.root, log);
-        expect(close.returned, isFalse, reason: 'Owning only card.json is insufficient: ${log.join(' -> ')}');
+        expect(close.returned, isFalse, reason: 'Owning only library.json is insufficient: ${log.join(' -> ')}');
 
-        original.release();
+        card.release();
         await close.checked.timeout(_deadline);
-        expect(original.successfulReads, 1);
+        expect(card.successfulReads, 1);
+        expect(original.reads, 0);
         expect(h.model.generated, 0);
         await _reopenAfterDrain(h, before);
       },
@@ -170,40 +178,46 @@ void main() {
     final character = '${h.root.path}/characters/${h.characterId}';
     final log = _eventLog();
     // The preceding policy read does not load original.json or warm details.
+    final metadata = _ReadGate('metadata', log);
     final card = _ReadGate('card', log, skipReads: 1);
     final original = _ReadGate('original', log);
     final captureStates = <Map<String, bool>>[];
     card.onCopy = () {
-      final state = {'card': card.finished.isCompleted, 'original': original.finished.isCompleted};
+      final state = {'metadata': metadata.finished.isCompleted, 'card': card.finished.isCompleted};
       captureStates.add(state);
       log.add('backup:actual-card-copy-started:$state');
     };
     await _withGates(
       h,
-      {'$character/card.json': card, '$character/original.json': original},
-      drain: () => _drainCharacter(card, original),
+      {
+        '$character/library.json': metadata,
+        '$character/card.json': card,
+        '$character/original.json': original,
+      },
+      drain: () => _drainCharacter(metadata, card),
       body: () async {
         final events = T24Events(h.engine.send(h.chatId, 'stop before backup admission'));
-        await card.entered.future.timeout(_deadline);
+        await metadata.entered.future.timeout(_deadline);
         h.engine.stop(h.chatId);
         await _cancelled(events, log);
-        expect(card.finished.isCompleted, isFalse);
+        expect(metadata.finished.isCompleted, isFalse);
         expect(h.model.generated, 0);
         // After the turn's terminal event, backup is accepted and waits for its
         // previously admitted IO. It is not supposed to fail with backup_busy.
-        final backup = _DrainReceipt<TavernBackupInfo>(h.engine.backup(archive.path), 'backup', [card, original], log);
+        final backup = _DrainReceipt<TavernBackupInfo>(h.engine.backup(archive.path), 'backup', [metadata, card], log);
         if (_oldProductProbe) await backup.checked.timeout(_deadline);
 
-        card.release();
-        await original.entered.future.timeout(_deadline);
-        expect(card.successfulReads, 1);
-        expect(original.finished.isCompleted, isFalse);
+        metadata.release();
+        await card.entered.future.timeout(_deadline);
+        expect(metadata.successfulReads, 1);
+        expect(card.finished.isCompleted, isFalse);
         expect(backup.returned, isFalse, reason: log.join(' -> '));
-        original.release();
+        card.release();
         final info = await backup.checked.timeout(_deadline);
-        expect(original.successfulReads, 1);
+        expect(card.successfulReads, 1);
+        expect(original.reads, 0);
         expect(captureStates, [
-          {'card': true, 'original': true},
+          {'metadata': true, 'card': true},
         ], reason: 'Actual capture, not only ZIP completion, must follow the owned read. ${log.join(' -> ')}');
         expect(info.fileCount, greaterThan(0));
         expect(await archive.exists(), isTrue);

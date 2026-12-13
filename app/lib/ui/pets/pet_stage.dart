@@ -296,7 +296,7 @@ class PetLayer extends ConsumerStatefulWidget {
   ConsumerState<PetLayer> createState() => PetLayerState();
 }
 
-class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixin {
+class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixin, WidgetsBindingObserver {
   // ── Where it stands ──
   PerchSpot? _spot;
   Size _stage = Size.zero;
@@ -365,11 +365,77 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
 
   /// In the tree (not parked by a moving global key or a closing route).
   bool _active = true;
+  bool _appVisible = true;
+  bool _tickerEnabled = true;
+  bool _publishedInactive = false;
+
+  bool _layerAllowed(PetPack? pack, PetPrefs prefs, bool web) =>
+      pack != null && prefs.loaded && prefs.enabled && !prefs.hiddenAt(_now) && !web;
+
+  void _stopAmbient() {
+    _idleTimer?.cancel();
+    _idleTimer = null;
+    _roamTimer?.cancel();
+    _roamTimer = null;
+    _variantTimer?.cancel();
+    _variantTimer = null;
+    _variant = null;
+    if (_walking) {
+      _roamed = _walkFrom + (_walkTo - _walkFrom) * _walk.value;
+      _walk.stop();
+      _walking = false;
+    }
+  }
+
+  void _clearPublishedLayerState() {
+    if (widget.registry.leading.value) widget.registry.leading.value = false;
+    if (widget.registry.occupied.value != null) widget.registry.occupied.value = null;
+    ref.read(petLayerShownProvider.notifier).set(false);
+    ref.read(petHeadroomProvider.notifier).set(0);
+    _publishedInactive = true;
+  }
+
+  void _onVisibilityChanged({required bool fromLifecycle}) {
+    if (!_appVisible || !_tickerEnabled) {
+      _stopAmbient();
+      return;
+    }
+    if (!mounted || !_active) return;
+    final allowed = _layerAllowed(_pack, ref.read(petPrefsProvider), ref.read(uiModeProvider).web);
+    if (allowed) {
+      if (_lastState == PetStateName.idle) _armIdle();
+      _schedulePoll();
+      if (fromLifecycle) setState(() {});
+    } else if (!_publishedInactive) {
+      _schedulePoll();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    final phase = WidgetsBinding.instance.lifecycleState;
+    _appVisible = phase == null || phase == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
     widget.registry.addListener(_schedulePoll);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerEnabled != enabled) {
+      _tickerEnabled = enabled;
+      _onVisibilityChanged(fromLifecycle: false);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_appVisible == visible) return;
+    _appVisible = visible;
+    _onVisibilityChanged(fromLifecycle: true);
   }
 
   @override
@@ -397,6 +463,7 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.registry.removeListener(_schedulePoll);
     widget.registry.occupied.value = null;
     _reactionTimer?.cancel();
@@ -417,7 +484,11 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   // ── Geometry ───────────────────────────────────────────────────────────────
 
   void _schedulePoll() {
-    if (_polling || !mounted) return;
+    if (_polling || !mounted || !_active) return;
+    final allowed = _layerAllowed(_pack, ref.read(petPrefsProvider), ref.read(uiModeProvider).web);
+    final needsClear = !allowed && _bodyFullyHidden && !_publishedInactive;
+    if (!allowed && _bodyFullyHidden && _publishedInactive) return;
+    if (!needsClear && (!_appVisible || !_tickerEnabled)) return;
     _polling = true;
     SchedulerBinding.instance.addPostFrameCallback(_poll);
     SchedulerBinding.instance.ensureVisualUpdate();
@@ -429,6 +500,17 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   void _poll(Duration _) {
     _polling = false;
     if (!mounted || !_active) return;
+    final pack = _pack;
+    final prefs = ref.read(petPrefsProvider);
+    final web = ref.read(uiModeProvider).web;
+    final allowed = _layerAllowed(pack, prefs, web);
+    if (!allowed && _bodyFullyHidden) {
+      _clearPublishedLayerState();
+      if (_spot != null) setState(() => _spot = null);
+      return;
+    }
+    if (!_appVisible || !_tickerEnabled) return;
+    _publishedInactive = false;
     final stage = context.findRenderObject();
     if (stage is! RenderBox || !stage.hasSize || !stage.attached) return;
     var spots = widget.registry.spots(stage);
@@ -486,7 +568,6 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     final occupied = shown ? spot?.kind : null;
     if (widget.registry.occupied.value != occupied) widget.registry.occupied.value = occupied;
     ref.read(petLayerShownProvider.notifier).set(shown);
-    final pack = _pack;
     ref
         .read(petHeadroomProvider.notifier)
         .set(shown && pack != null ? (pack.baseline - pack.contentBox.top) * _scale : 0);
@@ -573,7 +654,9 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
         !prefs.hiddenAt(_now) &&
         !ref.read(uiModeProvider).web &&
         _spot != null &&
-        !_covered;
+        !_covered &&
+        _appVisible &&
+        _tickerEnabled;
   }
 
   PetScope get _scope => _spot?.kind == PerchKind.strip ? PetScope.focus : PetScope.global;
@@ -625,13 +708,24 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     _idleTimer?.cancel();
     _roamTimer?.cancel();
     final pack = _pack;
-    if (_reduced || pack == null) return;
-    _idleTimer = Timer(pack.idleEvery.draw(PetLayer.random.nextDouble()), _idleTick);
+    if (_reduced ||
+        !_appVisible ||
+        !_tickerEnabled ||
+        !_layerAllowed(pack, ref.read(petPrefsProvider), ref.read(uiModeProvider).web)) {
+      return;
+    }
+    _idleTimer = Timer(pack!.idleEvery.draw(PetLayer.random.nextDouble()), _idleTick);
     _armRoam();
   }
 
   void _armRoam() {
     _roamTimer?.cancel();
+    if (_reduced ||
+        !_appVisible ||
+        !_tickerEnabled ||
+        !_layerAllowed(_pack, ref.read(petPrefsProvider), ref.read(uiModeProvider).web)) {
+      return;
+    }
     _roamTimer = Timer(PetMetrics.roamEvery.draw(PetLayer.random.nextDouble()), _roam);
   }
 
@@ -857,8 +951,26 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   Widget build(BuildContext context) {
     final pack = ref.watch(currentPetPackProvider);
     final prefs = ref.watch(petPrefsProvider);
+    final web = ref.watch(uiModeProvider.select((m) => m.web));
+    final allowed = _layerAllowed(pack, prefs, web);
+    final keepMounted = allowed || (pack != null && !_bodyFullyHidden);
+    _armUnhide(prefs);
+
+    if (pack == null || !keepMounted) {
+      _stopAmbient();
+      _lastState = null;
+      _statePack = null;
+      if (_pinned != null) {
+        _pinned = null;
+        _ready = false;
+        PetSheets.instance.unpin();
+      }
+      _bodyFullyHidden = true;
+      if (!_publishedInactive) _schedulePoll();
+      return const SizedBox.expand();
+    }
+
     final pet = ref.watch(petScopedStateProvider(_scope));
-    ref.watch(uiModeProvider.select((m) => m.web));
     // A new state (or the pack just arrived): arm what goes with it.
     if (pet.state != _lastState || !identical(pack, _statePack)) {
       _lastState = pet.state;
@@ -868,18 +980,14 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     }
     if (!identical(pack, _pinned)) {
       _pinned = pack;
-      if (pack == null) {
-        PetSheets.instance.unpin();
-      } else {
-        PetSheets.instance.pin(pack, pack.animFor(PetStateName.idle));
-        _ready = false;
-      }
+      PetSheets.instance.pin(pack, pack.animFor(PetStateName.idle));
+      _ready = false;
     }
-    _armUnhide(prefs);
+    _publishedInactive = false;
     _schedulePoll();
 
     final spot = _spot;
-    if (pack == null || spot == null) {
+    if (spot == null) {
       _bodyFullyHidden = true;
       return const SizedBox.expand();
     }

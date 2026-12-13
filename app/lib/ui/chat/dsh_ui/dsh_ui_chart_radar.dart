@@ -67,7 +67,7 @@ extension on _DshUiChartViewState {
   }
 }
 
-class _RadarGeometry {
+class _RadarGeometry implements _Disposable {
   _RadarGeometry(this.chart, Size size, _Styles styles) {
     ticks = _radarTicks(chart);
     scale = [ticks.first, ticks.last];
@@ -117,6 +117,11 @@ class _RadarGeometry {
     var angle = math.atan2(d.dy, d.dx) + math.pi / 2;
     if (angle < 0) angle += 2 * math.pi;
     return (angle / (2 * math.pi / directions.length)).round() % directions.length;
+  }
+
+  @override
+  void dispose() {
+    _disposePainters(labels);
   }
 }
 

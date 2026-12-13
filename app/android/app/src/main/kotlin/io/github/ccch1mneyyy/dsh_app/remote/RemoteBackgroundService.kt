@@ -9,18 +9,29 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.runtime.ApproximateBackgroundLocation
+import io.github.ccch1mneyyy.dsh_app.runtime.DemandWakeLock
 import io.github.ccch1mneyyy.dsh_app.runtime.SilentBackgroundAudio
 
 /** Keeps the existing remote transport active in the background, independently of the local engine. */
 internal class RemoteBackgroundService : Service() {
+    private val main = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
+    private val wakeLockGate = DemandWakeLock(
+        idleGraceMs = IDLE_WAKELOCK_GRACE_MS,
+        acquire = ::acquireWakeLock,
+        release = ::releaseWakeLock,
+        schedule = { delay, task -> main.postDelayed(task, delay) },
+        cancel = { task -> main.removeCallbacks(task) },
+    )
     private val audio = SilentBackgroundAudio()
     private val location = ApproximateBackgroundLocation(this, ::setLocationForeground, ::refreshLocation)
 
@@ -70,9 +81,19 @@ internal class RemoteBackgroundService : Service() {
     }
 
     private fun enterBackground() {
-        acquireWakeLock()
+        refreshWakeLock()
         refreshAudio()
         refreshLocation()
+    }
+
+    private fun refreshWakeLock() {
+        val needed = remoteBackgroundNeedsWakeLock(
+            backgroundActive = backgroundActive,
+            remoteWorkActive = remoteWorkActive,
+            audioEnabled = audioEnabled,
+            locationEnabled = locationEnabled,
+        )
+        wakeLockGate.update(needed)
     }
 
     private fun refreshAudio() {
@@ -93,22 +114,25 @@ internal class RemoteBackgroundService : Service() {
     }
 
     private fun releaseResources(resetLocationType: Boolean) {
+        wakeLockGate.releaseNow()
         releaseWakeLock()
         audio.stop()
         location.stop(resetForegroundType = resetLocationType)
     }
 
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
-        try {
+    private fun acquireWakeLock(): Boolean {
+        if (wakeLock?.isHeld == true) return true
+        return try {
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:remote-background").apply {
                 setReferenceCounted(false)
                 acquire()
             }
+            wakeLock?.isHeld == true
         } catch (e: SecurityException) {
             Log.w(TAG, "Could not acquire remote wake lock", e)
             stop()
+            false
         }
     }
 
@@ -159,9 +183,11 @@ internal class RemoteBackgroundService : Service() {
         private const val TAG = "DshRemoteBackground"
         private const val CHANNEL_ID = "dsh-remote-background"
         private const val NOTIFICATION_ID = 3092
+        private const val IDLE_WAKELOCK_GRACE_MS = 8_000L
 
         // Activity, MethodChannel and Service callbacks all run on the main thread.
         private var remoteActive = false
+        private var remoteWorkActive = false
         private var audioEnabled = false
         private var locationEnabled = false
         private var visibleHosts = 0
@@ -171,19 +197,31 @@ internal class RemoteBackgroundService : Service() {
         fun setRemoteActive(context: Context, active: Boolean) {
             if (remoteActive == active) return
             remoteActive = active
-            if (active) startIfVisible(context) else running?.stop()
+            if (active) startIfVisible(context)
+            else {
+                remoteWorkActive = false
+                running?.stop()
+            }
+        }
+
+        fun setRemoteWorkActive(active: Boolean) {
+            if (remoteWorkActive == active) return
+            remoteWorkActive = active
+            running?.refreshWakeLock()
         }
 
         fun setRemoteAudio(enabled: Boolean) {
             if (audioEnabled == enabled) return
             audioEnabled = enabled
             running?.refreshAudio()
+            running?.refreshWakeLock()
         }
 
         fun setRemoteLocation(enabled: Boolean) {
             if (locationEnabled == enabled) return
             locationEnabled = enabled
             running?.refreshLocation()
+            running?.refreshWakeLock()
         }
 
         fun onHostStarted(context: Context) {
@@ -208,3 +246,10 @@ internal class RemoteBackgroundService : Service() {
         }
     }
 }
+
+internal fun remoteBackgroundNeedsWakeLock(
+    backgroundActive: Boolean,
+    remoteWorkActive: Boolean,
+    audioEnabled: Boolean,
+    locationEnabled: Boolean,
+): Boolean = backgroundActive && (remoteWorkActive || audioEnabled || locationEnabled)

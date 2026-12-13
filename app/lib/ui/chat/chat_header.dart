@@ -123,6 +123,7 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
   @override
   void initState() {
     super.initState();
+    ProgressiveBlur.warmUp();
     PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
   }
 
@@ -174,8 +175,12 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                     if (t <= 0) return const SizedBox.shrink();
                     final fadeHeight = top + barHeight + 24;
                     final feather = math.min(fadeHeight, 56.0);
-                    final blurHeight = math.min(fadeHeight, feather + 6.0);
+                    final blurOverlap = math.min(math.max(0.0, fadeHeight - feather), 6.0);
+                    final blurHeight = math.min(fadeHeight, feather + blurOverlap);
                     final blurTop = fadeHeight - blurHeight;
+                    // Once TopFade reaches full opacity, clip out the solid-occluded overlap
+                    // (keeping 1dp safety margin against subpixel rounding).
+                    final occluded = t >= 0.999 ? math.max(0.0, blurOverlap - 1.0) : 0.0;
                     return SizedBox(
                       height: fadeHeight,
                       child: Stack(
@@ -195,6 +200,7 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                               height: blurHeight,
                               maxSigma: 8,
                               intensity: t,
+                              occludedEdge: occluded,
                             ),
                           ),
                           Opacity(opacity: t, child: child),

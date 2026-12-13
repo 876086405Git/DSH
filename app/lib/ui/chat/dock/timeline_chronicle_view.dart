@@ -124,10 +124,47 @@ bool _overflows(BuildContext context, String text, TextStyle style, double width
   return cut;
 }
 
+sealed class _ChronicleRow {
+  const _ChronicleRow();
+}
+
+final class _ChronicleDayRow extends _ChronicleRow {
+  const _ChronicleDayRow(this.label, {required this.top});
+  final String label;
+  final double top;
+}
+
+final class _ChronicleEntryRow extends _ChronicleRow {
+  const _ChronicleEntryRow({
+    required this.entry,
+    required this.index,
+    required this.above,
+    required this.below,
+    required this.live,
+  });
+  final ChronicleEntry entry;
+  final int index;
+  final bool above;
+  final bool below;
+  final bool live;
+}
+
+final class _ChronicleGapRow extends _ChronicleRow {
+  const _ChronicleGapRow(this.gapMs);
+  final int gapMs;
+}
+
 class _ChronicleView extends StatefulWidget {
-  const _ChronicleView({super.key, required this.view, required this.sessionId, required this.memory});
+  const _ChronicleView({
+    super.key,
+    required this.view,
+    required this.allChronicle,
+    required this.sessionId,
+    required this.memory,
+  });
 
   final TimelineView view;
+  final Chronicle allChronicle;
   final String sessionId;
   final _Memory memory;
 
@@ -136,7 +173,21 @@ class _ChronicleView extends StatefulWidget {
 }
 
 class _ChronicleViewState extends State<_ChronicleView> {
+  TimelineView? _cachedView;
+  ChronicleFilter? _cachedFilter;
+  Chronicle? _cachedChronicle;
+
   _Memory get _m => widget.memory;
+
+  Chronicle _chronicleFor(TimelineView view, ChronicleFilter filter) {
+    if (filter == ChronicleFilter.all) return widget.allChronicle;
+    if (identical(_cachedView, view) && _cachedFilter == filter && _cachedChronicle != null) {
+      return _cachedChronicle!;
+    }
+    _cachedView = view;
+    _cachedFilter = filter;
+    return _cachedChronicle = buildChronicle(view, filter);
+  }
 
   void _toggle(Set<String> set, String id) {
     Feel.tick();
@@ -150,10 +201,10 @@ class _ChronicleViewState extends State<_ChronicleView> {
     final dsh = DshColors.of(context);
     final view = widget.view;
     var filter = _m.filter;
-    var chronicle = buildChronicle(view, filter);
+    var chronicle = _chronicleFor(view, filter);
     if (chronicle.entries.isEmpty && filter != ChronicleFilter.all) {
       filter = ChronicleFilter.all;
-      chronicle = buildChronicle(view, filter);
+      chronicle = widget.allChronicle;
     }
     final kinds = [
       for (final f in ChronicleFilter.values.skip(1))
@@ -247,28 +298,32 @@ class _ChronicleViewState extends State<_ChronicleView> {
     final now = DateTime.now();
     final entries = chronicle.entries;
     final days = [for (final e in entries) _dayLabel(l10n, e.at, now)];
-    final rows = <Widget>[];
+    final rows = <_ChronicleRow>[];
     for (final (i, entry) in entries.indexed) {
       final first = i == 0 || days[i] != days[i - 1];
-      if (first) rows.add(_DayHeader(days[i], top: i == 0 ? 2 : 14));
+      if (first) rows.add(_ChronicleDayRow(days[i], top: i == 0 ? 2 : 14));
       final gap = chronicle.gaps[i];
       final sameDayNext = i + 1 < entries.length && days[i + 1] == days[i];
       final age = now.difference(DateTime.fromMillisecondsSinceEpoch(entry.at));
       final live = i == 0 && !age.isNegative && age < _live;
-      rows.add(
-        FadeSlideIn(
-          key: ValueKey(entry.id),
-          index: i,
-          child: _entry(context, entry, above: !first, below: gap > 0 || sameDayNext, live: live),
-        ),
-      );
-      if (gap > 0) rows.add(_GapRow(text: l10n.chatTimelineHiatus(_longSpan(l10n, gap))));
+      rows.add(_ChronicleEntryRow(entry: entry, index: i, above: !first, below: gap > 0 || sameDayNext, live: live));
+      if (gap > 0) rows.add(_ChronicleGapRow(gap));
     }
     return ScrollEdgeFade(
-      child: ListView(
+      child: ListView.builder(
         key: PageStorageKey('timeline-chronicle-${filter.name}'),
         padding: const EdgeInsets.fromLTRB(_inset, 0, _inset, 40),
-        children: rows,
+        itemCount: rows.length,
+        itemBuilder: (context, index) => switch (rows[index]) {
+          _ChronicleDayRow(:final label, :final top) => _DayHeader(label, top: top),
+          _ChronicleEntryRow(:final entry, index: final entryIndex, :final above, :final below, :final live) =>
+            FadeSlideIn(
+              key: ValueKey(entry.id),
+              index: entryIndex,
+              child: _entry(context, entry, above: above, below: below, live: live),
+            ),
+          _ChronicleGapRow(:final gapMs) => _GapRow(text: l10n.chatTimelineHiatus(_longSpan(l10n, gapMs))),
+        },
       ),
     );
   }

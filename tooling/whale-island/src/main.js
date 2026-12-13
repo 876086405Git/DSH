@@ -1136,8 +1136,40 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
 
   // Main animation loop with mobile-friendly idle 30fps throttling & instant 60fps interaction!
   let prevRafMs = performance.now();
-  function animateLoop(nowMs) {
+  let externalPaused = false;
+  function stopAnimationLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+  function syncAnimationLoop() {
     if (disposed) return;
+    if (externalPaused || document.hidden) {
+      stopAnimationLoop();
+      return;
+    }
+    if (api.ready && rafId === null) {
+      const nowMs = performance.now();
+      prevRafMs = nowMs;
+      lastRenderMs = nowMs - 33;
+      rafId = requestAnimationFrame(animateLoop);
+    }
+  }
+  function setPaused(on) {
+    externalPaused = !!on;
+    syncAnimationLoop();
+  }
+  function onVisibilityChange() {
+    syncAnimationLoop();
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  function animateLoop(nowMs) {
+    if (disposed || externalPaused || document.hidden) {
+      rafId = null;
+      return;
+    }
     rafId = requestAnimationFrame(animateLoop);
     if (paused) return;
 
@@ -1145,7 +1177,7 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     const minInterval = isActive ? 0 : 33; // 60fps interactive, 30fps idle to prevent phone heat!
     if (nowMs - lastRenderMs < minInterval) return;
 
-    const dt = Math.min(0.05, (nowMs - prevRafMs) / 1000);
+    const dt = Math.min(0.05, Math.max(0, (nowMs - prevRafMs) / 1000));
     prevRafMs = nowMs;
     lastRenderMs = nowMs;
     simTime += dt;
@@ -1405,6 +1437,7 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     renderer.domElement.removeEventListener('pointerup', onPointerUp);
     renderer.domElement.removeEventListener('wheel', onWheel);
     window.removeEventListener('resize', onResize);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     for (const fn of hudCleanups) fn();
     hudCleanups.length = 0;
 
@@ -1490,6 +1523,7 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
     },
     triggerPet: handlePetAction,
     captureWebP,
+    setPaused,
     renderAt: (t, dt = 0.06) => {
       paused = true;
       simTime = t;
@@ -1515,7 +1549,7 @@ export async function mountWhaleIsland(container, initialConfig = {}) {
 
   await rebuildRoom(false);
   api.ready = true;
-  rafId = requestAnimationFrame(animateLoop);
+  syncAnimationLoop();
 
   postBridgeMessage({
     type: 'ready',

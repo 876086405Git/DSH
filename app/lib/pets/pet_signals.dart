@@ -138,8 +138,8 @@ final userPetsProvider = AsyncNotifierProvider<UserPetsController, List<PetPack>
 /// or put away by 精简模式).
 final currentPetPackProvider = Provider<PetPack?>((ref) {
   if (!ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.pets)))) return null;
-  final id = ref.watch(petPrefsProvider.select((p) => p.packId));
-  if (id == noPetId) return null;
+  final (loaded, id) = ref.watch(petPrefsProvider.select((p) => (p.loaded, p.packId)));
+  if (!loaded || id == noPetId) return null;
   return ref.watch(petPackProvider(id)).value;
 });
 

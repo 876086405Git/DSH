@@ -1,25 +1,147 @@
-# Stop the shared heartbeat when the last socket closes; upstream keeps ticking with no clients (ohos-api-gateway-idle.test.mjs).
+# Stop the shared heartbeat when the last socket closes and relax default heartbeat to 60s when only direct loopback clients are connected (ohos-api-gateway-idle.test.mjs, ohos/api-gateway-idle.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js
-@@ -337,6 +337,12 @@
+@@ -298,18 +298,40 @@
+ //#region lib/types/stream-server.js
+ /** Host WebSocket owner for multiplexed Typert Remote streams. */
+ const MAX_MISSED_HEARTBEATS = 2;
++function isLoopbackHostHeader(host) {
++	if (typeof host !== "string" || host.length === 0) return true;
++	let bare;
++	if (host.startsWith("[")) {
++		const end = host.indexOf("]");
++		if (end < 0) return false;
++		bare = host.slice(1, end);
++	} else bare = host.split(":")[0];
++	const lower = bare.toLowerCase();
++	return lower === "127.0.0.1" || lower === "::1" || lower === "localhost";
++}
++function isLoopbackUpgrade(req) {
++	const remote = req?.socket?.remoteAddress;
++	if (remote !== "127.0.0.1" && remote !== "::1" && remote !== "::ffff:127.0.0.1") return false;
++	const headers = req?.headers;
++	if (headers?.["x-forwarded-for"] || headers?.forwarded) return false;
++	return isLoopbackHostHeader(headers?.host);
++}
+ /** Own the no-server WebSocket acceptor and every active logical stream. */
+ var RemoteStreamMuxServer = class {
+ 	open;
+ 	failure;
+ 	server;
+ 	heartbeatIntervalMs;
++	loopbackHeartbeatIntervalMs;
+ 	streamInboxBytes;
+ 	streamOutboxBytes;
+ 	compression;
+ 	connections = /* @__PURE__ */ new Set();
+ 	missedHeartbeats = /* @__PURE__ */ new WeakMap();
++	loopbackClients = /* @__PURE__ */ new WeakSet();
+ 	heartbeatTimer;
++	heartbeatTimerIntervalMs;
++	closing = false;
+ 	/**
+ 	* @param open - Gateway stream dispatcher.
+ 	* @param failure - Gateway error-to-wire mapper.
+@@ -319,6 +341,7 @@
+ 		this.open = open;
+ 		this.failure = failure;
+ 		this.heartbeatIntervalMs = options.heartbeatIntervalMs;
++		this.loopbackHeartbeatIntervalMs = options.loopbackHeartbeatIntervalMs;
+ 		this.streamInboxBytes = options.streamInboxBytes;
+ 		this.streamOutboxBytes = options.streamOutboxBytes;
+ 		this.compression = options.compression;
+@@ -337,7 +360,12 @@
+ 	* @param peer - Peer the upgrade was admitted as.
  	*/
  	handleUpgrade(req, socket, head, peer) {
++		const loopback = isLoopbackUpgrade(req);
  		this.server.handleUpgrade(req, socket, head, (websocket) => {
++			if (loopback) this.loopbackClients.add(websocket);
 +			websocket.once("close", () => {
-+				if (this.server.clients.size === 0) {
-+					clearInterval(this.heartbeatTimer);
-+					this.heartbeatTimer = void 0;
-+				}
++				this.syncHeartbeat();
 +			});
  			const release = bindPeer(websocket, peer);
  			if (release === void 0) return;
  			const alive = () => {
-@@ -371,7 +377,7 @@
+@@ -361,8 +389,10 @@
+ 	}
+ 	/** Terminate all sockets and wait until every iterator has returned. */
+ 	async close() {
++		this.closing = true;
+ 		clearInterval(this.heartbeatTimer);
+ 		this.heartbeatTimer = void 0;
++		this.heartbeatTimerIntervalMs = void 0;
+ 		for (const socket of this.server.clients) socket.terminate();
+ 		const closed = Promise.withResolvers();
+ 		this.server.close((error) => {
+@@ -372,9 +402,29 @@
  		await closed.promise;
  		await Promise.all(this.connections);
  	}
 -	/** Start one `unref()` timer after the first upgrade; it spans empty-client periods until close(). */
-+	/** Share one `unref()` heartbeat while sockets remain; restart on the next admitted upgrade. */
- 	startHeartbeat() {
- 		if (this.heartbeatTimer !== void 0) return;
+-	startHeartbeat() {
+-		if (this.heartbeatTimer !== void 0) return;
++	desiredHeartbeatIntervalMs() {
++		if (this.closing || this.server.clients.size === 0) return void 0;
++		if (this.loopbackHeartbeatIntervalMs === void 0 || this.loopbackHeartbeatIntervalMs <= this.heartbeatIntervalMs) {
++			return this.heartbeatIntervalMs;
++		}
++		for (const socket of this.server.clients) {
++			if (!this.loopbackClients.has(socket)) return this.heartbeatIntervalMs;
++		}
++		return this.loopbackHeartbeatIntervalMs;
++	}
++	syncHeartbeat() {
++		const interval = this.desiredHeartbeatIntervalMs();
++		if (interval === void 0) {
++			if (this.heartbeatTimer !== void 0) {
++				clearInterval(this.heartbeatTimer);
++				this.heartbeatTimer = void 0;
++				this.heartbeatTimerIntervalMs = void 0;
++			}
++			return;
++		}
++		if (this.heartbeatTimer !== void 0 && this.heartbeatTimerIntervalMs === interval) return;
++		if (this.heartbeatTimer !== void 0) clearInterval(this.heartbeatTimer);
++		this.heartbeatTimerIntervalMs = interval;
  		this.heartbeatTimer = setInterval(() => {
+ 			for (const socket of this.server.clients) {
+ 				if (socket.readyState !== WebSocket.OPEN) continue;
+@@ -388,8 +438,12 @@
+ 				this.missedHeartbeats.set(socket, missed + 1);
+ 				socket.ping();
+ 			}
+-		}, this.heartbeatIntervalMs);
++		}, interval);
+ 		this.heartbeatTimer.unref();
++	}
++	/** Share one `unref()` heartbeat while sockets remain; restart on the next admitted upgrade. */
++	startHeartbeat() {
++		this.syncHeartbeat();
+ 	}
+ };
+ /**
+@@ -752,6 +806,7 @@
+ */
+ const NEVER_ABORTED_SIGNAL = new AbortController().signal;
+ const DEFAULT_WEBSOCKET_HEARTBEAT_INTERVAL_MS = 2e3;
++const LOOPBACK_WEBSOCKET_HEARTBEAT_INTERVAL_MS = 6e4;
+ const DEFAULT_STREAM_INBOX_BYTES = 262144;
+ const DEFAULT_STREAM_OUTBOX_BYTES = 1048576;
+ const EMPTY_ASYNC_ITERABLE = { [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({
+@@ -822,6 +877,7 @@
+ 	constructor(ctx, config) {
+ 		super(ctx, "typertGateway");
+ 		const resolved = config;
++		const explicitHeartbeat = ctx.fiber?.config?.websocketHeartbeatIntervalMs !== void 0;
+ 		ctx.on("internal/service", () => {
+ 			this.srcClaims = void 0;
+ 		});
+@@ -832,6 +888,7 @@
+ 			const listen = () => {
+ 				const mux = new RemoteStreamMuxServer((endpoint, payload, uplink, peer, control, window) => this.openWireStream(endpoint, payload, uplink, peer, control.signal, control, window), this.wireStream.failure, {
+ 					heartbeatIntervalMs: resolved.websocketHeartbeatIntervalMs,
++					loopbackHeartbeatIntervalMs: explicitHeartbeat ? void 0 : LOOPBACK_WEBSOCKET_HEARTBEAT_INTERVAL_MS,
+ 					streamInboxBytes: resolved.streamInboxBytes,
+ 					streamOutboxBytes: resolved.streamOutboxBytes,
+ 					compression: resolved.websocketCompression === "deflate"

@@ -4,6 +4,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../performance/refresh_rate.dart';
 import '../theme/motion.dart';
 
 /// 流式输出末尾的呼吸竖线光标。
@@ -34,6 +35,7 @@ class _StreamingCursorState extends State<StreamingCursor> with SingleTickerProv
   late final Animation<double> _opacity = _controller.drive(
     Tween(begin: 1.0, end: 0.25).chain(CurveTween(curve: AppMotion.std)),
   );
+  final _passive = PassiveMotionHandle();
 
   @override
   void didChangeDependencies() {
@@ -45,10 +47,12 @@ class _StreamingCursorState extends State<StreamingCursor> with SingleTickerProv
     } else if (!_controller.isAnimating) {
       _controller.repeat(reverse: true);
     }
+    _passive.setActive(_controller.isAnimating && TickerMode.valuesOf(context).enabled);
   }
 
   @override
   void dispose() {
+    _passive.dispose();
     _controller.dispose();
     super.dispose();
   }

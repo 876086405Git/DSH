@@ -119,7 +119,7 @@ DateTime _wallNow() {
   return DateTime.utc(now.year, now.month, now.day, now.hour, now.minute);
 }
 
-class _GanttGeometry {
+class _GanttGeometry implements _Disposable {
   _GanttGeometry(this.chart, double width, this.row, this.axisHeight, _Styles styles, {double? viewport}) {
     final g = chart.gantt!;
     scale = _ganttScale(chart);
@@ -182,6 +182,16 @@ class _GanttGeometry {
     if (n == 0) return null;
     return (dy / row).floor().clamp(0, n - 1);
   }
+
+  @override
+  void dispose() {
+    _disposePainters(names);
+    for (final (_, label) in ticks) {
+      label.dispose();
+    }
+    _disposePainters(progress);
+    todayLabel.dispose();
+  }
 }
 
 /// How far the page has scrolled sideways (0 without a pinned scroll).
@@ -195,7 +205,7 @@ extension on _DshUiChartViewState {
     final chart = _chart;
     final n = chart.gantt!.tasks.length;
     // l10n:keep font height measurement sample
-    final axisHeight = styles.text('09', styles.tick).height + 12;
+    final axisHeight = styles.textHeight('09', styles.tick) + 12;
     final fill = widget.height;
     final double row;
     final double body;

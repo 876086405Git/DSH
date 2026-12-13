@@ -11,25 +11,29 @@ import '../state/phone_state.dart';
 import 'phone_session_lifecycle.dart';
 import 'runtime_state.dart';
 
-/// Follow the local engine in both shells, but only after an opt-in.
+/// Report live local turns to Android for DshService WakeLock gating and optional background protection.
 final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
   if (ref.watch(operatingSystemProvider) != 'android') return;
-  // A local parked screen can outlive the user's selection of a different host in the shell.
+  // A local parked screen or in-flight local reply can outlive selecting another host in the shell.
   ref.watch(_phoneSessionLifecycleProvider);
-  if (!ref.watch(activeHostProvider).isLocal) return;
-  final enabled = ref.watch(
-    backgroundProtectionProvider.select((value) {
-      final protection = value.value;
-      return protection != null && protection.supported && (protection.audioEnabled || protection.locationEnabled);
-    }),
-  );
-  if (!enabled) return;
   final client = ref.watch(localConnectionProvider.select((value) => value.value?.client));
   if (client == null) return;
   final bridge = ref.watch(runtimeBridgeProvider);
-  Future<void> report(bool running) async {
+  var isLocal = ref.read(activeHostProvider).isLocal;
+
+  Future<void> reportTurn(bool running) async {
     try {
       await bridge.setTurnRunning(running);
+    } on MissingPluginException {
+      // An older native host.
+    } on PlatformException {
+      // Without this signal, the native enhancement stays idle.
+    }
+  }
+
+  Future<void> reportLocalWork(bool running) async {
+    try {
+      await bridge.setLocalWorkRunning(running);
     } on MissingPluginException {
       // An older native host.
     } on PlatformException {
@@ -41,18 +45,25 @@ final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
   MuxGeneration? generation;
   final running = <String>{};
   Set<String>? touched;
-  var reported = false;
+  var reportedTurn = false;
+  var reportedLocalWork = false;
   void publish() {
-    final next = running.isNotEmpty;
-    if (reported == next) return;
-    reported = next;
-    unawaited(report(next));
+    final hasWork = running.isNotEmpty;
+    if (reportedLocalWork != hasWork) {
+      reportedLocalWork = hasWork;
+      unawaited(reportLocalWork(hasWork));
+    }
+    final nextTurn = isLocal && hasWork;
+    if (reportedTurn != nextTurn) {
+      reportedTurn = nextTurn;
+      unawaited(reportTurn(nextTurn));
+    }
   }
 
   Future<void> snapshot(MuxGeneration expected, Set<String> changes) async {
     try {
       final sessions = await client.listSessions();
-      if (!ref.mounted || !identical(mux.generation, expected)) return;
+      if (!ref.mounted || !identical(mux.generation, expected) || !identical(touched, changes)) return;
       running.addAll(sessions.where((s) => s.running && !changes.contains(s.sessionId)).map((s) => s.sessionId));
       publish();
     } on DshException {
@@ -62,6 +73,14 @@ final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
     }
   }
 
+  void refreshSnapshot() {
+    final current = mux.generation;
+    if (current == null) return;
+    final changes = <String>{};
+    touched = changes;
+    unawaited(snapshot(current, changes));
+  }
+
   void syncGeneration() {
     final current = mux.generation;
     if (identical(current, generation)) return;
@@ -69,12 +88,15 @@ final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
     running.clear();
     touched = null;
     publish();
-    if (current != null) {
-      final changes = <String>{};
-      touched = changes;
-      unawaited(snapshot(current, changes));
-    }
+    if (current != null) refreshSnapshot();
   }
+
+  ref.listen<bool>(activeHostProvider.select((host) => host.isLocal), (_, next) {
+    if (isLocal == next) return;
+    isLocal = next;
+    publish();
+    if (isLocal) refreshSnapshot();
+  });
 
   final states = mux.states.listen((_) => syncGeneration());
   final events = mux.hostEventReceipts.listen((receipt) {
@@ -97,7 +119,8 @@ final androidBackgroundTurnsProvider = Provider.autoDispose<void>((ref) {
   ref.onDispose(() {
     unawaited(events.cancel());
     unawaited(states.cancel());
-    if (reported) unawaited(report(false));
+    if (reportedTurn) unawaited(reportTurn(false));
+    if (reportedLocalWork) unawaited(reportLocalWork(false));
   });
   syncGeneration();
 });

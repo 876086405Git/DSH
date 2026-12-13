@@ -545,6 +545,8 @@ class _SolidTop extends StatelessWidget {
 }
 
 /// Content fades out over its top 12dp instead of being cut by the tabs.
+/// Kept permanently mounted around [TabBarView] so child glass cards keep
+/// consistent backdrop isolation at scroll offset 0 and during scrolling.
 class _FadeTop extends StatelessWidget {
   const _FadeTop({required this.child});
 

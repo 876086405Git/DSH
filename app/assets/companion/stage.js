@@ -1979,10 +1979,38 @@
   // Loading the model (texture upload, mipmaps) stalls a few frames; not the phone's pace.
   let settleUntil = 0;
 
+  let stageCssWidth = 0;
+  let stageCssHeight = 0;
+  let stageSizeObserved = false;
+  let stageResizeObserver = null;
+
+  function syncStageCssSize(w, h) {
+    stageCssWidth = w > 0 ? w : (canvas.clientWidth || 0);
+    stageCssHeight = h > 0 ? h : (canvas.clientHeight || 0);
+  }
+
+  function onWindowResize() {
+    syncStageCssSize();
+    if (!FLOAT && !COVER) scene?.resize();
+  }
+
+  if (!COVER && typeof ResizeObserver === 'function') {
+    stageResizeObserver = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) syncStageCssSize(rect.width, rect.height);
+      else syncStageCssSize();
+    });
+    stageResizeObserver.observe(canvas);
+    stageSizeObserved = true;
+    syncStageCssSize();
+  }
+
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP) * quality;
-    const width = Math.round(canvas.clientWidth * dpr);
-    const height = Math.round(canvas.clientHeight * dpr);
+    const cssW = stageSizeObserved && stageCssWidth > 0 ? stageCssWidth : canvas.clientWidth;
+    const cssH = stageSizeObserved && stageCssHeight > 0 ? stageCssHeight : canvas.clientHeight;
+    const width = Math.round(cssW * dpr);
+    const height = Math.round(cssH * dpr);
     if (width === canvas.width && height === canvas.height) return;
     canvas.width = width;
     canvas.height = height;
@@ -2049,6 +2077,8 @@
     throw new Error('cover empty');
   }
 
+  let wasWindowed = false;
+
   function render(ts) {
     if (FLOAT) return renderFloat(ts);
     if (paused || document.hidden) return;
@@ -2085,8 +2115,16 @@
     }
     model.tick(dt, animate);
     drawCharacter(projection());
-    moodMarks(ts);
-    scene.step(dt, life.body.x.x + tilt.sx * 0.8);
+    if (windowed()) {
+      if (!wasWindowed) {
+        wasWindowed = true;
+        scene.clear();
+      }
+    } else {
+      wasWindowed = false;
+      moodMarks(ts);
+      scene.step(dt, life.body.x.x + tilt.sx * 0.8);
+    }
     parallax(dt);
     water(ts);
     drawn++;
@@ -2125,9 +2163,15 @@
 
   const floatGate = FLOAT ? new window.CompanionFloat.FrameGate() : null;
   const floatBounds = FLOAT ? new window.CompanionFloat.BoundsFollower() : null;
-  const FLOAT_BOUNDS_IDLE_MS = 200;
+  const FLOAT_BOUNDS_IDLE_MS = 1800;
   const FLOAT_BOUNDS_ACTIVE_MS = 100;
+  const FLOAT_READBACK_MAX = 128;
   let floatPixels = null;
+  let floatReadFbo = null;
+  let floatReadTex = null;
+  let floatReadW = 0;
+  let floatReadH = 0;
+  let floatReadFboFailed = false;
   let floatState = null;
   let floatEmotion = 'calm';
   let floatGazeUntil = 0;
@@ -2140,6 +2184,67 @@
   let floatBoundsReadAt = -Infinity;
   let floatLastW = 0;
   let floatLastH = 0;
+
+  function floatReadSize(w, h) {
+    const longest = Math.max(w, h);
+    if (!(longest > FLOAT_READBACK_MAX)) return [w, h];
+    const scale = FLOAT_READBACK_MAX / longest;
+    return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+  }
+
+  function releaseFloatReadFbo() {
+    if (gl) {
+      if (floatReadFbo) gl.deleteFramebuffer?.(floatReadFbo);
+      if (floatReadTex) gl.deleteTexture?.(floatReadTex);
+    }
+    floatReadFbo = null;
+    floatReadTex = null;
+    floatReadW = 0;
+    floatReadH = 0;
+  }
+
+  function ensureFloatReadFbo(w, h) {
+    if (
+      floatReadFboFailed ||
+      typeof gl.blitFramebuffer !== 'function' ||
+      typeof gl.createFramebuffer !== 'function' ||
+      gl.getContextAttributes()?.antialias
+    ) {
+      return false;
+    }
+    if (!floatReadFbo) {
+      floatReadFbo = gl.createFramebuffer();
+      floatReadTex = gl.createTexture();
+      if (!floatReadFbo || !floatReadTex) {
+        releaseFloatReadFbo();
+        floatReadFboFailed = true;
+        return false;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, floatReadTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    if (floatReadW !== w || floatReadH !== h) {
+      gl.bindTexture(gl.TEXTURE_2D, floatReadTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, floatReadFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, floatReadTex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        releaseFloatReadFbo();
+        floatReadFboFailed = true;
+        return false;
+      }
+      floatReadW = w;
+      floatReadH = h;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    return true;
+  }
 
   function setFloatState(state, reduced) {
     if (typeof reduced === 'boolean' && reduced !== REDUCED) {
@@ -2178,22 +2283,39 @@
         floatLastH = canvas.height;
         floatBoundsDirty = true;
       }
-      // After the first non-null bounds, throttle GPU readPixels (~5 Hz idle, ~10 Hz
-      // during actions) and always read immediately on resize, state change or tap.
-      const interval = life.actions.size > 0 || model.moving ? FLOAT_BOUNDS_ACTIVE_MS : FLOAT_BOUNDS_IDLE_MS;
-      if (!floatHasBounds || floatBoundsDirty || ts - floatBoundsReadAt >= interval) {
-        // Read in this draw task; preserveDrawingBuffer is unnecessary. The native
-        // viewport is fixed and small, so the buffer stays small at device density.
-        const length = canvas.width * canvas.height * 4;
-        if (floatPixels?.length !== length) floatPixels = new Uint8Array(length);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, floatPixels);
-        const bounds = window.CompanionFloat.opaqueBounds(floatPixels, canvas.width, canvas.height);
+      // After the first non-null bounds, relax idle readback when still while
+      // keeping 10 Hz during active motion/speaking and immediate readback on
+      // resize, state change, tap or thaw.
+      const activeMotion = life.actions.size > 0 || model.moving || life.mood === 'speaking';
+      const interval = activeMotion ? FLOAT_BOUNDS_ACTIVE_MS : FLOAT_BOUNDS_IDLE_MS;
+      if (canvas.width > 0 && canvas.height > 0 && (!floatHasBounds || floatBoundsDirty || ts - floatBoundsReadAt >= interval)) {
+        // Read in this draw task; preserveDrawingBuffer is unnecessary. Downsample
+        // into a small reusable FBO (max 128px long side) so readPixels and the
+        // alpha scan transfer ~25x fewer bytes than the full DPR buffer.
+        const [targetW, targetH] = floatReadSize(canvas.width, canvas.height);
+        const downsample = (targetW !== canvas.width || targetH !== canvas.height) && ensureFloatReadFbo(targetW, targetH);
+        const readW = downsample ? targetW : canvas.width;
+        const readH = downsample ? targetH : canvas.height;
+        const length = readW * readH * 4;
+        if (!floatPixels || floatPixels.length !== length) floatPixels = new Uint8Array(length);
+        if (downsample) {
+          gl.disable?.(gl.SCISSOR_TEST);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, floatReadFbo);
+          gl.blitFramebuffer(0, 0, canvas.width, canvas.height, 0, 0, readW, readH, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, floatReadFbo);
+          gl.readPixels(0, 0, readW, readH, gl.RGBA, gl.UNSIGNED_BYTE, floatPixels);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        } else {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.readPixels(0, 0, readW, readH, gl.RGBA, gl.UNSIGNED_BYTE, floatPixels);
+        }
+        const bounds = window.CompanionFloat.opaqueBounds(floatPixels, readW, readH);
         floatBoundsReadAt = ts;
         floatBoundsDirty = false;
         if (bounds) floatHasBounds = true;
-        const box = floatBounds.next(bounds, canvas.width, canvas.height);
-        if (box !== undefined) post({ type: 'floatBounds', width: canvas.width, height: canvas.height, bounds: box });
+        const box = floatBounds.next(bounds, readW, readH);
+        if (box !== undefined) post({ type: 'floatBounds', width: readW, height: readH, bounds: box });
       }
       drawn++;
       if (ts - fpsAt >= 1000) { fps = drawn * 1000 / (ts - fpsAt); drawn = 0; fpsAt = ts; }
@@ -2218,15 +2340,21 @@
     if (floatDisposed) return;
     floatDisposed = true;
     floatAbort.abort();
+    stageResizeObserver?.disconnect();
+    stageResizeObserver = null;
+    window.removeEventListener?.('resize', onWindowResize);
     const current = model;
     try { pause(); }
     finally {
       model = null;
       floatPixels = null;
-      try { current?.release(); }
+      try { releaseFloatReadFbo(); }
       finally {
-        try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); }
-        finally { gl = null; }
+        try { current?.release(); }
+        finally {
+          try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); }
+          finally { gl = null; }
+        }
       }
     }
   }
@@ -2263,7 +2391,7 @@
   // Tilting the phone shifts the water a little, then it settles back to
   // however the phone is being held: a window into the water, not a level.
   const tilt = { x: 0, y: 0, sx: 0, sy: 0, beta: null, gamma: null };
-  if (!FLOAT) window.addEventListener('deviceorientation', (e) => {
+  function onDeviceOrientation(e) {
     if (REDUCED || paused || e.beta == null || e.gamma == null) return;
     if (tilt.beta == null) {
       tilt.beta = e.beta;
@@ -2273,14 +2401,14 @@
     tilt.gamma += (e.gamma - tilt.gamma) * 0.004;
     tilt.x = clamp((e.gamma - tilt.gamma) / 20, -1, 1);
     tilt.y = clamp((e.beta - tilt.beta) / 20, -1, 1);
-  });
+  }
 
   // Moving the phone moves the water she floats in. `devicemotion` gives the push
   // (gravity already taken out where the phone can); three hard ones close together
   // are a shake, and that makes her dizzy.
   const motion = { push: 0, jolts: [], last: 0, shookAt: -Infinity };
   const JOLT = 14; // m/s²: a deliberate shake, well past walking or setting the phone down.
-  if (!FLOAT) window.addEventListener('devicemotion', (e) => {
+  function onDeviceMotion(e) {
     if (REDUCED || paused || !model) return;
     const a = e.acceleration?.x != null ? e.acceleration : null;
     if (!a) return;
@@ -2295,7 +2423,22 @@
     motion.jolts.length = 0;
     motion.shookAt = now;
     shaken();
-  });
+  }
+
+  let sensorsAttached = false;
+  function attachSensors() {
+    if (FLOAT || COVER || REDUCED || sensorsAttached) return;
+    sensorsAttached = true;
+    window.addEventListener('deviceorientation', onDeviceOrientation);
+    window.addEventListener('devicemotion', onDeviceMotion);
+  }
+  function detachSensors() {
+    if (!sensorsAttached) return;
+    sensorsAttached = false;
+    window.removeEventListener?.('deviceorientation', onDeviceOrientation);
+    window.removeEventListener?.('devicemotion', onDeviceMotion);
+  }
+  if (!FLOAT && !COVER && !REDUCED) attachSensors();
 
   /** How far the water has tipped her, about -1.5 to 1.5; zero with reduced motion. */
   function swayStep(dt) {
@@ -2425,6 +2568,7 @@
   function pause() {
     if (paused) return;
     paused = true;
+    detachSensors();
     cancelAnimationFrame(frame);
     document.documentElement.dataset.paused = '1';
     discardTransient();
@@ -2435,6 +2579,7 @@
     // Commands received out of sight must not replay an old short performance.
     discardTransient();
     paused = false;
+    attachSensors();
     delete document.documentElement.dataset.paused;
     applyTimeOfDay();
     last = performance.now();
@@ -2486,9 +2631,11 @@
     const started = performance.now();
     if (REDUCED) document.documentElement.dataset.motion = 'reduced';
     if (!COVER) applyTimeOfDay();
+    if (!COVER) {
+      window.addEventListener('resize', onWindowResize);
+    }
     if (!FLOAT && !COVER) {
       scene.resize();
-      window.addEventListener('resize', () => scene.resize());
       // The water already where it will be on her first frame.
       water(performance.now());
     }
