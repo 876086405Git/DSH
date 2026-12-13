@@ -20,7 +20,7 @@ void main() {
     expect(tavernStoryHtml(card), contains('状态'));
   });
 
-  test('the stream row only follows a growing, visible draft and is released on cancel (under Node)', () async {
+  test('the stream row leaves the reading position alone and is released on cancel (under Node)', () async {
     const c = Color(0xff445566);
     final page = tavernCanvasDocument(
       text: c,

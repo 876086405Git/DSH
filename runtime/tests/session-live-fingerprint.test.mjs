@@ -8,7 +8,9 @@ import { pathToFileURL } from 'node:url';
 const prefix = resolve(process.env.DSH_PREFIX);
 const load = name => import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { SessionStore } = await load('dsh-session');
+const { SessionStore } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
+const { SessionProjectionRegistry } = await load('dsh-session-projection');
 const { SqliteSessionQueryEngine } = await load('dsh-session-query-sqlite');
 const { createUserMessage } = await load('dsh-llm');
 const Jsonl = await load('dsh-session-persistence-jsonl');
@@ -17,6 +19,8 @@ async function fixture(t) {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(SessionStore);
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
   await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'first-search' });
   return ctx;
 }
@@ -28,8 +32,11 @@ function append(session, text) {
   }), { surfaceOp: 'append' });
 }
 
-function create(ctx, id, text) {
-  const session = ctx.sessions.create(id, { meta: { cwd: '/own-workspace' } });
+async function create(ctx, id, text) {
+  const data = await ctx.sessionData.create(id, { cwd: '/own-workspace' });
+  const session = ctx.sessions.prepare(data, { mode: 'create' });
+  ctx.sessions.enter(session);
+  ctx.sessions.announce(session);
   append(session, text);
   return session;
 }
@@ -58,7 +65,7 @@ async function countLiveObservation(operation) {
 
 test('warm public search retains results without recloning or reserializing events', async t => {
   const ctx = await fixture(t);
-  const session = create(ctx, 'warm', 'needle zero');
+  const session = await create(ctx, 'warm', 'needle zero');
   for (let i = 1; i < 64; i++) append(session, `needle ${i}`);
   const first = await countLiveObservation(() => ctx.sessionQuery.searchSessions({ query: 'needle' }));
   const warm = await countLiveObservation(() => ctx.sessionQuery.searchSessions({ query: 'needle' }));
@@ -78,8 +85,8 @@ test('warm public search retains results without recloning or reserializing even
 
 test('append invalidates a prior cursor and makes the new text searchable', async t => {
   const ctx = await fixture(t);
-  const a = create(ctx, 'append-a', 'needle first');
-  create(ctx, 'append-b', 'needle second');
+  const a = await create(ctx, 'append-a', 'needle first');
+  await create(ctx, 'append-b', 'needle second');
   const page = await ctx.sessionQuery.searchSessions({ query: 'needle', limit: 1 });
   assert.ok(page.nextCursor);
   append(a, 'newtoken needle fresh');
@@ -94,13 +101,13 @@ test('append invalidates a prior cursor and makes the new text searchable', asyn
 
 test('public detach and new Session with same id cannot reuse prior documents', async t => {
   const ctx = await fixture(t);
-  const old = ctx.sessions.prepare('same-id', { meta: { cwd: '/own-workspace' } });
+  const old = ctx.sessions.prepare(await ctx.sessionData.create('same-id', { cwd: '/own-workspace' }), { mode: 'create' });
   const detach = ctx.sessions.enter(old);
   ctx.sessions.announce(old);
   append(old, 'oldtoken');
   assert.equal((await ctx.sessionQuery.searchSessions({ query: 'oldtoken' })).items.length, 1);
   detach();
-  const next = create(ctx, 'same-id', 'newtoken');
+  const next = await create(ctx, 'same-id', 'newtoken');
   assert.notEqual(old, next);
   assert.equal((await ctx.sessionQuery.searchSessions({ query: 'oldtoken' })).items.length, 0);
   assert.equal((await ctx.sessionQuery.searchSessions({ query: 'newtoken' })).items.length, 1);
@@ -108,7 +115,7 @@ test('public detach and new Session with same id cannot reuse prior documents', 
 
 test('public caller abort does not poison a later successful observation', async t => {
   const ctx = await fixture(t);
-  create(ctx, 'abort', 'needle');
+  await create(ctx, 'abort', 'needle');
   const controller = new AbortController();
   controller.abort(new Error('own caller stopped'));
   await assert.rejects(ctx.sessionQuery.searchSessions({ query: 'needle' }, { signal: controller.signal }),
@@ -120,7 +127,7 @@ test('real persistence mount, materialization, and unmount retain fresh availabi
   const root = await mkdtemp(join(tmpdir(), 'query-observation-persist-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const ctx = await fixture(t);
-  const session = create(ctx, 'persist', 'needle');
+  const session = await create(ctx, 'persist', 'needle');
   const first = await ctx.sessionQuery.searchSessions({ query: 'needle' });
   assert.equal(first.items[0].persisted, false);
   const persistence = ctx.plugin(Jsonl, { root, compression: 'none' });
@@ -148,6 +155,11 @@ test('real image offload remains searchable through persistence and public resto
   const { imageOffloadProjection } = await import(pathToFileURL(join(prefix,
     'node_modules/@deepseek-ai/dsh-compaction-image-offload/lib/types/projection.js')));
   await ctx.plugin(SessionStore);
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
+  // Own memory data before mounting persistence so the later explicit writer
+  // cannot receive the same seed twice through live event routing.
+  const data = await ctx.sessionData.create('offload', { cwd: '/own-workspace' });
   await ctx.plugin(LocalAttachmentStore, { dshHome: root });
   await ctx.plugin(Jsonl, { root: join(root, 'sessions'), compression: 'none' });
   await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'first-search' });
@@ -158,7 +170,7 @@ test('real image offload remains searchable through persistence and public resto
     width: 2, height: 2, channels: 4, background: { r: 32, g: 64, b: 128, alpha: 1 },
   } }).png().toBuffer();
   const attachment = await ctx.attachments.saveImage({ data: png, mediaType: 'image/png', name: 'own.png' });
-  const session = ctx.sessions.prepare('offload', { meta: { cwd: '/own-workspace' } });
+  const session = ctx.sessions.prepare(data, { mode: 'create' });
   const detach = ctx.sessions.enter(session);
   ctx.sessions.announce(session);
   const user = session.append('user/message', createUserMessage({
@@ -178,17 +190,13 @@ test('real image offload remains searchable through persistence and public resto
   const handle = await ctx.sessionPersistence.create(session.header);
   await handle.append([user, offload]);
   await handle.flush();
-  const saved = await handle.read();
-  const header = handle.header;
-  const inheritedEventCount = handle.inheritedEventCount;
   await handle.close();
   detach();
   const cold = await ctx.sessionQuery.searchEvents({ sessionId: session.id, query: 'imageword' });
   assert.deepEqual(cold.items, warm.items);
-  const restored = ctx.sessions.prepare(session.id, {
-    seed: saved.events, meta: structuredClone(header),
-    inheritedEventCount, eventState: saved.eventState,
-  });
+  const restoredData = await ctx.sessionData.open(session.id, { mode: 'write' });
+  const restored = ctx.sessions.prepare(restoredData, { mode: 'restore' });
+  await restoredData.flush();
   ctx.sessions.enter(restored);
   ctx.sessions.announce(restored);
   assert.notEqual(restored, session);

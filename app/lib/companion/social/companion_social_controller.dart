@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' show SqlError, SqliteException;
 
 import '../../state/easter_egg_state.dart';
+import '../../state/slim_mode_state.dart';
 import '../../state/workshop_account_state.dart';
 import '../../whale_island/whale_island_client.dart';
 import '../companion_roster.dart' show currentSocialRosterOwner;
@@ -58,13 +59,16 @@ class RealCompanionSocialController extends CompanionSocialController {
   final Provider<SocialCardDrafter> drafter;
   final Provider<VisitRunner> runner;
 
-  late SocialIdentity _self;
-  late SocialStore _db;
+  (SocialIdentity, SocialStore)? _opened;
+  SocialIdentity get _self => _opened!.$1;
+  SocialStore get _db => _opened!.$2;
+  int _generation = 0;
   SignedSocialCard? _own;
   Future<void>? _opening, _syncing;
   String? _rosterKey;
   int get _rosterEpoch => ref.read(socialRosterChangeProvider);
   Future<void> _tail = Future.value();
+  // Preserve card-write order across rebuilds, including an in-flight PUT.
   Future<void> _hosting = Future.value();
   CompanionSocialState? _saved;
   int _revision = -1;
@@ -74,7 +78,7 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   /// Withdrawals per neighbor: a scan that began before one doesn't stage.
   final _withdrawals = <String, int>{};
-  Future<void>? _pendingDraft;
+  Future<void>? _draftAttempt;
   SocialOuting? _outing;
   SocialOuting? _dialogueOuting;
   Future<void>? _dialogues;
@@ -91,6 +95,25 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   @override
   CompanionSocialState build() {
+    _generation++;
+    _opened = null;
+    _own = null;
+    _opening = _syncing = null;
+    _tail = Future.value();
+    _saved = null;
+    _revision = -1;
+    _day = null;
+    _rosterKey = null;
+    _cancelDraft();
+    _dialogues = null;
+    _dialogueOuting = null;
+    _workingDialogue = null;
+    _dialogueCancel = _sharedMemoryCancel = null;
+    _resumeAgain = false;
+    _failedDialogueTurns.clear();
+    _withdrawals.clear();
+    _homecoming = null;
+    _visitFailure = null;
     // Start measuring elapsed time before the room's first pulse subscription.
     ref.read(socialPulseCadenceProvider);
     syncWhenRoomReopens(ref, _backgroundSync);
@@ -107,7 +130,11 @@ class RealCompanionSocialController extends CompanionSocialController {
       },
     );
     ref.onDispose(listener.dispose);
-    ref.onDispose(_cancelVisit);
+    ref.onDispose(() {
+      _generation++;
+      _cancelVisit();
+      _cancelDraft();
+    });
     ref.listen(socialRosterChangeProvider, (_, _) {
       // Invalidate work captured by the previous companion immediately. The
       // hosting queue serializes this withdrawal with an earlier in-flight PUT.
@@ -121,11 +148,11 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   void _backgroundSync() {
-    if (ref.mounted) unawaited(sync().catchError((Object _) {}));
+    if (_isCurrent(null)) unawaited(sync().catchError((Object _) {}));
   }
 
   Future<void> _ready() => _opening ??= _open().catchError((Object e, StackTrace trace) {
-    _opening = null;
+    if (_ownGeneration) _opening = null;
     Error.throwWithStackTrace(e, trace);
   });
 
@@ -138,10 +165,11 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   Future<void> _open() async {
-    _self = await _load(socialIdentityProvider);
+    final self = await _load(socialIdentityProvider);
     _checkLive();
-    _db = await _load(socialStoreProvider);
+    final db = await _load(socialStoreProvider);
     _checkLive();
+    _opened = (self, db);
     _db.bindIdentity(_self.fishId);
     await _reconcileRoster();
     final epoch = _rosterEpoch;
@@ -174,21 +202,36 @@ class RealCompanionSocialController extends CompanionSocialController {
     }
   }
 
-  bool _isCurrent(int? epoch) => ref.mounted && (epoch == null || epoch == _rosterEpoch);
+  // A Notifier is reused after invalidation. Async work keeps the build that
+  // started it, including queued work whose callback has not run yet.
+  T _inGeneration<T>(T Function() action) =>
+      runZoned(action, zoneValues: {this: Zone.current[this] ?? _generation});
+
+  /// Bookkeeping (what is running, what is open) belongs to the build that
+  /// started it, whether or not she is shown right now.
+  bool get _ownGeneration => (Zone.current[this] ?? _generation) == _generation;
+
+  bool _isCurrent(int? epoch) =>
+      _ownGeneration &&
+      ref.mounted &&
+      ref.read(slimModeProvider).shows(SlimFeature.companion) &&
+      (epoch == null || epoch == _rosterEpoch);
 
   void _checkLive([int? epoch]) {
     if (!_isCurrent(epoch)) throw const _SocialActionCancelled();
   }
 
-  Future<T?> _ordered<T>(Future<T> Function() action, {bool forCurrentCompanion = false}) {
+  Future<T?> _ordered<T>(Future<T> Function() action, {bool forCurrentCompanion = false}) => _inGeneration(() {
     final epoch = forCurrentCompanion && ref.mounted ? _rosterEpoch : null;
     final next = _tail.then((_) => _local(action, epoch: epoch));
     _tail = next.then<void>((_) {}, onError: (Object _) {});
     return next;
-  }
+  });
 
-  Future<T?> _local<T>(Future<T> Function() action, {int? epoch}) async {
+  Future<T?> _local<T>(Future<T> Function() action, {int? epoch}) => _inGeneration(() async {
     try {
+      _checkLive(epoch);
+      await ref.read(slimModeProvider.notifier).ready;
       _checkLive(epoch);
       await _ready();
       _checkLive(epoch);
@@ -197,15 +240,17 @@ class RealCompanionSocialController extends CompanionSocialController {
       return await action();
     } catch (error) {
       if (error is _SocialActionCancelled || !_isCurrent(epoch)) return null;
-      if (error is SocketException || error is TimeoutException) {
+      if (error is SocketException ||
+          error is TimeoutException ||
+          error is WhaleIslandClaimException && error.error == WhaleIslandClaimError.networkError) {
         throw const SocialException(SocialFailure.offline);
       }
       rethrow;
     }
-  }
+  });
 
   void _render() {
-    if (!ref.mounted) return;
+    if (!_isCurrent(null)) return;
     final now = _now.toLocal();
     _db.expirePendingPairs(now);
     final day = SocialStore.localDay(now);
@@ -232,7 +277,8 @@ class RealCompanionSocialController extends CompanionSocialController {
             );
       _revision = revision;
       _day = day;
-    } else if (state.hostingPending == pending &&
+    } else if (state.ready &&
+        state.hostingPending == pending &&
         state.drafting == _drafting &&
         state.outing == (_outing ?? _dialogueOuting) &&
         state.homecoming == _homecoming &&
@@ -256,6 +302,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       hidden: s.hidden,
       sharePulse: s.sharePulse,
       receiveGuests: s.receiveGuests,
+      hostDailyCap: s.hostDailyCap,
       shareVisitMemories: s.shareVisitMemories,
       hasRetryableVisits: _failedDialogueTurns.isNotEmpty,
       drafting: _drafting,
@@ -283,19 +330,33 @@ class RealCompanionSocialController extends CompanionSocialController {
 
   void _cancelDraft() {
     _draftTicket++;
-    _pendingDraft = null;
+    _draftAttempt = null;
     _drafting = false;
   }
 
   Future<void> _startDraft() {
     final ticket = ++_draftTicket;
-    return _pendingDraft = _draft(ticket).whenComplete(() {
-      if (_draftTicket == ticket) _pendingDraft = null;
-    });
+    var unavailable = false;
+    return _draftAttempt = _draft(ticket)
+        .catchError((Object error, StackTrace trace) {
+          unavailable =
+              error is SocialException &&
+              const {
+                SocialFailure.noModel,
+                SocialFailure.draftFailed,
+                SocialFailure.privateText,
+              }.contains(error.failure);
+          Error.throwWithStackTrace(error, trace);
+        })
+        .whenComplete(() {
+          if (_draftTicket == ticket && !unavailable) _draftAttempt = null;
+        });
   }
 
   Future<void> _draftRosterIfNeeded() async {
-    if (_rosterKey != null && _db.needsRosterDraft) await (_pendingDraft ?? _startDraft());
+    if (_rosterKey != null && _db.needsRosterDraft && (_draftAttempt == null || _drafting)) {
+      await (_draftAttempt ?? _startDraft());
+    }
   }
 
   Future<void> _draft(int ticket) async {
@@ -337,7 +398,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       _db.saveDraft(
         SocialCard(
           fishId: base.fishId,
-          fishName: socialPublicName(name.isEmpty ? card.fishName : name),
+          fishName: socialPublicName(socialInput(name.isEmpty ? card.fishName : name)),
           ownerAlias: socialPublicName(card.ownerAlias),
           githubLogin: alias,
           publicPersona: socialPublicText(card.publicPersona),
@@ -525,15 +586,16 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   @override
-  Future<void> sync() => _syncing ??= _ordered(_poll)
+  Future<void> sync() => _inGeneration(() => _syncing ??= _ordered(_poll)
       .whenComplete(() {
+        if (!_ownGeneration) return;
         _syncing = null;
         // A porch that failed to open is retried by the caller's next sync, not behind its back.
         if (ref.mounted && _opening != null) _resumeDialogues();
       })
       .then((_) async {
-        if (ref.mounted) await _local(_draftRosterIfNeeded);
-      });
+        if (_isCurrent(null)) await _local(_draftRosterIfNeeded);
+      }));
 
   Future<void> _poll() async {
     _render();
@@ -547,6 +609,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     final delayed = <String>{};
     // Read before anything expires: a reply the relay took in time still
     // counts when she reopens the app after the visit's deadline.
+    final readStartedAt = _now;
     final frames = await _client.fetchMail(_self);
     final ack = <String>[];
     for (final item in frames) {
@@ -561,13 +624,21 @@ class RealCompanionSocialController extends CompanionSocialController {
       // A handoff may have persisted while the frame was being authenticated.
       await _reconcileRoster();
       _checkLive();
-      if (await _receive(mail, arrivedAt: DateTime.fromMillisecondsSinceEpoch(item.at))) ack.add(item.id);
+      if (mail.kind == 'visit_open' && delayed.contains(mail.from.card.fishId)) continue;
+      try {
+        if (await _receive(mail, arrivedAt: DateTime.fromMillisecondsSinceEpoch(item.at))) ack.add(item.id);
+      } on SocialException catch (e) {
+        delayed.add(mail.from.card.fishId);
+        pending ??= e;
+      }
     }
-    _expireDialogues();
+    _checkLive();
+    _expireDialogues(readStartedAt);
     _render();
     await _client.ackMail(_self, ack);
     _checkLive();
-    pending ??= await _drainOutbox(delayed: delayed);
+    final delivery = await _drainOutbox(delayed: delayed);
+    pending ??= delivery;
     if (pending != null) throw pending;
     await _autoVisit();
   }
@@ -579,10 +650,16 @@ class RealCompanionSocialController extends CompanionSocialController {
       _checkLive();
       // A preceding request may have completed after a persisted handoff.
       await _reconcileRoster();
-      // A preceding hosting or mail request may have crossed this deadline.
-      _expireDialogues();
       _db.expirePendingPairs(_now);
       if (delayed.contains(item.fishId) || !_db.hasPendingMail(item.id)) continue;
+      if (item.visitKey case final key?) {
+        final visit = _db.visit(key)!;
+        if (visit.selfRole == VisitSpeaker.guest &&
+            visit.phase == SocialVisitPhase.active &&
+            !_now.isBefore(visit.deadline)) {
+          continue;
+        }
+      }
       var frame = item.frame;
       if (item.pairToken case final token?) {
         final wire = _db.neighborWire(item.fishId);
@@ -605,6 +682,7 @@ class RealCompanionSocialController extends CompanionSocialController {
           body: {'token': token},
         );
       }
+      if (_client.mailCoolingDown) break;
       try {
         await _client.postMail(item.fishId, frame);
         _checkLive();
@@ -660,7 +738,22 @@ class RealCompanionSocialController extends CompanionSocialController {
       return true;
     }
     if (mail.kind == 'pair_ok') {
-      _db.confirmStagedPair(from.card, from.json, token: mail.body['token']! as String, now: _now);
+      _db.confirmStagedPair(
+        from.card,
+        from.json,
+        token: mail.body['token']! as String,
+        now: _now,
+        cardUpdate: self == null
+            ? null
+            : () => sealSocialMail(
+                self: _self,
+                from: self,
+                to: from,
+                kind: 'card',
+                at: _now.millisecondsSinceEpoch,
+                body: const {},
+              ),
+      );
       return true;
     }
     if (mail.kind == 'pair_no') {
@@ -679,10 +772,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     }
     if (!_db.hasNeighbor(id)) return true;
     _db.updateNeighbor(from.card, from.json);
-    if (mail.kind.startsWith('visit_')) {
-      await _receiveDialogue(mail, arrivedAt);
-      return true;
-    }
+    if (mail.kind.startsWith('visit_')) return _receiveDialogue(mail, arrivedAt);
     if (mail.kind != 'postcard') return true;
     final visit = _db.visit('received.$id.${mail.body['id']}');
     if (visit != null) {
@@ -883,23 +973,20 @@ class RealCompanionSocialController extends CompanionSocialController {
       admittedAt: now,
       startedAt: now,
       deadline: now.add(const Duration(hours: 24)),
+      phase: fallback ? SocialVisitPhase.fallback : SocialVisitPhase.active,
       gift: gift,
       note: note,
       memoryScope: scope,
     );
     if (!_dialogueFits(visit)) throw const SocialException(SocialFailure.visitFailed);
     if (!_db.startVisit(visit)) return;
-    if (fallback) {
-      final next = visit.copyWith(phase: SocialVisitPhase.fallback);
-      _db.updateVisit(next);
-    }
     _homecoming = null;
     _visitFailure = null;
     _render();
     _resumeDialogues();
   }
 
-  Future<void> _receiveDialogue(SocialMail mail, DateTime arrivedAt) async {
+  Future<bool> _receiveDialogue(SocialMail mail, DateTime arrivedAt) async {
     final body = mail.body;
     final id = body['id']! as String;
     if (mail.kind == 'visit_open') {
@@ -907,17 +994,31 @@ class RealCompanionSocialController extends CompanionSocialController {
       final key = 'received.${mail.from.card.fishId}.$id';
       if (self == null ||
           _db.hidden ||
-          !_db.receiveGuests ||
           self.json['updatedAtMs'] != body['hostStamp'] ||
           _db.visit(key) != null ||
           _db.hasVisitReceipt(key)) {
-        return;
+        return true;
+      }
+      if (!_db.receiveGuests || _db.hostDailyCapReached(_now)) {
+        // Keep the opening unacknowledged if this reply cannot be delivered.
+        if (_client.mailCoolingDown) return false;
+        final frame = sealSocialMail(
+          self: _self,
+          from: self,
+          to: mail.from,
+          kind: 'visit_decline',
+          at: _now.millisecondsSinceEpoch,
+          body: {'id': id, 'turn': 1},
+        );
+        await _client.postMail(mail.from.card.fishId, frame);
+        _checkLive();
+        return true;
       }
       final epoch = _rosterEpoch;
       final generation = _db.rosterGeneration;
       final scope = await ref.read(socialVisitMemoryProvider)?.capture(rosterKey: _rosterKey);
       _checkLive(epoch);
-      if (_own != self || _db.rosterGeneration != generation) return;
+      if (_own != self || _db.rosterGeneration != generation) return true;
       final now = _now;
       final visit = SocialVisit(
         id: id,
@@ -939,19 +1040,23 @@ class RealCompanionSocialController extends CompanionSocialController {
         memoryScope: scope,
       );
       if (_dialogueFits(visit)) _db.startVisit(visit);
-      return;
+      return true;
     }
     final hostReceives = mail.kind == 'visit_end' || body['turn'] == 2;
     final key = hostReceives ? 'received.${mail.from.card.fishId}.$id' : id;
     final visit = _db.visit(key);
-    if (visit == null || visit.phase != SocialVisitPhase.active || !_dialogueSender(visit, mail.from)) return;
+    if (visit == null || visit.phase != SocialVisitPhase.active || !_dialogueSender(visit, mail.from)) return true;
     if (mail.kind == 'visit_end') {
       _closeDialogue(visit, body);
-      return;
+      return true;
     }
     final turn = body['turn']! as int;
-    if (visit.prefix.length != turn) return;
-    if (visit.selfRole == VisitSpeaker.guest && !arrivedAt.isBefore(visit.deadline)) return;
+    if (visit.prefix.length != turn) return true;
+    if (mail.kind == 'visit_decline') {
+      _db.updateVisit(visit.copyWith(phase: SocialVisitPhase.fallback));
+      return true;
+    }
+    if (visit.selfRole == VisitSpeaker.guest && !arrivedAt.isBefore(visit.deadline)) return true;
     final prefix = [
       ...visit.prefix,
       VisitLine(turn.isEven ? VisitSpeaker.guest : VisitSpeaker.host, body['text']! as String),
@@ -964,8 +1069,9 @@ class RealCompanionSocialController extends CompanionSocialController {
       phase: closed ? SocialVisitPhase.closed : SocialVisitPhase.active,
       finishedAt: closed ? _now : null,
     );
-    if (!_dialogueFits(next)) return;
+    if (!_dialogueFits(next)) return true;
     _db.updateVisit(next);
+    return true;
   }
 
   bool _dialogueSender(SocialVisit visit, SignedSocialCard from) {
@@ -1021,12 +1127,13 @@ class RealCompanionSocialController extends CompanionSocialController {
         maxSocialMailBytes;
   }
 
-  void _expireDialogues() {
+  void _expireDialogues(DateTime readStartedAt) {
     var changed = false;
     for (final visit in _db.pendingVisits()) {
       if (visit.selfRole != VisitSpeaker.guest ||
           visit.phase != SocialVisitPhase.active ||
-          _now.isBefore(visit.deadline)) {
+          _now.isBefore(visit.deadline) ||
+          readStartedAt.isBefore(visit.deadline)) {
         continue;
       }
       if (_db.updateVisit(visit.copyWith(phase: SocialVisitPhase.fallback))) {
@@ -1038,7 +1145,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   void _resumeDialogues() {
-    if (!ref.mounted) return;
+    if (!_isCurrent(null)) return;
     if (_dialogues != null) {
       _resumeAgain = true;
       return;
@@ -1047,6 +1154,7 @@ class RealCompanionSocialController extends CompanionSocialController {
     _dialogues = task;
     unawaited(
       task.catchError((Object _) {}).whenComplete(() {
+        if (!_ownGeneration) return;
         if (identical(_dialogues, task)) _dialogues = null;
         if (_resumeAgain && ref.mounted) {
           _resumeAgain = false;
@@ -1057,20 +1165,13 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   bool _dialogueHasWork(SocialVisit visit) {
-    // Expiry must still freeze the real prefix after a failed local turn.
-    if (visit.phase == SocialVisitPhase.active &&
-        visit.selfRole == VisitSpeaker.guest &&
-        !_now.isBefore(visit.deadline)) {
-      return true;
-    }
     if (_failedDialogueTurns.contains((visit.localKey, visit.revision))) return false;
     if (visit.phase == SocialVisitPhase.closed) {
       return visit.selfRole == VisitSpeaker.guest || visit.report != null || (!_db.hidden && _db.receiveGuests);
     }
     if (visit.phase == SocialVisitPhase.fallback) return true;
-    if (visit.selfRole == VisitSpeaker.host && (_db.hidden || !_db.receiveGuests || !_now.isBefore(visit.deadline))) {
-      return false;
-    }
+    if (!_now.isBefore(visit.deadline)) return false;
+    if (visit.selfRole == VisitSpeaker.host && (_db.hidden || !_db.receiveGuests)) return false;
     final next = visit.prefix.length.isEven ? VisitSpeaker.guest : VisitSpeaker.host;
     return visit.prefix.length < 4 && next == visit.selfRole;
   }
@@ -1078,7 +1179,7 @@ class RealCompanionSocialController extends CompanionSocialController {
   Future<void> _runDialogues() async {
     await _local(() async {
       final tried = <(String, int)>{};
-      while (ref.mounted) {
+      while (_isCurrent(null)) {
         final pending = _db.pendingVisits();
         final revisions = {for (final value in pending) (value.localKey, value.revision)};
         _failedDialogueTurns.removeWhere((turn) => !revisions.contains(turn));
@@ -1090,12 +1191,14 @@ class RealCompanionSocialController extends CompanionSocialController {
         try {
           await _workDialogue(visit);
         } catch (error) {
-          if (!ref.mounted) return;
-          // Background sync is not permission to keep paying for an unusable
-          // answer. Explicit retry or a new accepted revision can resume it.
+          if (!_isCurrent(null)) return;
+          // A missing model or unusable answer needs a local correction.
+          // Explicit retry or a new accepted revision can resume the turn.
           if ((error is FormatException ||
                   error is SocialException &&
-                      (error.failure == SocialFailure.visitFailed || error.failure == SocialFailure.privateText)) &&
+                      (error.failure == SocialFailure.noModel ||
+                          error.failure == SocialFailure.visitFailed ||
+                          error.failure == SocialFailure.privateText)) &&
               _db.visit(visit.localKey)?.revision == visit.revision) {
             _failedDialogueTurns.add((visit.localKey, visit.revision));
           }
@@ -1110,7 +1213,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       }
       _render();
       for (final visit in _db.pendingVisitMemories()) {
-        if (!ref.mounted) return;
+        if (!_isCurrent(null)) return;
         try {
           await _rememberDialogue(visit);
         } catch (_) {
@@ -1121,15 +1224,6 @@ class RealCompanionSocialController extends CompanionSocialController {
   }
 
   Future<void> _workDialogue(SocialVisit visit) async {
-    if (visit.phase == SocialVisitPhase.active &&
-        visit.selfRole == VisitSpeaker.guest &&
-        !_now.isBefore(visit.deadline)) {
-      await _ordered(() async {
-        _db.updateVisit(visit.copyWith(phase: SocialVisitPhase.fallback));
-        _render();
-      });
-      return;
-    }
     final epoch = _rosterEpoch;
     final cancel = Completer<void>();
     _dialogueCancel = cancel;
@@ -1142,7 +1236,7 @@ class RealCompanionSocialController extends CompanionSocialController {
       if (visit.selfRole == VisitSpeaker.guest &&
           visit.phase == SocialVisitPhase.active &&
           !_now.isBefore(visit.deadline)) {
-        _expireDialogues();
+        return false;
       }
       // A pause, cancel or companion change moves the stored revision on.
       if (cancel.isCompleted || _db.visit(visit.localKey)?.revision != visit.revision) return false;
@@ -1154,12 +1248,14 @@ class RealCompanionSocialController extends CompanionSocialController {
 
     try {
       await ref.read(companionPersonaProvider.notifier).ready;
+      await _reconcileRoster();
       if (!current()) return;
       final persona = ref.read(companionPersonaProvider).custom;
       String? recent;
       if (_db.shareVisitMemories && memory != null && scope != null) {
         // A resumed visit may not have opened its memory owner in this process.
         final selected = await memory.recentContext(scope);
+        await _reconcileRoster();
         if (!current()) return;
         if (_db.shareVisitMemories && memory.isCurrent(scope) && selected != null) {
           recent = socialPublicText(selected).characters.take(120).toString().trim();
@@ -1279,13 +1375,13 @@ class RealCompanionSocialController extends CompanionSocialController {
   ) async {
     final guest = visit.selfRole == VisitSpeaker.guest;
     final fallback = visit.realCount < 4;
-    // The guest's phone wrote a report for a host who didn't answer; it serves
-    // when she isn't hosting, and when there's no model of her own to write one.
+    // The guest's report serves hosts with no confirmed line of their own,
+    // or when they cannot write a local summary.
     final guestReport = !guest && fallback
         ? VisitSummary(reportForOwner: visit.report!, memoryIndices: const [2, 3])
         : null;
     VisitSummary summary;
-    if (guestReport != null && (_db.hidden || !_db.receiveGuests)) {
+    if (guestReport != null && (visit.realCount < 2 || _db.hidden || !_db.receiveGuests)) {
       summary = guestReport;
     } else {
       final visitor = _model(runner);
@@ -1515,6 +1611,12 @@ class RealCompanionSocialController extends CompanionSocialController {
     if (!on && _workingDialogue?.selfRole == VisitSpeaker.host) _cancelDialogue();
     _render();
     if (on) _resumeDialogues();
+  });
+
+  @override
+  Future<void> setHostDailyCap(int? cap) => _local(() async {
+    _db.setHostDailyCap(cap);
+    _render();
   });
 
   @override

@@ -294,7 +294,8 @@ export function createPluginConfig(ctx,{readBody,send}){
   if(!editor.configuration().some(x=>x.entry===row.entry))throw fault(404,'entry-unavailable');
   if(!row.summary.writable)throw fault(409,'overridden');
   try{await editor.edit(row.entry,async(raw,inherited)=>{
-   const current=await snapshot(id);if(!current.body.writable)throw fault(409,'overridden');if(current.row.entry!==row.entry||current.body.revision!==input.revision)throw fault(409,'conflict');
+   // A queued edit can outlive its service while the target entry stays active.
+   const current=await snapshot(id);if(serviceIdentity(service())!==serviceIdentity(editor))throw fault(409,'conflict');if(!current.body.writable)throw fault(409,'overridden');if(current.row.entry!==row.entry||current.body.revision!==input.revision)throw fault(409,'conflict');
    const next=operations(current.row.graph,raw,inherited,input.ops,current.body.value);
    try{current.row.schema(next);}catch(error){throw fault(422,'invalid-config',validationPath(error,input.ops));}
    try{bytes=fileBytes(editor.documentPath);oldRaw=structuredClone(raw);}catch{throw fault(503,'host-unavailable');}

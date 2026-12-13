@@ -31,7 +31,10 @@ def edited(path, data):
             path.write_bytes(old)
 
 
-def run_recipe(runtime, fixtures, abi, stream=False, revision='r14'):
+def run_recipe(runtime, fixtures, abi, stream=False, revision='r14', engine=None):
+    # The standalone historical fixture keeps its original versions; current callers pass composition.
+    if engine is None:
+        engine = {'dshVersion': '0.2.2-rc.1', 'nodeVersion': '24.22.1'}
     source = (runtime / "build-runtime.sh").read_text()
     start = source.index('  inputs_sha="$( {\n')
     end = source.index('  local runtime_version=', start)
@@ -46,7 +49,7 @@ def run_recipe(runtime, fixtures, abi, stream=False, revision='r14'):
     shell = '\n'.join([
         'set -euo pipefail', 'function recipe() {',
         'HERE="$1"; work="$2"; abi="$3"',
-        'RUNTIME_REVISION="$4"; DSH_VERSION=0.2.2-rc.1; NODE_VERSION=24.22.1; PNPM_VERSION=11.28.5',
+        'RUNTIME_REVISION="$4"; DSH_VERSION="$5"; NODE_VERSION="$6"; PNPM_VERSION=11.28.5',
         'UBUNTU_VERSION=24.04.5; COMPRESS=xz; XZ_PRESET=6; XZ_THREADS=0; PRUNE_DEV_METADATA=1',
         'SOURCE_DATE_EPOCH=1767225600; RUNTIME_LAYERS=1',
         'base="$work/base"; node="$work/node"; python="$work/python"',
@@ -57,7 +60,8 @@ def run_recipe(runtime, fixtures, abi, stream=False, revision='r14'):
         'sha256() { sha256sum "$1" | cut -d\' \' -f1; }',
         block, '}', 'recipe "$@"',
     ])
-    return subprocess.run(['bash', '-c', shell, 'recipe', str(runtime), str(fixtures), abi, revision],
+    return subprocess.run(['bash', '-c', shell, 'recipe', str(runtime), str(fixtures), abi, revision,
+                           engine['dshVersion'], engine['nodeVersion']],
                           capture_output=True)
 
 

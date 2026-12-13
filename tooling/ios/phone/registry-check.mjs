@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
+import * as nativeTools from '@deepseek-ai/dsh-tool-registry-native';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,9 +18,10 @@ new SystemPrompt(ctx, {});
 new ToolRuntime(ctx);
 let fiber;
 try {
+  await ctx.plugin(nativeTools);
   fiber = await ctx.plugin(phone, { directory, runId });
   const catalog = JSON.parse(await readFile(new URL('../../../runtime/ios/phone/catalog.json', import.meta.url)));
-  const schemas = ctx.tools.schemas();
+  const schemas = ctx.tools.getAll();
   for (const tool of catalog) {
     const schema = schemas.find(value => value.name === `mcp__phone__${tool.name}`);
     assert.ok(schema, tool.name);
@@ -48,6 +50,6 @@ try {
 } finally {
   await fiber?.dispose();
   nativeTest.clear(runId);
-  assert.equal(ctx.tools.schemas().length, 0);
+  assert.equal(ctx.tools.getAll().length, 0);
   await rm(directory, { recursive: true, force: true });
 }

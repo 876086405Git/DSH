@@ -15,6 +15,7 @@ import {
   AbilityAware, AbilityPluginBinding, Any, EventChannel, EventSink, FlutterPlugin,
   FlutterPluginBinding, MethodCall, MethodChannel, MethodResult, NewWantListener
 } from '@ohos/flutter_ohos';
+import { TimerReminders } from './TimerReminders';
 
 const ACTION = 'io.github.ccch1mneyyy.dsh_app.NOTIFICATION';
 const APPROVAL_ACTION = ACTION + '_APPROVAL';
@@ -145,10 +146,10 @@ export default class NotifyPlugin implements FlutterPlugin, AbilityAware, NewWan
     this.taps = new EventChannel(messenger, 'dsh/notify/taps');
     this.actions = new EventChannel(messenger, 'dsh/notify/actions');
     this.methods.setMethodCallHandler({ onMethodCall: (call: MethodCall, result: MethodResult): void => {
-      if (!['status', 'show', 'cancel', 'cancelGroup', 'cancelAll', 'requestPermission', 'openSettings', 'actionResult', 'live', 'liveStatus', 'openLiveSettings'].includes(call.method)) {
+      if (!['status', 'show', 'cancel', 'cancelGroup', 'cancelAll', 'requestPermission', 'openSettings', 'actionResult', 'live', 'liveStatus', 'openLiveSettings', 'scheduleTimer', 'cancelTimer'].includes(call.method)) {
         result.notImplemented(); return;
       }
-      const mutate = ['show', 'cancel', 'cancelGroup', 'cancelAll', 'live'].includes(call.method);
+      const mutate = ['show', 'cancel', 'cancelGroup', 'cancelAll', 'live', 'scheduleTimer', 'cancelTimer'].includes(call.method);
       const generation = this.generation;
       const work: Promise<Any> = mutate ? this.serial(() => this.handle(call, generation)) : this.handle(call, generation);
       work.then((value: Any) => result.success(value)).catch((error: Error) => {
@@ -545,6 +546,25 @@ export default class NotifyPlugin implements FlutterPlugin, AbilityAware, NewWan
           ['ordinaryFallback', true], ['ordinaryAllowed', permission.enabled && permission.slot], ['backend', 'ordinary']]);
       }
       case 'live': await this.showLive(call, generation); return null;
+      case 'scheduleTimer': {
+        const id = call.argument('id') as string;
+        const at: Any = call.argument('atMs');
+        const title = (call.argument('title') ?? '') as string;
+        const text = (call.argument('text') ?? '') as string;
+        if (typeof id !== 'string' || id === '' || typeof at !== 'number' || !Number.isSafeInteger(at) ||
+            typeof title !== 'string' || typeof text !== 'string') {
+          throw new NotifyError('bad_args', '计时提醒缺少有效的时间或文字。');
+        }
+        // Public SDK content fields cannot be empty.
+        await TimerReminders.schedule(id, at as number, title || 'DSH Go', text || title || 'DSH Go',
+          this.bundleName, this.abilityName);
+        return null;
+      }
+      case 'cancelTimer': {
+        const id = call.argument('id') as string;
+        if (typeof id === 'string') await TimerReminders.cancel(id);
+        return null;
+      }
       case 'actionResult': return await this.serial(async (): Promise<Any> => { await this.completeAction(call, generation); return null; });
       default: return null;
     }

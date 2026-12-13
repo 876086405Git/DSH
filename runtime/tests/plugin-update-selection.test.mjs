@@ -5,13 +5,14 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 const exec = promisify(execFile);
+const nodeArgs = process.execArgv.filter(arg => arg.startsWith('--max-old-space-size=') || arg === '--expose-internals');
 assert.ok(process.env.DSH_PREFIX, 'DSH_PREFIX must name the patched runtime prefix');
 assert.ok(process.env.PNPM_BIN, 'PNPM_BIN must name an existing pnpm executable');
 for (const scenario of ['disable-during-check', 'disabled-control', 'enabled-control', 'enable-during-check', 'unsupported-enabled', 'unsupported-disabled']) {
   test(`in-place bundle update preserves selection: ${scenario}`, async () => {
     let result;
     try {
-      result = await exec(process.execPath, [fileURLToPath(new URL('./fixtures/plugin-update-selection-probe.mjs', import.meta.url))], {
+      result = await exec(process.execPath, [...nodeArgs, fileURLToPath(new URL('./fixtures/plugin-update-selection-probe.mjs', import.meta.url))], {
         env: { ...process.env, SCENARIO: scenario },
         timeout: 60000,
         maxBuffer: 1024 * 1024,

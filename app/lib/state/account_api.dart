@@ -1,5 +1,5 @@
 /// Thin client for the Host-owned DeepSeek account service (`account/*` Remote
-/// namespace, `@deepseek-ai/dsh-api-account-controller`, DSH 0.2.1-rc.2).
+/// namespace, `@deepseek-ai/dsh-deepseek-account` on DSH 0.3).
 ///
 /// The Host owns PKCE, the `/oauth/callback` route on its webserver, the
 /// credential store and the `deepseek-account` model route. This client only
@@ -9,14 +9,14 @@
 /// Wire (unary `POST /api/account/<method>`, stream on `/api/remote.mux`):
 /// ```text
 /// account/getState                                  -> AccountView
-/// account/watch            (stream, args {})        -> AccountView, AccountView, ...
+/// account/watch            (stream, args {})        -> AccountUpdate (older Hosts: AccountView)
 /// account/startSignIn      {client, callbackOrigin, loginSource} -> AccountView
 /// account/cancelSignIn     {attemptId}              -> AccountView
 /// account/signOut          {client}                 -> AccountView
 /// account/getProfile       {client}                 -> {status:'ready', value:{id,name,contact,avatarUrl}} | {status:'failed'} | null
 /// account/getBalance       {client}                 -> {status:'ready', value:[wallet], bonusWallets:[wallet]} | {status:'failed'} | null
 /// account/hasRunningAccountTasks                    -> bool
-/// session/initializeDefaultModel                    -> void
+/// models/initializeDefaultModel                     -> void (older Hosts: session namespace)
 /// ```
 library;
 
@@ -137,7 +137,7 @@ class AccountLinks {
 }
 
 class AccountView {
-  const AccountView({required this.status, this.links, this.attempt});
+  const AccountView({required this.status, this.links, this.attempt, this.credentialsChanged = false});
 
   final AccountStatus status;
   final AccountLinks? links;
@@ -145,10 +145,15 @@ class AccountView {
   /// Latest attempt, including its terminal outcome until the next attempt.
   final SignInAttempt? attempt;
 
+  /// A stored credential changed even if the account remains signed in.
+  final bool credentialsChanged;
+
   bool get signedIn => status == AccountStatus.credentialStored;
 
   static AccountView fromJson(Object? json) {
-    final map = _asMap(json);
+    final envelope = _asMap(json);
+    final wrapped = envelope?['type'] == 'snapshot' || envelope?['type'] == 'credentials-changed';
+    final map = wrapped ? _asMap(envelope!['state']) : envelope;
     if (map == null) throw const DshProtocolException('account view is not an object');
     final status = switch (_asString(map['status'])) {
       'credential-stored' => AccountStatus.credentialStored,
@@ -159,6 +164,7 @@ class AccountView {
       status: status,
       links: AccountLinks.fromJson(map['links']),
       attempt: SignInAttempt.fromJson(map['attempt']),
+      credentialsChanged: wrapped && envelope!['type'] == 'credentials-changed',
     );
   }
 }
@@ -392,7 +398,7 @@ class DshAccountApi implements AccountApi {
 
   @override
   Future<void> initializeDefaultModel() async {
-    await client.rpc.call('session/initializeDefaultModel');
+    await client.initializeDefaultModel();
   }
 }
 

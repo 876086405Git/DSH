@@ -3,6 +3,10 @@ import 'dart:io';
 
 import 'package:dsh_app/companion/companion_float.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
+import 'package:dsh_app/companion/companion_residency.dart';
+import 'package:dsh_app/pets/overlay_channel.dart';
+import 'package:dsh_app/pets/pet_prefs.dart';
+import 'package:dsh_app/pets/pet_state.dart' show noPetId;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +23,7 @@ class _Store extends CompanionPackStore {
   final hooks = <Future<void> Function()>[];
   int version = 0;
   String? problem;
+  String? name = 'Fin';
   Future<String?> Function()? check;
 
   @override int get revision => version;
@@ -27,6 +32,10 @@ class _Store extends CompanionPackStore {
     hooks.add(hook);
     return () => hooks.remove(hook);
   }
+
+  @override
+  Future<CompanionCharacter> character() async => CompanionCharacter(name: name);
+
   @override Future<String?> unavailableReason() {
     log.add('check');
     return check?.call() ?? Future.value(problem);
@@ -196,6 +205,50 @@ void main() {
     await container.pump();
   });
 
+  for (final consumer in ['listener', 'future read']) {
+    test('a late pack name store does not subscribe after its $consumer is gone', () async {
+      final gate = Completer<CompanionPackStore>();
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [companionFloatStoreProvider.overrideWithValue(() => gate.future)],
+      );
+      addTearDown(container.dispose);
+      final listener = consumer == 'listener' ? container.listen(companionPackNameProvider, (_, _) {}) : null;
+      final reading = container.read(companionPackNameProvider.future);
+      // Observe the retired Future without requiring a particular delivery outcome.
+      unawaited(reading.then<void>((_) {}, onError: (Object _) {}));
+      listener?.close();
+      await container.pump();
+      expect(container.exists(companionPackNameProvider), isFalse);
+
+      gate.complete(h.store);
+      await pumpEventQueue();
+      expect(h.store.events.hasListener, isFalse);
+    });
+  }
+
+  test('an active pack name refreshes on revision and releases its subscription', () async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [companionFloatStoreProvider.overrideWithValue(() async => h.store)],
+    );
+    addTearDown(container.dispose);
+    final listener = container.listen(companionPackNameProvider, (_, _) {});
+    expect(await container.read(companionPackNameProvider.future), 'Fin');
+    expect(h.store.events.hasListener, isTrue);
+
+    h.store.name = 'Bea';
+    h.store.events.add(++h.store.version);
+    await container.pump();
+    expect(await container.read(companionPackNameProvider.future), 'Bea');
+    expect(h.store.events.hasListener, isTrue);
+
+    listener.close();
+    await container.pump();
+    expect(container.exists(companionPackNameProvider), isFalse);
+    expect(h.store.events.hasListener, isFalse);
+  });
+
   test('a page opened after deselection is closed without exposing its capability', () async {
     h.pageGate = Completer<CompanionFloatPage>();
     final opening = h.session.select(selected);
@@ -335,4 +388,110 @@ void main() {
     });
     expect(const CompanionFloatOptions().query.containsKey('reduceMotion'), isFalse);
   });
+
+  test('a resident respects pixels before the companion renderer is selected', () async {
+    h.store.problem = 'companion_missing_model';
+    final gate = Completer<CompanionPackStore>();
+    var loads = 0;
+    final container = _floatController(const PetPrefs(loaded: true), () {
+      loads++;
+      return gate.future;
+    });
+    final listener = container.listen(companionFloatProvider, (_, _) {});
+    addTearDown(() async {
+      listener.close();
+      container.dispose();
+      if (!gate.isCompleted) gate.complete(h.store);
+      await pumpEventQueue();
+    });
+
+    await pumpEventQueue();
+    expect(loads, 0);
+    expect(container.read(companionFloatProvider).loading, isFalse);
+    expect(h.log, isEmpty);
+
+    await container.read(petPrefsProvider.notifier).setOverlayRenderer(PetOverlayRenderer.companion);
+    await pumpEventQueue();
+    expect(loads, 1);
+    expect(container.read(companionFloatProvider).loading, isTrue);
+    gate.complete(h.store);
+    await pumpEventQueue();
+    expect(h.log, ['check']);
+    expect(container.read(companionFloatProvider).problem, 'companion_missing_model');
+
+    await container.read(petPrefsProvider.notifier).setOverlayRenderer(PetOverlayRenderer.pixel);
+    await pumpEventQueue();
+    final state = container.read(companionFloatProvider);
+    expect([state.loading, state.configured, state.problem], [false, false, null]);
+    expect(loads, 1);
+  });
+
+  for (final pack in [defaultPetId, noPetId]) {
+    test('switching a resident to pixels retires a pending companion load ($pack)', () async {
+      h.store.problem = 'companion_missing_model';
+      final gate = Completer<CompanionPackStore>();
+      var loads = 0;
+      final container = _floatController(
+        PetPrefs(packId: pack, loaded: true, overlayRenderer: PetOverlayRenderer.companion),
+        () {
+          loads++;
+          return gate.future;
+        },
+      );
+      final listener = container.listen(companionFloatProvider, (_, _) {});
+      addTearDown(() async {
+        listener.close();
+        container.dispose();
+        if (!gate.isCompleted) gate.complete(h.store);
+        await pumpEventQueue();
+      });
+
+      await pumpEventQueue();
+      expect(loads, 1);
+      expect(container.read(companionFloatProvider).loading, isTrue);
+      await container.read(petPrefsProvider.notifier).setOverlayRenderer(PetOverlayRenderer.pixel);
+      await pumpEventQueue();
+      expect(container.read(companionFloatProvider).loading, isFalse);
+
+      gate.complete(h.store);
+      await pumpEventQueue();
+      expect(h.log, isEmpty);
+      final state = container.read(companionFloatProvider);
+      expect([state.loading, state.configured, state.problem], [false, false, null]);
+      expect(loads, 1);
+    });
+  }
+}
+
+ProviderContainer _floatController(PetPrefs prefs, Future<CompanionPackStore> Function() loadStore) =>
+    ProviderContainer(
+      overrides: [
+        petPrefsProvider.overrideWith(() => _FloatPrefs(prefs)),
+        petOverlayProvider.overrideWith(_WorkingOverlay.new),
+        companionResidencyProvider.overrideWith(_Resident.new),
+        companionFloatStoreProvider.overrideWithValue(loadStore),
+      ],
+    );
+
+class _FloatPrefs extends PetPrefsController {
+  _FloatPrefs(this.initial);
+  final PetPrefs initial;
+
+  @override
+  PetPrefs build() => initial;
+
+  @override
+  Future<void> setOverlayRenderer(PetOverlayRenderer value) async {
+    state = state.copyWith(overlayRenderer: value);
+  }
+}
+
+class _WorkingOverlay extends PetOverlayController {
+  @override
+  PetOverlayStatus build() => const PetOverlayStatus(enabled: true, permission: PetOverlayPermission.granted);
+}
+
+class _Resident extends CompanionResidency {
+  @override
+  CompanionAlwaysOnStatus build() => const CompanionAlwaysOnStatus(available: true, enabled: true, running: true);
 }

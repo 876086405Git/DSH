@@ -4,7 +4,7 @@
 // unevaluatedProperties (with annotations from allOf / anyOf / oneOf / if-then-else
 // / $ref), propertyNames, minProperties, items, minItems, maxItems, uniqueItems,
 // minLength, maxLength (code points), pattern (ECMA-262, unicode), minimum,
-// maximum, allOf, anyOf, oneOf, if / then / else. Unknown keywords (description,
+// exclusiveMinimum, maximum, allOf, anyOf, oneOf, if / then / else. Unknown keywords (description,
 // default, x-*) are ignored, as the spec says.
 import { readFileSync } from 'node:fs'
 
@@ -119,6 +119,7 @@ export class SchemaSet {
     }
     if (typeof value === 'number') {
       if (schema.minimum !== undefined && value < schema.minimum) fail('minimum', `less than ${schema.minimum}`)
+      if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) fail('exclusiveMinimum', `not greater than ${schema.exclusiveMinimum}`)
       if (schema.maximum !== undefined && value > schema.maximum) fail('maximum', `greater than ${schema.maximum}`)
     }
     if (Array.isArray(value)) {

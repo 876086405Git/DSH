@@ -12,7 +12,7 @@ test('精确相等的插件版本直接通过，区间仍交给 semver', {
   const semver = createRequire(boot)('semver');
   const { evaluatePluginCompatibility } = await import(pathToFileURL(boot));
   const matches = t.mock.method(semver, 'satisfies');
-  const version = '0.2.2-rc.1';
+  const version = '0.3.0-rc.1';
   const plugin = { name: 'sample', version: '1.0.0' };
   const check = range => evaluatePluginCompatibility({ ...plugin, engines: { dsh: range } }, {}, version);
   assert.equal(check(version), undefined);

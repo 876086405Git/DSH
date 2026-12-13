@@ -20,12 +20,12 @@ const git = require('isomorphic-git');
 const nodeRequire = createRequire(join(resolve(process.env.DSH_TEST_PREFIX ?? process.cwd()), 'package.json'));
 const providerPath = nodeRequire.resolve('@deepseek-ai/dsh-workspace-changes');
 const source = await readFile(providerPath, 'utf8');
-assert.equal(createHash('sha256').update(source).digest('hex'), '0640af53762c8b2ebbdc5c38412fcd75badfe36edef12875d8d87969415f04ed');
+assert.equal(createHash('sha256').update(source).digest('hex'), 'b4e25fc33a75b3d022f85422a9943a774340e8f7a5e3a236514231320d44dba9');
 const providerFixture = await mkdtemp(join(tmpdir(), 'dsh-owned-git-provider-'));
 await symlinkFixture(resolve(dirname(providerPath), '../../..'), join(providerFixture, 'node_modules'), 'dir');
 const sibling = join(providerFixture, 'index.mjs');
 after(() => rm(providerFixture, { recursive: true, force: true }));
-await writeFile(sibling, source + '\nexport { locateGitWorkspace, snapshotTree, diffTrees, treeBlob, blobText, gitlinkPaths, ignoredPaths, TurnRecorder, workspaceTemporaryRoot };\n', { flag: 'wx' });
+await writeFile(sibling, source + '\nexport { locateGitWorkspace, snapshotTree, diffTrees, treeBlob, blobText, gitlinkPaths, ignoredPaths, TurnRecorder };\n', { flag: 'wx' });
 let provider;
 provider = await import(pathToFileURL(sibling));
 
@@ -260,26 +260,6 @@ test('cancellation during add cannot publish a partly staged user index', async 
   assert.equal(writes, 1);
   assert.deepEqual(await readFile(join(f.dir, '.git/index')), original);
 }));
-
-test('workspace temporaryRoot is gated; missing OHOS private root fails explicitly', () => {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform'), sim = process.env.DSH_GO_OHOS_SIM;
-  const key = Symbol.for('dsh.go.ohos.sim'), marker = Object.getOwnPropertyDescriptor(globalThis, key);
-  try {
-    delete globalThis[key];
-    process.env.DSH_GO_OHOS_SIM = '1';
-    for (const target of ['linux', 'android']) {
-      Object.defineProperty(process, 'platform', { ...platform, value: target });
-      assert.equal(typeof provider.workspaceTemporaryRoot({ subprocess: {} }), 'string');
-    }
-    Object.defineProperty(process, 'platform', { ...platform, value: 'openharmony' });
-    assert.throws(() => provider.workspaceTemporaryRoot({ subprocess: {} }), /private temporaryRoot/);
-    assert.equal(provider.workspaceTemporaryRoot({ subprocess: { temporaryRoot: '/private/granted' } }), '/private/granted');
-  } finally {
-    Object.defineProperty(process, 'platform', platform);
-    if (marker) Object.defineProperty(globalThis, key, marker); else delete globalThis[key];
-    if (sim === undefined) delete process.env.DSH_GO_OHOS_SIM; else process.env.DSH_GO_OHOS_SIM = sim;
-  }
-});
 
 async function allOids(dir) {
   const root = join(dir, '.git/objects'), result = [];

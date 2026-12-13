@@ -11,7 +11,11 @@ export function apply(ctx, config) {
     const record = { status: 'BLOCKED', sessionId: agent.session.id };
     try {
       const origin = ctx.webServer.getOrigin(), path = origin + '/dsh-go/v1/lifecycle';
-      const login = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual', signal });
+      const entries = [];
+      ctx.emit(ctx.webServer, 'webserver/entry-url', origin, entries);
+      const [entry] = entries.filter(entry => entry.label === 'dsh web');
+      assert(entry, 'token authentication must publish its official entry URL');
+      const login = await fetch(entry.url, { redirect: 'manual', signal });
       assert.equal(login.status, 303);
       const cookie = login.headers.getSetCookie().find(value => value.startsWith('dsh-auth-')).split(';')[0];
       const request = async (url, init = {}) => {

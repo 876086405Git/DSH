@@ -43,33 +43,39 @@ class AdmissionTests(unittest.TestCase):
         self.prepared = self.root / 'prepared'
         self.payload = self.root / 'expanded/dsh-runtime/files'
         self.tests = self.source / 'runtime/tests/ohos'
-        self.package = 'node_modules/@deepseek-ai/dsh'
+        self.config = json.loads((ROOT / 'runtime/ohos/package/composition.json').read_text())
+        self.version = self.config['dshVersion']
+        self.package = 'node_modules/@deepseek-ai/dsh-attachment-local'
+        dsh_package = 'node_modules/@deepseek-ai/dsh'
         self.runtime = self.package + '/lib/index.js'
         self.omitted = [self.package + '/lib/' + name for name in
                         ('index.d.ts', 'index.d.cts', 'index.d.mts', 'index.js.map')]
-        manifest = {'name': '@deepseek-ai/dsh', 'version': '0.2.2-rc.1'}
-        put(self.prepared / self.package / 'package.json', json.dumps(manifest).encode())
+        for path in (self.package, dsh_package):
+            manifest = {'name': path.removeprefix('node_modules/'), 'version': self.version}
+            put(self.prepared / path / 'package.json', json.dumps(manifest).encode())
         pins = {}
         for name in [self.runtime, *self.omitted]:
             digest = put(self.prepared / name, ('explicit admission fixture: ' + name).encode())
             pins[name] = {'before': digest, 'after': digest}
-        patch_name = 'ohos-image-codec.diff'
+        patch_name = 'ohos/dsh-attachment-local.diff'
         patch_sha = put(self.source / 'runtime/patches' / patch_name, b'explicit patch report fixture\n')
-        patch_pins = {'schema': 2, 'patches': {patch_name: {'0.2.2-rc.1': pins}},
+        patch_pins = {'schema': 2, 'patches': {patch_name: {self.version: pins}},
                       'targetSets': {'ohos': [patch_name], 'android': []}}
         put(self.source / 'runtime/patches/pins.json', json.dumps(patch_pins).encode())
+        put(self.source / 'runtime/patches/series', (patch_name + '\n').encode())
+        put(self.source / 'runtime/lib/rtbuild.py', (ROOT / 'runtime/lib/rtbuild.py').read_bytes())
+        put(self.source / 'runtime/ohos/package/composition.json', json.dumps(self.config).encode())
         runtime_mapping = {'source': 'runtime/ohos/image/preload.mjs',
                            'payload': 'runtime/ohos/image/preload.mjs', 'hostFixtureOnly': False}
         put(self.source / runtime_mapping['source'], b'// explicit runtime mapping fixture\n')
-        catalog = {'schema': 1, 'bridgeFixtureMacro': False, 'dshVersion': '0.2.2-rc.1',
-                   'nodeVersion': '24.22.1', 'frozenTests': [], 'frozenSource': [],
+        catalog = {'schema': 1, 'bridgeFixtureMacro': False, 'frozenTests': [], 'frozenSource': [],
                    'extraPayload': [], 'runtimeMappings': [runtime_mapping], 'formalAdditionalMappings': []}
         put(self.tests / 'image-attachment-input-catalog.json', json.dumps(catalog).encode())
         put(self.tests / 'image-attachment-oracle.json',
             json.dumps({'cases': [{'name': 'opaque-jpeg'}, {'name': 'transparent-png'}]}).encode())
         self.composed = composer.Composer(self.payload)
         self.composed.dependencies(self.prepared, 'explicit admission fixture', '',
-                                   [{'path': self.package}], {})
+                                   [{'path': self.package}, {'path': dsh_package}], {})
         self.composed.add(self.source / runtime_mapping['source'], self.source,
                           'explicit runtime fixture', runtime_mapping['payload'])
         self.manifest = self.payload.parent / 'manifest.json'
@@ -82,7 +88,7 @@ class AdmissionTests(unittest.TestCase):
         publication = self.root / 'publication.so'
         put(publication, b'explicit non-loading admission fixture')
         self.target_report = self.root / 'target-report.json'
-        put(self.target_report, json.dumps({'schema': 1, 'target': 'ohos', 'dshVersion': '0.2.2-rc.1',
+        put(self.target_report, json.dumps({'schema': 1, 'target': 'ohos', 'dshVersion': self.version,
             'selected': [patch_name], 'inputs': {'patches': [
                 {'name': patch_name, 'sha256': patch_sha, 'pins': pins}]}}).encode())
         self.args = argparse.Namespace(source=self.source, payload=self.payload, manifest=self.manifest,
@@ -93,7 +99,7 @@ class AdmissionTests(unittest.TestCase):
         self.temp.cleanup()
 
     def write_manifest(self):
-        data = {'schema': 1, 'nodeVersion': '24.22.1', 'dshVersion': '0.2.2-rc.1',
+        data = {'schema': 1, 'nodeVersion': self.config['nodeVersion'], 'dshVersion': self.version,
                 'runtimeVersion': 'ohos-explicit-admission-fixture',
                 'files': list(self.composed.payload.values())}
         put(self.manifest, json.dumps(data).encode())
@@ -106,6 +112,26 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual([row['path'] for row in omitted], sorted(self.omitted))
         self.assertEqual(selected['admission']['checkedFinalPinCount'], 1)
         self.assertTrue(all(row['reason'] == 'composer-development-artifact' for row in omitted))
+
+    def test_current_selector_owns_platform_selection(self):
+        path = self.source / 'runtime/patches/pins.json'
+        pins = json.loads(path.read_text())
+        pins['targetSets'] = {'ohos': [], 'android': []}
+        path.write_text(json.dumps(pins))
+        selected = entry.selected_inputs(self.args)
+        self.assertEqual(selected['admission']['checkedFinalPinCount'], 1)
+
+    def test_selected_patch_without_current_pins_still_blocks_admission(self):
+        directory = self.source / 'runtime/patches'
+        pins = json.loads((directory / 'pins.json').read_text())
+        name = 'ohos/another-package.diff'
+        put(directory / name, b'explicit other-version patch fixture\n')
+        pins['patches'][name] = {}
+        (directory / 'pins.json').write_text(json.dumps(pins))
+        with (directory / 'series').open('a') as output:
+            output.write(name + '\n')
+        with self.assertRaisesRegex(ValueError, 'Current OH patch selection lacks version pins'):
+            entry.selected_inputs(self.args)
 
     def test_formal_still_rejects_missing_runtime_pin(self):
         (self.payload / self.runtime).unlink()

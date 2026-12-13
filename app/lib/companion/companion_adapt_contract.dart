@@ -306,6 +306,8 @@ final _protected = RegExp(
 
 String _bounded(String text, int limit) => String.fromCharCodes(text.runes.take(limit));
 
+final _unpairedSurrogate = RegExp(r'\p{Cs}', unicode: true);
+
 bool _usable(CompanionProbeParam p) =>
     p.id.isNotEmpty &&
     p.id.runes.length <= 160 &&
@@ -622,7 +624,7 @@ Map<String, Object?>? companionAdaptJson(String text) {
       if (actions.isNotEmpty) 'actions': actions,
       if (zones.isNotEmpty) 'zones': zones,
       if (tail.isNotEmpty) 'tail': tail,
-      if (notes.isNotEmpty) 'notes': _bounded(notes, 60),
+      if (notes.isNotEmpty) 'notes': _bounded(notes, 60).replaceAll(_unpairedSurrogate, '\uFFFD'),
     },
     dropped: dropped,
   );

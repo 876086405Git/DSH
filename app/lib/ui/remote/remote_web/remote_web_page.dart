@@ -9,8 +9,7 @@ import 'package:dsh_remote/dsh_remote.dart'
         RemoteDshWebGrant,
         RemoteHostSession,
         RemoteRpcException,
-        RemoteTunnelCarrier,
-        defaultDshWebTunnelDomains;
+        RemoteTunnelCarrier;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -41,13 +40,13 @@ class RemoteWebPage extends StatefulWidget {
     super.key,
     required this.carrier,
     required this.session,
-    this.trustedTunnelDomains = defaultDshWebTunnelDomains,
+    this.trustedTunnelDomains,
     this.leading,
   });
 
   final RemoteTunnelCarrier carrier;
   final RemoteHostSession session;
-  final Set<String> trustedTunnelDomains;
+  final Set<String>? trustedTunnelDomains;
 
   /// 网页模式: the native handle, in the back button's seat (the page is the
   /// app's home).
@@ -270,9 +269,14 @@ class _RemoteWebViewState extends ConsumerState<_RemoteWebView> {
   }
 
   bool _allows(String value) {
-    if (_ended || _root == null) return false;
+    final root = _root;
+    if (_ended || root == null) return false;
     final uri = Uri.tryParse(value);
-    return uri != null && uri.scheme == 'https' && uri.userInfo.isEmpty && !uri.hasPort && uri.origin == _root!.origin;
+    return uri != null &&
+        uri.userInfo.isEmpty &&
+        uri.scheme == root.scheme &&
+        uri.host == root.host &&
+        uri.port == root.port;
   }
 
   /// The exchange page itself, until the tunnel answers: loaded with the

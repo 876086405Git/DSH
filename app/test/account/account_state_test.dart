@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:ui' show Brightness;
 
 import 'package:dsh_app/state/account_state.dart';
+import 'package:dsh_app/state/read_list_epoch.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,29 @@ void main() {
       expect(_state(c).signedIn, isTrue);
       expect(_state(c).profileFailed, isTrue);
       expect(_state(c).profile, isNull);
+    });
+
+    test('a credential change refreshes models while the account stays signed in', () async {
+      final api = FakeAccountApi(initial: signedInView());
+      final c = _container(api: api);
+      await _flush();
+      final epoch = c.read(readListCredentialEpochProvider);
+      final profileCalls = api.calls.where((call) => call == 'getProfile').length;
+      api.emit(AccountView.fromJson({
+        'type': 'credentials-changed',
+        'state': {'status': 'credential-stored'},
+      }));
+      await _flush();
+      expect(_state(c).signedIn, isTrue);
+      expect(c.read(readListCredentialEpochProvider), epoch + 1);
+      expect(api.calls.where((call) => call == 'getProfile').length, profileCalls + 1);
+
+      api.emit(AccountView.fromJson({
+        'type': 'snapshot',
+        'state': {'status': 'credential-stored'},
+      }));
+      await _flush();
+      expect(c.read(readListCredentialEpochProvider), epoch + 1);
     });
 
     test('an engine without the account service reads as unsupported', () async {

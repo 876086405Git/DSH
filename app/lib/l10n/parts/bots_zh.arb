@@ -1065,5 +1065,13 @@
   "botsMobileUnsupportedTitle": "DS Bot 暂不支持手机端",
   "botsMobileApiRequired": "可先在网页版中使用",
   "botsMobileApiMissing": "手机端暂不支持，可先在网页版中使用",
-  "botsCreationConnectionChanged": "连接已变化，请重新打开创建页面后再操作。"
+  "botsCreationConnectionChanged": "连接已变化，请重新打开创建页面后再操作。",
+  "botsTeamModeOff": "这个对话没开团队模式",
+  "botsTeamModeHint": "开启后，主智能体可以招募队友分工，大家共用一块任务板。",
+  "botsTeamModeKept": "之前的队友和任务都还在。",
+  "botsTeamModeOn": "开启团队模式",
+  "botsTeamModeTurnOff": "关闭团队模式",
+  "botsTeamModeOffDone": "已关闭团队模式，队友和任务都还在",
+  "botsTeamModeFailed": "没切换成，请重试",
+  "botsTeamModeUnsupported": "这条连接还切换不了团队模式"
 }

@@ -1,0 +1,42 @@
+# OHOS: retain session-root read-only tickets and the ignore-source disclosure.
+# Prepare the complete executable argv; the returned opaque ticket is spawned once.
+--- a/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
+@@ -214,5 +214,5 @@
+ 	let handle;
+ 	try {
+-		handle = await spawnRipgrep(ctx.subprocess, {
++		const spec = {
+ 			argv,
+ 			cwd: workdir,
+@@ -224,5 +224,13 @@
+ 			graceMs,
+ 			signal: exec.signal
+-		});
++		};
++		if (process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true) {
++			// A mutable current directory does not grant another Session's roots.
++			const workspaceRoot = exec.agent === void 0 ? workdir : exec.agent.session?.header?.cwd;
++			if (typeof workspaceRoot !== "string" || !isAbsolute(workspaceRoot)) throw Object.assign(new Error("EACCES: OHOS_SANDBOX_DENIED: 搜索缺少明确的会话工作区根"), { code: "EACCES" });
++			if (typeof ctx.subprocess.prepare !== "function") throw Object.assign(new Error("鸿蒙搜索需要提供受限执行票据的 subprocess 后端"), { code: "ERR_OHOS_CONFINEMENT_UNAVAILABLE" });
++			const command = await ctx.subprocess.prepare([await resolveRgPath(), "--no-config", ...argv], { mode: "read-only", workspaceRoot }, exec.signal);
++			handle = ctx.subprocess.spawn({ ...spec, argv: command });
++		} else handle = await spawnRipgrep(ctx.subprocess, spec);
+ 	} catch (error) {
+ 		if (exec.signal.aborted) throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, "SEARCH_ABORTED");
+@@ -354,5 +362,7 @@
+ 	};
+ 	try {
+-		return await spillStore.saveText(save);
++		const reference = await spillStore.saveText(save);
++		if (process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true) globalThis[Symbol.for("dsh.go.ohos.lifecycle")]?.externalResource("spill-reference");
++		return reference;
+ 	} catch (error) {
+ 		ctx.logger.warn(`tool-fs-search: saveText failed for ${exec.name}: ${String(error)}; complete result not saved`);
+@@ -1229,5 +1239,5 @@
+ 			retirement: "The grep tool is no longer available. Its guidance no longer applies."
+ 		},
+-		description: `Search file contents with a ripgrep regular expression. Returns matching lines with line numbers, grouped by file. Returns up to ${caps.maxMatches} matches; a larger result reports where the complete match list was saved.`,
++		description: `Search file contents with a ripgrep regular expression. Returns matching lines with line numbers, grouped by file. Returns up to ${caps.maxMatches} matches; a larger result reports where the complete match list was saved.` + (process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true ? " 鸿蒙本机不读取全局 gitignore 或 core.excludesFile；外部排除和反向放行规则均不参与，结果可能与桌面不同。" : ""),
+ 		parameters: {
+ 			pattern: {

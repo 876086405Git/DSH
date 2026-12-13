@@ -6,11 +6,15 @@ import 'package:dsh_app/companion/social/social_client.dart';
 import 'package:dsh_app/companion/social/social_identity.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/remote/secret_store.dart';
+import 'package:dsh_app/secrets/secure_storage.dart';
+import 'package:dsh_app/state/credential_recovery.dart';
+import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/state/stargazer_verify_state.dart';
 import 'package:dsh_app/whale_island/whale_island_client.dart';
 import 'package:dsh_app/whale_island/whale_island_dna.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -54,6 +58,14 @@ final class _IdentityStore extends MemorySecretStore {
     deletes++;
     await super.delete(key);
   }
+}
+
+final class _EmptySettings extends SettingsController {
+  @override
+  AppSettings build() => const AppSettings(loaded: true);
+
+  @override
+  Future<void> reloadCredentials() async {}
 }
 
 final class _IdentityFailure extends ProviderObserver {
@@ -182,6 +194,70 @@ void main() {
     } finally {
       container.dispose();
       httpClient.close();
+    }
+  });
+
+  test('credential recovery retires an invitation waiting on old hosting', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final source = _IdentityStore()..unavailable = false;
+    final oldPutEntered = Completer<void>();
+    final releaseOldPut = Completer<void>();
+    var puts = 0;
+    final httpClient = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path.endsWith('/mail')) {
+        return http.Response('{"frames":[]}', 200);
+      }
+      expect(request.method, 'PUT');
+      expect(request.url.path, '/api/fish/v1/$_fishId/card');
+      if (++puts == 1) return http.Response('{"error":"internal"}', 503);
+      oldPutEntered.complete();
+      await releaseOldPut.future;
+      return http.Response('', 204);
+    });
+    const vault = MethodChannel('dsh/secrets');
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(vault, (call) async {
+      expect(call.method, 'recover');
+      expect(call.arguments, {'confirmed': true});
+      source.values.clear();
+      return null;
+    });
+    final container = ProviderContainer(
+      overrides: [
+        socialIdentityStoreProvider.overrideWithValue(source),
+        socialClientProvider.overrideWithValue(
+          SocialClient(origin: Uri.parse('https://worker.invalid'), httpClient: httpClient),
+        ),
+        credentialStorageProvider.overrideWithValue(const AppSecureStorage.forPlatform('ohos')),
+        settingsProvider.overrideWith(_EmptySettings.new),
+      ],
+    );
+    final subscription = container.listen(companionSocialProvider, (_, _) {});
+    try {
+      final controller = container.read(companionSocialProvider.notifier);
+      await controller.sync();
+      await expectLater(
+        controller.publishCard(const SocialCard(fishId: _fishId, fishName: '小鱼', ownerAlias: '屋主')),
+        throwsA(isA<SocialException>()),
+      );
+      final invitation = controller.createInvite();
+      await oldPutEntered.future.timeout(const Duration(seconds: 5));
+
+      await container.read(credentialRecoveryProvider).recover();
+      container.read(companionSocialProvider); // Rebuild while the old PUT is still pending.
+      releaseOldPut.complete();
+      expect(await invitation.timeout(const Duration(seconds: 5)), isNull);
+
+      await container.read(companionSocialProvider.notifier).sync();
+      final current = await container.read(socialIdentityProvider.future);
+      expect(current.fishId, isNot(_fishId));
+      expect(container.read(companionSocialProvider).ready, isTrue);
+      expect(container.read(companionSocialProvider).card, isNull);
+    } finally {
+      if (!releaseOldPut.isCompleted) releaseOldPut.complete();
+      subscription.close();
+      container.dispose();
+      httpClient.close();
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(vault, null);
     }
   });
 

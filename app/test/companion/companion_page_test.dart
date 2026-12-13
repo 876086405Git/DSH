@@ -25,6 +25,7 @@ import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_settings.dart';
 import 'package:dsh_app/state/chat_state.dart' show chatProvider;
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/session_detail_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/state/companion_agent_state.dart';
@@ -86,6 +87,13 @@ import '../support/companion_receipts_peer.dart';
 import '../support/companion_map_platform_peer.dart';
 import '../workshop/support.dart' show workshopCharacter, workshopRuntime, workshopRuntimeDigest, workshopZip;
 
+class _NoPanels extends SessionPanelsController {
+  _NoPanels(super.sessionId);
+
+  @override
+  SessionPanels build() => SessionPanels.empty;
+}
+
 Widget _app(
   Widget child, {
   List<Override> extra = const [],
@@ -97,6 +105,8 @@ Widget _app(
   overrides: [
     connectionOverride ?? activeConnectionProvider.overrideWithValue(AsyncData<HostConnection?>(connection)),
     companionPhoneKeeperProvider.overrideWithValue((_) => phone ?? FakePhoneKeeper()),
+    // Her chat's panels stay empty: these rooms are about what she does, not the dock.
+    sessionPanelsProvider.overrideWith2(_NoPanels.new),
     ...extra,
   ],
   child: MaterialApp(

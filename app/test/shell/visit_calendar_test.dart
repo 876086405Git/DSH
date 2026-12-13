@@ -1,8 +1,10 @@
 import 'package:dsh_app/state/github_stars_state.dart';
+import 'package:dsh_app/state/talk_backfill.dart';
 import 'package:dsh_app/state/visit_days_state.dart';
 import 'package:dsh_app/ui/common/sliding_number.dart';
 import 'package:dsh_app/ui/shell/brand_mark.dart';
 import 'package:dsh_app/ui/shell/drawer_top_line.dart';
+import 'package:dsh_app/ui/shell/talk_heatmap.dart';
 import 'package:dsh_app/ui/shell/visit_calendar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,8 +19,17 @@ Widget _app(Widget home) => testApp(
   overrides: [
     visitClockProvider.overrideWithValue(() => _today),
     githubStarsProvider.overrideWith(_Stars.new),
+    talkBackfillProvider.overrideWith(_NoBackfill.new),
   ],
 );
+
+/// Nothing to read back: no host or app folder here.
+class _NoBackfill extends TalkBackfill {
+  _NoBackfill(super.ref);
+
+  @override
+  Future<void> run() async {}
+}
 
 class _Stars extends GithubStars {
   @override
@@ -28,9 +39,12 @@ class _Stars extends GithubStars {
   Future<void> refresh() async {}
 }
 
-/// The streak, this month and in all, as the sheet shows them.
-List<int> _counts(WidgetTester tester) =>
-    tester.widgetList<SlidingNumber>(find.byType(SlidingNumber)).map((n) => n.value).toList();
+/// The streak, this month and in all, as the sheet shows them (not the
+/// year's turns under the month).
+List<int> _counts(WidgetTester tester) => [
+  for (final number in find.byType(SlidingNumber).evaluate())
+    if (number.findAncestorWidgetOfExactType<TalkHeatmap>() == null) (number.widget as SlidingNumber).value,
+];
 
 void main() {
   testWidgets('the first look today lights its bubble, and the counts roll on with it', (tester) async {

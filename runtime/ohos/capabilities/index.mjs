@@ -13,12 +13,10 @@ export function apply(ctx) {
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: '/dsh-go/v1/runtime-capabilities',
+      auth: 'required',
       handler(req, res) {
-        // Use the existing connection's Host/Origin/authentication decision,
-        // including its not-ready state. A read-only route gets no exemption.
-        const connection = webCtx.get('connection');
-        const rejection = connection === undefined ? 503 : connection.requestRejection(req);
-        const status = rejection ?? (req.method === 'GET' ? 200 : 405);
+        // WebServer admits the authenticated Peer before this read-only handler.
+        const status = req.method === 'GET' ? 200 : 405;
         const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
           'content-type': status === 200 ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8' };
         if (status === 405) headers.allow = 'GET';

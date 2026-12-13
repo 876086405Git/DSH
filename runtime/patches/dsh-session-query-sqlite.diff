@@ -1,0 +1,304 @@
+# Reuse immutable live fingerprints and omit unused cold hashes; upstream still reclones and reencodes full histories (session-*-fingerprint).
+# Count documents and highlighted matches without full-size arrays or replacement strings; retain exact Unicode ranking (sqlite-*-count).
+# Bound snippet character storage to the returned window and retry failed initialization only on a later call (search-snippet-window, query-open-retry).
+# Session deletion: Remove search rows and fence reconciliation; upstream has no delete operation (session-deletion-route, live).
+# Reuse successful immutable live observations only while their index row and persistence flag agree; avoid rebuilding unused documents without retaining them (session-live-documents.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
+@@ -324,47 +324,61 @@
+ * @returns bounded plain-text snippet.
+ */
+ function makeSnippet(markedText, maxChars) {
+-	const { text: clean, matchStart } = normalizeMarkedText(markedText);
+-	const characters = Array.from(clean);
+-	if (characters.length <= maxChars) return clean;
++	const first = [];
++	const tail = [];
++	const capacity = 2 * maxChars + 4;
++	let length = 0;
++	let lastSpace = false;
++	let matchStart;
++	const at = (index) => index < first.length ? first[index] : tail[index % capacity];
++	const slice = (start, end) => {
++		const result = [];
++		for (let index = start; index < end; index++) result.push(at(index));
++		return result.join("");
++	};
++	const window = () => {
++		const matchedIndex = Math.min(matchStart ?? 0, length - 1);
++		let start = Math.max(0, matchedIndex - Math.floor(maxChars / 3));
++		const prefix = start > 0 ? "…" : "";
++		let suffix = "…";
++		let contentLength = maxChars - prefix.length - suffix.length;
++		if (contentLength < 1) {
++			start = matchedIndex;
++			suffix = "";
++			contentLength = maxChars - prefix.length;
++		} else if (matchedIndex >= start + contentLength) start = matchedIndex - contentLength + 1;
++		let end = Math.min(length, start + contentLength);
++		if (end === length) {
++			suffix = "";
++			contentLength = maxChars - prefix.length;
++			start = Math.max(0, end - contentLength);
++		}
++		end = Math.min(length, start + contentLength);
++		return { start, end, prefix, suffix };
++	};
++	const render = ({start, end, prefix, suffix}) => `${prefix}${slice(start, end)}${suffix}`;
++	for (const character of markedText) {
++		if (character === "﷐") { matchStart ??= length; continue; }
++		if (character === "﷑") continue;
++		const whitespace = /\s/u.test(character);
++		if (whitespace && (length === 0 || lastSpace)) continue;
++		const normalized = whitespace ? " " : character;
++		if (first.length < maxChars) first.push(normalized);
++		tail[length % capacity] = normalized;
++		length++;
++		lastSpace = whitespace;
++		if (!whitespace && length > maxChars) {
++			if (maxChars === 1) return "…";
++			if (matchStart !== void 0 && matchStart < length) {
++				const selected = window();
++				if (selected.end < length) return render(selected);
++			}
++		}
++	}
++	if (lastSpace) length--;
++	if (length <= maxChars) return slice(0, length);
+ 	if (maxChars === 1) return "…";
+-	const matchedIndex = Math.min(matchStart, characters.length - 1);
+-	let start = Math.max(0, matchedIndex - Math.floor(maxChars / 3));
+-	const prefix = start > 0 ? "…" : "";
+-	let suffix = "…";
+-	let contentLength = maxChars - prefix.length - suffix.length;
+-	if (contentLength < 1) {
+-		start = matchedIndex;
+-		suffix = "";
+-		contentLength = maxChars - prefix.length - suffix.length;
+-	} else if (matchedIndex >= start + contentLength) start = matchedIndex - contentLength + 1;
+-	let end = Math.min(characters.length, start + contentLength);
+-	if (end === characters.length) {
+-		suffix = "";
+-		contentLength = maxChars - prefix.length;
+-		start = Math.max(0, end - contentLength);
+-	}
+-	end = Math.min(characters.length, start + contentLength);
+-	return `${prefix}${characters.slice(start, end).join("")}${suffix}`;
+-}
+-function normalizeMarkedText(markedText) {
+-	const characters = [];
+-	let matchStart;
+-	for (const character of markedText) {
+-		if (character === "﷐") {
+-			matchStart ??= characters.length;
+-			continue;
+-		}
+-		if (character === "﷑") continue;
+-		if (/\s/u.test(character)) {
+-			if (characters.length > 0 && characters.at(-1) !== " ") characters.push(" ");
+-		} else characters.push(character);
+-	}
+-	if (characters.at(-1) === " ") characters.pop();
+-	return {
+-		text: characters.join(""),
+-		matchStart: matchStart ?? 0
+-	};
++	return render(window());
+ }
+ function normalizeQuery(value) {
+ 	if (typeof value !== "string") throw new SessionQueryError("session-search query must be text", "SESSION_QUERY_INVALID_QUERY");
+@@ -506,6 +520,7 @@
+ 	_persistenceEpoch = 0;
+ 	_globalGeneration = 0;
+ 	_localGeneration = 0;
++	_dshGoLiveFingerprints = new WeakMap();
+ 	_tail = Promise.resolve();
+ 	_closed = false;
+ 	_closePromise;
+@@ -612,7 +627,10 @@
+ 		this._localGeneration = state.global_generation;
+ 	}
+ 	async _ensureReady(signal) {
+-		this._ready ??= this._open();
++		this._ready ??= this._open().catch((error) => {
++			if (this._db === void 0) this._ready = void 0;
++			throw error;
++		});
+ 		try {
+ 			await waitWithAbort(this._ready, signal);
+ 		} catch (error) {
+@@ -645,21 +663,38 @@
+ 			release();
+ 		}
+ 	}
++	async dshGoForget(id) {
++		super.dshGoForget(id);
++		if (this._ready !== void 0) await this._ready;
++		if (this._db === void 0) return;
++		this._db.exec("BEGIN IMMEDIATE");
++		try {
++			this._deleteSession("persisted", id);
++			this._deleteSession("live", id);
++			this._db.prepare("UPDATE search_state SET global_generation = global_generation + 1 WHERE singleton = 1").run();
++			this._db.exec("COMMIT");
++			this._globalGeneration += 1;
++		} catch (error) { this._db.exec("ROLLBACK"); throw error; }
++	}
+ 	async _reconcile(signal) {
++		const seam = this._persistenceBinding.service?.dshGoDeletion;
++		return seam === void 0 ? this.dshGoReconcile(signal) : seam.withMutation(() => this.dshGoReconcile(signal));
++	}
++	async dshGoReconcile(signal) {
+ 		assertNotAborted(signal);
+ 		const db = this._requireDb();
+ 		const persistedRows = db.prepare("SELECT id, revision, generation FROM persisted_sessions").all();
+ 		const liveRows = db.prepare("SELECT id, fingerprint, persisted, generation FROM temp.live_sessions").all();
+ 		const persistedById = new Map(persistedRows.map((row) => [row.id, row]));
+ 		const liveById = new Map(liveRows.map((row) => [row.id, row]));
+-		const observation = await this._observeStable(persistedById, signal);
++		const observation = await this._observeStable(persistedById, liveById, signal);
+ 		assertNotAborted(signal);
+ 		const persistentChanges = observation.persistenceBinding.service === void 0 ? [] : [...observation.persisted.values()].filter((entry) => entry.loaded !== void 0);
+ 		const persistentDeletes = observation.persistenceBinding.service === void 0 ? [] : persistedRows.filter((row) => !observation.persisted.has(row.id));
+ 		const liveChanges = [...observation.live.values()].filter((entry) => {
+ 			const indexed = liveById.get(entry.header.id);
+ 			const persisted = observation.persisted.has(entry.header.id) ? 1 : 0;
+-			return indexed?.fingerprint !== entry.fingerprint || indexed.persisted !== persisted;
++			return liveEntryChanged(indexed, entry.fingerprint, persisted);
+ 		});
+ 		const liveDeletes = liveRows.filter((row) => !observation.live.has(row.id));
+ 		const pointerChanged = this._lastPersistenceIdentity !== void 0 && this._lastPersistenceIdentity !== observation.persistenceBinding.identity;
+@@ -706,7 +741,7 @@
+ 		this._lastPersistenceIdentity = observation.persistenceBinding.identity;
+ 		return observation.persistenceBinding;
+ 	}
+-	async _observeStable(indexed, signal) {
++	async _observeStable(indexed, indexedLive, signal) {
+ 		for (let attempt = 0; attempt < STABLE_OBSERVATION_ATTEMPTS; attempt += 1) {
+ 			assertNotAborted(signal);
+ 			const persistenceBinding = this._persistenceBinding;
+@@ -742,7 +777,7 @@
+ 			}
+ 			const live = /* @__PURE__ */ new Map();
+ 			for (const session of this.ctx.sessions.list()) {
+-				const observed = observeLive(session);
++				const observed = observeLive(session, this._dshGoLiveFingerprints, indexedLive.get(session.id), persisted.has(session.id) ? 1 : 0);
+ 				const durable = persisted.get(session.id);
+ 				if (durable !== void 0) assertSessionHeadersCompatible(observed.header, durable.header);
+ 				live.set(session.id, observed);
+@@ -783,7 +818,7 @@
+     `);
+ 		for (const document of entry.documents) {
+ 			const text = sanitizeFtsText(document.text);
+-			insert.run(text, document.sessionId, document.seq, document.type, document.time, document.surface, Array.from(text).length);
++			insert.run(text, document.sessionId, document.seq, document.type, document.time, document.surface, codePointLength(text));
+ 		}
+ 	}
+ 	_replaceLiveSession(entry, generation, persisted) {
+@@ -800,7 +835,7 @@
+     `);
+ 		for (const document of entry.documents) {
+ 			const text = sanitizeFtsText(document.text);
+-			insert.run(text, document.sessionId, document.seq, document.type, document.time, document.surface, Array.from(text).length);
++			insert.run(text, document.sessionId, document.seq, document.type, document.time, document.surface, codePointLength(text));
+ 		}
+ 	}
+ 	_querySessions(request, offset, persistenceBinding) {
+@@ -923,6 +958,20 @@
+ 		header.agentPreset ?? null
+ 	];
+ }
++/** Count code points without retaining one array entry per character. */
++function codePointLength(text) {
++	let length = text.length;
++	for (let index = 0; index < text.length; index += 1) {
++		const code = text.charCodeAt(index);
++		if (code < 0xD800 || code > 0xDBFF) continue;
++		const next = text.charCodeAt(index + 1);
++		if (next >= 0xDC00 && next <= 0xDFFF) {
++			length -= 1;
++			index += 1;
++		}
++	}
++	return length;
++}
+ function selectedDocumentsSql() {
+ 	return { sql: `WITH candidates AS (
+       SELECT
+@@ -941,6 +990,7 @@
+         CAST(pd.time AS INTEGER) AS time,
+         pd.surface AS surface,
+         highlight(persisted_docs, 0, ?, ?) AS marked_text,
++        length(CAST(pd.text AS BLOB)) AS source_bytes,
+         CAST(pd.codepoint_length AS INTEGER) AS document_length
+       FROM persisted_docs AS pd
+       JOIN persisted_sessions AS ps ON ps.id = pd.session_id
+@@ -964,16 +1014,14 @@
+         CAST(ld.time AS INTEGER) AS time,
+         ld.surface AS surface,
+         highlight(live_docs, 0, ?, ?) AS marked_text,
++        length(CAST(ld.text AS BLOB)) AS source_bytes,
+         CAST(ld.codepoint_length AS INTEGER) AS document_length
+       FROM temp.live_docs AS ld
+       JOIN temp.live_sessions AS ls ON ls.id = ld.session_id
+       WHERE live_docs MATCH ?
+     ), matched AS (
+       SELECT *,
+-        (
+-          length(CAST(marked_text AS BLOB))
+-          - length(CAST(replace(marked_text, ?, '') AS BLOB))
+-        ) / ? AS match_count
++        (length(CAST(marked_text AS BLOB)) - source_bytes) / (? + ?) AS match_count
+       FROM candidates
+     )` };
+ }
+@@ -989,12 +1037,31 @@
+ 		"﷐",
+ 		"﷑",
+ 		expression,
+-		"﷐",
+-		Buffer.byteLength("﷐", "utf8")
++		Buffer.byteLength("﷐", "utf8"),
++		Buffer.byteLength("﷑", "utf8")
+ 	];
+ }
+-function observeLive(session) {
+-	return observeSession(session.header, session.inheritedEventCount, session.snapshotEvents());
++function liveEntryChanged(indexed, fingerprint, persisted) {
++	return indexed?.fingerprint !== fingerprint || indexed.persisted !== persisted;
++}
++function observeLive(session, fingerprints, indexed, persisted) {
++	const header = structuredClone(session.header);
++	const inheritedEventCount = session.inheritedEventCount;
++	const events = session.snapshotEvents();
++	// Session owns immutable snapshots; append creates a different array.
++	let fingerprint = fingerprints.get(events);
++	// New snapshots still validate before hashing; unchanged indexed snapshots need no documents.
++	const documents = fingerprint === void 0 || liveEntryChanged(indexed, fingerprint, persisted)
++		? buildSessionEventSearchDocuments(header.id, events) : [];
++	if (fingerprint === void 0) {
++		fingerprint = createHash("sha256").update(JSON.stringify({
++			header,
++			inheritedEventCount,
++			events
++		})).digest("base64url");
++		fingerprints.set(events, fingerprint);
++	}
++	return { header, inheritedEventCount, documents, fingerprint };
+ }
+ function observeSession(header, inheritedEventCount, events) {
+ 	const detachedHeader = structuredClone(header);
+@@ -1002,12 +1069,7 @@
+ 	return {
+ 		header: detachedHeader,
+ 		inheritedEventCount,
+-		documents: buildSessionEventSearchDocuments(detachedHeader.id, detachedEvents),
+-		fingerprint: createHash("sha256").update(JSON.stringify({
+-			header: detachedHeader,
+-			inheritedEventCount,
+-			events: detachedEvents
+-		})).digest("base64url")
++		documents: buildSessionEventSearchDocuments(detachedHeader.id, detachedEvents)
+ 	};
+ }
+ function materializePersistenceSnapshots(snapshots) {

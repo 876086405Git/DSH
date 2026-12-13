@@ -31,21 +31,33 @@ async function sourceModule(root, name, modules, expected) {
 }
 export async function notesProviders(root) {
   const binding = JSON.parse(await readFile(new URL('./companion-notes-files-source-pins.json', import.meta.url)));
-  const actual = {};
-  for (const name of Object.keys(binding.targets.android)) {
-    actual[name] = createHash('sha256').update(await readFile(join(root, name, 'lib/index.js'))).digest('hex');
+  let selected;
+  for (const expected of Object.values(binding.targets)) {
+    const actual = await Promise.all(Object.keys(expected).map(async name => {
+      try { return createHash('sha256').update(await readFile(join(root, name, 'lib/index.js'))).digest('hex'); }
+      catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
+    }));
+    if (Object.entries(expected).every(([, hash], index) => actual[index] === hash)) {
+      selected = expected;
+      break;
+    }
   }
-  const selected = Object.values(binding.targets).find(expected =>
-    Object.entries(expected).every(([name, hash]) => actual[name] === hash));
-  assert(selected, 'requires one complete, exact Android or OHOS provider source variant');
+  assert(selected, 'requires one complete, exact provider source variant');
   const load = (name, modules) => sourceModule(root, name, modules, selected);
-  const common = { '@deepseek-ai/cordis': { Service }, '@deepseek-ai/dsh-llm': { HarnessError } };
+  const modern = Object.hasOwn(selected, 'dsh-util-file-operations');
+  const common = { '@deepseek-ai/cordis': { Service }, ...(modern
+    ? { '@deepseek-ai/dsh-error': await load('dsh-error', {}) }
+    : { '@deepseek-ai/dsh-llm': { HarnessError } }) };
   const vocabulary = await load('dsh-fs', common);
   const sandbox = await load('dsh-sandbox', { ...common,
     '@deepseek-ai/dsh-util-values': { assertNever() { assert.fail('unexpected policy mode'); } } });
   const schema = { default() { return this; } };
+  const patch = { applyHunks() { assert.fail('notes never use arbitrary patch edits'); } };
+  const fileOperations = modern && await load('dsh-util-file-operations', {
+    '@deepseek-ai/dsh-fs': vocabulary, '@deepseek-ai/dsh-fs-patch': patch,
+  });
   const { LocalFileSystem } = await load('dsh-fs-local', {
-    '@deepseek-ai/dsh-fs-patch': { applyHunks() { assert.fail('notes never use arbitrary patch edits'); } },
+    ...(modern ? { '@deepseek-ai/dsh-util-file-operations': fileOperations } : { '@deepseek-ai/dsh-fs-patch': patch }),
     'chokidar': { watch() { assert.fail('notes never start a watcher'); } },
     '@deepseek-ai/schemastery': { default: { object: () => schema, string: () => schema, number: () => schema } },
     '@deepseek-ai/dsh-fs': vocabulary,

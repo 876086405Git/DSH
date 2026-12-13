@@ -13,7 +13,7 @@
 // Without BETA_SECRET everything here is 404 (apart from that redirect).
 
 import type { Env } from './env';
-import { readCapped } from './api';
+import { failureCategory, readCapped } from './api';
 import { channelAuthorized, grantActive, linkAuthorized, lookupKey, signLink } from './beta-auth';
 import { guard } from './beta-guard';
 import { PAGE_SCRIPT, asLang, lockPage, pageResponse, pickLang, releaseCard } from './download-page';
@@ -108,10 +108,17 @@ export async function latestBuild(env: Env, ctx: Ctx, now = Date.now()): Promise
   const owner = entry;
   const task = (async () => {
     let build: Build | null = null;
+    let stage = 'read';
     try {
       const object = await env.BUCKET.get(BETA_MANIFEST);
-      if (object) build = toBuild(JSON.parse(await object.text()) as Manifest);
-    } catch {
+      if (object) {
+        stage = 'body';
+        const text = await object.text();
+        stage = 'decode';
+        build = toBuild(JSON.parse(text) as Manifest);
+      }
+    } catch (cause) {
+      console.error('release manifest failed', { stage, category: failureCategory(cause) });
       build = null;
     }
     // Preserve the existing 30s memo, including a missing/unreadable release.

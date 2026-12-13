@@ -259,6 +259,8 @@ Android 8 及以上。手机直接下载 Release 页面上的安装包即可，�
 
 先取得完整源码和项目资源。`app/pubspec.yaml` 声明的字体、图片等都是构建输入，运行时包由下面的脚本生成。
 
+默认 Android 运行时使用 DSH `0.3.0-rc.1` 和 Node.js `24.22.3`。版本入口在 `runtime/build-runtime.sh`，npm 依赖固定在 `runtime/locks/dsh-0.3.0-rc.1/`。
+
 ```bash
 git clone https://github.com/ccch1mneyyy/dsh-go.git
 cd dsh-go

@@ -10,10 +10,14 @@ import { makeCtx, makeEnv } from './fakes';
 afterEach(() => { resetBetaCache(); vi.restoreAllMocks(); });
 
 it.each([
-  { from: 'multiple routes', initialRoutes: ['cn', 'global', 'github'], nextRoutes: ['cn', 'global', 'github'] },
-  { from: 'Global alone', initialRoutes: ['global'], nextRoutes: ['cn', 'global'] },
-])('refreshes release details and retains Global when starting from $from', async ({ initialRoutes, nextRoutes }) => {
-  let now = 1_800_000_000_000;
+  { from: 'multiple routes', initialRoutes: ['cn', 'global', 'github'], nextRoutes: ['cn', 'global', 'github'], offset: 0, delay: 0 },
+  { from: 'Global alone', initialRoutes: ['global'], nextRoutes: ['cn', 'global'], offset: 0, delay: 0 },
+  { from: 'a slow browser clock', initialRoutes: ['global'], nextRoutes: ['cn', 'global'], offset: -120_000, delay: 0 },
+  { from: 'a fast browser clock', initialRoutes: ['global'], nextRoutes: ['cn', 'global'], offset: 120_000, delay: 0 },
+  { from: 'a delayed unlock response', initialRoutes: ['global'], nextRoutes: ['cn', 'global'], offset: 0, delay: 120_000 },
+])('refreshes release details and retains Global when starting from $from', async ({ initialRoutes, nextRoutes, offset, delay }) => {
+  const start = 1_800_000_000_000;
+  let now = start;
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   resetBetaCache();
@@ -76,9 +80,14 @@ it.each([
     const response = await worker.fetch(request, env, makeCtx().ctx);
     expect(response.status).toBe(200);
     replies.push(await response.clone().json() as Unlocked);
+    if (replies.length === 1) now += delay;
     return response;
   })();
-  runInNewContext(PAGE_SCRIPT, { document: { getElementById: (id: string) => elements[id] }, fetch, location, Date });
+  // Keep the browser's clock separate from the server's, including time spent
+  // waiting for the response. No actual wait is needed for these boundaries.
+  // Its wall clock is an hour behind and never moves: only the steady clock counts.
+  runInNewContext(PAGE_SCRIPT, { document: { getElementById: (id: string) => elements[id] },
+    fetch, location, performance: { now: () => now + offset }, Date: { now: () => start - 3_600_000 } });
 
   submit({ preventDefault() {} });
   await pending; await nextTurn();
@@ -88,8 +97,16 @@ it.each([
   expect(focused).toBe(initialRoutes.length > 1 ? 'cn' : 'global');
   const globalRadio = radios.find(radio => radio.value === 'global');
   if (globalRadio) globalRadio.checked = true; // Choose Global over the country default when a choice exists.
+
+  now = start + 300_000;
+  const normalClick = vi.fn();
+  click({ preventDefault: normalClick, target: { closest: () => buttons[1] } });
+  await nextTurn();
+  expect(normalClick).not.toHaveBeenCalled();
+  expect(replies).toHaveLength(1);
+
   publish('1.0.1', 'cd'.repeat(32), nextRoutes);
-  now += 600_001;
+  now = start + 600_001;
   click({ preventDefault() {}, target: { closest: () => buttons[1] } });
   await pending; await nextTurn();
 

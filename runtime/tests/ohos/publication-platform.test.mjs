@@ -9,7 +9,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { loadInternals } from './load-internals.mjs';
 
 const attachment = await loadInternals('@deepseek-ai/dsh-attachment-local', ['publishImmutableAlias', 'publishStagedObject', 'saveFileStreamVerbatim']);
-const session = await loadInternals('@deepseek-ai/dsh-session-persistence-jsonl', ['publishCurrentExclusive', 'JsonlSessionPersistence', 'SessionWriteLease']);
+const session = await loadInternals('@deepseek-ai/dsh-session-persistence-jsonl', ['publishCurrentExclusive', 'SessionWriteLease']);
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 let directory;
 let root;
@@ -93,8 +93,8 @@ for (const mode of ['openharmony', 'unmatched-home', 'linux']) {
     syncBuiltinESMExports();
     const content = Buffer.from('first attachment content');
     const save = () => attachment.saveFileStreamVerbatim(attachmentRoot, { data: [content], name: 'sample.txt' });
-    await assert.rejects(save(), error => error.code === 'ATTACHMENT_WRITE_FAILED'
-      && error.cause === (mode === 'openharmony' ? insideError : outsideError));
+    // 0.3 establishes the durable home before the staging writer's error wrapper.
+    await assert.rejects(save(), error => error === (mode === 'openharmony' ? insideError : outsideError));
     await assert.rejects(stat(join(home, 'attachments')), { code: 'ENOENT' });
     if (mode !== 'openharmony') {
       assert.equal(opened.at(-1), outside);

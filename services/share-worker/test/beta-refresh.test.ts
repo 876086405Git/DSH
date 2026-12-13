@@ -3,7 +3,20 @@ import { runInNewContext } from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import { PAGE_SCRIPT, releaseCard } from '../src/download-page';
 
-it('shows a failed expired-link refresh and lets the same key retry', async () => {
+it.each([
+  { failure: 'a request failure', message: 'offline' as const,
+    respond: () => Promise.reject(new TypeError('synthetic offline')) },
+  { failure: 'an interrupted 200 response body', message: 'offline' as const,
+    respond: () => Promise.resolve(new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('synthetic interrupted response')); },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })) },
+  { failure: 'HTTP 403', message: 'invalid' as const,
+    respond: () => Promise.resolve(Response.json({ error: 'invalid_key' }, { status: 403 })) },
+  { failure: 'HTTP 404', message: 'none' as const,
+    respond: () => Promise.resolve(Response.json({ error: 'no_release' }, { status: 404 })) },
+  { failure: 'HTTP 429', message: 'busy' as const,
+    respond: () => Promise.resolve(Response.json({ error: 'too_many_attempts' }, { status: 429 })) },
+])('shows $failure during an expired-link refresh and lets the same key retry', async ({ respond, message }) => {
   // Run the delivered script with only its used DOM members. This checks
   // interaction state; it does not emulate browser rendering or networking.
   let now = 1_800_000_000_000;
@@ -40,11 +53,12 @@ it('shows a failed expired-link refresh and lets the same key retry', async () =
   });
   const fetch = vi.fn()
     .mockResolvedValueOnce(Response.json({ card: '<p>Original release</p>', expiresAt: now + 600_000 }))
-    .mockRejectedValueOnce(new TypeError('synthetic offline'))
+    .mockImplementationOnce(respond)
     .mockResolvedValueOnce(Response.json({ card: '<p>Retry release</p>', expiresAt: now + 1_200_000 }))
     .mockResolvedValueOnce(Response.json({ card: freshCard, url: freshUrl, expiresAt: now + 1_800_000 }));
+  // A sleeping device's steady clock stands still; its wall clock runs out.
   runInNewContext(PAGE_SCRIPT, { document: { getElementById: (id: string) => elements[id] },
-    fetch, location, Date: { now: () => now } });
+    fetch, location, performance: { now: () => 0 }, Date: { now: () => now } });
 
   submit({ preventDefault() {} });
   await nextTurn();
@@ -57,7 +71,7 @@ it('shows a failed expired-link refresh and lets the same key retry', async () =
   click({ preventDefault, target: { closest: () => link } });
   await nextTurn();
   expect(preventDefault).toHaveBeenCalledOnce();
-  expect(error.textContent).toBe(form.dataset.offline);
+  expect(error.textContent).toBe(form.dataset[message]);
   expect(error.hidden).toBe(false);
   expect(lock.hidden).toBe(false);
   expect(release.hidden).toBe(true);

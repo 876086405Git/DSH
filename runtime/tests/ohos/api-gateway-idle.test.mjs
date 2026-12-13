@@ -11,8 +11,9 @@ const prefix = process.env.DSH_TEST_PREFIX ?? process.env.DSH_PREFIX;
 if (!prefix) throw new Error('Set DSH_TEST_PREFIX or DSH_PREFIX to the pinned patched runtime');
 const require = createRequire(join(resolve(prefix), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
-const [{ Context }, { WebServer }, { TypertGatewayService }, { REMOTE_STREAM_MUX_PATH }] = await Promise.all([
+const [{ Context }, { WebServer }, { TypertGatewayService }, { REMOTE_STREAM_MUX_PATH }, { Peer }] = await Promise.all([
   load('cordis'), load('dsh-host-webserver'), load('dsh-api-gateway'), load('dsh-api-gateway/stream-protocol'),
+  load('dsh-client-connection'),
 ]);
 const { default: WebSocket } = await import(pathToFileURL(require.resolve('ws')));
 
@@ -47,23 +48,31 @@ async function fixture(t) {
   });
   ctx.provide('typert', {});
   ctx.provide('remoteAccess', {});
-  const connection = {
-    requestRejection() {},
-    rpc: { intercept() { return () => {}; } },
-    admitConnection() {
-      const peer = new Context();
-      peers.add(peer);
-      return { peer: { ctx: peer }, async release() { await peer.fiber.dispose(); peers.delete(peer); } };
-    },
-  };
-  ctx.provide('connection', connection);
+  ctx.provide('connection', { rpc: { intercept() { return () => {}; } } });
+  ctx.on('webserver/authorize', request => {
+    assert.equal(request.transport, 'upgrade');
+    assert.equal(request.url.pathname, REMOTE_STREAM_MUX_PATH);
+    const peer = new Peer(ctx, { principal: { kind: 'owner' } });
+    peers.add(peer);
+    peer.signal.addEventListener('abort', () => peers.delete(peer), { once: true });
+    request.socket.once('close', () => { void peer.dispose(); });
+    return { kind: 'allow', peer };
+  });
   await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0, compression: 'none' }).await();
   const gateway = ctx.plugin(TypertGatewayService, { websocketHeartbeatIntervalMs: 2000,
     streamInboxBytes: 262144, websocketCompression: 'none' });
   await gateway.await();
   return {
     ctx, dispose, retireGateway: () => gateway.dispose(), tick: ms => t.mock.timers.tick(ms),
-    setConnection: available => ctx.set('connection', available ? connection : undefined),
+    pauseUpgrade() {
+      const arrived = Promise.withResolvers(), resume = Promise.withResolvers();
+      ctx.on('webserver/upgrade', async (_req, _socket, _head, _peer, next) => {
+        arrived.resolve();
+        await resume.promise;
+        await next();
+      });
+      return { arrived: arrived.promise, resume: resume.resolve };
+    },
     fired: () => fired, timers: () => timers.size, peers: () => peers.size,
     async open(options = {}) {
       const socket = new WebSocket(ctx.webServer.getOrigin().replace('http:', 'ws:') + REMOTE_STREAM_MUX_PATH, options);
@@ -157,17 +166,18 @@ test('gateway disposal closes live sockets and cancels its heartbeat', async t =
 
 test('a captured upgrade resumed after gateway disposal cannot restart heartbeat', async t => {
   const f = await fixture(t);
-  // Public Cordis service availability leaves WebServer's real guard waiting.
-  f.setConnection(false);
-  const arrived = once(f.ctx.webServer.server, 'upgrade');
+  // The public waterfall delays dispatch after WebServer captures the real route.
+  const upgrade = f.pauseUpgrade();
   const pending = f.open();
   pending.catch(() => {});
-  await arrived;
+  await upgrade.arrived;
+  assert.equal(f.peers(), 1, 'the upgrade passed public authorization before being paused');
   await f.retireGateway();
   assert.equal(f.ctx.webServer.upgrades.has(REMOTE_STREAM_MUX_PATH), false);
-  f.setConnection(true);
-  // The retired Cordis route context rejects late dispatch; WebServer closes the carrier.
-  await assert.rejects(pending, { code: 'ECONNRESET' });
+  upgrade.resume();
+  // A retired route may close the carrier or let the closed ws acceptor answer 503.
+  await assert.rejects(pending, error => error.code === 'ECONNRESET'
+    || error.message === 'Unexpected server response: 503');
   await until(() => f.peers() === 0, 'late upgrade peer was not released');
   f.tick(60000);
   assert.equal(f.fired(), 0);

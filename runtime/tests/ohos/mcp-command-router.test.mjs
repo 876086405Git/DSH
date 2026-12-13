@@ -1,3 +1,4 @@
+import { installMemorySessions } from './session-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -94,7 +95,10 @@ test('actual Cordis MCP plugin registers and invokes a stdio tool through the sh
   await writeFile(join(root, 'server.mjs'), server);
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); Object.defineProperty(process, 'platform', platform); await rm(root, { recursive: true, force: true }); });
-  await ctx.plugin(SystemPrompt); await ctx.plugin(ToolRuntime);
+  await installMemorySessions(ctx, load);
+  await ctx.plugin((await load('dsh-session-projection')).SessionProjectionRegistry);
+  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {});
+  await ctx.plugin(await load('dsh-tool-registry-native'));
   await ctx.plugin(OhSubprocessRuntime, { workspaceRoots: [root] });
   const config = { transport: 'stdio', serverName: 'owned', command: 'node', args: ['server.mjs'], cwd: root,
     env: {}, reconnect: { enabled: false }, failOnStartupError: true, toolCallTimeoutMs: 3000, maxInstructionBytes: 8192 };
@@ -102,7 +106,50 @@ test('actual Cordis MCP plugin registers and invokes a stdio tool through the sh
   const tool = ctx.tools.get('mcp__owned__echo'); assert(tool, 'real tool registry must contain MCP definition');
   const result = await tool.execute({ text: '真实注册调用' }, { signal: new AbortController().signal });
   assert.equal(result.content[0].text, '真实注册调用');
+  await ctx.plugin(mcp.McpClientHost);
+  const validated = ctx.mcpClientHost.validate(config, ['private-probe']);
+  const probe = await ctx.mcpClientHost.probe(validated, { timeoutMs: 3000 });
+  assert.equal(probe.ok, true, JSON.stringify(probe));
+  assert.equal(probe.closeConfirmed, true);
+  assert.deepEqual(probe.toolNames, ['echo']);
+  assert.equal(ctx.tools.get('mcp__owned__echo'), tool, 'a probe does not replace the registered generation');
   await plugin.dispose(); assert.equal(ctx.tools.get('mcp__owned__echo'), undefined);
   assert.equal(ctx.subprocess.backend.live.size, 0);
   await assert.rejects(mcp.apply({ subprocess: {} }, config), { code: 'ERR_OHOS_NO_SPAWN' });
 });
+
+test('0.3 public MCP probe without command admission returns a failed connect outcome', async t => {
+  const load = name => import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js')));
+  const [{ Context }, mcp] = await Promise.all(['cordis', 'dsh-mcp-client'].map(load));
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  await ctx.plugin(mcp.McpClientHost);
+  const config = ctx.mcpClientHost.validate({ transport: 'stdio', serverName: 'unavailable', command: 'node', args: [], env: {} }, ['probe']);
+  const result = await ctx.mcpClientHost.probe(config, { timeoutMs: 1000 });
+  assert.equal(result.ok, false);
+  assert.equal(result.stage, 'connect');
+  assert.equal(result.closeConfirmed, true);
+  assert.match(result.message, /ERR_OHOS_NO_SPAWN/);
+});
+
+for (const [name, Transport] of [['esm', StdioClientTransport], ['cjs', CjsTransport]]) {
+  test(`${name}: cancelling the real queued router job closes before spawn and settles SDK startup`, { timeout: 2000 }, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'mcp-prespawn030-'));
+    await writeFile(join(root, 'server.mjs'), server);
+    const router = new CommandRouter({ workspaceRoots: [root] });
+    const facade = createChildProcessFacade(spec => router.spawnPlugin(spec));
+    t.after(async () => { await router.dispose(); await rm(root, { recursive: true, force: true }); });
+    const transport = new Transport({ command: 'node', args: ['server.mjs'], cwd: root, stderr: 'pipe', spawn: facade.spawn });
+    transport.stderr.resume();
+    const pending = transport.start();
+    const rejected = assert.rejects(pending, { code: 'CONNECTION_CLOSED' });
+    const child = transport._process;
+    const events = [];
+    for (const name of ['spawn', 'error', 'exit', 'close']) child.on(name, () => events.push(name));
+    child.kill();
+    await transport.close();
+    await rejected;
+    assert.deepEqual(events, ['exit', 'close']);
+    assert.equal(router.pluginNode.live.size, 0);
+  });
+}

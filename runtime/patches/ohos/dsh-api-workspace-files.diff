@@ -1,0 +1,29 @@
+# OHOS: rc.1 workspace search spawns without a logical-root ticket; prepare each read-only scan (workspace-directory-entry.py).
+--- a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
+@@ -5,5 +5,5 @@
+ import { hostname } from "node:os";
+ import { canOpenNativePath, nativeFileApplications, nativeFileManager, openNativeAssociatedPath, openNativeFileApplication, revealNativePath } from "@deepseek-ai/dsh-native-command";
+-import { readRipgrepLines, spawnRipgrep } from "@deepseek-ai/dsh-util-ripgrep";
++import { readRipgrepLines, resolveRgPath, spawnRipgrep } from "@deepseek-ai/dsh-util-ripgrep";
+ //#region lib/types/descent.js
+ /**
+@@ -437,5 +437,5 @@
+ 		let stderr = "";
+ 		try {
+-			const handle = await spawnRipgrep(subprocess, {
++			const spawnSpec = {
+ 				argv: [
+ 					"--files",
+@@ -455,5 +455,10 @@
+ 				graceMs: spec.graceMs,
+ 				signal: combined
+-			});
++			};
++			let handle;
++			if (process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true) {
++				const command = await subprocess.prepare([await resolveRgPath(), "--no-config", ...spawnSpec.argv], { mode: "read-only", workspaceRoot: spec.cwd }, combined);
++				handle = subprocess.spawn({ ...spawnSpec, argv: command });
++			} else handle = await spawnRipgrep(subprocess, spawnSpec);
+ 			let listed = 0;
+ 			run = await readRipgrepLines(handle, "\0", (path) => {

@@ -22,17 +22,15 @@ export function bootstrapDshNetwork(entry) {
     require = createRequire(binary);
     const packagePath = require.resolve('@deepseek-ai/dsh/package.json');
     const dsh = readManifest(packagePath);
-    if (dsh.name !== '@deepseek-ai/dsh' || dsh.version !== '0.2.2-rc.1'
+    if (dsh.name !== '@deepseek-ai/dsh'
       || typeof dsh.bin?.dsh !== 'string' || realpathSync(join(dirname(packagePath), dsh.bin.dsh)) !== binary) {
       throw new Error('unexpected DSH entry');
     }
     undiciPath = require.resolve('undici');
     const manifestPath = require.resolve('undici/package.json');
-    const undici = readManifest(manifestPath);
-    if (undici.name !== 'undici' || undici.version !== '8.11.2') throw new Error('unexpected Undici version');
     undiciRoot = dirname(manifestPath);
   } catch {
-    throw failure('ERR_OHOS_NET_DSH_ENTRY', 'OHOS network bootstrap requires the locked DSH 0.2.2-rc.1 entry with Undici 8.11.2');
+    throw failure('ERR_OHOS_NET_DSH_ENTRY', 'OHOS network bootstrap requires a DSH CLI entry with Undici dispatcher APIs');
   }
 
   const existing = globalThis[Symbol.for('dsh.go.ohos.net')];
@@ -48,8 +46,12 @@ export function bootstrapDshNetwork(entry) {
   if (loaded) {
     throw failure('ERR_OHOS_NET_BOOTSTRAP_ORDER', 'OHOS DSH network preload must run before the first Undici/global-dispatcher API import');
   }
+  const api = require('undici');
+  if (!hasDispatcherApi(api)) {
+    throw failure('ERR_OHOS_NET_DSH_ENTRY', 'OHOS network bootstrap requires Undici getGlobalDispatcher/setGlobalDispatcher');
+  }
   const network = installFetch();
-  const { getGlobalDispatcher, setGlobalDispatcher } = require('undici');
+  const { getGlobalDispatcher, setGlobalDispatcher } = api;
   setGlobalDispatcher(network.dispatcher);
   Object.defineProperty(network, 'globalDispatcherApi', { value: Object.freeze({
     getGlobalDispatcher, setGlobalDispatcher, module: undiciPath, entry: binary,

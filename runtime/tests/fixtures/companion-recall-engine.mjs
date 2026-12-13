@@ -29,12 +29,19 @@ export async function loadEngine(prefix = process.env.DSH_PREFIX) {
   if (!loaded.has(prefix)) loaded.set(prefix, (async () => {
     const base = join(prefix, 'node_modules', '@deepseek-ai');
     const load = (name) => import(pathToFileURL(join(base, name, 'lib/index.js')).href);
-    const [boot, cordis, session, agent, loop, presets, prompt, llm, deepseek, tools, native] = await Promise.all([
+    const [boot, cordis, sessionTypes, agent, loop, presets, prompt, llm, deepseek, tools] = await Promise.all([
       load('dsh-app-boot'), load('cordis'), load('dsh-session'), load('dsh-agent'), load('dsh-agent-loop'),
       load('dsh-agent-preset-registry'), load('dsh-system-prompt'), load('dsh-llm'),
-      load('dsh-llm-deepseek'), load('dsh-tools'), load('dsh-tool-executor-native'),
+      load('dsh-llm-deepseek'), load('dsh-tools'),
     ]);
-    return { prefix, base, load, boot, cordis, session, agent, loop, presets, prompt, llm, deepseek, tools, native };
+    const modern = typeof sessionTypes.Session !== 'function';
+    const [sessionStore, dataTypes, native] = await Promise.all([
+      modern ? load('dsh-session-store') : sessionTypes,
+      modern ? load('dsh-session-data') : undefined,
+      load(modern ? 'dsh-tool-registry-native' : 'dsh-tool-executor-native'),
+    ]);
+    return { prefix, base, load, boot, cordis, session: { ...sessionTypes, ...sessionStore }, dataTypes,
+      modern, agent, loop, presets, prompt, llm, deepseek, tools, native };
   })());
   return loaded.get(prefix);
 }
@@ -58,7 +65,7 @@ export function textResponse(text = 'Synthetic fixture reply', { model = 'c750-f
 
 export async function createFixture({ prefix, home: existingHome, keepHome = false,
   transport, configureLlm, resolveAgent, permission = 'workspace-write', withRecall = true,
-  now = Date.now, deepseekOptions = {}, deepseekDependencies = {}, rootExecutor = 'native' } = {}) {
+  now = Date.now, deepseekOptions = {}, deepseekDependencies = {}, rootExecutor = 'native', markerIO } = {}) {
   // One Host owns DSH_HOME in a process. Tests of independent Hosts use child
   // processes, rather than pretending a mutable process-global home is scoped.
   if (environmentOwner) throw new Error('Independent recall Hosts require independent fixture processes');
@@ -98,12 +105,14 @@ export async function createFixture({ prefix, home: existingHome, keepHome = fal
       name: pathToFileURL(join(engine.base, name, 'lib/index.js')).href, config });
     const main = join(home, 'fixture-main.json');
     await writeFile(main, JSON.stringify([
-      entry('sessions', 'dsh-session'), entry('projections', 'dsh-session-projection'),
+      ...(engine.modern ? [entry('data', 'dsh-session-data-persisted'), entry('sessions', 'dsh-session-store')]
+        : [entry('sessions', 'dsh-session')]), entry('projections', 'dsh-session-projection'),
       entry('agents', 'dsh-agent'), entry('presets', 'dsh-agent-preset-registry', { default: FULL_PRESET }),
       entry('prompt', 'dsh-system-prompt', { includeHarnessIdentity: true, includeRuntimeContext: true }),
       entry('llm', 'dsh-llm'), entry('tools', 'dsh-tools'),
-      entry('native', rootExecutor === 'ptc' ? 'dsh-tool-executor-ptc' : 'dsh-tool-executor-native'),
-      entry('loop', 'dsh-agent-loop', { agents: [] }),
+      entry('native', engine.modern ? (rootExecutor === 'ptc' ? 'dsh-tool-registry-ptc' : 'dsh-tool-registry-native')
+        : (rootExecutor === 'ptc' ? 'dsh-tool-executor-ptc' : 'dsh-tool-executor-native')),
+      entry('loop', 'dsh-agent-loop'),
     ]));
     ctx = await engine.boot.boot('dsh', main, [], (host) => {
       host.provide('profileContext', { dir: home, installAnchor: join(engine.base, 'dsh-session/package.json') });
@@ -141,7 +150,7 @@ export async function createFixture({ prefix, home: existingHome, keepHome = fal
     };
     ctx.provide('sessionController', controller);
     const store = createCompanionStore({ filePath: join(home, 'companion', 'state.json'), now });
-    const markers = createRecallMarkers({ directory: join(home, 'companion', 'recall-sessions') });
+    const markers = createRecallMarkers({ directory: join(home, 'companion', 'recall-sessions'), io: markerIO });
     const ready = Promise.withResolvers();
     const phoneOwnership = await createCompanionPhoneOwnership(ctx);
     const promptContext = createCompanionPromptContext({ now,
@@ -192,6 +201,12 @@ export async function createFixture({ prefix, home: existingHome, keepHome = fal
           return setup?.(agentCtx, agent);
         },
       });
+    const detachedSession = (id, seed, meta = {}) => {
+      if (!engine.modern) return engine.session.Session.create(id, seed, meta);
+      const header = engine.session.buildSessionHeader(id, meta);
+      const log = engine.session.checkSessionLog(id, header, seed, undefined, 'snapshot');
+      return engine.session.Session.fromData(new engine.dataTypes.ArraySessionData(log, ctx.get('sessionData')), { mode: 'create' });
+    };
     const bindInput = async (sessionId, overrides = {}) => {
       const snapshot = await store.getSnapshot();
       return { v: 1, operationId: randomUUID(), storeId: snapshot.storeId.toLowerCase(),
@@ -201,7 +216,7 @@ export async function createFixture({ prefix, home: existingHome, keepHome = fal
     const input = (text) => engine.llm.createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
     return {
       home, endpoint, ctx, pctx, engine, store, markers, coordinator, adapter, contexts, provider, route, promptContext, phoneOwnership,
-      requests, resolutions, controller, permissionState, providerOptions, personaText, personaRules, fullPlugins, input, createAgent,
+      requests, resolutions, controller, permissionState, providerOptions, personaText, personaRules, fullPlugins, input, createAgent, detachedSession,
       bindInput, bind: async (sessionId, overrides) => coordinator.bind(await bindInput(sessionId, overrides)),
       async saveMemory(text, overrides = {}) {
         const snapshot = await store.getSnapshot();

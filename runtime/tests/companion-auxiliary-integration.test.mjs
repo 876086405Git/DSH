@@ -12,7 +12,7 @@ import { createUsage } from '../bridge/dsh-go-bridge/lib/usage.js';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
 
 const integration = (name, run) => test(name, {
-  skip: !process.env.DSH_PREFIX && 'Set DSH_PREFIX to the actual runtime including companion-auxiliary-single-request.diff',
+  skip: !process.env.DSH_PREFIX && 'Set DSH_PREFIX to the actual runtime with companion auxiliary transport',
   concurrency: false, timeout: 15000,
 }, run);
 const path = '/dsh-go/v1/companion/auxiliary';

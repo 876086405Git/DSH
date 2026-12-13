@@ -1,0 +1,375 @@
+# Recall admission: bind each real loop attempt and assembled context to its active owner; upstream has no companion retirement boundary (companion-recall-engine).
+# Cold lifecycle: reject protected seeds and transferred data before persistence/publication; interrupted-read fencing lives in SessionData (companion-recall-engine).
+# Fixed task turns: preserve durable audit boundaries and wake latching without a model request; runMaintenance opens no turn (companion-task-approval-engine).
+# Screen speech: record already-spoken words at synchronous closed-turn boundaries; upstream has no assistant-only admission or phase update (companion-screen-lines).
+# Screen receipts: preserve queued, visible and unflushed identities, including legacy direction corrections; upstream has no screen-ID checkpoint retry (companion-screen-lines).
+# Screen input safety: reuse the native inbox reader after core recovery so a synthetic terminal cannot settle unreturned input (companion-screen-lines).
+# Recall input restoration: refuse a retired sender before core recovery can append a durable splice (companion-recall-input-guard).
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -2,7 +2,7 @@
+ import z from "@deepseek-ai/schemastery";
+ import { AgentModel, agentEvents, assembleContextFor, modelSelectionProjectionDefinition } from "@deepseek-ai/dsh-agent";
+ import { SessionPreparation, canonicalHeader, headerEquals } from "@deepseek-ai/dsh-session-store";
+-import { AssistantStreamAccumulator, BlockAssembler, LlmError, createAssistantMessage, createDeveloperMessage, createUserMessage, errorChain, markAgentLoopRequest } from "@deepseek-ai/dsh-llm";
++import { dshGoRecall, AssistantStreamAccumulator, BlockAssembler, LlmError, createAssistantMessage, createDeveloperMessage, createSystemMessage, createUserMessage, errorChain, markAgentLoopRequest } from "@deepseek-ai/dsh-llm";
+ import { assertNever, deepEqualJson, deepFreeze } from "@deepseek-ai/dsh-util-values";
+ import { createScope } from "@deepseek-ai/dsh-scope";
+ import { ToolCallRecovery, isReplacementSurfaceEvent } from "@deepseek-ai/dsh-session";
+@@ -578,6 +578,11 @@
+ 	assistantAttemptCounter = 0;
+ 	/** Identities fully frozen by this loop; weak references do not retain replaced history. */
+ 	frozenMessages = /* @__PURE__ */ new WeakSet();
++	/** Already-spoken lines wait only for a closed turn; null retires a disposed driver. */
++	dshGoScreenLines = /* @__PURE__ */ new Map();
++	dshGoScreenLineIds;
++	dshGoUnflushedScreenLines = new Set();
++	dshGoScreenInbox;
+ 	constructor(loopCtx, id, options, session, projections, lastTurn, lifetimeSignal) {
+ 		this.loopCtx = loopCtx;
+ 		this.id = id;
+@@ -590,11 +595,13 @@
+ 		this.ctx = this.scope.ctx;
+ 		this.model = new AgentModel(projections.modelSelection, session, options);
+ 		this.inbox = new ReactLoopInbox(projections.inbox, session, this.dispatch);
++		this.dshGoScreenInbox = projections.inbox;
+ 		this.phase = {
+ 			kind: "idle",
+ 			lastTurn
+ 		};
+ 		this.runtimeContext = new RuntimeContextProjection(this.ctx, session);
++		dshGoRecall.registerDriver(this, loopCtx);
+ 	}
+ 	get status() {
+ 		return this.phase.kind === "idle" || this.phase.kind === "maintenance" ? "idle" : "running";
+@@ -610,3 +617,4 @@
++		dshGoRecall.guardSession(this.loopCtx, { sessionId: this.id, agent: this, operation: "send" });
+ 		if (wakeup && this.phase.kind === "idle") this.inbox.restoreInterrupted();
+ 		const wakingAfterAbort = wakeup && this.phase.kind !== "idle" && this.phase.abort.signal.aborted;
+ 		const resolvedTarget = wakingAfterAbort ? "next-turn" : target;
+@@ -623,6 +631,10 @@
+ 		this.send(input, "next-step", false);
+ 	}
+ 	cancel(cause, options = {}) {
++		if (cause.kind === "disposed") {
++			this.dshGoScreenLines?.clear();
++			this.dshGoScreenLines = null;
++		}
+ 		try {
+ 			if (!options.keepInbox) this.inbox.clear();
+ 		} finally {
+@@ -631,5 +643,112 @@
+ 				this.phase.abort.abort(cause);
+ 			}
+ 		}
++	}
++	dshGoScreenLineLive() {
++		return this.dshGoScreenLines !== null && !this.dshGoDeleting
++			&& !INACTIVE_STATES.has(this.ctx.fiber.state) && !INACTIVE_STATES.has(this.loopCtx.fiber.state)
++			&& this.loopCtx.agents.get(this.id) === this && this.loopCtx.sessions.get(this.id) === this.session
++			&& this.loopCtx.get("agentPresets")?.presetForSession(this.session) === "dsh-go-companion-full";
++	}
++	/** Record an already-generated response without making another model request. */
++	async dshGoAppendScreenLine(line, legacyDirection) {
++		try {
++			if (!this.dshGoScreenLineLive()) {
++				this.dshGoScreenLines?.clear();
++				return { ok: true, status: "dropped" };
++			}
++			if (!this.dshGoScreenLineIds) {
++				this.dshGoScreenLineIds = new Map();
++				for (const event of this.session.snapshotEvents()) {
++					if (event.type !== "assistant/message") continue;
++					const message = event.data.message;
++					if (!message.id.startsWith("screen:") || this.dshGoScreenLineIds.get(message.id) === true) continue;
++					// Keep a legacy direction's exact surface node until the first actual words arrive.
++					this.dshGoScreenLineIds.set(message.id, legacyDirection?.(message) ? event.seq : true);
++				}
++			}
++			if (this.dshGoUnflushedScreenLines.has(line.id)) {
++				const flushed = await this.dshGoFlushScreenLines();
++				return { ok: true, status: flushed ? "duplicate" : "dropped" };
++			}
++			const receipt = this.dshGoScreenLineIds.get(line.id);
++			if (receipt === true || this.dshGoScreenLines.has(line.id) || receipt !== void 0 && !this.session.surface.nodes.includes(receipt)) return { ok: true, status: "duplicate" };
++			this.dshGoScreenLines.set(line.id, line);
++			if (this.phase.kind !== "idle") return { ok: true, status: "queued" };
++			const flushed = await this.runMaintenance(() => this.dshGoDrainScreenLines());
++			return { ok: true, status: flushed === true ? "appended" : "dropped" };
++		} catch (_error) {
++			this.dshGoScreenLines?.clear();
++			return { ok: true, status: "dropped" };
++		}
++	}
++	/** Append synchronously before the next inbox claim; the checkpoint never delays that boundary. */
++	dshGoDrainScreenLines() {
++		if (!this.dshGoScreenLines?.size) return;
++		try {
++			const { queues, claim } = this.dshGoScreenInbox();
++			const queued = new Set([...queues["next-turn"], ...queues["next-step"]].map((message) => message.id));
++			if (!this.dshGoScreenLineLive() || this.loopCtx.agents.turnBoundaryOf(this.session).openTurnStartSeq !== null
++				|| [...claim.pending, ...claim.interrupted].some((message) => !queued.has(message.id))) {
++				// A completed screen envelope must not settle a real input whose recovery failed.
++				this.dshGoScreenLines?.clear();
++				return false;
++			}
++			while (this.dshGoScreenLines.size) {
++				const lines = [...this.dshGoScreenLines.values()].sort((a, b) => a.saidAtUtc - b.saidAtUtc);
++				for (const line of lines) {
++					if (!this.dshGoScreenLineLive()) {
++						this.dshGoScreenLines?.clear();
++						return false;
++					}
++					const previous = this.dshGoScreenLineIds.get(line.id);
++					if (typeof previous === "number" && !this.session.surface.nodes.includes(previous)) {
++						this.dshGoScreenLines.delete(line.id);
++						continue;
++					}
++					const turn = this.loopCtx.agents.turnBoundaryOf(this.session).lastTurn + 1, step = 1;
++					this.session.append("turn/start", { turn });
++					if (this.phase.kind === "running") this.phase.turn = turn;
++					else this.phase.lastTurn = turn;
++					let reason = { kind: "completed" };
++					try {
++						this.session.append("step/start", { turn, step });
++						try {
++							if (this.session.surface.nodes.length === 0) this.session.append("system/message", {
++								turn, step, message: createSystemMessage("")
++							}, { surfaceOp: "append" });
++							this.session.append("assistant/message", {
++								turn, step, stream: [], saidAtUtc: line.saidAtUtc,
++								...(line.saw ? { saw: line.saw } : {}),
++								message: { id: line.id, role: "assistant", content: [{ type: "text", text: line.text }],
++									source: { kind: "model", provider: line.source.provider, model: line.source.model } }
++							}, { surfaceOp: "append" });
++							this.dshGoScreenLineIds.set(line.id, true);
++							this.dshGoUnflushedScreenLines.add(line.id);
++						} finally {
++							this.session.append("step/end", { turn, step });
++						}
++					} catch (error) {
++						reason = { kind: "error", error: { message: "Screen line could not be recorded", code: "UNKNOWN" } };
++						throw error;
++					} finally {
++						this.session.append("turn/end", { turn, reason });
++					}
++					this.dshGoScreenLines?.delete(line.id);
++				}
++			}
++			return this.dshGoFlushScreenLines();
++		} catch (_error) {
++			this.dshGoScreenLines?.clear();
++			return false;
++		}
++	}
++	dshGoFlushScreenLines() {
++		// A concurrent drain may append another line while this checkpoint is pending.
++		const pending = [...this.dshGoUnflushedScreenLines];
++		return this.loopCtx.sessions.flush(this.session).then((flushed) => {
++			if (flushed) for (const id of pending) this.dshGoUnflushedScreenLines.delete(id);
++			return flushed === true;
++		}, () => false);
+ 	}
+ 	runMaintenance(job) {
+@@ -647,12 +766,57 @@
+ 			try {
+ 				return await job(maintenance.abort.signal);
+ 			} finally {
++				this.dshGoDrainScreenLines();
+ 				this.setPhase({
+ 					kind: "idle",
+ 					lastTurn: maintenance.lastTurn
+ 				});
+ 				if (abortedCancelCause(maintenance.abort.signal)?.kind !== "disposed" && maintenance.wakeRequested && this.inbox.hasPending) this.wakeDriver();
+ 				done.resolve();
++			}
++		})();
++	}
++	/** Fixed Companion work owns a real turn, without claiming inbox or inventing a model step. */
++	dshGoRunTaskTurn(job) {
++		dshGoRecall.guardSession(this.loopCtx, { sessionId: this.id, agent: this, operation: "wake" });
++		if (this.dshGoDeleting) throw new Error("session is being deleted");
++		this.loopCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(this.id);
++		if (this.phase.kind !== "idle") throw new Error(`agent "${this.id}" already has active work`);
++		const done = Promise.withResolvers();
++		const phase = { kind: "companion-task", abort: new AbortController(), lastTurn: this.phase.lastTurn, wakeRequested: false };
++		this.activityDone = done.promise;
++		this.setPhase(phase);
++		return (async () => {
++			try {
++				return await this.loopCtx.agents.withInitiator(this, async () => {
++					const { signal } = phase.abort;
++					this.dshGoDrainScreenLines();
++					signal.throwIfAborted();
++					const turn = phase.lastTurn + 1;
++					this.session.append("turn/start", { turn });
++					phase.lastTurn = turn;
++					let reason = { kind: "completed" };
++					try {
++						if (!await this.loopCtx.sessions.flush(this.session)) throw new Error("Companion task requires durable Session storage");
++						signal.throwIfAborted();
++						const value = await job(signal);
++						signal.throwIfAborted();
++						return value;
++					} catch (error) {
++						const cause = abortedCancelCause(signal);
++						reason = cause === void 0 ? { kind: "error", error: { message: errorChain(error), code: "UNKNOWN" } } : { kind: "aborted", reason: cause };
++						throw error;
++					} finally {
++						this.session.append("turn/end", { turn, reason });
++						if (!await this.loopCtx.sessions.flush(this.session)) throw new Error("Companion task turn was not durably flushed");
++					}
++				});
++			} finally {
++				try {
++					this.dshGoDrainScreenLines();
++					this.setPhase({ kind: "idle", lastTurn: phase.lastTurn });
++					if (abortedCancelCause(phase.abort.signal)?.kind !== "disposed" && phase.wakeRequested && this.inbox.hasPending) this.wakeDriver();
++				} finally { done.resolve(); }
+ 			}
+ 		})();
+ 	}
+@@ -668,6 +832,7 @@
+ 		if (this.lifetimeSignal.aborted) return;
++		dshGoRecall.guardSession(this.loopCtx, { sessionId: this.id, agent: this, operation: "wake" });
+ 		if (this.phase.kind !== "idle") {
+-			if (abortedCancelCause(this.phase.abort.signal)?.kind !== "disposed" && (this.phase.kind === "maintenance" || wakeAfterAbort)) this.phase.wakeRequested = true;
++			if (abortedCancelCause(this.phase.abort.signal)?.kind !== "disposed" && (this.phase.kind === "maintenance" || this.phase.kind === "companion-task" || wakeAfterAbort)) this.phase.wakeRequested = true;
+ 			return;
+ 		}
+ 		const driver = Promise.withResolvers();
+@@ -704,10 +869,11 @@
+ 		} catch (_error) {} finally {
+ 			/* v8 ignore next -- kick owns a running phase until this driver boundary */
+ 			if (this.phase.kind === "running") {
+-				const { turn, wakeRequested } = this.phase;
++				const { wakeRequested } = this.phase;
++				this.dshGoDrainScreenLines();
+ 				this.setPhase({
+ 					kind: "idle",
+-					lastTurn: turn
++					lastTurn: this.phase.turn
+ 				});
+ 				if (wakeRequested && this.inbox.hasPending) this.wakeDriver();
+ 			}
+@@ -719,14 +885,16 @@
+ 		const signal = this.phase.abort.signal;
+ 		const claimed = this.inbox.claim(target, position.turn);
+ 		const claimedIds = claimed.map((message) => message.id);
++		const recall = await dshGoRecall.prepare(this.loopCtx, this, position, claimed, signal);
+ 		const selection = this.model.current();
+ 		if (selection === void 0) throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`);
+ 		const toolStep = ToolStep.capture(this.loopCtx.tools, this);
+-		const assembly = await this.loopCtx.systemPrompt.assemble({
++		const assembly = await this.loopCtx.systemPrompt.assemble(dshGoRecall.assemblyContext({
+ 			...assembleContextFor(this, signal),
+ 			modelSelection: selection,
+ 			toolStep
+-		});
++		}, recall));
++		dshGoRecall.verifyAssembly(recall, assembly);
+ 		signal.throwIfAborted();
+ 		const decision = await this.dispatch.waterfall("agent/pre-step", {
+ 			messages: claimed,
+@@ -747,6 +915,7 @@
+ 		if (decision.kind === "reject") return decision;
+ 		return {
+ 			...decision,
++			recall,
+ 			assembly,
+ 			selection,
+ 			toolStep
+@@ -754,9 +923,11 @@
+ 	}
+ 	/** Open one turn before claiming its first proposed step. */
+ 	async turn() {
++		dshGoRecall.guardSession(this.loopCtx, { sessionId: this.id, agent: this, operation: "wake" });
+ 		if (this.phase.kind !== "running") this.throwError(/* @__PURE__ */ new Error(`agent "${this.id}": turn without driver reservation`));
+ 		const phase = this.phase;
+ 		const { signal } = phase.abort;
++		this.dshGoDrainScreenLines();
+ 		signal.throwIfAborted();
+ 		const turn = phase.turn + 1;
+ 		try {
+@@ -850,6 +1021,7 @@
+ 					turn,
+ 					reason: turnEnds
+ 				});
++				this.dshGoDrainScreenLines();
+ 			} catch (error) {
+ 				this.throwError(error);
+ 			}
+@@ -868,7 +1040,8 @@
+ 		const { assembly } = decision;
+ 		let firstAttempt = true;
+ 		while (true) {
+-			const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal);
++			const recallOrigin = await dshGoRecall.admitLoop(this.loopCtx, this, decision.recall, signal);
++			const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal, recallOrigin);
+ 			const sections = renderContextSections(this.loopCtx.systemPrompt.refreshContext(assembly, {
+ 				...assembleContextFor(this, signal),
+ 				modelSelection: decision.selection
+@@ -894,6 +1067,7 @@
+ 				turn,
+ 				step
+ 			}, startsRequestSeries, signal);
++			dshGoRecall.bindRequest(request, recallOrigin);
+ 			const live = new AssistantStreamAttempt(this.session.id, ++this.assistantAttemptCounter, () => ++this.assistantStreamRevision, turn, step, (frame) => {
+ 				this.dispatch.emit("agent/assistant-stream", { frame });
+ 			});
+@@ -1008,7 +1182,7 @@
+ 		}
+ 	}
+ 	/** Resolve request config for the step's selection and bind its adapter before admitting model-visible input. */
+-	async prepareRequest(turn, step, selection, signal) {
++	async prepareRequest(turn, step, selection, signal, recallOrigin) {
+ 		const { session } = this;
+ 		const maxTokens = this.options.maxTokens;
+ 		const { provider: _provider, model: _model, reasoningEffort: _effort, ...controls } = this.requestHeaderLogged ? requestProposal(session.requestHeader()) : maxTokens === void 0 ? {} : { maxTokens };
+@@ -1027,7 +1201,7 @@
+ 		let config;
+ 		let preparedCall;
+ 		try {
+-			preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal);
++			preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal, void 0, recallOrigin);
+ 			config = preparedCall.config;
+ 		} catch (error) {
+ 			if (!(error instanceof LlmError) || error.code !== "NO_ADAPTER") throw error;
+@@ -1386,4 +1560,5 @@
+ 			assertAgentOptions(agentOptions);
++			dshGoRecall.guardSession(loopCtx, { sessionId: id, operation: source === "resume" ? "resume" : "create", recallHistory: session.dshGoRecallHistory });
+ 			ownerCtx.fiber.assertActive();
+ 			/* v8 ignore next -- unreachable backstop for factory ownership */
+ 			if (!this.ownership.isActive()) throw new Error("agent loop is not active");
+@@ -1492,6 +1667,7 @@
+ 	* @returns the owned data.
+ 	*/
+ 	createStoredSession(id, meta, options = {}) {
++		dshGoRecall.guardSession(this.runtime.ctx, { sessionId: id, operation: "create", recallHistory: dshGoRecall.hasHistory(options.seed) });
+ 		return this.runtime.ctx.sessionData.create(id, meta, options);
+ 	}
+ 	/**
+@@ -1564,6 +1740,7 @@
+ 				let session;
+ 				try {
+ 					session = this.runtime.ctx.sessions.prepare(data, { mode: options.mode });
++					dshGoRecall.guardSession(this.runtime.ctx, { sessionId: session.id, operation: options.mode === "restore" ? "resume" : "create", recallHistory: session.dshGoRecallHistory });
+ 					if (options.mode === "restore" && options.signal?.aborted !== true) await this.appendUnstoredSuffix(data);
+ 				} catch (error) {
+ 					await data.close().catch(() => {});
+@@ -1601,6 +1778,7 @@
+ 	/** Resume through the SessionData service after the caller has found a mounted persistence backend. */
+ 	resumeWith(ownerCtx, options) {
+ 		const id = options.resumeSessionId;
++		dshGoRecall.guardSession(this.runtime.ctx, { sessionId: id, operation: "resume" });
+ 		const published = (async () => {
+ 			const ownerAbort = new AbortController();
+ 			const unfollowOwner = ownerCtx.effect(() => () => {
+@@ -1622,6 +1800,7 @@
+ 						abandoned.close();
+ 					});
+ 					preparation = SessionPreparation.create(this.runtime.ctx.sessions.prepare(data, { mode: "restore" }));
++					dshGoRecall.guardSession(this.runtime.ctx, { sessionId: id, operation: "resume", recallHistory: preparation.session.dshGoRecallHistory });
+ 					await this.appendUnstoredSuffix(data);
+ 				} finally {
+ 					await unfollowOwner();

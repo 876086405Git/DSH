@@ -57,8 +57,8 @@ export interface Caps {
   app: string
   /** BCP 47, e.g. "zh-CN". */
   locale: string
-  surfaces: string[]
-  components: string[]
+  surfaces: readonly string[]
+  components: readonly string[]
 }
 
 export type FileSelection = InvokeFileSelection
@@ -174,7 +174,7 @@ export function confirm(id: string, props?: ListProps<ViewConfirmComponent, 'id'
 export function confirm(props: Props<ViewConfirmComponent>): ViewConfirmComponent
 export function list(items: ViewListComponent['items'], props?: ViewNodeBase): ViewListComponent
 export function list(props: Props<ViewListComponent>): ViewListComponent
-export function keyValue(items: ViewKeyValueComponent['items'], props?: ViewNodeBase): ViewKeyValueComponent
+export function keyValue(items: Extract<ViewKeyValueComponent['items'], unknown[] | ViewBinding>, props?: ViewNodeBase): ViewKeyValueComponent
 export function keyValue(props: Props<ViewKeyValueComponent>): ViewKeyValueComponent
 export function progress(value: ViewProgressComponent['value'], props?: ListProps<ViewProgressComponent, 'value'>): ViewProgressComponent
 export function progress(props: Props<ViewProgressComponent>): ViewProgressComponent
@@ -216,7 +216,7 @@ export function appAtLeast(caps: Partial<Caps> | undefined, min: string): boolea
 /** `{ zh, en }` → the string for the app's locale (exact, language, en, zh, first). */
 export function localize(capsOrLocale: Partial<Caps> | string | undefined, text: ManifestText): string
 export type Fallback = (node: any, caps: Partial<Caps> | undefined) => ViewNode | null
-export const DEFAULT_FALLBACKS: Readonly<Record<'list' | 'keyValue' | 'progress' | 'table' | 'actions' | 'image', Fallback>>
+export const DEFAULT_FALLBACKS: Readonly<Record<"list" | "keyValue" | "progress" | "table" | "actions" | "image" | "textField" | "number" | "stepper" | "toggle" | "slider" | "select" | "segmented" | "chips" | "date" | "time" | "rating" | "form" | "collapsible" | "grid" | "tabs" | "accordion" | "carousel" | "timeline" | "badge" | "tag" | "codeBlock" | "avatar" | "divider" | "spacer" | "emptyState" | "gallery", Fallback>>
 /** Replace components the app does not draw with stand-ins; null removes the node. */
 export function adaptView<T extends ViewNode>(view: T, caps: Partial<Caps> | undefined, fallbacks?: Record<string, Fallback>): ViewNode | null
 

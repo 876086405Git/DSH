@@ -8,13 +8,22 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
+import { bootstrapDshNetwork } from '../../ohos/net/bootstrap.mjs';
 
 const prefix = resolve(process.env.OHOS_TEST_DSH_PREFIX);
+const marker = Symbol.for('dsh.go.ohos.sim');
+// The route dispatcher uses the same network owner installed at DSH startup.
+const priorStartupMarker = Object.getOwnPropertyDescriptor(globalThis, marker);
+globalThis[marker] = true;
+try { bootstrapDshNetwork(join(prefix, 'node_modules/@deepseek-ai/dsh/lib/bin.js')); }
+finally {
+  if (priorStartupMarker) Object.defineProperty(globalThis, marker, priorStartupMarker);
+  else delete globalThis[marker];
+}
 const load = name => import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js')).href);
 const { Context } = await load('cordis');
 const { apply } = await load('dsh-experimental-liveshare');
 const { WebSocketServer } = createRequire(join(prefix, 'package.json'))('ws');
-const marker = Symbol.for('dsh.go.ohos.sim');
 
 async function observe({ ohos, mode }) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-liveshare-owner-'));
@@ -31,6 +40,7 @@ async function observe({ ohos, mode }) {
     httpPaths.push(new URL(request.url, 'http://localhost').pathname);
     response.setHeader('content-type', 'application/json');
     if (request.url.startsWith('/__liveshare/owner-credential')) response.end(JSON.stringify({ supported: true }));
+    else if (request.url.startsWith('/__liveshare/owner-registration-check')) response.end(JSON.stringify({ ok: true }));
     else if (request.url.startsWith('/__liveshare/share/claim')) response.end(JSON.stringify({ claimed: true }));
     else if (request.url === '/') response.end('{}');
     else { response.statusCode = 503; response.end('{}'); }
@@ -118,7 +128,9 @@ test('non-OH public publish/create still reaches the real gateway subprocess and
   const result = await observe({ ohos: false, mode: 'create' });
   assert.equal(result.publish.ok, true);
   assert.equal(result.created.ok, true);
-  assert.equal(result.upgrades.length, 2);
+  assert.equal(result.httpPaths.filter(path => path === '/__liveshare/owner-registration-check').length, 1);
+  assert.equal(result.upgrades.length, 1);
+  assert.equal(result.upgrades[0].shareId, result.created.value.shareId);
   assert.equal(result.shares.length, 1);
 });
 

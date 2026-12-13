@@ -235,6 +235,51 @@ describe('public page (DOWNLOAD_ACCESS=public)', () => {
     expect(zh).toContain('下载安装包');
   });
 
+  it('keeps an explicit language when an old download card returns to the new release', async () => {
+    for (const [lang, browserLanguage, htmlLang] of [['en', 'zh-CN', 'en'], ['zh', 'en-US', 'zh-CN']] as const) {
+      const { env, put, downloads } = await pub();
+      const run = async (path: string) => {
+        const { ctx, settle } = makeCtx();
+        const res = await worker.fetch(req(path, { headers: { 'Accept-Language': browserLanguage }, country: 'CN' }), env, ctx);
+        await settle();
+        return res;
+      };
+      const oldHtml = await (await run(`/download?lang=${lang}&via=github`)).text();
+      expect(oldHtml).toContain(`<html lang="${htmlLang}">`);
+      expect(picker(oldHtml).checked).toBe('github');
+      const oldButton = picker(oldHtml).links.find((r) => r.id === 'github')!;
+      expect(new URL(oldButton.url, ORIGIN).searchParams.get('v')).toBe(VERSION);
+
+      const nextVersion = '0.9.9';
+      const nextName = `dsh-go-${nextVersion}-arm64.apk`;
+      const nextRelease = manifest();
+      nextRelease.version = `${nextVersion}+10301001`;
+      nextRelease.tag = `v${nextVersion}`;
+      nextRelease.assets.arm64.name = nextName;
+      nextRelease.assets.arm64.url = `${ORIGIN}/beta/${nextVersion}/${nextName}`;
+      put('beta/update.json', new TextEncoder().encode(JSON.stringify(nextRelease)));
+      // The next request observes the newly published manifest, beyond the old memo.
+      resetBetaCache();
+
+      const stale = await run(oldButton.url);
+      expect(stale.status).toBe(302);
+      expect(downloads.points).toHaveLength(0);
+      const back = stale.headers.get('Location')!;
+      expect(new URL(back, ORIGIN).pathname).toBe('/download');
+      expect(new URL(back, ORIGIN).searchParams.get('via')).toBe('github');
+      const freshHtml = await (await run(back)).text();
+      expect(freshHtml).toContain(`<span>${nextVersion} (10301001)</span>`);
+      expect.soft(freshHtml, `explicit ${lang} after following the stale button`).toContain(`<html lang="${htmlLang}">`);
+      expect(picker(freshHtml).checked).toBe('github');
+      const freshButton = picker(freshHtml).links.find((r) => r.id === 'github')!;
+      expect(new URL(freshButton.url, ORIGIN).searchParams.get('v')).toBe(nextVersion);
+      const download = await run(freshButton.url);
+      expect(download.status).toBe(302);
+      expect(download.headers.get('Location')).toBe(`https://github.com/ccch1mneyyy/dsh-go/releases/download/v${nextVersion}/${nextName}`);
+      expect(downloads.points.map((p) => p.blobs.slice(1, 3))).toEqual([['github', nextVersion]]);
+    }
+  });
+
   it('says to open a browser inside WeChat / QQ, and when nothing is out yet', async () => {
     const { env } = await pub();
     const wechat = await (await fetchWorker(env, req('/download', { headers: { 'User-Agent': 'Mozilla/5.0 MicroMessenger/8.0.50' } }))).text();
@@ -243,6 +288,29 @@ describe('public page (DOWNLOAD_ACCESS=public)', () => {
     resetBetaCache();
     const empty = await pub({}, null);
     expect(await (await fetchWorker(empty.env, req('/download'))).text()).toContain('暂时没有可下载的版本');
+  });
+
+  it('keeps an explicit offered route when switching languages', async () => {
+    const { env } = await pub();
+    for (const [lang, nextLang, country, via] of [['zh', 'en', 'CN', 'github'], ['en', 'zh', 'US', 'cn']] as const) {
+      const html = await (await fetchWorker(env, req(`/download?lang=${lang}&via=${via}`, { country }))).text();
+      expect(picker(html).checked).toBe(via);
+      const switchUrl = html.match(/<a href="([^"]+)" hreflang=/)?.[1]?.replace(/&amp;/g, '&');
+      expect(switchUrl).toBeDefined();
+      const changed = await (await fetchWorker(env, req(switchUrl!, { country }))).text();
+      expect(changed).toContain(`<html lang="${nextLang === 'zh' ? 'zh-CN' : 'en'}">`);
+      expect.soft(picker(changed).checked, `${country}: ${lang} to ${nextLang}`).toBe(via);
+    }
+  });
+
+  it('does not turn a default or unavailable route into an explicit choice', async () => {
+    for (const via of ['', '&via=bogus', '&via=cn']) {
+      const { env } = await pub({ CN_BASE_URL: '' });
+      const html = await (await fetchWorker(env, req(`/download?lang=zh${via}`, { country: 'CN' }))).text();
+      expect(picker(html).checked).toBe('global');
+      const switchUrl = html.match(/<a href="([^"]+)" hreflang=/)?.[1]?.replace(/&amp;/g, '&');
+      expect(switchUrl).toBe('/download?lang=en');
+    }
   });
 
   it('old /beta links land on /download; the app channel and signed links carry on', async () => {

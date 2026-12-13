@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import runpy
 import argparse, datetime, hashlib, json, os, stat, subprocess, sys, time
 
 HERE = Path(__file__).resolve().parent
+workspace_inputs = runpy.run_path(str(HERE / 'workspace_payload_inputs.py'))
+workspace_payload_inputs = workspace_inputs['workspace_payload_inputs']
+workspace_provider_pins = workspace_inputs['workspace_provider_pins']
 parser = argparse.ArgumentParser(description='Four ordinary no-range WorkspaceFiles whole-byte contracts; normal SDK chooser and actual Session scope')
 for name in ['source', 'payload', 'node', 'typescript-prefix', 'native-directory', 'publication-fixture', 'out', 'manifest']:
     parser.add_argument('--' + name, required=True, type=Path)
 parser.add_argument('--jitless', action='store_true')
 parser.add_argument('--component-prefix', action='store_true',
-    help='Private validation prefix only: two final OH provider pins, source writer and the source-derived deletion companion; all other selected files match the actual historical manifest. Never a new compose/runtimeVersion.')
+    help='Private validation prefix only: three final OH provider pins, source writer and the source-derived deletion companion; all other selected files match the actual historical manifest. Never a new compose/runtimeVersion.')
 args = parser.parse_args()
 source, payload, node, native, O, manifest_path, typescript, publication = [p.resolve() for p in [
     args.source, args.payload, args.node, args.native_directory, args.out, args.manifest,
@@ -16,11 +20,11 @@ source, payload, node, native, O, manifest_path, typescript, publication = [p.re
 if O.exists():
     raise SystemExit('--out must be fresh; existing evidence is never overwritten')
 O.mkdir(mode=0o700, parents=True)
-TESTS = ['workspace-whole-bytes-entry.py', 'workspace-whole-bytes-entry.mjs', 'workspace-whole-bytes-instrumentation.mjs']
+TESTS = ['workspace_payload_inputs.py', 'session-fixture.mjs', 'workspace-whole-bytes-entry.py', 'workspace-whole-bytes-entry.mjs', 'workspace-whole-bytes-instrumentation.mjs']
 NATIVE = ['libdsh_host.so', 'libdsh_workspace_grants.so', 'workspace-publisher.node', 'libdsh_flock.so', 'libdsh_require_builtin.so']
 SOURCE = [
     'runtime/ohos/sim/preload.mjs', 'runtime/ohos/sim/marker.mjs',
-    'runtime/patches/pins.json', 'runtime/patches/ohos-workspace-edit.diff',
+    'runtime/patches/pins.json', 'runtime/patches/series', 'runtime/lib/rtbuild.py',
     'runtime/ohos/process/files/workspace-edit.mjs',
     'runtime/session-deletion/core.mjs', 'runtime/ohos/package/compose-runtime.py',
     'runtime/ohos/package/session-deletion-ohos.diff', 'runtime/ohos/package/dynamic-omissions.json',
@@ -40,7 +44,7 @@ PAYLOAD = [
     'node_modules/@dsh-go/ohos-native/package.json', 'node_modules/@dsh-go/ohos-native/index.cjs',
     'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/dsh-go-deletion.mjs',
 ] + ['node_modules/@deepseek-ai/' + name + '/lib/index.js' for name in [
-    'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection', 'dsh-sandbox-policy',
+    'cordis', 'dsh-session', 'dsh-session-data', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection', 'dsh-sandbox-policy',
     'dsh-sandbox', 'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-fs', 'dsh-llm', 'dsh-home-paths',
     'dsh-lazy-require', 'dsh-typert-registry', 'dsh-api-workspace-files', 'dsh-typert-protocol',
 ]] + ['node_modules/@deepseek-ai/' + name + '/package.json' for name in [
@@ -72,22 +76,18 @@ def prepare_inputs():
     if len(records) != len(manifest['files']):
         raise ValueError('Duplicate manifest paths')
     pins_path = source / 'runtime/patches/pins.json'
-    pins = json.loads(pins_path.read_text())
     dsh_version = json.loads((payload / 'node_modules/@deepseek-ai/dsh/package.json').read_text())['version']
     if manifest.get('dshVersion') != dsh_version:
         raise ValueError('Manifest DSH version mismatch')
-    final_pins = {}
-    for patch in pins['targetSets']['ohos']:
-        for name, value in pins['patches'][patch][dsh_version].items():
-            final_pins[name] = {'sha256': value['after'], 'patch': patch}
-    provider_names = {'node_modules/@deepseek-ai/dsh-fs-local/lib/index.js',
-                      'node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js'}
+    final_pins = workspace_provider_pins(source, dsh_version)
+    provider_names = set(final_pins)
     source_overrides = {
         'runtime/ohos/process/files/workspace-edit.mjs': 'runtime/ohos/process/files/workspace-edit.mjs',
         'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/dsh-go-deletion.mjs': 'runtime/session-deletion/core.mjs',
     }
     checked, overrides = [], []
-    for name in PAYLOAD:
+    payload_files = workspace_payload_inputs(payload, PAYLOAD)
+    for name in payload_files:
         actual, recorded = ident(payload / name), records[name]
         if args.component_prefix and name in provider_names:
             pin = final_pins[name]
@@ -108,12 +108,12 @@ def prepare_inputs():
                 raise ValueError('Payload differs from actual composer manifest: ' + name)
             checked.append({'path': name, 'sha256': actual['sha256'], 'bytes': actual['bytes']})
     if args.component_prefix and {item['path'] for item in overrides} != provider_names | set(source_overrides):
-        raise ValueError('Component mode must explicitly bind all four known historical differences')
+        raise ValueError('Component mode must explicitly bind all provider and writer differences')
     if args.component_prefix and any((item['actual']['sha256'], item['actual']['bytes']) ==
                                     (item['historicalManifest']['sha256'], item['historicalManifest']['size']) for item in overrides):
-        raise ValueError('The supplied historical manifest must expose the four declared component differences')
-    paths = list(dict.fromkeys([HERE / name for name in TESTS] + [source / name for name in SOURCE]
-        + [payload / name for name in PAYLOAD] + [native / name for name in NATIVE]
+        raise ValueError('The supplied historical manifest must expose the declared provider and writer differences')
+    paths = list(dict.fromkeys([HERE / name for name in TESTS] + [source / name for name in SOURCE + ['runtime/patches/' + pin['patch'] for pin in final_pins.values()]]
+        + [payload / name for name in payload_files] + [native / name for name in NATIVE]
         + [node, publication, manifest_path, typescript / 'node_modules/typescript/package.json',
            typescript / 'node_modules/typescript/lib/typescript.js']))
     files = [ident(path) for path in paths]
@@ -126,7 +126,7 @@ def prepare_inputs():
         'providers': {'local': ident(payload / 'node_modules/@deepseek-ai/dsh-fs-local/lib/index.js'),
                       'sandbox': ident(payload / 'node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js')},
         'nativePair': [ident(native / name) for name in NATIVE],
-        'scope': 'Selected inputs only. Four known component differences explicitly checked; no claim of a fresh complete-prefix audit or new composition.'}
+        'scope': 'Selected inputs only. All provider and writer differences explicitly checked; no claim of a fresh complete-prefix audit or new composition.'}
 
 FULL_HEX = '4142e4b8ade6968743440a'
 FULL_DATA = list(bytes.fromhex(FULL_HEX))

@@ -27,6 +27,7 @@ export async function runTaskModel({store, claim, owner, signal, guard: current,
     else if (event.type === 'http') receipt.httpStatus = event.status;
     else if (event.type === 'stop') receipt.stopReason = event.stopReason;
     else if (event.type === 'complete') receipt.complete = true;
+    else if (event.type === 'initial_provider_rejection') receipt.initialProviderRejection = event.kind;
     else if (event.type === 'usage') {
       if (!event.raw || typeof event.raw !== 'object' || Array.isArray(event.raw)) throw new NotesTaskError('model_usage_invalid', 'failed');
       if (event.event === 'message_start') receipt.startUsage = structuredClone(event.raw);
@@ -87,7 +88,10 @@ export async function runTaskModel({store, claim, owner, signal, guard: current,
         errorCode(error) === 'COMPANION_LOOKUP_INPUT_LIMIT' ? 'model_input_limit' : 'model_preflight_unavailable');
       if (caught.notesState === 'waiting') caught.notesPreflightProof = {preflightDispatched: false, streamEntered};
     }
-    receipt.terminal = callSignal.aborted ? 'cancelled' : receipt.dispatched === false ? 'preflight_error' : 'unconfirmed';
+    receipt.terminal = callSignal.aborted ? 'cancelled'
+      : receipt.complete && receipt.stopReason === 'refusal' && errorCode(caught) === 'CONTENT_REFUSED' ? 'refusal'
+      : receipt.complete && errorCode(caught) === 'EMPTY_RESPONSE' ? 'provider_error'
+      : receipt.dispatched === false ? 'preflight_error' : 'unconfirmed';
   }
   finally {
     // Await every observation and the original iterator's close before releasing the owner.
@@ -95,7 +99,7 @@ export async function runTaskModel({store, claim, owner, signal, guard: current,
     const usage = usageReceipt(receipt);
     await store.observeStep(claim, {type: 'model-finish', dispatched: receipt.dispatched,
       httpStatus: receipt.httpStatus, usage, inputBudget,
-      reason: caught ? errorCode(caught) : null});
+      reason: caught ? errorCode(caught) : finish?.kind === 'error' ? errorCode(finish.failure) : null});
   }
   if (caught) throw caught;
   check();
@@ -108,6 +112,7 @@ function dataObservation(event) {
   if (event.type === 'dispatch' || event.type === 'handoff') return {type: event.type, atMs: event.atMs, boundary: event.boundary};
   if (event.type === 'http') return {type: 'http', status: event.status};
   if (event.type === 'stop') return {type: 'stop', stopReason: event.stopReason};
+  if (event.type === 'initial_provider_rejection') return {type: event.type, kind: event.kind};
   if (event.type === 'complete') return {type: 'complete'};
   throw new NotesTaskError('model_observation_invalid', 'failed');
 }

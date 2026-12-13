@@ -22,35 +22,42 @@ async function admittedTool(t, label) {
   assert.equal((await f.bind(agent.id)).status, 'ready');
   await f.send(agent, 'Establish an actual physical request permit.');
   let bodies = 0;
-  f.ctx.tools.register({ name: 'c907_probe', description: 'Synthetic local probe',
+  const registry = new f.engine.native.NativeToolRegistry('c907 boundary probe');
+  registry.register({ name: 'c907_probe', description: 'Synthetic local probe',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute: async () => { bodies++; return 'completed'; },
   });
   const signal = new AbortController().signal;
-  const actualSet = await f.ctx.tools.resolve({ agent, signal });
-  t.after(() => actualSet.dispose());
-  return { f, agent, signal, actualSet, bodies: () => bodies };
+  let observeLookup = () => {};
+  // 0.3 resolves the selected root through public registry get/getAll calls.
+  // Include a real registry without replacing that root or the batch pipeline.
+  t.after(f.ctx.tools.include({
+    get(name, scope) { observeLookup(); return registry.get(name, scope); },
+    getAll(scope) { observeLookup(); return registry.getAll(scope); },
+  }));
+  return { f, agent, signal, bodies: () => bodies,
+    observeLookups(callback) { observeLookup = callback; },
+  };
 }
 
-integration('retirement during an actual execute wrapper blocks a subsequent tool-set view side effect', async (t) => {
-  const { f, agent, signal, actualSet, bodies } = await admittedTool(t, 'c907-view-after-retirement');
+integration('retirement during an actual execute wrapper blocks a subsequent registry lookup side effect', async (t) => {
+  const { f, agent, signal, observeLookups, bodies } = await admittedTool(t, 'c907-view-after-retirement');
   const reached = Promise.withResolvers(), release = Promise.withResolvers();
   t.after(() => release.resolve());
   const marker = join(f.home, 'view-side-effect.txt');
   let retired = false, views = 0, viewsAtWait;
-  const toolSet = { view(scope) {
+  observeLookups(() => {
     views++;
-    if (retired) writeFileSync(marker, 'A retired tool-set resolver ran.');
-    return actualSet.view(scope);
-  }, dispose() {} };
+    if (retired) writeFileSync(marker, 'A retired registry lookup ran.');
+  });
   f.ctx.on('tools/execute', async (_exec, next) => {
     viewsAtWait = views;
     reached.resolve();
     await release.promise;
     return next();
   });
-  const pending = f.ctx.tools.execute({ agent, toolSet, signal, calls: [{
+  const pending = f.ctx.tools.execute({ agent, signal, calls: [{
     type: 'tool-call', id: 'c907-late-view', name: 'c907_probe', arguments: '{}',
   }] });
   await reached.promise;
@@ -65,15 +72,14 @@ integration('retirement during an actual execute wrapper blocks a subsequent too
   assert.equal(views, viewsAtWait);
 });
 
-integration('a tool-set view that synchronously retires its binding is still stopped before the body', async (t) => {
-  const { f, agent, signal, actualSet, bodies } = await admittedTool(t, 'c907-view-retires');
+integration('a registry lookup that synchronously retires its binding is still stopped before the body', async (t) => {
+  const { f, agent, signal, observeLookups, bodies } = await admittedTool(t, 'c907-view-retires');
   let dispatching = false, retiredViews = 0;
-  const toolSet = { view(scope) {
+  observeLookups(() => {
     if (dispatching) { retiredViews++; f.coordinator.retireAgent(agent, 'synthetic-view-retirement'); }
-    return actualSet.view(scope);
-  }, dispose() {} };
+  });
   f.ctx.on('tools/execute', (_exec, next) => { dispatching = true; return next(); });
-  const result = await f.ctx.tools.execute({ agent, toolSet, signal, calls: [{
+  const result = await f.ctx.tools.execute({ agent, signal, calls: [{
     type: 'tool-call', id: 'c907-view-retires', name: 'c907_probe', arguments: '{}',
   }] });
   assert.equal(retiredViews, 1, 'the live resolver was allowed to run');
@@ -82,20 +88,19 @@ integration('a tool-set view that synchronously retires its binding is still sto
   assert.match(JSON.stringify(result), /recall|continue|retired/i);
 });
 
-integration('retirement also closes later batch classification and execution creation before tool-set views', async (t) => {
-  const { f, agent, signal, actualSet, bodies } = await admittedTool(t, 'c907-later-batch-view');
+integration('retirement also closes later batch classification and execution creation before registry lookups', async (t) => {
+  const { f, agent, signal, observeLookups, bodies } = await admittedTool(t, 'c907-later-batch-view');
   const reached = Promise.withResolvers(), release = Promise.withResolvers();
   t.after(() => release.resolve());
   let retired = false, lateViews = 0;
-  const toolSet = { view(scope) {
+  observeLookups(() => {
     if (retired) lateViews++;
-    return actualSet.view(scope);
-  }, dispose() {} };
+  });
   f.ctx.on('tools/execute', async (exec, next) => {
     if (exec.callId === 'first') { reached.resolve(); await release.promise; }
     return next();
   });
-  const pending = f.ctx.tools.execute({ agent, toolSet, signal, calls: ['first', 'second'].map(id => ({
+  const pending = f.ctx.tools.execute({ agent, signal, calls: ['first', 'second'].map(id => ({
     type: 'tool-call', id, name: 'c907_probe', arguments: '{}',
   })) }).then(value => ({ value }), error => ({ error }));
   await reached.promise;
@@ -113,15 +118,14 @@ integration('retirement also closes later batch classification and execution cre
 
 for (const phase of ['around-result', 'post-value']) {
   integration(`a waiting ${phase} wrapper cannot resolve under a substituted ordinary scope after retirement`, async (t) => {
-    const { f, agent, signal, actualSet, bodies } = await admittedTool(t, `c907-${phase}`);
+    const { f, agent, signal, observeLookups, bodies } = await admittedTool(t, `c907-${phase}`);
     const ordinary = await f.createAgent(`c907-ordinary-${phase}`, { preset: 'ordinary' });
     const reached = Promise.withResolvers(), release = Promise.withResolvers();
     t.after(() => release.resolve());
     let retired = false, lateViews = 0;
-    const toolSet = { view(scope) {
+    observeLookups(() => {
       if (retired) lateViews++;
-      return actualSet.view(scope);
-    }, dispose() {} };
+    });
     if (phase === 'around-result') {
       f.ctx.on('tools/execute', async (exec, next) => {
         const result = await next();
@@ -138,7 +142,7 @@ for (const phase of ['around-result', 'post-value']) {
         return { kind: 'accept', value: 'Synthetic replacement value' };
       });
     }
-    const pending = f.ctx.tools.execute({ agent, toolSet, signal, calls: [{
+    const pending = f.ctx.tools.execute({ agent, signal, calls: [{
       type: 'tool-call', id: phase, name: 'c907_probe', arguments: '{}',
     }] });
     await reached.promise;

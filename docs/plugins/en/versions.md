@@ -97,8 +97,18 @@ Cards live in the conversation log; a chat opened a year later must still draw. 
 
 | DSH | Status |
 |---|---|
-| 0.2.2-rc.1 | Current baseline (the engine DSH Go ships): slot catalog (109 slots) and web island recipes are checked against it; HarmonyOS on-device supports toggling bundled plugins only (no on-device install/remove) |
+| 0.3.0-rc.1 | Current adaptation baseline: 150 official web slots; new HOCs do not automatically become native app entries; Node requires `^24.22.3 || >=26.13.1` |
+| 0.2.2-rc.1 | Retained legacy-host baseline with 109 catalog entries; HarmonyOS on-device supports toggling bundled plugins only (no on-device install/remove) |
 | 0.2.1-rc.2 / rc.4 | Compatibility-verified baseline (tool card path, plugin install, bridge) |
 | Other 0.2.x | Declare in `engines.dsh`; `presentationMeta` exists since 0.2.0 |
 
 If the official `@dsh-std/ui` settles a panel format, we move to it; the renderer and this format stay.
+
+### Moving from 0.2.x to 0.3
+
+- Create, resume and register engine agents through `ctx.agents`. Removed `agentLoop` factory methods and the old declarative `agents` configuration are no longer entry points. Use the target host's official types and composition documentation for presets.
+- `SessionData` owns session state storage; `ctx.sessionProjections` still registers projections and exposes client views. Read public services and official package types rather than internal state from the old projection implementation.
+- The web UI removed `settings.plugins.tab`. Use `settings.section`, which both generations declare, for settings contributions. The new plugin manager and the former settings tab are different owners. Native `dshGo` view and protocol versions are unchanged.
+- To support both generations, retain the old range and explicitly add the prerelease range, for example `>=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`. Passing `engines.dsh` only proves version admission; validate the services the plugin actually uses. A plugin depending on 0.3-only APIs cannot simply copy this two-generation range.
+
+Repository examples retain their old ranges and use the real 0.3 compatibility checker for manifest admission. Tool execution, native app views and web loading require separate validation. See the [0.3.0-rc.1 release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) and the corresponding npm package declarations for authoritative APIs.

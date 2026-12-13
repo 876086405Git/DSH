@@ -53,7 +53,7 @@ export async function readReceiptPdf(bytes, { signal, maxPages = 5, maxTextBytes
       void finish(message.error ? failure(message.error) : undefined, message.value);
     });
     worker.on('error', error => {
-      void finish(failure(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'pdf_resource_limit' : 'pdf_worker_failed'));
+      void finish(failure(error?.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'pdf_resource_limit' : 'pdf_worker_failed'));
     });
     worker.on('exit', () => { void finish(failure('pdf_worker_failed')); });
     signal?.addEventListener('abort', abort, { once: true });

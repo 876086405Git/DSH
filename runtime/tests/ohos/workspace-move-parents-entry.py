@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Two ordinary own-file moves into two absent parent directories through explicitly enabled apply_patch; standard default is false."""
 from pathlib import Path
+import runpy
 import argparse
 import datetime
 import hashlib
@@ -11,8 +12,11 @@ import subprocess
 import time
 
 HERE = Path(__file__).resolve().parent
+workspace_inputs = runpy.run_path(str(HERE / 'workspace_payload_inputs.py'))
+workspace_payload_inputs = workspace_inputs['workspace_payload_inputs']
+workspace_provider_pins = workspace_inputs['workspace_provider_pins']
 CASES = ['physical-read-then-move-new-parents', 'selected-logical-read-then-move-new-parents']
-TESTS = ['workspace-move-parents-entry.py', 'workspace-move-parents-entry.mjs', 'workspace-move-parents-instrumentation.mjs']
+TESTS = ['workspace_payload_inputs.py', 'session-fixture.mjs', 'workspace-move-parents-entry.py', 'workspace-move-parents-entry.mjs', 'workspace-move-parents-instrumentation.mjs']
 READ_REFERENCES = ['runtime/tests/ohos/' + name for name in
                    ['workspace-read-entry.py', 'workspace-read-entry.mjs', 'workspace-read-instrumentation.mjs']]
 NATIVE = ['libdsh_host.so', 'libdsh_workspace_grants.so', 'workspace-publisher.node',
@@ -32,16 +36,16 @@ PAYLOAD = [
     'node_modules/@dsh-go/ohos-native/package.json',
     'node_modules/@dsh-go/ohos-native/index.cjs',
 ] + ['node_modules/@deepseek-ai/' + name + '/lib/index.js' for name in [
-    'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+    'cordis', 'dsh-session', 'dsh-session-data', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
     'dsh-sandbox-policy', 'dsh-sandbox', 'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-fs',
-    'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs', 'dsh-scope',
+    'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs', 'dsh-scope',
     'dsh-fs-observation-policy',
 ]] + ['node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js']
 SOURCE = [
     'runtime/ohos/sim/preload.mjs',
     'runtime/ohos/sim/marker.mjs',
-    'runtime/patches/pins.json',
-    'runtime/patches/ohos-workspace-edit.diff',
+    'runtime/patches/pins.json', 'runtime/patches/series', 'runtime/lib/rtbuild.py',
+
     'runtime/ohos/process/files/workspace-edit.mjs',
     'runtime/tests/ohos/authorized-workspaces-fixture.mjs',
     'runtime/tests/ohos/entry-ability-fixture.mjs',
@@ -127,7 +131,7 @@ def successful_case(row, expected_parent_mode):
     if not (isinstance(directory, str) and session.get('type') == 'Session'
             and session.get('store') == 'actual in-memory SessionStore'
             and row.get('services', {}).get('sessions') == 'SessionStore'
-            and row.get('services', {}).get('executor') == 'NativeToolExecutor'
+            and row.get('services', {}).get('registry') == 'NativeToolRegistry'
             and row.get('services', {}).get('fs') == 'SandboxedFileSystem'
             and row.get('policy', {}).get('mode') == 'workspace-write'
             and row.get('policy', {}).get('workspaceRoot') == directory):
@@ -259,7 +263,7 @@ def main():
                         help='Actual official composer manifest; never synthesize an overlay receipt')
     parser.add_argument('--jitless', action='store_true')
     parser.add_argument('--component-prefix', action='store_true',
-                        help='Explicit private validation prefix: two provider JS files must match source OH pins, workspace-edit must equal source; all other selected files match the supplied historical manifest. Not a new official compose.')
+                        help='Explicit private validation prefix: three provider JS files must match source OH pins, workspace-edit must equal source; all other selected files match the supplied historical manifest. Not a new official compose.')
     args = parser.parse_args()
     source, payload, node, native, output, manifest_path, typescript, publication = [p.resolve() for p in [
         args.source, args.payload, args.node, args.native_directory, args.out, args.manifest,
@@ -280,22 +284,19 @@ def main():
         if len(records) != len(manifest['files']):
             raise ValueError('Manifest contains duplicate file records')
         checked, overrides = [], []
-        source_pins = json.loads((source / 'runtime/patches/pins.json').read_text())
         dsh_version = json.loads((payload / 'node_modules/@deepseek-ai/dsh/package.json').read_text())['version']
-        provider_pins = source_pins['patches']['ohos-workspace-edit.diff'][dsh_version]
-        provider_names = {'node_modules/@deepseek-ai/dsh-fs-local/lib/index.js',
-                          'node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js'}
-        if set(provider_pins) != provider_names:
-            raise ValueError('Component mode requires the existing exact two-provider OH pin mapping')
-        for name in PAYLOAD:
+        provider_pins = workspace_provider_pins(source, dsh_version)
+        provider_names = set(provider_pins)
+        payload_files = workspace_payload_inputs(payload, PAYLOAD)
+        for name in payload_files:
             actual, recorded = identity(payload / name), records[name]
             if args.component_prefix and name in provider_pins:
-                if actual['sha256'] != provider_pins[name]['after']:
+                if actual['sha256'] != provider_pins[name]['sha256']:
                     raise ValueError('Component provider does not match exact source OH pin: ' + name)
                 overrides.append({'path': name, 'basis': 'exact source OH patch pin', 'actual': actual,
-                                  'expectedSha256': provider_pins[name]['after'], 'dshVersion': dsh_version,
+                                  'expectedSha256': provider_pins[name]['sha256'], 'dshVersion': dsh_version,
                                   'pinSource': str(source / 'runtime/patches/pins.json'),
-                                  'patchSource': str(source / 'runtime/patches/ohos-workspace-edit.diff')})
+                                  'patchSource': str(source / 'runtime/patches' / provider_pins[name]['patch'])})
             elif args.component_prefix and name == 'runtime/ohos/process/files/workspace-edit.mjs':
                 original = identity(source / name)
                 if (actual['sha256'], actual['bytes'], actual['mode']) != (original['sha256'], original['bytes'], original['mode']):
@@ -306,11 +307,11 @@ def main():
                 if (actual['sha256'], actual['bytes']) != (recorded['sha256'], recorded['size']):
                     raise ValueError('Payload/manifest mismatch: ' + name)
                 checked.append(name)
-        if args.component_prefix and len(overrides) != 3:
-            raise ValueError('Component prefix must bind exactly two provider afterimages and one writer source')
+        if args.component_prefix and len(overrides) != len(provider_pins) + 1:
+            raise ValueError('Component prefix must bind all three provider afterimages and one writer source')
         paths = list(dict.fromkeys(
-            [HERE / name for name in TESTS] + [source / name for name in SOURCE + READ_REFERENCES]
-            + [payload / name for name in PAYLOAD] + [native / name for name in NATIVE]
+            [HERE / name for name in TESTS] + [source / name for name in SOURCE + READ_REFERENCES + ['runtime/patches/' + pin['patch'] for pin in provider_pins.values()]]
+            + [payload / name for name in payload_files] + [native / name for name in NATIVE]
             + [node, publication, manifest_path, typescript / 'node_modules/typescript/package.json',
                typescript / 'node_modules/typescript/lib/typescript.js']))
         before = [identity(path) for path in paths]

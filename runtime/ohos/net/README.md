@@ -13,6 +13,7 @@ HarmonyOS 无 WebAssembly 环境（Node 24.22.1 `--jitless`）下的 HTTP/HTTPS 
   - `dsh-web-fetch-http` 保留原有公有 IP / NAT64 / 同源重定向校验并传入已验证 `lookup`；`dsh-http-proxy` 保留 `proxyForUrl`/`no_proxy` 与嵌套恢复逻辑，未设代理时也安装直连传输以支持原生 `WebSocket`。
   - 自定义 X.509 SDK 传入的显式 Undici Agent 原样保留，不被默认 dispatcher 覆盖。
 - **超时与请求头语义**：默认连接 10s、响应头 300s、正文无进展 300s（背压暂停时停计，resume 后重计）；请求头独立复制并小写归一，拒绝非法/重复 `Content-Length`；只有显式 abort 设置 controller `aborted/reason`，传输错误交 `onResponseError` 保留 `RetryAgent` 重试语义；策略关闭后 `dispatch` 返回 `false` 并异步单次通知 handler。
+- **查询参数**：沿用 Undici 的 `query` 序列化，保留数组的重复键与字符串编码；路径已有 `?` / `#` 时拒绝同时传 `query`，不静默丢弃其中一组参数。
 
 ## 已知原生规范缺口
 

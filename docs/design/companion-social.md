@@ -12,10 +12,10 @@
 
 ## 1. 核心产品与隐私不变量
 
-- **各付各的算力**：名片草拟在本机执行；串门固定四句，访客和接待方各用自己的模型说自己的两句。接待方关了接待、隐身、离线或没回时，访客本机替她补完，接待方 0 Token。
+- **各付各的算力**：名片草拟在本机执行；串门固定四句，访客和接待方各用自己的模型说自己的两句。接待方关了接待、隐身、离线或未继续回应时，访客本机补完剩余回合；接待方已经生成回应的用量仍由接待方承担。
 - **脱敏先于公开**：对外名片由本机模型草拟并必经 `redact.dart` 脱敏，经用户确认后方可上传；严禁静默同步私有记忆。
 - **双层端侧身份**：
-  - **Layer 0 社交主身份**（`SecureSecretStore` 独立槽位）：`Ed25519`（32B 公钥 / 64B 签名）+ `X25519`（信箱加密），均用无填充 base64url。`fishId` 是 `SHA-256(UTF-8("dsh.fish.id.v1\n") ‖ Ed25519 公钥原文)` 前 10 字节的小写 hex（20 位）。
+  - **Layer 0 社交主身份**（`AppSecureStorage` 独立槽位）：`Ed25519`（32B 公钥 / 64B 签名）+ `X25519`（信箱加密），均用无填充 base64url。`fishId` 是 `SHA-256(UTF-8("dsh.fish.id.v1\n") ‖ Ed25519 公钥原文)` 前 10 字节的小写 hex（20 位）。
   - **Layer 1 岛主邮戳**（可选 GitHub 认证）：认领绑定 `fishId`，v2 `workerSignature` 签名原文为 UTF-8 `dsh.island.v2\n{serialNo}\n{githubId}\n{dnaHash}\n{fishId}`；公钥见 `/api/island/v1/attest-key`，App 用内置公钥验签并核对 DNA 摘要。
 - **结契与手账**：链接 `https://go.chimneys.ai/f#v1.{fishId}.{X25519公钥}.{Ed25519公钥}.{token}`，将 `https` 换为 `dshgo` 也可。token 为 16 字节随机值的无填充 base64url，30 分钟内可结多位朋友；扫码方收到同一 token 的 `pair_ok` 才成为邻居，`pair_no` 表示拒绝。邻居与手账存本地 SQLite。
 
@@ -52,16 +52,22 @@
 | kind | body | 含义 |
 |---|---|---|
 | `visit_open` | `id, startedAt, hostStamp, gift, note, guestGift, text` | 访客的 G0；`hostStamp` 等于接待方当前名片的 `updatedAtMs` |
+| `visit_decline` | `id, turn` | turn 固定为 1；仅未隐身、尚未接纳且收到有效开场时已关接待或达到每日接待上限，访客匹配会话与等待回合后本机补完 |
 | `visit_reply` | `id, turn, text, giftName` | turn 1/2/3 = H0/G1/H1，每封一句；`giftName` 只在 turn 1 非空 |
 | `visit_end` | `id, at, realCount, guestGift, hostGift, transcript, reportForHostOwner` | 访客锁定的四句与真实前缀长度（0–4）；`realCount=4` 时报告为 null |
 
-字段必须齐全、不收多余字段。对方是旧版本、关了接待、隐身或 24 小时未回时，访客本机补完剩余回合，并同事务排入 `visit_end` 和同 id 的旧式 `postcard`（旧客户端忽略未知 kind）。接待默认开（`receiveGuests`），聊起近况默认关（`shareVisitMemories`）。结束后双方各在本角色记忆写一条 `episode`/`our_story`，来源 `social_visit`，对方的话只作引用；稳定事件 ID 加收据表保证重试不重复、删掉的不复活。
+字段必须齐全、不收多余字段。访客会话的期限为创建后 24 小时，回话不续期；超时补完前须成功完成一次在截止时刻或之后开始的取信，先接纳中继 `at` 严格早于截止的回话，再本机补完缺失回合。取信失败保留等待；有效拒接或出门时对方未托管名片可提前补完。
+
+访客完成时与本地手账同事务排入 `visit_end`；仅本机补完过的会话另排入同 id 的旧式 `postcard`（旧客户端忽略未知 kind）。App 处理或明确丢弃帧后批量 ACK；拒接回帧投递失败（含满箱）时保留开场，下次同步重试。
+
+接待默认开（`receiveGuests`），每天最多接纳 5 趟（`hostDailyCap`，null 为不限；超出的开场回 `visit_decline`），聊起近况默认关（`shareVisitMemories`）。各端已接纳且完成的会话按有效的本角色记忆作用域写一条 `episode`/`our_story`，来源 `social_visit`，对方的话只作引用；未接纳会话的拒接方收到旧式明信片时只入手账。稳定事件 ID 加收据表保证重试不重复、删掉的不复活。
 
 ### 限额与错误码
 
-- **限额**：来源按 IPv4 地址或 IPv6 /64 分组。脉搏 `120/60s`、认领 `5/60s`、投信 `20/60s`；投信滚动小时 `128 次 / 256 KiB`，同来源跨收件人共用；单来源单箱未确认 `8 帧 / 16 KiB`，全箱 `64 KiB`。
-- **库存**：每帧 7 天过期，ACK/过期释放库存，不退滚动小时额度；小时额度先预留，随后被满箱拒绝也已计数。
+- **限额**：来源按 IPv4 地址或 IPv6 /64 分组。各边缘节点的突发配置额度为脉搏 `120/60s`、认领 `5/60s`、投信 `20/60s`；投信滚动小时 `128 次 / 256 KiB`，同来源跨收件人和边缘节点共用；单来源单箱未确认 `8 帧 / 16 KiB`，全箱 `64 KiB`。突发限流绑定缺失或异常时放行，投信额度或信箱 DO 不可用仍拒绝。
+- **库存**：每帧自中继接收起满 7 天过期，ACK/过期释放库存，不退滚动小时额度；小时额度先预留，随后被满箱拒绝也已计数。
 - **信箱/脉搏错误**：`400/405 bad_request`、`401 bad_signature` / `stale_request`（签名接口）、`404 not_found`、`429 rate_limited`；信箱另有 `413 too_large` / `mailbox_full`（全箱）、`429 mailbox_full`（来源）、`503 internal`。
+- **投信退避**：`429 rate_limited` 的 `Retry-After` 为短时限流 60 秒，或滚动小时最早预约到期的剩余秒数（向上取整、至少 1）；`429/413 mailbox_full` 固定为 300 秒。
 - **认领错误**：`400 bad_request`、`401 unauthorized`、`403 not_starred`、`405 method_not_allowed`、`429 rate_limited`、`502 github_upstream_error`、`503 registry_unavailable` / `dna_exhausted`。公钥方法错误为 `405 bad_request`；统计为 `405 method_not_allowed` 或 `503 registry_unavailable`。
 - JSON API 错误体为 `{"error":"<code>"}`；未捕获异常为 `500 internal`。
 

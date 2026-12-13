@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 const protocol = join(process.env.DSH_PREFIX, 'node_modules/@deepseek-ai/dsh-typert-protocol/lib');
 const { RemoteError } = await import(pathToFileURL(join(protocol, 'index.js')));
 const { RemoteError: OtherRemoteError } = await import(pathToFileURL(join(protocol, 'types/remote-error.js')));
-export const inject = ['sessionController', 'webServer', 'connection'];
+export const inject = ['sessionController', 'webServer'];
 
 async function check(ctx, mode) {
   const id = 'synthetic-controlled-resume';
@@ -45,10 +45,9 @@ async function check(ctx, mode) {
 
 export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/synthetic-preset-resume-controls',
-    handler: async (req, res) => {
-      const rejected = ctx.connection.requestRejection(req);
-      if (rejected !== undefined) { res.writeHead(rejected); res.end(); return; }
+    kind: 'exact', path: '/synthetic-preset-resume-controls', auth: 'required',
+    handler: async (req, res, peer) => {
+      if (peer === undefined) { res.writeHead(403); res.end(); return; }
       const mode = new URL(req.url, 'http://localhost').searchParams.get('mode');
       if (!['generic', 'unrelated', 'foreign', 'writer', 'live', 'subagent'].includes(mode)) {
         res.writeHead(400); res.end(); return;

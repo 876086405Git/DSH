@@ -133,18 +133,25 @@ export function createDeletionSeam(storage, { acquire, parseGeneration, notFound
     return files;
   };
   const isSubagent = (header) => header.origin === 'subagent' || (header.delegationDepth ?? 0) > 0;
-  // Delete one stored session that is already fenced: no agent, no pending input.
-  // A descendant must still belong to the parent recorded by this deletion.
-  const deleteOne = async (id, hooks, parentSession) => {
-    const retry = deleted(id);
+  // Hold the whole tree before publishing any tombstone. A parent or sibling
+  // writer must refuse the request while every member's log is still intact.
+  const holdForDeletion = async (id, parentSession) => {
     let identity;
     let artifact;
     let claimed = false;
+    const release = async () => {
+      try { await artifact?.release(); }
+      finally {
+        try { await identity?.release(); }
+        finally { if (claimed) storage.tracker.releaseClaim(id); }
+      }
+    };
     try {
       if (storage.ctx.get('sessions')?.get(id) !== undefined) throw failure('writer-held');
       storage.tracker.claimWrite(id);
       claimed = true;
       identity = await acquire(slot(id), id);
+      const retry = deleted(id);
       let dir;
       if (retry) dir = savedDirectory(id);
       else {
@@ -154,47 +161,20 @@ export function createDeletionSeam(storage, { acquire, parseGeneration, notFound
       }
       await safeDirectory(dir);
       artifact = await acquire(dir, id);
-      await mutation(async () => {
-        if (!retry) {
-          // Re-read under both leases and the shared mutation fence. Migration reads are
-          // observation-only; no old generation is ever resumed or published by delete.
-          const metadata = await storage.readGenerationHeader(await storage.findLog(id), id);
-          if (metadata === undefined) throw failure('failed');
-          if (parentSession === undefined) {
-            if (isSubagent(metadata.header)) throw failure('session-related');
-          } else if (metadata.header.origin !== 'subagent' || metadata.header.parentSession !== parentSession) {
-            throw failure('session-related');
-          }
-          // Descendants are removed before their parent; a child here means another
-          // writer raced the planned tree, so the tree this call planned is incomplete.
-          const corpus = await storage.list();
-          if (corpus.some(({ header }) => header.origin === 'subagent' && header.parentSession === id)) throw failure('session-related');
-          if (await hooks.inspectTasks?.(id)) throw failure('session-related');
-          const goal = (await storage.requireStoredLog(id)).events.filter((event) => event.type === 'goal/change').at(-1)?.data?.goal;
-          if (goal?.phase === 'active') throw failure('session-active');
-        }
-        const files = await logFiles(dir);
-        if (!retry) await writeMarker(id, dir); // Durable point of no return; retry completes cleanup.
-        else await syncMarkerDirectories(id); // A previous attempt may have failed after linking the marker.
-        storage.coldLogMemo.delete(id);
-        storage.migrationPreparations.get(id)?.controller.abort();
-        storage.migrationPreparations.delete(id);
-        for (const path of files) await rm(path, { force: true });
-        await syncDir(dir);
-      });
-      // Workspace cleanup can wait for a stop provider that needs the mutation lease.
-      await hooks.cleanup?.(id);
-      storage.ctx.emit('dsh-go/session-deleted', id);
-    } finally {
-      try { await artifact?.release(); }
-      finally {
-        try { await identity?.release(); }
-        finally { if (claimed) storage.tracker.releaseClaim(id); }
-      }
+      return { id, parentSession, retry, dir, release };
+    } catch (error) {
+      await release();
+      throw error;
     }
   };
   return {
     version: 2, pending, deleted, assertAdmit, assertParent, withMutation: mutation,
+    // Schedule notices are explicitly detached from the management operation.
+    // Register only that queue continuation outside its mutation token; the
+    // notice's first live persistence then acquires its own ordinary fence.
+    queueScheduleNotification(previous, notify) {
+      return context.exit(() => previous.then(notify));
+    },
     // Global identity lease closes the alternate-cwd create race; the original directory
     // lease also excludes older runtime writers. Neither inode is ever unlinked.
     async acquireWriter(id, dir, header) {
@@ -222,6 +202,7 @@ export function createDeletionSeam(storage, { acquire, parseGeneration, notFound
       pending.add(id); // Synchronous fence precedes the first await and every prompt admission.
       // The requested session plus every subagent session under it, parents before leaves.
       const nodes = [id];
+      const held = [];
       let operation;
       try {
         // The per-session leases below do not span siblings or storage instances.
@@ -267,23 +248,64 @@ export function createDeletionSeam(storage, { acquire, parseGeneration, notFound
           if (writer) draining.set(node, writer);
         }
         for (const node of surviving) if (await hooks.inspectTasks?.(node)) throw failure('session-related');
-        for (const node of surviving) await hooks.validate?.(node);
+        for (const node of surviving) await hooks.validate?.(node, { cascade: node !== id });
         // Save the verified tree before the first child can disappear from list().
         // A failure keeps it for an explicit retry; full cleanup removes it below.
         if (children.length) await saveCascade(id, children);
         for (const node of [...surviving].reverse()) await hooks.dispose?.(node, { cascade: node !== id });
         for (const node of nodes) draining.delete(node);
-        // Fenced and disposed; leaves go first so each parent's remaining-children
-        // recheck holds by construction, and the requested chat is tombstoned last.
-        for (const child of [...children].reverse()) await deleteOne(child.id, hooks, child.parentSession);
-        await deleteOne(id, hooks);
+        held.push(await holdForDeletion(id));
+        for (const child of children) held.push(await holdForDeletion(child.id, child.parentSession));
+        await mutation(async () => {
+          const planned = new Set(nodes);
+          const corpus = await storage.list();
+          if (corpus.some(({ header }) => header.origin === 'subagent'
+            && planned.has(header.parentSession) && !planned.has(header.id))) throw failure('session-related');
+          for (const entry of held) {
+            const { id, parentSession, retry, dir } = entry;
+            if (!retry) {
+              // These reads never resume or publish a historical generation.
+              const metadata = await storage.readGenerationHeader(await storage.findLog(id), id);
+              if (metadata === undefined) throw failure('failed');
+              if (parentSession === undefined ? isSubagent(metadata.header)
+                : metadata.header.origin !== 'subagent' || metadata.header.parentSession !== parentSession) throw failure('session-related');
+              if (await hooks.inspectTasks?.(id)) throw failure('session-related');
+              const goal = (await storage.requireStoredLog(id)).events.filter((event) => event.type === 'goal/change').at(-1)?.data?.goal;
+              if (goal?.phase === 'active') throw failure('session-active');
+            }
+            entry.files = await logFiles(dir);
+          }
+          // Keep the mutation fence through every member's commit: a different
+          // process cannot materialize a new child between two leaf deletions.
+          for (const { id, retry, dir, files } of [...held].reverse()) {
+            if (!retry) await writeMarker(id, dir);
+            else await syncMarkerDirectories(id);
+            storage.coldLogMemo.delete(id);
+            storage.migrationPreparations.get(id)?.controller.abort();
+            storage.migrationPreparations.delete(id);
+            for (const path of files) await rm(path, { force: true });
+            await syncDir(dir);
+          }
+        });
+        // Workspace cleanup may wait for a stop provider using the mutation lease.
+        // All logs are fenced durably before callbacks run; a failure retries cleanup.
+        for (const { id } of [...held].reverse()) {
+          await hooks.cleanup?.(id);
+          storage.ctx.emit('dsh-go/session-deleted', id);
+        }
         if (children.length) {
           await rm(cascadeFile(id));
           await syncDir(slot(id));
         }
       } finally {
-        try { await operation?.release(); }
-        finally { for (const node of nodes) { draining.delete(node); pending.delete(node); } }
+        try {
+          const releases = await Promise.allSettled(held.map((entry) => entry.release()));
+          for (const result of releases) if (result.status === 'rejected') throw result.reason;
+        }
+        finally {
+          try { await operation?.release(); }
+          finally { for (const node of nodes) { draining.delete(node); pending.delete(node); } }
+        }
       }
     },
   };

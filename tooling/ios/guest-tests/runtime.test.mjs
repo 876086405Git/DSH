@@ -1,6 +1,6 @@
-// Prerequisites: install runtime/locks/dsh-0.2.2-rc.1 into a separate npm prefix
+// Prerequisites: install the lock selected by runtime/ohos/package/composition.json into a separate npm prefix
 // with npm ci --ignore-scripts, then run rtbuild.py patch-dsh --target ohos
-// --dsh-version 0.2.2-rc.1 --prefix PREFIX --target-report PREFIX/target-report.json.
+// --dsh-version <composition.dshVersion> --prefix PREFIX --target-report PREFIX/target-report.json.
 // Build with runtime/ohos/process/build-just-bash.py and build-rg-regex.mjs,
 // then set IOS_GUEST_TEST_PREFIX=PREFIX.
 // This test uses the real generated overrides, parser, Worker, tool and approval
@@ -31,11 +31,12 @@ test('generated iOS overrides preserve real tool approval, tickets and Worker ro
         '--import', join(fixture, 'runtime/ios/guest/overrides.mjs'),
         '--import', join(fixture, 'runtime/ohos/process/node-worker-preload.mjs'),
         '--test', '--test-reporter=tap', join(fixture, 'fixture.test.mjs'),
-        join(fixture, 'root-grants-channel.test.mjs')], { encoding: 'utf8', timeout: 90000, env });
+        join(fixture, 'root-grants-channel.test.mjs'), join(fixture, 'filesystem.test.mjs')],
+      { encoding: 'utf8', timeout: 90000, env });
       t.diagnostic(`${flags.join(' ') || 'JIT'}\n${result.stdout}\n${result.stderr}`);
       assert.equal(result.error, undefined);
       assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.match(result.stdout, /# tests 22\b/);
+      assert.match(result.stdout, /# tests 26\b/);
       assert.match(result.stdout, /# skipped 0\b/);
     }
   } finally {

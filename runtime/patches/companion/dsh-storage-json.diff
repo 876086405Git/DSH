@@ -1,0 +1,50 @@
+# Companion tasks: hold the canonical local-file PID lock until physical effects and writes drain; upstream JSON units have no cross-process owner (companion-task-store-source, companion-task-storage-runtime).
+--- a/node_modules/@deepseek-ai/dsh-storage-json/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-storage-json/lib/index.js
+@@ -2,2 +2,4 @@
+ import z from "@deepseek-ai/schemastery";
++import { statfs, realpath } from "node:fs/promises";
++import { withFileLock as companionTaskLock } from "@deepseek-ai/dsh-atomic-write";
+ import { StorageError, UNIT_NAME_RE, storageBackendServiceKey } from "@deepseek-ai/dsh-storage";
+@@ -634,3 +636,3 @@
+ 	}
+-	kv = { open: async (descriptor) => {
++	kv = { dshGoCompanionTasks: 1, open: async (descriptor) => {
+ 		if (this.closed) throw new StorageError("closed", "json backend is closed");
+@@ -648,3 +650,5 @@
+ 		const onClose = () => this.open.delete(descriptor.name);
+-		const unit = descriptor.layout === "per-record" ? await openPerRecordUnit(descriptor, this.root, onClose) : await openSingleUnit(descriptor, this.root, onClose);
++		const unit = descriptor.name === "companion_tasks"
++			? await this.openCompanionTaskUnit(descriptor, onClose)
++			: descriptor.layout === "per-record" ? await openPerRecordUnit(descriptor, this.root, onClose) : await openSingleUnit(descriptor, this.root, onClose);
+ 		if (this.closed) {
+@@ -655,2 +659,29 @@
+ 		return unit;
++	}
++	/** Same actual medium, one owner from load until physical work and writes have drained. */
++	async openCompanionTaskUnit(descriptor, onClose) {
++		if (descriptor.layout !== "single") throw new StorageError("malformed-medium", "companion tasks require single layout");
++		const root = await realpath(this.root);
++		const filesystem = await (this.dshGoCompanionStatfs ?? statfs)(root, { bigint: true });
++		// Same-host PID locks are not a cross-host network filesystem lock.
++		if (process.platform !== "linux" || ![0xef53n, 0x58465342n, 0x9123683en].includes(filesystem.type))
++			throw new StorageError("facet-unsupported", "companion task storage requires a verified local filesystem");
++		let ready, rejectOpen, release;
++		const opened = new Promise((resolve, reject) => { ready = resolve; rejectOpen = reject; });
++		const stopped = new Promise(resolve => { release = resolve; });
++		const holding = companionTaskLock(join(root, "companion_tasks.json"), async () => {
++			const unit = await openSingleUnit(descriptor, root, onClose);
++			const originalClose = unit.close.bind(unit);
++			let closing;
++			unit.close = () => closing ??= (async () => {
++				await unit.dshGoBeforeCompanionClose?.();
++				await originalClose();
++				release();
++				await holding;
++			})();
++			ready(unit);
++			await stopped;
++		});
++		holding.catch(rejectOpen);
++		return opened;
+ 	}

@@ -18,7 +18,8 @@ const identity = JSON.parse(await readFile(new URL('./image-attachment-oracle.js
 const source = Uint8Array.from([1, 6, 4, 99]);
 const ref = { attachmentId: 'sha256:' + hash(source), bytes: source.length, width: 6, height: 4,
   mediaType: 'image/png', name: 'explicit-codec-seam.png' };
-const target = { width: 3, height: 2, maxBytes: 1024 };
+const target = { width: 3, height: 2, maxImageBytes: 1024, imageTargetBytes: 1024 };
+const policy = { minShrinkFactor: 1.1, byteHeadroom: 0.95 };
 let fixture;
 const metadata = data => ({ mediaType: data[0] === 1 ? 'image/png' : 'image/jpeg',
   width: data[1], height: data[2], depth: 'uchar', space: data[0] === 3 ? undefined : 'srgb',
@@ -41,7 +42,9 @@ const codec = Object.freeze({ protocolVersion: 1, identity: () => fixture.identi
     assert.deepEqual(data, source);
     fixture.encodes.push({ ...requestTarget });
     if (fixture.encodeGate) await fixture.encodeGate.promise;
-    return { data: Uint8Array.from([2, requestTarget.width, requestTarget.height, 77]),
+    const bytes = new Uint8Array(fixture.outputBytes?.(requestTarget) ?? 4).fill(77);
+    bytes.set([2, requestTarget.width, requestTarget.height]);
+    return { data: bytes,
       mediaType: 'image/jpeg', width: requestTarget.width, height: requestTarget.height, hasAlpha: false };
   },
 });
@@ -62,7 +65,7 @@ async function prepare(t) {
     await rm(home, { recursive: true, force: true });
   });
   const cache = () => {
-    const id = requestImageVariantId(ref, target).slice(7);
+    const id = requestImageVariantId(ref, target, policy).slice(7);
     return join(store.cacheRoot, 'request-images', id.slice(0, 2), id);
   };
   return { store, cache };
@@ -80,15 +83,15 @@ async function retired(store) {
 
 test('public persistent variant keeps all original codec and target identity inputs', async t => {
   await prepare(t);
-  const expected = 'sha256:' + hash(JSON.stringify({ transformVersion: 'request-image-v6-ohos-ndk26-v1',
+  const expected = 'sha256:' + hash(JSON.stringify({ transformVersion: 'request-image-v7-ohos-ndk26-v1',
     attachmentId: ref.attachmentId, targetWidth: target.width, targetHeight: target.height,
-    encodedByteBudget: target.maxBytes, encoding: identity }));
-  assert.equal(requestImageVariantId(ref, target), expected);
-  for (const key of ['width', 'height', 'maxBytes']) assert.notEqual(requestImageVariantId(ref, { ...target, [key]: target[key] + 1 }), expected);
-  assert.notEqual(requestImageVariantId({ ...ref, attachmentId: 'sha256:' + 'f'.repeat(64) }, target), expected);
+    maxImageBytes: target.maxImageBytes, imageTargetBytes: target.imageTargetBytes, resize: policy, encoding: identity }));
+  assert.equal(requestImageVariantId(ref, target, policy), expected);
+  for (const key of ['width', 'height', 'maxImageBytes', 'imageTargetBytes']) assert.notEqual(requestImageVariantId(ref, { ...target, [key]: target[key] + (key === 'imageTargetBytes' ? -1 : 1) }, policy), expected);
+  assert.notEqual(requestImageVariantId({ ...ref, attachmentId: 'sha256:' + 'f'.repeat(64) }, target, policy), expected);
   for (const key of Object.keys(identity)) {
     fixture.identity = { ...identity, [key]: 'changed-fixture-identity:' + key };
-    assert.notEqual(requestImageVariantId(ref, target), expected, key + ' remains in the persistent identity');
+    assert.notEqual(requestImageVariantId(ref, target, policy), expected, key + ' remains in the persistent identity');
   }
 });
 
@@ -153,7 +156,7 @@ test('same request still shares one operation while one caller cancels', async t
   controller.abort(reason); await cancelled;
   fixture.encodeGate.resolve();
   const result = await second;
-  assert.equal(result.variantId, requestImageVariantId(ref, target));
+  assert.equal(result.variantId, requestImageVariantId(ref, target, policy));
   assert.equal(fixture.encodes.length, 1);
   await retired(store);
 });
@@ -172,4 +175,37 @@ test('different targets retain separate shared operations and compression limit'
   assert.notEqual(results[0].variantId, results[1].variantId);
   assert.equal(fixture.encodes.length, 2);
   await retired(store);
+});
+
+test('0.3 native soft target is preserved while hard overflow shrinks dimensions', async t => {
+  const { store } = await prepare(t);
+  fixture.outputBytes = ({ width, height }) => Math.max(4, width * height * 3);
+  const request = { width: 3, height: 2, maxImageBytes: 10, imageTargetBytes: 6 };
+  const image = await store.readImageRequest(ref, request);
+  assert.deepEqual(fixture.encodes, [
+    { width: 3, height: 2, maxBytes: 6 },
+    { width: 2, height: 1, maxBytes: 6 },
+  ]);
+  assert.equal(image.data.byteLength, 6);
+  assert.equal(image.width, 2); assert.equal(image.height, 1);
+  assert.equal(image.variantId, requestImageVariantId(ref, request, policy));
+  await retired(store);
+});
+
+test('0.3 hard overflow at 1x1 stays an error and never publishes a cache', async t => {
+  const { store } = await prepare(t);
+  const request = { width: 3, height: 2, maxImageBytes: 3, imageTargetBytes: 2 };
+  await assert.rejects(store.readImageRequest(ref, request), { code: 'IMAGE_REQUEST_TOO_LARGE' });
+  assert.deepEqual(fixture.encodes.at(-1), { width: 1, height: 1, maxBytes: 2 });
+  const id = requestImageVariantId(ref, request, policy).slice(7);
+  await assert.rejects(readFile(join(store.cacheRoot, 'request-images', id.slice(0, 2), id)), { code: 'ENOENT' });
+  await retired(store);
+});
+
+test('0.3 both resize policy inputs remain in persistent cache identity', async t => {
+  await prepare(t);
+  const initial = requestImageVariantId(ref, target, policy);
+  for (const key of ['minShrinkFactor', 'byteHeadroom']) {
+    assert.notEqual(requestImageVariantId(ref, target, { ...policy, [key]: policy[key] + 0.01 }), initial);
+  }
 });

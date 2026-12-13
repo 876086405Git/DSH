@@ -1,27 +1,17 @@
-import test, { after } from 'node:test';
+import { createHostAuthFixture } from './host-auth-fixture.mjs';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { Context } from '@deepseek-ai/cordis';
 import { LinuxControl, registerLinuxControlRoutes } from '../../ohos/linux/control.mjs';
 import * as installation from '../../ohos/linux/owner.mjs';
 import { ownerFixture, until, tick } from './linux-control-fixture.mjs';
-import { listen, request } from '../../../tooling/ohos/tests/lifecycle-http-fixture.mjs';
+import { request } from '../../../tooling/ohos/tests/lifecycle-http-fixture.mjs';
 
-const require = createRequire(import.meta.url), authInput = require.resolve('@deepseek-ai/dsh-client-connection');
-const authSource = await readFile(authInput, 'utf8'); assert(!/from\s+['"]\./.test(authSource));
-const authDirectory = await mkdtemp(join(dirname(fileURLToPath(import.meta.url)), 'linux-auth-fixture-'));
-// Resolve from the actual locked package's node_modules, not a replacement
-// authentication implementation. The private constructor export is test-only.
-// Keep the copy under the private test tree so Node uses its actual locked
-// dependencies without any symlink operation inside the strict child.
-const authModule = join(authDirectory, 'actual-browser-auth.mjs');
-await writeFile(authModule, authSource + '\nexport { BrowserAuth };\n');
-const { BrowserAuth, HostConnectionService } = await import(pathToFileURL(authModule));
-after(() => rm(authDirectory, { recursive: true, force: true }));
+const require = createRequire(import.meta.url);
+const authSource = await readFile(require.resolve('@deepseek-ai/dsh-host-authentication-token'), 'utf8');
 
 async function fixture(t, options = {}) {
   const f = await ownerFixture(t, options); let loads = 0, manifests = 0, owners = 0, discards = 0;
@@ -46,18 +36,11 @@ async function fixture(t, options = {}) {
   return { ...f, control, command, enable, run, calls: () => ({ loads, manifests, owners }), discards: () => discards };
 }
 async function httpFixture(t, options) {
-  const f = await fixture(t, options), ctx = new Context(), routes = new Map();
-  ctx.provide('webServer', { host: '127.0.0.1', protocol: 'http:', register(route) {
-    routes.set(route.path, route.handler); return () => routes.delete(route.path);
-  } });
-  const auth = new BrowserAuth(ctx, Buffer.alloc(32, 47), 1), connection = new HostConnectionService(ctx, [], auth);
-  registerLinuxControlRoutes(ctx, f.control);
-  const { origin } = await listen(t, (req, res) => {
-    const path = new URL(req.url, 'http://localhost').pathname;
-    if (path === '/') { if (connection.authorizeIndex(req, res)) res.end('index'); }
-    else { const handler = routes.get(path); if (handler) handler(req, res); else { res.writeHead(404); res.end(); } }
-  });
-  t.after(() => ctx.fiber.dispose());
+  const f = await fixture(t, options);
+  const host = await createHostAuthFixture({ directory: f.directory,
+    registerRoutes: ctx => registerLinuxControlRoutes(ctx, f.control) });
+  const { ctx, origin, auth } = host;
+  t.after(() => host.close());
   const logged = await request(origin + '/?token=' + encodeURIComponent(auth.launchToken));
   assert.equal(logged.status, 303); const cookie = logged.headers['set-cookie'][0].split(';')[0];
   const get = async (headers = {}) => request(origin + '/dsh-go/v1/linux', { headers: { cookie, ...headers } });

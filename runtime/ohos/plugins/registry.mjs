@@ -8,6 +8,12 @@ export function registryError(message, code = 'ERR_OHOS_PLUGIN_PACKAGE') {
   return Object.assign(new Error(message), { code });
 }
 
+// Match npm's URL-safe tag rule; malformed UTF-16 still returns the existing unsupported-spec error.
+function registryTag(value) {
+  try { return encodeURIComponent(value) === value; }
+  catch { return false; }
+}
+
 export function parseRegistrySpec(raw) {
   if (typeof raw !== 'string') throw registryError('Unsupported registry spec');
   const spec = raw.trim();
@@ -15,7 +21,7 @@ export function parseRegistrySpec(raw) {
   const name = at < 0 ? spec : spec.slice(0, at);
   const range = at < 0 ? 'latest' : spec.slice(at + 1);
   if (!packageName.test(name) || name.length > 214 || !range ||
-      (!semver.validRange(range) && !/^[a-zA-Z][a-zA-Z0-9._-]*$/.test(range))) {
+      (!semver.validRange(range) && !registryTag(range))) {
     throw registryError('Unsupported registry spec');
   }
   return { name, range };
@@ -49,11 +55,19 @@ async function readJson(response, signal) {
       if (size > metadataLimit) throw registryError('Registry metadata exceeds 16 MiB');
       chunks.push(Buffer.from(value));
     }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, ''));
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+function rangeVersion(data, range) {
+  const latest = data['dist-tags']?.latest;
+  const manifest = typeof latest === 'string' && Object.hasOwn(data.versions, latest) ? data.versions[latest] : undefined;
+  // pnpm prefers a non-deprecated latest inside a range; exact versions and tags bypass this choice.
+  if (manifest && !manifest.deprecated && (range === '*' || semver.satisfies(latest, range))) return latest;
+  return semver.maxSatisfying(Object.keys(data.versions), range);
 }
 
 /** One operation owns this client: a packument is fetched at most once. */
@@ -82,7 +96,7 @@ export function createRegistry({ registry = 'https://registry.npmjs.org', fetchI
       if (!response.ok) {
         await response.body?.cancel();
         throw registryError(`Registry request failed (HTTP ${response.status})`,
-          response.status === 404 ? 'ERR_PNPM_FETCH_404' : 'ERR_PNPM_META_FETCH_FAIL');
+          [401, 403, 404].includes(response.status) ? `ERR_PNPM_FETCH_${response.status}` : 'ERR_PNPM_META_FETCH_FAIL');
       }
       let data;
       try { data = await readJson(response, requestSignal); }
@@ -102,7 +116,7 @@ export function createRegistry({ registry = 'https://registry.npmjs.org', fetchI
     const { name, range } = parseRegistrySpec(spec);
     const data = await packument(name);
     const selected = semver.valid(range) ?? (semver.validRange(range)
-      ? semver.maxSatisfying(Object.keys(data.versions), range) : data['dist-tags']?.[range]);
+      ? rangeVersion(data, range) : data['dist-tags']?.[range]);
     const manifest = selected && Object.hasOwn(data.versions, selected) ? data.versions[selected] : undefined;
     if (!manifest) throw registryError(`No matching registry version for ${name}`, 'ERR_PNPM_NO_MATCHING_VERSION');
     if (manifest.name !== name || manifest.version !== selected || !semver.valid(selected))

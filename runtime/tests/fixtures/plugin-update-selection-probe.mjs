@@ -90,7 +90,7 @@ try {
   const rows = [{ insert: [{ id: 'manager', name: pathToFileURL(join(prefix, 'node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js')).href, config: { pnpmCommand: pnpm, inspectTimeoutMs: 30000 } }] }];
   await writeFile(main, '[]\n');
   await writeFile(patchPath, JSON.stringify(rows));
-  ctx = await boot('dsh', main, rows, async c => c.provide('profileContext', { dir, home, installAnchor: join(prefix, 'node_modules/@deepseek-ai/dsh/package.json'), patchPath, overlays: [], startedBundles: [], telemetryDisabledEnv: '1', packageManager: { command: pnpm, env: { HOME: home, npm_config_registry: origin, CI: 'true' } } }));
+  ctx = await boot('dsh', main, rows, async c => c.provide('profileContext', { dir, home, installAnchor: join(prefix, 'node_modules/@deepseek-ai/dsh/package.json'), patchPath, overlayPaths: [], startedBundles: [], telemetryDisabledEnv: '1', packageManager: { command: pnpm, env: { HOME: home, npm_config_registry: origin, CI: 'true', PNPM_MAX_WORKERS: '1' } } }));
   const initial = (await ctx.pluginManager.listBundles()).find(item => item.name === name);
   facts.push({ stage: 'initial', value: initial });
   assert.equal(initial.enabled, initialEnabled);

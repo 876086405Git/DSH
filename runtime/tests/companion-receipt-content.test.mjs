@@ -89,6 +89,15 @@ test('J SOURCE_ZIP actual 20 explicit-string cells round-trip all sources, formu
   assert(bytes.length < 262144); assert.equal(read.cells, 20); assert.equal(read.sheet, '差旅小表');
   assert.deepEqual(read.rows, [receiptHeaders, ...rows]);
 });
+for (const item of ['_x0041_', '_x0041_x0042_', '_x005F_x0041_'])
+test('J SOURCE_ZIP original receipt item preserves Xstring literal ' + item, () => {
+  const report = reportFor([text.replace('交通', item), text, text, text]);
+  assert.equal(report.rows[0].item.state, 'verified');
+  assert.equal(report.rows[0].item.evidence.quote, `项目：${item}`);
+  const rows = receiptGrid(report), bytes = createReceiptWorkbook(rows);
+  assert.equal(rows[0][1], item);
+  assert.deepEqual(verifyReceiptWorkbook(bytes, rows).rows, [receiptHeaders, ...rows]);
+});
 test('J SOURCE_ZIP rejects formulas, macros, external links, hidden sheets, extra cells and changed actual source values', () => {
   const rows = receiptGrid(reportFor([text, text, text, text])), bytes = createReceiptWorkbook(rows);
   const original = unzipSync(bytes);

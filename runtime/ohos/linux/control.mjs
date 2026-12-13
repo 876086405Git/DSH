@@ -364,8 +364,6 @@ export function registerLinuxControlRoutes(ctx, control) {
     const reply = (status, body) => { if (status === 408 || status === 413) headers.connection = 'close';
       if (!res.destroyed && !res.writableEnded) { res.writeHead(status, headers); res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body)); } };
     try {
-      const connection = ctx.get('connection'), rejection = connection === undefined ? 503 : connection.requestRejection(req);
-      if (rejection !== undefined) { reply(rejection, { error: STATUS_CODES[rejection] ?? 'Request rejected' }); return; }
       if (!['GET', 'POST'].includes(req.method)) { headers.allow = 'GET, POST'; reply(405, { error: 'Method Not Allowed' }); return; }
       if (req.url !== route) throw requestError('Control route does not accept query or path arguments');
       if (req.method === 'GET') reply(200, control.status());
@@ -379,5 +377,5 @@ export function registerLinuxControlRoutes(ctx, control) {
       reply(status, { v: 1, error: { code: codeOf(cause), message: STATUS_CODES[status] ?? 'Linux control failed' }, status: control.status() });
     }
   };
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: route, handler }), 'ohos explicit Linux control');
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: route, auth: 'required', handler }), 'ohos explicit Linux control');
 }

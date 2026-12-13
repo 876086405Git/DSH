@@ -11,14 +11,14 @@ let serial = 0;
 async function fixture(t, texts = ['alpha'], finalText = '') {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-llm',
+  for (const name of ['dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection', 'dsh-agent', 'dsh-llm',
     'dsh-tools', 'dsh-system-prompt', 'dsh-typert-registry', 'dsh-jobs-local']) {
     await ctx.plugin((await load(name)).default);
   }
   await ctx.plugin((await load('dsh-api-job-controller')).JobController, {
     observeFlushMs: 1, observeMaxFrameBytes: 5,
   });
-  await ctx.plugin((await load('dsh-agent-loop')).AgentLoop, { agents: [] });
+  await ctx.plugin((await load('dsh-agent-loop')).AgentLoop);
   const owner = await ctx.agents.create({ sessionId: `job-follow-${++serial}` });
   ctx.jobs.attachController('fixture');
   const producerDone = Promise.withResolvers();

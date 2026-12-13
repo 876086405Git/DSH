@@ -5,6 +5,11 @@ import { fingerprint, taskError, TASK_KIND, RECEIPT_KIND } from './task-schema.j
 const raw = value => value?.[Symbol.for('cordis.original')] ?? value;
 const copy = value => value === undefined ? undefined : structuredClone(value);
 
+function approvalPolicyOf(service, session) {
+  if (service == null) return undefined;
+  return service.overrideOf(session) ?? service.config.policy ?? 'ask';
+}
+
 // Owns only the real factory handles it created/resumed. No normal prompt is sent.
 export function createNotesExecutionOwner(ctx, store) {
   const handles = new Map();
@@ -18,7 +23,7 @@ export function createNotesExecutionOwner(ctx, store) {
       origin = (await controller.resolveAgent(record.hostSessionId))?.agent;
       if (!origin || ctx.get('agentPresets')?.presetForSession(origin.session) !== FULL_PRESET)
         throw taskError(409, 'conflict', 'The original companion session is unavailable');
-      scope = origin.loopCtx ?? origin.ctx;
+      scope = origin.ctx;
     }
     const selection = () => origin ? origin.model.current() : defaults?.currentSelection();
     const selected = requireModel ? copy(selection()) ?? null : null;
@@ -27,7 +32,7 @@ export function createNotesExecutionOwner(ctx, store) {
     const standingPolicy = () => fs.sandboxMode === undefined ? undefined : policyOwner?.resolve(origin ? {session:origin.session} : {});
     const policy = copy(standingPolicy());
     if (fs.sandboxMode !== undefined && !policy) throw taskError(503, 'unavailable', 'The mounted filesystem policy is unavailable');
-    const approvalPolicy = () => origin ? approvalOwner?.effectivePolicy(origin.session) : approvalOwner?.config.policy ?? 'ask';
+    const approvalPolicy = () => origin ? approvalPolicyOf(approvalOwner, origin.session) : approvalOwner?.config.policy ?? 'ask';
     const capturedApprovalPolicy = approvalPolicy();
     const policyFingerprint = fingerprint(policy ?? null);
     const guard = () => {
@@ -64,10 +69,27 @@ export function createNotesExecutionOwner(ctx, store) {
           throw taskError(503, 'unavailable', 'The original task session cannot be recovered');
         const [{setSandboxMode},{setApprovalPolicy}] = await Promise.all([
           import('@deepseek-ai/dsh-sandbox-policy'), import('@deepseek-ai/dsh-user-approval')]);
+        let appendPluginRecord;
+        if (!stored) {
+          const session = await import('@deepseek-ai/dsh-session');
+          appendPluginRecord = (typeof session.appendPluginRecord === 'function' ? session :
+            await import('@deepseek-ai/dsh-session-store')).appendPluginRecord;
+        }
         const options = {signal, agentOptions: model.selected ? {...model.selected,maxTokens:3000} : {},
           setup: (_scope, agent) => {
             if (model.policy) setSandboxMode(agent.session,model.policy.mode);
             setApprovalPolicy(agent.session,model.capturedApprovalPolicy);
+            if (!stored) {
+              appendPluginRecord(agent.session, 'plugin:dsh-go/session-owner',
+                {kind:'companion-fixed-task',sessionId:agent.id});
+              // A policy event can cancel synchronously, before the factory observes a setup Promise.
+              signal?.throwIfAborted();
+              // Start flush callbacks only after the factory has received the setup Promise.
+              return Promise.resolve().then(() => sessions.flush(agent.session)).then(durable => {
+                if (durable !== true) throw taskError(503,'unavailable','Task session is not durable');
+                return {commit:model.guard};
+              });
+            }
             return {commit:model.guard};
           }};
         // A selected output folder never changes the standing workspace boundary.
@@ -85,13 +107,13 @@ export function createNotesExecutionOwner(ctx, store) {
       handles.set(agentId,opening);
       opening.catch(()=>{if(handles.get(agentId)===opening) handles.delete(agentId);});
     }
-    const handle = await handles.get(agentId), agent = handle.agent, scope = agent.loopCtx ?? agent.ctx;
+    const handle = await handles.get(agentId), agent = handle.agent, scope = agent.ctx;
     model.guard();
     const [{setSandboxMode},{setApprovalPolicy}] = await Promise.all([
       import('@deepseek-ai/dsh-sandbox-policy'),import('@deepseek-ai/dsh-user-approval')]);
     if (model.policy && scope.get('sandboxPolicy')?.resolve({session:agent.session}).mode !== model.policy.mode)
       setSandboxMode(agent.session,model.policy.mode);
-    if (scope.get('approval')?.effectivePolicy(agent.session) !== model.capturedApprovalPolicy)
+    if (approvalPolicyOf(scope.get('approval'), agent.session) !== model.capturedApprovalPolicy)
       setApprovalPolicy(agent.session,model.capturedApprovalPolicy);
     if (await sessions.flush(agent.session) !== true) throw taskError(503,'unavailable','Task policy is not durably recorded');
     model.guard();
@@ -114,7 +136,9 @@ export function createNotesExecutionOwner(ctx, store) {
       if (typeof approval?.dshGoRequestTask !== 'function') throw taskError(503,'unavailable','The original approval path is unavailable');
       const saved = store.read(record.taskId).notes[String(record.taskRev)]?.approval;
       if (saved && saved.stepKey === stepKey && saved.requestedMode === requestedMode && saved.policyFingerprint === model.policyFingerprint && saved.approvalPolicy === model.capturedApprovalPolicy) {
-        const decision = agent.session.snapshotEvents().find(event => event.type === 'approval/decided' && event.data.id === saved.approvalId);
+        const events = await agent.session.readEvents();
+        guard();
+        const decision = events.find(event => event.type === 'approval/decided' && event.data.id === saved.approvalId);
         if (decision) {
           await flush();await store.saveApproval(record.taskId,record.taskRev,{...saved,outcome:decision.data.outcome});
           if (decision.data.outcome === 'allowed-once') {guard();return {...model.policy,mode:requestedMode};}
@@ -127,24 +151,32 @@ export function createNotesExecutionOwner(ctx, store) {
           throw taskError(503,'unavailable','The original task approval is still unresolved');
         }
       }
+      const {dshGoBindTaskDelivery} = await import('@deepseek-ai/dsh-api-gateway');
       return runTurn(async turnSignal => {
         const fused = approvalSignal ? AbortSignal.any([turnSignal,approvalSignal]) : turnSignal;
         let binding;
         const facade = {request: async request => {
-          const response = await approval.dshGoRequestTask(request,{
-            asked: async ({approvalId}) => {
-              guard();await flush();
-              binding = {taskRev:record.taskRev,stepKey,agentId,approvalId,eventId:null,callId:null,
-                requestedMode,policyFingerprint:model.policyFingerprint,approvalPolicy:model.capturedApprovalPolicy,outcome:null};
-              await store.saveApproval(record.taskId,record.taskRev,binding);guard();
-            },
-            remote: async ({approvalId,eventId,agentId:observedAgent}) => {
-              guard();
-              if (!binding || binding.approvalId !== approvalId || observedAgent !== agentId)
-                throw taskError(409,'conflict','The task approval identity changed');
-              binding = {...binding,eventId};await store.saveApproval(record.taskId,record.taskRev,binding);guard();
-            },
+          const normalizedRequest = {...request};
+          if (normalizedRequest.callId === undefined) delete normalizedRequest.callId;
+          const releaseDelivery = dshGoBindTaskDelivery(normalizedRequest, async ({eventId,agentId:observedAgent}) => {
+            guard();
+            if (!binding || observedAgent !== agentId)
+              throw taskError(409,'conflict','The task approval identity changed');
+            binding = {...binding,eventId};await store.saveApproval(record.taskId,record.taskRev,binding);guard();
           });
+          let response;
+          try {
+            response = await approval.dshGoRequestTask(normalizedRequest,{
+              asked: async ({approvalId}) => {
+                guard();await flush();
+                binding = {taskRev:record.taskRev,stepKey,agentId,approvalId,eventId:null,callId:null,
+                  requestedMode,policyFingerprint:model.policyFingerprint,approvalPolicy:model.capturedApprovalPolicy,outcome:null};
+                await store.saveApproval(record.taskId,record.taskRev,binding);guard();
+              },
+            });
+          } finally {
+            releaseDelivery();
+          }
           const foregroundInterrupted = record.kind === TASK_KIND && record.agreement.afterExit === 'pause' &&
             response.outcome === 'cancelled' &&
             ['foreground_withdrawn','task_owner_stopping'].includes(response.signalCancellation?.reason?.notesReason);

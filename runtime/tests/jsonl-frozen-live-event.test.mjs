@@ -10,14 +10,16 @@ test('JSONL 入队复用 Session 已冻结的核心事件和插件记录', {
 }, async t => {
   const packages = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
   const load = name => import(pathToFileURL(join(packages, name, 'lib/index.js')));
-  const [{ Context }, { SessionStore, appendPluginRecord }, jsonl] = await Promise.all(
-    ['cordis', 'dsh-session', 'dsh-session-persistence-jsonl'].map(load));
+  const [{ Context }, { SessionStore, appendPluginRecord }, { PersistedSessionDataService }, jsonl] = await Promise.all(
+    ['cordis', 'dsh-session-store', 'dsh-session-data-persisted', 'dsh-session-persistence-jsonl'].map(load));
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-live-'));
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   const store = new SessionStore(ctx);
+  await ctx.plugin(PersistedSessionDataService).await();
+  const data = await ctx.sessionData.create('frozen-live', { delegationDepth: 0 });
   await jsonl.apply(ctx, { root });
-  const session = store.prepare('frozen-live', { meta: { delegationDepth: 0 } });
+  const session = store.prepare(data, { mode: 'create' });
   const writer = await ctx.sessionPersistence.create(session.header);
   const detach = store.enter(session);
   try {
@@ -41,6 +43,7 @@ test('JSONL 入队复用 Session 已冻结的核心事件和插件记录', {
     assert.deepEqual(events[1].data.values, ['before']);
   } finally {
     await writer.close();
+    await data.close();
     detach();
   }
 });

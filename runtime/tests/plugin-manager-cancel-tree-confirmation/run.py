@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Real rc4 runCli + public RPC; controlled PM, exact owned Linux processes only."""
+"""Real 0.3 services and generated public RPC; controlled PM, exact owned Linux processes only."""
 import argparse, concurrent.futures, ctypes, hashlib, http.cookiejar, json, os, pathlib, re, shutil, signal, subprocess, tempfile, threading, time, traceback, urllib.request, uuid
 
 p = argparse.ArgumentParser()
 p.add_argument('--prefix', required=True, type=pathlib.Path)
 p.add_argument('--out', required=True, type=pathlib.Path)
 p.add_argument('--port', type=int, default=39311)
+p.add_argument('--node-heap-mb', type=int, default=128)
 CASES = ['cooperative', 'term-resistant', 'stop-unconfirmed', 'nonzero', 'success-remove', 'outer-not-bundle', 'success-background', 'late-cancel', 'stop-unconfirmed-emit', 'compat-primary-unconfirmed', 'compat-repair-success', 'compat-repair-cancel', 'compat-repair-unconfirmed', 'compat-repair-timeout', 'registry-retry']
 p.add_argument('--cases', nargs='+', choices=CASES, default=CASES)
 a = p.parse_args()
@@ -170,11 +171,11 @@ def one(mode):
         log = private / 'host.raw.log'
         log.touch(mode=0o600)
         handle = log.open('w')
-        host = subprocess.Popen(['node', str(here / 'launcher.mjs')], cwd=workspace, env=env, stdout=handle, stderr=subprocess.STDOUT)
+        host = subprocess.Popen(['node', f'--max-old-space-size={a.node_heap_mb}', '--expose-internals', str(here / 'launcher.mjs')], cwd=workspace, env=env, stdout=handle, stderr=subprocess.STDOUT)
 
         def token():
             match = re.search(r'token=([\w-]+)', log.read_text())
-            assert host.poll() is None, 'Host exited; private own log retained'
+            assert host.poll() is None, f'Host exited ({host.returncode}); private own log retained'
             return match[1] if match else None
 
         auth = wait_for(token, 'Host startup', 30)
@@ -319,7 +320,7 @@ def one(mode):
                 assert not result['groupPresentAtReturn'] and same(parent) is None and same(child) is None, result
                 result['profileRestored'] = True
             else:
-                assert installation['application'] == 'applied', result
+                assert installation['application'] == 'restart-required' and installation['restartReason'] == 'no-hmr', result
                 if mode == 'success-background':
                     assert same(parent) is None and same(child) and same(child)['state'] not in ['Z', 'X'] and result['groupPresentAtReturn'], result
                     result['normalBackgroundPreserved'] = True
@@ -328,7 +329,7 @@ def one(mode):
                     remove_info = read_json(control / 'remove-ready.json')
                     register(remove_info)
                     after_remove = snapshot('after-normal-remove')
-                    assert removal['application'] == 'applied', removal
+                    assert removal['application'] == 'restart-required' and removal['restartReason'] == 'no-hmr', removal
                     assert bundle_name not in json.loads(after_remove['package.json']['text']).get('dependencies', {}), after_remove
                     assert not after_remove['package.json.lock']['exists'] and not after_remove['.plugin-manager/run.json']['exists'], after_remove
                     assert remove_info and not group_alive(remove_info['pgrp']), remove_info

@@ -5,14 +5,15 @@ import { getEventListeners } from 'node:events';
 import { Context } from '@deepseek-ai/cordis';
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native';
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { ApprovalService } from '@deepseek-ai/dsh-user-approval';
-import { Session } from '@deepseek-ai/dsh-session';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection';
 import { PhoneQueue, PHONE_PENDING_LIMIT } from '../../ohos/phone/queue.mjs';
 import { registerPhoneTools } from '../../ohos/phone/tools.mjs';
 import { phoneCatalog } from '../../ohos/phone/catalog.mjs';
 
+const load = name => import('@deepseek-ai/' + name);
 const proof = 'a'.repeat(64);
 const ok = (effect = 'opened_ui', evidence = effect) => ({ status: 'succeeded', effect, evidence,
   dispatched: true, code: 'ok', message: '系统已接受本次动作。' });
@@ -182,7 +183,9 @@ test('a throwing subscriber cannot orphan enqueue or interrupt closing the remai
 
 async function registryFixture(t) {
   const f = fixture(t), ctx = new Context();
-  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {}); ctx.tools.setExecutor(new NativeToolExecutor(ctx));
+  await installMemorySessions(ctx, load);
+  await ctx.plugin(SessionProjectionRegistry);
+  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {}); await ctx.plugin(nativeRegistry);
   const dispose = registerPhoneTools(ctx, f.queue), agent = { id: 'actual-registry-session', ctx };
   t.after(async () => { dispose(); await ctx.fiber.dispose(); });
   let calls = 0;
@@ -213,13 +216,14 @@ test('the real ToolRuntime rejects bad schemas and unsupported actions with isEr
 // The engine's own ApprovalService and session log; only the answerer is a stand-in.
 async function approvalFixture(t, policy, { auto = false } = {}) {
   const f = fixture(t), ctx = new Context();
-  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {}); ctx.tools.setExecutor(new NativeToolExecutor(ctx));
+  await installMemorySessions(ctx, load);
   await ctx.plugin(SessionProjectionRegistry);
+  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {}); await ctx.plugin(nativeRegistry);
   await ctx.plugin(ApprovalService, { policy });
   await ctx.inject(['approval'], () => {});
   if (auto) ctx.provide('permissionPresets', { current: () => 'auto' });
   const asks = [];
-  const session = Session.create('approval-session', undefined, { version: 4, id: 'approval-session', createdAt: Date.now(), isSeeded: false, cwd: process.cwd() });
+  const session = await createSession(ctx, 'approval-session', { cwd: process.cwd() });
   session.append('turn/start', { turn: 1 });
   let answer = 'allowed-once';
   ctx.on('approval/request', async request => { asks.push(request); return answer; });
@@ -276,7 +280,9 @@ for (const [name, policy, options] of [['full access', 'never', {}], ['Auto revi
 
 test('a registration conflict rolls back only this phone plugin contribution', async t => {
   const f = fixture(t), ctx = new Context();
-  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {}); ctx.tools.setExecutor(new NativeToolExecutor(ctx));
+  await installMemorySessions(ctx, load);
+  await ctx.plugin(SessionProjectionRegistry);
+  await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {}); await ctx.plugin(nativeRegistry);
   const original = { name: 'mcp__phone__notify', description: 'existing', parameters: { type: 'object' },
     output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'existing' };
   ctx.tools.register(original); t.after(() => ctx.fiber.dispose());

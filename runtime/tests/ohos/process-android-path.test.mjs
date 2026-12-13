@@ -5,16 +5,18 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import OhSubprocessRuntime from '../../ohos/process/index.mjs';
 import OhSandboxProvider from '../../ohos/process/sandbox.mjs';
+import { installMemorySessions } from './session-fixture.mjs';
 
 process.env.DSH_GO_OHOS_SIM = '1';
 assert.notEqual(globalThis[Symbol.for('dsh.go.ohos.sim')], true, 'Android 对照不加载仿真预载，旧环境变量不得启用它');
 const base = createRequire(join(resolve(process.env.OHOS_TEST_BASE_PREFIX), 'package.json'));
 const patched = createRequire(join(resolve(process.env.OHOS_TEST_PROCESS_PREFIX), 'package.json'));
 const load = (name, require = base) => import(pathToFileURL(require.resolve(`@deepseek-ai/${name}`)));
-const [{ Context }, { SystemPrompt }, { ToolRuntime }, { LocalFileSystem }, { WorkingDirectoryService }, { ShellEnvRegistry }, { LocalBashExecutor }, { LocalSubprocessRuntime }, { SessionProjectionRegistry }, originalSearch, changedSearch, originalTool, changedTool] = await Promise.all([
+const [{ Context }, { SystemPrompt }, { ToolRuntime }, { LocalFileSystem }, { WorkingDirectoryService }, { ShellEnvRegistry }, { LocalBashExecutor }, { LocalSubprocessRuntime }, { SessionProjectionRegistry }, originalRg, changedRg, originalTool, changedTool] = await Promise.all([
   ...['cordis', 'dsh-system-prompt', 'dsh-tools', 'dsh-fs-local', 'dsh-working-directory', 'dsh-shell-env', 'dsh-bash-local', 'dsh-subprocess-local', 'dsh-session-projection'].map(name => load(name)),
-  load('dsh-tool-fs-search'), load('dsh-tool-fs-search', patched), load('dsh-tool-bash'), load('dsh-tool-bash', patched),
+  load('dsh-util-ripgrep'), load('dsh-util-ripgrep', patched), load('dsh-tool-bash'), load('dsh-tool-bash', patched),
 ]);
+const nativeRegistry = await load('dsh-tool-registry-native');
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
 
 test('Android携带旧环境变量且没有显式预载时两个鸿蒙服务拒绝装入，Node全局不改写', () => {
@@ -34,7 +36,7 @@ test('Android的resolveRgPath仍使用原resolver及Promise返回契约', async 
     assert.ok(value instanceof Promise);
     return value.then(path => ({ path }), error => ({ error: error.message, code: error.code }));
   };
-  try { assert.deepEqual(await observe(changedSearch.resolveRgPath), await observe(originalSearch.resolveRgPath)); }
+  try { assert.deepEqual(await observe(changedRg.resolveRgPath), await observe(originalRg.resolveRgPath)); }
   finally { Object.defineProperty(process, 'platform', platform); }
 });
 
@@ -44,6 +46,8 @@ test('Android原工具真实注册的description/schema逐字相同，virtual同
     try {
       await ctx.plugin(SystemPrompt, {});
       await ctx.plugin(ToolRuntime, {});
+      await ctx.plugin(nativeRegistry);
+      await installMemorySessions(ctx, load);
       await ctx.plugin(SessionProjectionRegistry);
       await ctx.plugin(LocalFileSystem, { cwd: process.cwd() });
       await ctx.plugin(WorkingDirectoryService, { defaultDirectory: process.cwd() });

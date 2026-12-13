@@ -1,0 +1,87 @@
+{
+  "viewUiTimerStart": "开始",
+  "viewUiTimerPause": "暂停",
+  "viewUiTimerResume": "继续",
+  "viewUiTimerReset": "重来",
+  "viewUiTimerPaused": "已暂停",
+  "viewUiTimerDone": "时间到",
+  "viewUiTimerDays": "{count, plural, other{天}}",
+  "@viewUiTimerDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiTimerLeftTitle": "倒计时",
+  "viewUiTimerSinceTitle": "已经过去",
+  "viewUiTimerLeft": "还有 {days} 天 {rest}",
+  "@viewUiTimerLeft": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerSince": "已过 {days} 天 {rest}",
+  "@viewUiTimerSince": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerUntil": "倒计时需要一个能识别的时间（如 2026-12-31T00:00:00+08:00）",
+  "viewUiTimerSeconds": "计时器的时长要在 1 秒到 1 天之间",
+  "viewUiSummaryTimer": "计时：{value}",
+  "@viewUiSummaryTimer": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiChecklistFirst": "只显示前 {limit} 项",
+  "@viewUiChecklistFirst": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistProgress": "{done}/{total}",
+  "@viewUiChecklistProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistAllDone": "全部完成",
+  "viewUiChecklistClear": "清空勾选",
+  "viewUiSummaryChecklist": "清单：{value}",
+  "@viewUiSummaryChecklist": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryApp": "[小应用] {value}",
+  "@viewUiSummaryApp": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  }
+}

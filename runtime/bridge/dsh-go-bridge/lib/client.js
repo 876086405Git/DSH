@@ -30,12 +30,11 @@ window.__ModuleLoader__.load({
 		var module = { exports: {} };
 		// dsh-go-bridge, browser half (docs/design/plugin-seams.md §5.2, §6.1).
 		//
-		// 1. Attribution: a slot entry only records `registrant` (the plugin's exported `name`, or an
-		//    ancestor's when it exports none), so it cannot be traced to a package. When the `slots`
-		//    service appears this plugin wraps its `_register` to stamp each new entry with the package
-		//    of the registering Loader entry. Cordis starts the service's consumers one microtask after
-		//    `internal/service` fires, so every consumer is stamped if this plugin is running by then;
-		//    hence no `inject` and `dsh.client.immediately`.
+		// 1. Attribution: prefer the public `module` owner on each slot entry. Older hosts only record
+		//    `registrant` (the plugin's exported name), so retain Loader-entry stamps for them.
+		//    Cordis starts service consumers one microtask after `internal/service` fires; wrapping
+		//    legacy `_register` then captures their entries. Hence no `inject` and
+		//    `dsh.client.immediately`.
 		// 2. Occupancy: reports every slot's entries to POST /dsh-go/v1/occupancy (debounced, deduped).
 		// 3. Island mode (`#dsh-go-island=<slot>[,<slot>...]` or `window.__dshGoBridge.mask([...])`):
 		//    shadows the official entries of those list / keyed slots with empty ones at a lower
@@ -57,7 +56,7 @@ window.__ModuleLoader__.load({
 		function packageOfFiber(fiber) {
 			for (let f = fiber, depth = 0; f && depth < 64; depth++) {
 				const name = f.entry && f.entry.options && f.entry.options.name;
-				if (typeof name === "string") return name.replace(/\/client$/, "");
+				if (typeof name === "string") return name.replace(/^((?:@[^/]+\/)?[^@/]+)\/client$/, "$1");
 				const parent = f.parent && f.parent.fiber;
 				if (!parent || parent === f) break;
 				f = parent;
@@ -160,15 +159,16 @@ window.__ModuleLoader__.load({
 						const fiberName = entry.fiber && entry.fiber.name;
 						if (typeof fiberName !== "string" || typeof entry.options.name !== "string") continue;
 						const set = byName.get(fiberName) || new Set();
-						set.add(entry.options.name.replace(/\/client$/, ""));
+						set.add(entry.options.name.replace(/^((?:@[^/]+\/)?[^@/]+)\/client$/, "$1"));
 						byName.set(fiberName, set);
 					}
 				} catch {}
 				return byName;
 			};
 
-			/** Stamped package, else the unique package behind the entry's registrant, else null. */
+			/** Public owner, else a legacy stamp or unique registrant, else null. */
 			const resolvePackage = (entry, names) => {
+				if (typeof entry.module === "string") return entry.module;
 				const stamped = stamps.get(entry);
 				if (stamped !== undefined) return stamped;
 				const candidates = names.get(entry.registrant);

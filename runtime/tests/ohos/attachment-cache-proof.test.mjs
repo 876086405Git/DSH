@@ -22,7 +22,8 @@ const source = Uint8Array.from([1, 6, 4, 99]);
 const encoded = Uint8Array.from([2, 3, 2, 77]);
 const ref = { attachmentId: 'sha256:' + hash(source), bytes: source.length, width: 6, height: 4,
   mediaType: 'image/png', name: 'explicit-proof-seam.png' };
-const target = { width: 3, height: 2, maxBytes: 1024 };
+const target = { width: 3, height: 2, maxImageBytes: 1024, imageTargetBytes: 1024 };
+const policy = { minShrinkFactor: 1.1, byteHeadroom: 0.95 };
 let fixture;
 function metadata(data) {
   return { mediaType: data[0] === 1 ? 'image/png' : 'image/jpeg', width: data[1], height: data[2],
@@ -79,7 +80,7 @@ async function prepare(t) {
     await rm(home, { recursive: true, force: true });
   });
   const cache = (forTarget = target) => {
-    const id = requestImageVariantId(ref, forTarget).slice(7);
+    const id = requestImageVariantId(ref, forTarget, policy).slice(7);
     return join(store.cacheRoot, 'request-images', id.slice(0, 2), id);
   };
   const put = async (bytes = encoded, forTarget = target) => {
@@ -129,7 +130,7 @@ test('current disk SHA is required even when all probed fields match', async t =
 
 test('one record is evicted by a different variant even for identical encoded bytes', async t => {
   const { store } = await prepare(t);
-  const next = { ...target, maxBytes: target.maxBytes + 1 };
+  const next = { ...target, maxImageBytes: target.maxImageBytes + 1 };
   const first = await store.readImageRequest(ref, target);
   const second = await store.readImageRequest(ref, next);
   assert.notEqual(first.variantId, second.variantId);
@@ -263,8 +264,8 @@ test('the existing exported helper cannot be given a forged proof or owner argum
   const { store } = await prepare(t);
   await store.readImageRequest(ref, target);
   const attachment = await store.readImage(ref);
-  await readRequestImageFile(store.cacheRoot, attachment, target, undefined, {
-    active: true, proof: { variantId: requestImageVariantId(ref, target), sha256: hash(encoded) } });
+  await readRequestImageFile(store.cacheRoot, attachment, target, policy, undefined, {
+    active: true, proof: { variantId: requestImageVariantId(ref, target, policy), sha256: hash(encoded) } });
   assert.equal(fixture.encodes.length, 2);
 });
 

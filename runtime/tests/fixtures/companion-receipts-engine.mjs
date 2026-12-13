@@ -10,11 +10,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 const runtime = fileURLToPath(new URL('../../', import.meta.url));
 const bridgeSource = join(runtime, 'bridge/dsh-go-bridge');
 const supported = new Set([0xef53n, 0x58465342n, 0x9123683en]);
-const packages = ['dsh-app-boot', 'dsh-session', 'dsh-session-projection', 'dsh-agent',
-  'dsh-system-prompt', 'dsh-llm', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-agent-loop',
+const packages = ['cordis', 'dsh-app-boot', 'dsh-session', 'dsh-session-data', 'dsh-session-data-persisted',
+  'dsh-session-store', 'dsh-session-projection', 'dsh-agent',
+  'dsh-system-prompt', 'dsh-llm', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-agent-loop',
   'dsh-session-persistence-jsonl', 'dsh-session-persistence', 'dsh-session-format',
   'dsh-session-format-catalog', 'dsh-session-format-v3-to-v4', 'dsh-util-values', 'dsh-atomic-write', 'dsh-storage', 'dsh-storage-json', 'dsh-storage-domain',
-  'dsh-sandbox-policy', 'dsh-sandbox', 'dsh-fs', 'dsh-fs-local', 'dsh-fs-sandbox', 'dsh-user-approval', 'dsh-typert-registry',
+  'dsh-sandbox-policy', 'dsh-sandbox', 'dsh-fs', 'dsh-fs-local', 'dsh-fs-sandbox', 'dsh-util-file-operations', 'dsh-user-approval', 'dsh-typert-registry',
   'dsh-api-remote-access', 'dsh-api-gateway', 'dsh-api-remotes', 'dsh-client-connection'];
 const raw = value => value?.[Symbol.for('cordis.original')] ?? value;
 let environmentOwner;
@@ -30,28 +31,39 @@ export async function ownerPrerequisites() {
   if (!supported.has(filesystem.type)) return { blocked: `Unsupported real filesystem 0x${filesystem.type.toString(16)}; no statfs override is permitted` };
   const target = process.env.COMPANION_TASK_TARGET ?? 'android';
   assert(['android', 'ohos'].includes(target), 'known prefix target');
-  const pins = JSON.parse(await readFile(join(runtime, 'patches/pins.json'), 'utf8'));
-  const lock = JSON.parse(await readFile(join(runtime, 'locks/dsh-0.2.2-rc.1/package-lock.json'), 'utf8'));
-  const finals = new Map();
-  for (const patch of pins.targetSets[target])
-    for (const [path, value] of Object.entries(pins.patches[patch]['0.2.2-rc.1'] ?? {})) finals.set(path, value.after);
-  const sources = [];
+  const engine = '0.3.0-rc.1';
+  const pins = JSON.parse(await readFile(new URL('./companion-receipts-engine-pins.json', import.meta.url), 'utf8'));
+  assert.equal(pins.engine, engine, 'known owner fixture engine');
+  const lock = JSON.parse(await readFile(join(runtime, `locks/dsh-${engine}/package-lock.json`), 'utf8'));
+  // This fixture checks its explicit complete-module entries, not the old
+  // targetSets list or an unverified prefix-provided manifest.
   for (const name of packages) {
     const relative = `node_modules/@deepseek-ai/${name}/lib/index.js`;
     const folder = join(prefix, 'node_modules/@deepseek-ai', name);
-    let body, metadata;
+    assert.equal(typeof pins.sources[relative], 'string', `required source pin: ${relative}`);
+    let metadata;
     try {
-      [body, metadata] = await Promise.all([readFile(join(prefix, relative)), readFile(join(folder, 'package.json'), 'utf8')]);
+      metadata = await readFile(join(folder, 'package.json'), 'utf8');
     } catch (error) {
-      if (error.code === 'ENOENT') return { blocked: `Incomplete engine prefix: ${relative} or package.json is missing` };
+      if (error.code === 'ENOENT') return { blocked: `Incomplete engine prefix: ${name}/package.json is missing` };
       throw error;
     }
     assert.equal(JSON.parse(metadata).version, lock.packages[`node_modules/@deepseek-ai/${name}`].version, name);
-    const sha256 = createHash('sha256').update(body).digest('hex');
-    if (finals.has(relative)) assert.equal(sha256, finals.get(relative), `final ${target} patch identity: ${relative}`);
-    sources.push({ path: relative, sha256, finalPatchChecked: finals.has(relative) });
   }
-  return { prefix: resolve(prefix), parent: resolve(parent), target, filesystemType: filesystem.type.toString(16), sources };
+  const sources = [];
+  for (const [relative, expected] of Object.entries(pins.sources)) {
+    let body;
+    try { body = await readFile(join(prefix, relative)); }
+    catch (error) {
+      if (error.code === 'ENOENT') return { blocked: `Incomplete engine prefix: ${relative} is missing` };
+      throw error;
+    }
+    const sha256 = createHash('sha256').update(body).digest('hex');
+    assert.equal(sha256, expected, `owner fixture source identity: ${relative}`);
+    sources.push({ path: relative, sha256, sourcePinChecked: true });
+  }
+  return { prefix: resolve(prefix), parent: resolve(parent), target, engine, sourceScope: pins.scope,
+    filesystemType: filesystem.type.toString(16), sources };
 }
 
 export async function until(check, description, timeoutMs = 15000) {
@@ -109,17 +121,17 @@ export async function openReceiptHost({ prerequisite, fixtureHome, beforeTasks }
     await mkdir(join(fixtureHome, 'documents'), { recursive: true });
     const base = join(prerequisite.prefix, 'node_modules/@deepseek-ai');
     const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')).href);
-    const [{ boot }, agentModule, loopModule, sessionModule, approvalModule, gatewayModule, { Peer }] = await Promise.all([
-      load('dsh-app-boot'), load('dsh-agent'), load('dsh-agent-loop'), load('dsh-session'),
+    const [{ boot }, agentModule, loopModule, sessionModule, dataModule, approvalModule, gatewayModule, { Peer }] = await Promise.all([
+      load('dsh-app-boot'), load('dsh-agent'), load('dsh-agent-loop'), load('dsh-session-store'), load('dsh-session-data-persisted'),
       load('dsh-user-approval'), load('dsh-api-gateway'), load('dsh-client-connection')]);
     const staged = await stageBridge(fixtureHome, prerequisite.prefix);
     const loadBridge = name => import(pathToFileURL(join(staged, 'lib/companion', name)).href);
     const entry = (id, name, config = {}) => ({ id, name: pathToFileURL(join(base, name, 'lib/index.js')).href, config });
     const main = join(fixtureHome, 'owner-j-main.json');
     await writeFile(main, JSON.stringify([
-      entry('sessions', 'dsh-session'), entry('projections', 'dsh-session-projection'),
+      entry('data', 'dsh-session-data-persisted'), entry('sessions', 'dsh-session-store'), entry('projections', 'dsh-session-projection'),
       entry('agents', 'dsh-agent'), entry('prompt', 'dsh-system-prompt'), entry('llm', 'dsh-llm'),
-      entry('tools', 'dsh-tools'), entry('native', 'dsh-tool-executor-native'), entry('loop', 'dsh-agent-loop', { agents: [] }),
+      entry('tools', 'dsh-tools'), entry('native', 'dsh-tool-registry-native'), entry('loop', 'dsh-agent-loop'),
       entry('jsonl', 'dsh-session-persistence-jsonl', { root: join(fixtureHome, 'jsonl'), compression: 'none', listConcurrency: 1 }),
       entry('storage', 'dsh-storage'), entry('storage-json', 'dsh-storage-json', { root: join(fixtureHome, 'storage') }),
       entry('domains', 'dsh-storage-domain', { backend: 'json' }),
@@ -134,6 +146,7 @@ export async function openReceiptHost({ prerequisite, fixtureHome, beforeTasks }
     assert(raw(ctx.agents) instanceof agentModule.AgentRegistry);
     assert(raw(ctx.agentLoop) instanceof loopModule.AgentLoop);
     assert(raw(ctx.sessions) instanceof sessionModule.SessionStore);
+    assert(raw(ctx.sessionData) instanceof dataModule.PersistedSessionDataService);
     assert(raw(ctx.approval) instanceof approvalModule.ApprovalService);
     assert(raw(ctx.typertGateway) instanceof gatewayModule.TypertGatewayService);
     assert(ctx.get('sessionPersistence'), 'Real JSONL service mounted');

@@ -116,6 +116,19 @@ test('history requests are explicit, single-flight, and stop at the oldest page'
   assert.deepEqual(chat.children.map(e => e.dataset.node), path.map(e => e.node));
 });
 
+test('a stored reply does not pull a reader near the end of the draft to the bottom', () => {
+  const { w } = canvas({ clampPage: true });
+  const path = floors(12);
+  w.dsh.render(path);
+  const start = w.scrollY;
+  w.dsh.stream('speaker', '50');
+  assert.equal(w.scrollY, start);
+  w.dsh.stream('speaker', '900');
+  w.scrollTo(0, start + 850);
+  w.dsh.render([...path, { node: 'reply', mesid: 12, html: '1100' }]);
+  assert.equal(w.scrollY, start + 850);
+});
+
 test('changing an earlier height, replacing the viewed floor, switching branch and following bottom', () => {
   const { w, chat, top, measures } = canvas();
   const path = floors(517);

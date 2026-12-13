@@ -416,7 +416,7 @@ class ChatHarness {
   final controllers = <String, FakeChatController>{};
   final balanceRequests = <String>[];
 
-  /// How many times the model catalog was read (`session/modelCatalog`).
+  /// How many times the model catalog was read (`models/catalog`).
   var catalogReads = 0;
 
   /// While set, a catalog read waits for it (the Host still listing models).

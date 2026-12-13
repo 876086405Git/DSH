@@ -20,5 +20,5 @@
       "panels": [{ "id": "files", "title": { "zh": "文件摘要", "en": "File digest" }, "icon": "document" }]
     }
   },
-  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0" }
+  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0" }
 }

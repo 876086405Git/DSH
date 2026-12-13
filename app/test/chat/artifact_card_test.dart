@@ -126,7 +126,7 @@ class _RemoteCarrier extends DshCarrier {
   String version = 'v1';
   final calls = <String>[];
 
-  /// Completes `officeToPdf/render` (null: answers at once).
+  /// Completes `officeKit/render` (null: answers at once).
   Completer<void>? converting;
 
   @override
@@ -139,7 +139,7 @@ class _RemoteCarrier extends DshCarrier {
   Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
     calls.add(endpoint);
     final stat = {'absolutePath': '/home/me/out/a.png', 'version': version, 'bytes': content.length};
-    if (endpoint == 'officeToPdf/render') {
+    if (endpoint == 'officeKit/render') {
       await converting?.future;
       return RpcOk({
         ...stat,
@@ -546,7 +546,7 @@ void main() {
       await tester.pump();
     }
     await pumpFrames(tester, 2);
-    expect(carrier.calls, contains('officeToPdf/render'));
+    expect(carrier.calls, contains('officeKit/render'));
     expect(android.methods, contains('pdfInfo'));
     final info = android.last('pdfInfo');
     expect(info['path'], endsWith('/纪要.pdf'));

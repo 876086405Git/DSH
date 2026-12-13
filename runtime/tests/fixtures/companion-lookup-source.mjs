@@ -36,12 +36,11 @@ export async function lookupPeer(t, respond = (_request, response) => {
 }
 
 async function load(path, fetch) {
-  const [source, pins] = await Promise.all([
-    readFile(path, 'utf8'),
-    readFile(new URL('../../patches/pins.json', import.meta.url), 'utf8').then(JSON.parse),
-  ]);
+  const source = await readFile(path, 'utf8');
+  // Historical rc.1 after-image, retained as a compatibility fixture when the
+  // application patch moved to the package-wide 0.3 companion directory.
   assert.equal(createHash('sha256').update(source).digest('hex'),
-    pins.patches['companion-public-lookup-observer.diff']['0.2.2-rc.1']['node_modules/@deepseek-ai/dsh-web-deepseek-api/lib/index.js'].after);
+    'de76f558035c3a69fbb62e51de928a04d10e13f8cefcd20ed3fdb48b0af06224');
   const schema = { role() { return this; }, volatile() { return this; }, default() { return this; },
     step() { return this; }, min() { return this; }, max() { return this; } };
   const globals = {

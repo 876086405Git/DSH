@@ -29,7 +29,7 @@ test('客户端合包直接编码各段并复用首次响应，不再编码完�
     }));
     const client = join(dir, 'client.js');
     await writeFile(client, script + '//# sourceMappingURL=discarded.map\n');
-    entries.push({ options: { name: pathToFileURL(client).href }, fiber: {},
+    entries.push({ options: { name: pathToFileURL(client).href }, fiber: { ctx },
       parent: { tree: { ctx: { baseUrl: pathToFileURL(root + '/').href } } } });
   }
   ctx.provide('loader', { entries: () => entries });
@@ -58,5 +58,6 @@ test('客户端合包直接编码各段并复用首次响应，不再编码完�
   const first = await read();
   assert.deepEqual(first, bytes);
   assert.equal(await read(), first);
+  t.diagnostic(JSON.stringify({ joinedEncodings, scriptBytes: bytes.length, sharedResponseBuffer: true }));
   assert.equal(joinedEncodings, 0);
 });

@@ -429,6 +429,8 @@ void main() {
     testWidgets('v2 $kind keeps painted category contrast after selecting another category', (tester) async {
       usePhoneView(tester);
       for (final brightness in Brightness.values) {
+        // A fresh chart for each theme: the same data again keeps its selection.
+        await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(
           page({
             'v': 2,

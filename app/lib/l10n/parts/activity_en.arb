@@ -278,6 +278,7 @@
   "activityStepMissing": "This step isn’t in the loaded history",
   "activityStepQuestion": "Question",
   "activityStepSuccess": "Succeeded",
+  "activityStepIncomplete": "Incomplete",
   "activityStepNeedsPermission": "Needs permission",
   "activityTools": "Tools",
   "activityStepDispatched": "Dispatched",

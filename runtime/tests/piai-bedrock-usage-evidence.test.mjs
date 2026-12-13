@@ -12,8 +12,8 @@ test('Bedrock metadata cache counts reach reported usage and the bridge', option
   const bedrockPath = resolve(prefix,
     'node_modules/@earendil-works/pi-ai/dist/api/bedrock-converse-stream.js');
   const { BedrockRuntimeClient } = createRequire(pathToFileURL(bedrockPath))('@aws-sdk/client-bedrock-runtime');
-  const { Config, apply } = await import(pathToFileURL(resolve(prefix,
-    'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')));
+  const { mountPiAi, loadLlmPackage } = await import('../tools/llm-protocol-fixture.mjs');
+  const { Context } = await loadLlmPackage('@deepseek-ai/cordis');
   const { BlockAssembler } = await import(pathToFileURL(resolve(prefix,
     'node_modules/@deepseek-ai/dsh-llm/lib/index.js')));
   let raw;
@@ -33,22 +33,15 @@ test('Bedrock metadata cache counts reach reported usage and the bridge', option
       })(),
     };
   });
-  let adapter;
-  apply({
-    fiber: { entry: { options: { id: 'llm-pi-ai' } } }, inject() {}, on() {},
-    get: name => name === 'credentials' ? {
-      resolve: async () => ({ value: 'synthetic-not-a-real-key' }),
-      readRecord: async () => undefined,
-    } : undefined,
-    waterfall: (_name, _request, headers) => headers,
-    llm: {
-      registerAdapter(_routes, value) { adapter = value; return { replace() {} }; },
-      registerConfigurableProviders: () => ({ replace() {} }), registerModelDiscovery() {},
-    },
-    logger: { warn() {}, error() {} },
-  }, Config({ providers: { 'amazon-bedrock': {
-    apiKeyEnv: 'SYNTHETIC_TEST_API_KEY', baseURL: 'https://bedrock.example.invalid',
-  } } }));
+  const credential = 'DSH_BEDROCK_USAGE_FIXTURE', previous = process.env[credential];
+  process.env[credential] = 'synthetic-not-a-real-key';
+  t.after(() => { if (previous === undefined) delete process.env[credential]; else process.env[credential] = previous; });
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  await mountPiAi(ctx, { 'amazon-bedrock': {
+    apiKeyEnv: credential, baseURL: 'https://bedrock.example.invalid',
+  } });
+  const adapter = ctx.llm.adapters.get('amazon-bedrock')?.adapter;
   assert(adapter);
   const models = await adapter.listModels('amazon-bedrock');
   const model = models.find(entry => entry.id.includes('anthropic.claude'));

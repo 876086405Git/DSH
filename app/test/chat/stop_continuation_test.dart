@@ -83,6 +83,8 @@ class _Wire extends DshCarrier {
   DshTracer? get tracer => null;
   @override
   Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) {
+    // The chat's panels seed themselves; this probe is about stopping, so they stay empty.
+    if (endpoint == 'session/projections') return Future.value(const RpcOk(null));
     final call = _Call(endpoint, args);
     calls.add(call);
     if (real case final carrier?) {

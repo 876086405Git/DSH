@@ -16,6 +16,7 @@ import '../features/feature_kit.dart';
 import '../features/feature_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'connectors_page.dart';
 import 'plugin_actions.dart';
 import 'plugin_detail_sheet.dart';
 import 'plugin_widgets.dart';
@@ -126,6 +127,7 @@ class _InstalledPluginsSliverState extends ConsumerState<InstalledPluginsSliver>
             onClear: () => setState(_search.clear),
           ),
         ),
+        if (terms.isEmpty && !view.readOnly) const ConnectorsEntry(),
         if (terms.isNotEmpty && installed.isEmpty && official.isEmpty && pending.isEmpty)
           FeatureMessage(icon: AppIcons.noResults, title: readListHeading(l10n.pluginsNoMatchingPlugins, view.status)),
         if (terms.isEmpty && installed.isEmpty && pending.isEmpty)
@@ -193,7 +195,7 @@ class BundleTile extends ConsumerWidget {
         !readOnly &&
         !ref.read(pluginListViewProvider).readOnly &&
         (ref.read(installedPluginsProvider).value?.any((b) => identical(b, bundle)) ?? false);
-    final summary = bundle.summary();
+    final summary = bundle.summary(ref.watch(nativeLocaleProvider));
     final switchable = bundle.readOnlyReason == null && (bundle.installed || bundle.optional);
     final running = job?.isActive ?? false;
     // The official market's entry: a newer pinned version, or this one withdrawn.
@@ -248,7 +250,7 @@ class BundleTile extends ConsumerWidget {
     return Semantics(
       button: !readOnly,
       child: ListPageRow(
-        leading: PluginAvatar(name: bundle.name, title: title, icon: bundle.meta?.icon),
+        leading: ExcludeSemantics(child: PluginAvatar(name: bundle.name, title: title, icon: bundle.meta?.icon)),
         leadingWidth: 40,
         title: title,
         titleStyle: pluginRowTitle(context),

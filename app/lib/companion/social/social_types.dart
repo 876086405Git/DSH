@@ -228,6 +228,7 @@ class CompanionSocialState {
     this.sharePulse = true,
     this.hidden = false,
     this.receiveGuests = true,
+    this.hostDailyCap = 5,
     this.shareVisitMemories = false,
     this.hasRetryableVisits = false,
   });
@@ -268,6 +269,9 @@ class CompanionSocialState {
   /// Whether this companion may generate replies to visiting neighbors.
   final bool receiveGuests;
 
+  /// How many visits this phone may admit as host on a local day; null is unlimited.
+  final int? hostDailyCap;
+
   /// Whether the controller may offer a short redacted local memory to a visit.
   final bool shareVisitMemories;
 
@@ -297,6 +301,9 @@ enum SocialFailure {
 
   /// The model answered, but not with a visit that could be told.
   visitFailed,
+
+  /// The model answered, but not with a card she could wear.
+  draftFailed,
 }
 
 class SocialException implements Exception {
@@ -342,6 +349,7 @@ abstract class CompanionSocialController extends Notifier<CompanionSocialState> 
   Future<void> setSharePulse(bool on);
   Future<void> setHidden(bool on);
   Future<void> setReceiveGuests(bool on);
+  Future<void> setHostDailyCap(int? cap);
   Future<void> setShareVisitMemories(bool on);
   Future<void> removeNeighbor(String fishId, {bool block = false});
   Future<void> setPinned(String fishId, {required bool pinned});

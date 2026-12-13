@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/local_paths.dart';
 import '../../state/connection_state.dart';
+import '../../state/hosts_state.dart' show HostKind;
 import '../../state/sessions_state.dart' show localWorkspaceDir;
 import '../../state/settings_state.dart';
 import '../../state/workspaces_state.dart';
@@ -300,6 +301,7 @@ class DirectoryBrowserPage extends ConsumerStatefulWidget {
 
 class _DirectoryBrowserPageState extends ConsumerState<DirectoryBrowserPage> {
   DirectoryLevel? _level;
+  DshClient? _levelOwner;
   Object? _error;
   bool _busy = false;
   bool _showHidden = false;
@@ -329,6 +331,7 @@ class _DirectoryBrowserPageState extends ConsumerState<DirectoryBrowserPage> {
       setState(() {
         if (record && _level != null && _level!.path != level.path) _history.add(_level!.path);
         _level = level;
+        _levelOwner = client;
         _error = null;
         _showHidden = false;
       });
@@ -345,29 +348,39 @@ class _DirectoryBrowserPageState extends ConsumerState<DirectoryBrowserPage> {
   }
 
   Future<void> _back() async {
-    if (_history.isEmpty) return;
+    if (_busy || _history.isEmpty) return;
     final previous = _history.removeLast();
     await _open(previous, record: false);
   }
 
   Future<void> _newFolder() async {
     final level = _level;
-    final client = _client;
-    if (level == null || client == null) return;
+    final client = _levelOwner;
+    if (level == null || client == null || _busy) return;
     final local = ref.read(activeConnectionProvider).value?.isLocal ?? true;
     final name = await askFolderName(
       context,
       parentName: levelTitle(level, local: local),
       onRouteChanged: widget.onRouteChanged,
     );
-    if (name == null || !mounted) return;
+    if (name == null || !mounted || _client != client) return;
+    setState(() => _busy = true);
+    final String created;
     try {
-      final created = await client.createDirectory(level.path, name);
-      if (!mounted) return;
-      await _open(created);
+      created = await client.createDirectory(level.path, name);
     } catch (e) {
-      if (mounted) _toast(workspaceErrorText(e, fallback: context.l10n.remoteDirectoryErrCreate));
+      if (!mounted || _client != client) return;
+      final unsupported = client.isOptionalEndpointAbsent(e, 'directoryPicker/createDirectory');
+      _toast(
+        unsupported
+            ? context.l10n.remoteWorkspaceErrUnsupported
+            : workspaceErrorText(e, fallback: context.l10n.remoteDirectoryErrCreate),
+      );
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+    if (mounted && _client == client) await _open(created);
   }
 
   @override
@@ -378,7 +391,12 @@ class _DirectoryBrowserPageState extends ConsumerState<DirectoryBrowserPage> {
     final level = _level;
     final title = level == null ? l10n.remoteDirectoryPickerTitle : levelTitle(level, local: local);
     final confirmLabel = widget.confirmLabel ?? l10n.remoteDirectoryChoose;
-    final canCreate = conn?.client.canCreateDirectories ?? false;
+    final canCreate =
+        conn != null &&
+        level != null &&
+        conn.client == _levelOwner &&
+        conn.client.canCreateDirectories &&
+        (conn.kind != HostKind.relay || level.canCreateDirectory);
 
     final Widget body;
     if (level == null && _error != null) {
@@ -406,8 +424,12 @@ class _DirectoryBrowserPageState extends ConsumerState<DirectoryBrowserPage> {
       key: ValueKey(level?.path),
       title: title,
       actions: [
-        if (canCreate && level != null)
-          GlassIconButton(icon: AppIcons.newFolder, tooltip: l10n.remoteDirectoryNewFolder, onPressed: _newFolder),
+        if (canCreate)
+          GlassIconButton(
+            icon: AppIcons.newFolder,
+            tooltip: l10n.remoteDirectoryNewFolder,
+            onPressed: _busy ? null : _newFolder,
+          ),
       ],
       slivers: [
         SliverList.list(

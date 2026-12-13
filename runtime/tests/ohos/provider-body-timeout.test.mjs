@@ -32,11 +32,13 @@ async function outcome(row, failure, status = 200) {
   assert.equal(last.type, 'error');
   return last.error.errorMessage;
 }
-const terminated = code => () => new TypeError('terminated', { cause: Object.assign(new Error(code), { code }) });
+const terminated = code => () => new TypeError('terminated', {
+  cause: Object.assign(new Error(code === 'UND_ERR_BODY_TIMEOUT' ? 'HTTP response body timed out' : code), { code }),
+});
 
 for (const row of cases) {
   test(`${row.file}: a body timeout says so`, async () => {
-    assert.match(await outcome(row, terminated('UND_ERR_BODY_TIMEOUT')), /HTTP response body timeout/);
+    assert.match(await outcome(row, terminated('UND_ERR_BODY_TIMEOUT')), /HTTP response body timed out.*UND_ERR_BODY_TIMEOUT/);
   });
   test(`${row.file}: a dropped connection doesn't`, async () => {
     assert.doesNotMatch(await outcome(row, terminated('UND_ERR_SOCKET')), /timeout/i);

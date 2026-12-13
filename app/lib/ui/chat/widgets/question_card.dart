@@ -51,6 +51,8 @@ class _QuestionCardState extends State<QuestionCard> {
     final draft = PageStorage.maybeOf(context)?.readState(context, identifier: _draftId);
     if (draft case (List<Set<int>> picked, List<String> texts, List<bool> open)) {
       for (var i = 0; i < _picked.length; i++) {
+        // 带补充条件的旧草稿不能去掉文字后直接当成授权选择。
+        if (_isScheduleAuthorization(i) && open[i] && texts[i].trim().isNotEmpty) continue;
         _picked[i].addAll(picked[i]);
         _custom[i].text = texts[i];
         _customOpen[i] = open[i];
@@ -76,10 +78,23 @@ class _QuestionCardState extends State<QuestionCard> {
     super.dispose();
   }
 
+  bool _isScheduleAuthorization(int i) =>
+      widget.request.raw['purpose'] == 'schedule-authorization' &&
+      widget.request.questions[i].id.startsWith('dsh-go-schedule-authorization-');
+
+  // 计划授权只接受明确选择;即使草稿里有自填内容,也不能让它启用提交或随选择发出。
+  bool _customActive(int i) => _customOpen[i] && !_isScheduleAuthorization(i);
+
+  String? _customAnswer(int i) {
+    if (!_customActive(i)) return null;
+    final text = _custom[i].text.trim();
+    return text.isEmpty ? null : text;
+  }
+
   /// 每题都要有答案(选项或自填)才能提交。
   bool get _complete {
     for (var i = 0; i < widget.request.questions.length; i++) {
-      if (_picked[i].isEmpty && _custom[i].text.trim().isEmpty) return false;
+      if (_picked[i].isEmpty && _customAnswer(i) == null) return false;
     }
     return true;
   }
@@ -93,11 +108,6 @@ class _QuestionCardState extends State<QuestionCard> {
         picked
           ..clear()
           ..add(option);
-        // 单选题点了选项就收起自填,避免两份答案互相打架。
-        if (widget.request.questions[q].options.isNotEmpty) {
-          _custom[q].clear();
-          _customOpen[q] = false;
-        }
       }
     });
     _saveDraft();
@@ -115,7 +125,7 @@ class _QuestionCardState extends State<QuestionCard> {
             for (var j = 0; j < questions[i].options.length; j++)
               if (_picked[i].contains(j)) questions[i].options[j].label,
           ],
-          custom: _custom[i].text.trim().isEmpty ? null : _custom[i].text.trim(),
+          custom: _customAnswer(i),
         ),
     ];
     try {
@@ -173,13 +183,11 @@ class _QuestionCardState extends State<QuestionCard> {
                 if (i > 0) const SizedBox(height: 24),
                 _QuestionBlock(
                   question: questions[i],
-                  scheduleAuthorization:
-                      widget.request.raw['purpose'] == 'schedule-authorization' &&
-                      questions[i].id.startsWith('dsh-go-schedule-authorization-'),
+                  scheduleAuthorization: _isScheduleAuthorization(i),
                   index: questions.length > 1 ? i + 1 : null,
                   picked: _picked[i],
                   controller: _custom[i],
-                  customOpen: _customOpen[i],
+                  customOpen: _customActive(i),
                   enabled: !_sending,
                   onToggle: (option) => _toggle(i, option, questions[i].multiSelect),
                   onToggleCustom: () {
@@ -296,7 +304,7 @@ class _QuestionBlock extends StatelessWidget {
             enabled: enabled,
             onTap: () => onToggle(i),
           ),
-        if (question.options.isNotEmpty)
+        if (!scheduleAuthorization && question.options.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Align(

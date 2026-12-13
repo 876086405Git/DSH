@@ -39,7 +39,7 @@ async function fixture(t, { abortDiagnostic = false, failStop = false } = {}) {
     outputBytes: 4096,
     ownerContext: { get: () => undefined, emit() {}, async parallel() {} },
     async registries() { return { registry: null, resolved: null, fallbackRegistries: [] }; },
-    async runPnpm(args, signal, requestId, runs) {
+    async runPnpm(args, signal, requestId, expected, runs) {
       assert.deepEqual(args, ['add', 'fixture-package@1.0.0']);
       assert.equal(requestId, 'restore-test');
       facts.runs++;

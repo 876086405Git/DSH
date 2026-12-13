@@ -22,7 +22,7 @@ import 'read_list_refresh_test.dart' show FixedHost, ListHost;
 // Only the carrier controls when complete HTTP replies and mux frames arrive.
 class _Carrier extends FakePluginCarrier {
   _Carrier({this.initialSignedIn = true}) {
-    handlers['session/modelCatalog'] = (_) => holdModels ? _hold(models) : ListHost.models(label);
+    handlers['models/catalog'] = (_) => holdModels ? _hold(models) : ListHost.models(label);
     handlers['account/getProfile'] = (_) => holdProfile ? _hold(profiles) : profile(account);
     handlers['account/getState'] = (_) => _hold(states);
     handlers['account/signOut'] = (_) => _hold(signOuts);

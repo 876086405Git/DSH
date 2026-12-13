@@ -4,6 +4,7 @@ import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/features_state.dart';
 import 'package:dsh_app/state/header_schedule_state.dart';
+import 'package:dsh_app/state/session_detail_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +36,13 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() ready) async {
   fail('UI/IO did not settle');
 }
 
+class _NoPanels extends SessionPanelsController {
+  _NoPanels(super.sessionId);
+
+  @override
+  SessionPanels build() => SessionPanels.empty;
+}
+
 Future<SyncHarness> _start(WidgetTester tester, ReplyHold hold) async {
   usePhoneView(tester);
   mockClipboard(tester);
@@ -51,6 +59,8 @@ Future<SyncHarness> _start(WidgetTester tester, ReplyHold hold) async {
           chatProvider.overrideWith2(_ObservedController.new),
           skillsProvider.overrideWith((ref, sessionId) async => const []),
           sessionSchedulesProvider.overrideWith((ref, sessionId) async => const []),
+          // The chat's panels stay empty: no read of them is left open when the Host closes.
+          sessionPanelsProvider.overrideWith2(_NoPanels.new),
         ],
       );
     }, RealSyncHttp()),

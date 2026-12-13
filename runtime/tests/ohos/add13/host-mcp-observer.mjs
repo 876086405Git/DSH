@@ -6,7 +6,7 @@ import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const name = 'add13-owned-mcp-observer';
-export const inject = ['tools', 'webServer', 'connection', 'loader'];
+export const inject = ['tools', 'webServer', 'connection', 'connection.authentication', 'loader'];
 const errorRecord = error => ({ name: error?.name, code: error?.code, message: String(error?.message ?? error), stack: error?.stack });
 
 export async function apply(ctx, config) {
@@ -16,7 +16,7 @@ export async function apply(ctx, config) {
   const { readPluginInventory } = await import(pathToFileURL(inventoryPath).href);
   const report = {
     scope: 'real Host registry + registered MCP definition, not agent ToolRuntime pipeline',
-    inventoryCall: 'actual exported readPluginInventory(ctx), not a bridge inventory HTTP alias',
+    inventoryCall: 'actual exported readPluginInventory(ctx, metaOf), not a bridge inventory HTTP alias',
     inventorySource: { path: inventoryPath, bytes: inventoryBytes.length, sha256: createHash('sha256').update(inventoryBytes).digest('hex') },
     platform: process.platform, execArgv: process.execArgv, events: [], jobs: [],
   };
@@ -48,13 +48,14 @@ export async function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix', path: '/__add13_mcp',
     handler: async (request, response) => {
-      const rejection = ctx.connection.requestRejection(request);
-      if (rejection !== undefined) { response.writeHead(rejection); response.end(); return; }
+      const admission = ctx.connection.admit(request);
+      if ('rejection' in admission) { response.writeHead(admission.rejection); response.end(); return; }
       try {
         const pathname = new URL(request.url, 'http://localhost').pathname;
         if (pathname === '/__add13_mcp/status' && request.method === 'GET') {
-          const inventory = await readPluginInventory(ctx);
-          const tools = ctx.tools.schemas().map(tool => tool.name);
+          const inventory = await readPluginInventory(ctx,
+            (specifier, parentURL) => ctx.get('pluginPackages')?.metaOf(specifier, parentURL));
+          const tools = ctx.tools.getAll().map(tool => tool.name);
           const snapshot = { inventory, tools, jobs: report.jobs, events: report.events };
           note('status', { entries: inventory.entries, tools });
           await save();

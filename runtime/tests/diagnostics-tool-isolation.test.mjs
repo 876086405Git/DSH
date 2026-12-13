@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,7 +25,12 @@ for (const rootExecutor of ['native', 'ptc']) test('automatic diagnostics exclud
   t.after(() => f.dispose());
   const require = createRequire(join(f.engine.prefix, 'package.json'));
   const yaml = require('js-yaml');
-  const row = yaml.load('- insert:\n' + constant('DIAGNOSTICS_PRESET_YAML'))[0].insert[0];
+  // PhoneGuest.diagnosticsPresetYaml selects the installed registry capability.
+  const registry = '@deepseek-ai/dsh-tool-registry-native';
+  const preset = existsSync(join(f.engine.prefix, 'node_modules', registry, 'package.json'))
+    ? constant('DIAGNOSTICS_PRESET_YAML').replace('@deepseek-ai/dsh-tool-executor-native', registry)
+    : constant('DIAGNOSTICS_PRESET_YAML');
+  const row = yaml.load('- insert:\n' + preset)[0].insert[0];
   const policyPath = join(f.home, 'diagnostics-policy.mjs');
   await writeFile(policyPath, constant('DIAGNOSTICS_POLICY_JS'));
   const plugins = row.config.plugins.map(plugin => ({
@@ -37,7 +43,7 @@ for (const rootExecutor of ['native', 'ptc']) test('automatic diagnostics exclud
     args: [fileURLToPath(new URL('./fixtures/phone-caller-mcp.mjs', import.meta.url)), 'supported'],
     dshGoPhoneCaller: true, failOnStartupError: true, reconnect: { enabled: false },
   });
-  assert(f.ctx.tools.schemas().some(tool => tool.name === 'mcp__phone__screen'));
+  assert(f.ctx.tools.registered('mcp__phone__screen'), 'the real MCP registration must exist');
   await f.ctx.agentPresets.register({ ...row.config, plugins });
   const { agent } = await f.createAgent('DIAGNOSTICS', { preset: row.config.id });
   const ordinary = (await f.createAgent('ORDINARY', { preset: 'ordinary' })).agent;
@@ -48,8 +54,7 @@ for (const rootExecutor of ['native', 'ptc']) test('automatic diagnostics exclud
     execute: async () => { executions++; return 'not allowed'; },
   });
   const signal = new AbortController().signal;
-  const set = await f.ctx.tools.resolve({ agent, signal });
-  t.after(() => set.dispose());
+  assert.deepEqual(f.ctx.tools.getAll(agent), [], 'diagnostics selects an empty native root');
   await f.send(agent, 'Analyze these supplied failure facts only.');
   await f.send(ordinary, 'Synthetic ordinary request.');
   const diagnosticRequest = f.requests.find(request => request.sessionId === agent.id);
@@ -59,7 +64,7 @@ for (const rootExecutor of ['native', 'ptc']) test('automatic diagnostics exclud
   assert(!requestSystemText(diagnosticRequest).includes('SYNTHETIC_RUNTIME_CONTEXT'));
   assert(!requestSystemText(diagnosticRequest).includes('run_code'));
   assert(ordinaryRequest.body.tools.some(tool => tool.name === (rootExecutor === 'ptc' ? 'run_code' : 'mcp__phone__screen')));
-  const result = await f.ctx.tools.execute({ agent, toolSet: set, signal, calls: [{
+  const result = await f.ctx.tools.execute({ agent, signal, calls: [{
     type: 'tool-call', id: 'hallucinated', name: 'synthetic_future_global', arguments: '{}',
   }] });
   assert.equal(executions, 0, 'a fabricated tool call must still be rejected server-side');

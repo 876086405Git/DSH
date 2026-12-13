@@ -44,5 +44,26 @@
         "format": "decimalPattern"
       }
     }
-  }
+  },
+  "talkHeatPastYear": "Conversations this past year",
+  "talkHeatTurnsUnit": "{count, plural, =1{turn} other{turns}}",
+  "@talkHeatTurnsUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatLess": "Less",
+  "talkHeatMore": "More",
+  "talkHeatBest": "{count, plural, =1{Most in a day: 1 turn} other{Most in a day: {count} turns}}",
+  "@talkHeatBest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatEmpty": "Have a chat and today's square lights up",
+  "talkHeatFilling": "Reading back earlier chats…"
 }

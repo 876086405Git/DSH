@@ -71,6 +71,38 @@ void main() {
     expect(character.license, isNull);
   });
 
+  test('repairs lone surrogates in display metadata without changing package data', () async {
+    const metadata =
+        r'{"name":"Fin\ud800","author":"\udfffMaker","license":"CC0 \ud800\ud83d\udc0b",'
+        r'"source":" https://source.example/\ud800A\udfff ","lines":{"pat":[" A soft tap. "]}}';
+    final bytes = utf8.encode(metadata);
+    await store.install(zip({..._runtime(), ..._character(), 'character/character.json': bytes}));
+    final character = await store.character();
+    expect(character.name, 'Fin\uFFFD');
+    expect(character.author, '\uFFFDMaker');
+    expect(character.license, 'CC0 \uFFFD🐋');
+    expect(character.source, ' https://source.example/\uFFFDA\uFFFD ');
+    expect(character.lines?['pat'], ['A soft tap.']);
+    expect(File('${store.pack.path}/character/character.json').readAsBytesSync(), bytes);
+  });
+
+  test('display metadata preserves valid Unicode and the existing blank-field behavior', () {
+    const valid = ' \uFEFF名 Cafe\u0301 🐋 \u200B ';
+    for (final (value, expected) in const <(Object?, String?)>[
+      (valid, valid),
+      ('\u200B', '\u200B'),
+      ('', null),
+      (' \t\n ', null),
+      (null, null),
+      (7, null),
+    ]) {
+      final character = CompanionCharacter.fromJson({
+        for (final key in ['name', 'author', 'license', 'source']) key: value,
+      });
+      expect([character.name, character.author, character.license, character.source], List.filled(4, expected));
+    }
+  });
+
   test('refuses a runtime it does not know, and keeps what was there', () async {
     await store.install(zip({..._runtime(), ..._character()}));
     final other = {

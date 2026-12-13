@@ -1,0 +1,16 @@
+# OHOS: preserve the existing lifecycle resource/budget contract; non-OH behavior remains upstream.
+--- a/node_modules/@deepseek-ai/dsh-timeout/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-timeout/lib/index.js
+@@ -61,4 +61,6 @@
+ 	};
+ 	assertTimerDelay(timeoutMs, "deadline timeoutMs");
++	const lifecycle = (process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true) && globalThis[Symbol.for("dsh.go.ohos.lifecycle")];
++	if (lifecycle && (code === "TOOL_TIMEOUT" || code === "BASH_TIMEOUT")) return lifecycle.clock.deadline(upstream, timeoutMs, new TimeoutReason(code, timeoutMs));
+ 	const timer = new AbortController();
+ 	const id = setTimeout(() => {
+@@ -147,3 +149,4 @@
+ }
+ //#endregion
+-export { MAX_TIMER_DELAY_MS, TimeoutReason, clampTimeout, deadline, idleWatchdog, timeoutOf };
++const ohosLifecycleBudgetProtocol = 1;
++export { ohosLifecycleBudgetProtocol, MAX_TIMER_DELAY_MS, TimeoutReason, clampTimeout, deadline, idleWatchdog, timeoutOf };

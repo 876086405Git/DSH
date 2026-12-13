@@ -158,7 +158,8 @@ class _ReplayPageState extends ConsumerState<ReplayPage> with SingleTickerProvid
   void _stop() {
     _autoplay?.cancel();
     if (_ticker.isActive) _ticker.stop();
-    if (mounted) setState(() => _playing = false);
+    _playing = false;
+    if (mounted) _draw(live: _live);
   }
 
   void _seek(double at) {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui.dart';
+import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_skeleton.dart' show DshUiGhost, DshUiGhostParts;
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -115,11 +116,13 @@ void main() {
     source.value += '数量","value":10';
     await tester.pump();
     expect(tester.widget<DshUiSkeleton>(skeleton), same(first));
+    // The metric is finished: it shows in the real card, the chart being
+    // written as a placeholder below it.
     source.value += '},{"type":"chart"';
     await tester.pump();
-    final next = tester.widget<DshUiSkeleton>(skeleton);
-    expect(next, isNot(same(first)));
-    expect(next.shape.parts.length, 2);
+    expect(find.byType(DshUiCard), findsOneWidget);
+    final tail = tester.widget<DshUiGhostParts>(find.byType(DshUiGhostParts).last);
+    expect(tail.parts.single.kind, DshUiGhost.chart);
   });
 
   testWidgets('dragging away cancels option press; busy send stays unscaled', (tester) async {

@@ -14,23 +14,24 @@ if (!process.env.DSH_PREFIX) throw new Error('Set DSH_PREFIX to the locked patch
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = (name, file = 'lib/index.js') => import(pathToFileURL(join(base, name, file)));
 const { Context } = await load('cordis');
-const { SessionStore } = await load('dsh-session');
+const { Session } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { apply: jsonl } = await load('dsh-session-persistence-jsonl');
 const { establishCatalogChild, subagentCatalogProjectionDefinition: catalog } =
   await load('dsh-subagent', 'lib/types/catalog.js');
-const { teamProjectionDefinition: team } = await load('dsh-experimental-agent-team', 'lib/types/projection.js');
+const { teamProjectionDefinition: team } = await load('dsh-agent-team', 'lib/types/projection.js');
 
 const hooks = () => ({ validate: async () => {}, dispose: async () => {}, inspectTasks: async () => false, cleanup: async () => {} });
 const related = error => error.code === 'session-related';
 function record(session, kind, child) {
-  if (kind === 'catalog') establishCatalogChild(session, child.header, { mode: 'continuable', label: 'Synthetic child' });
+  if (kind === 'catalog') establishCatalogChild(session, child.header, { mode: 'continuable', label: 'Synthetic child' }, 'synthetic-child');
   else session.append('team/task', { version: 2, teamId: session.id, task: {
     id: 'synthetic-task', revision: 1, subject: 'Synthetic task', description: '',
     status: 'completed', blockedBy: [], writeScopes: [],
   } });
 }
-function projection(session, definition) {
-  const state = session.snapshotEvents().reduce(definition.apply, definition.init(session.header, session.inheritedEventCount));
+async function projection(session, definition) {
+  const state = (await session.readEvents()).reduce(definition.apply, definition.init(session.header, session.inheritedEventCount));
   return definition.wire.view(state);
 }
 
@@ -44,29 +45,29 @@ async function fixture(t, { kind = 'catalog', compression = 'none', own = false,
     await ctx.fiber.dispose(); await builder.fiber.dispose();
     await rm(root, { recursive: true, force: true });
   });
-  await builder.plugin(SessionStore);
+  await builder.plugin(PersistedSessionDataService);
   await jsonl(ctx, { root, compression });
-  const source = builder.sessions.create('synthetic-source');
-  const child = builder.sessions.create('synthetic-child', {
-    meta: { origin: 'subagent', parentSession: source.id, delegationDepth: 1 },
-  });
+  const source = Session.fromData(await builder.sessionData.create('synthetic-source'), { mode: 'create' });
+  const child = Session.fromData(await builder.sessionData.create('synthetic-child', {
+    origin: 'subagent', parentSession: source.id, delegationDepth: 1,
+  }), { mode: 'create' });
   record(source, kind, child);
-  const fork = builder.sessions.fork(source, undefined, 'synthetic-fork');
+  const fork = Session.fromData(await source.readonlyView().fork('synthetic-fork', { at: source.seq - 1 }), { mode: 'create' });
   assert.equal(fork.header.isSeeded, true);
   assert.equal(fork.header.origin, undefined);
   assert.equal(fork.inheritedEventCount, source.seq);
-  const inheritedView = projection(fork, kind === 'catalog' ? catalog : team);
+  const inheritedView = await projection(fork, kind === 'catalog' ? catalog : team);
   assert.deepEqual(kind === 'catalog' ? inheritedView : inheritedView.tasks, []);
-  const originalView = projection(source, kind === 'catalog' ? catalog : team);
+  const originalView = await projection(source, kind === 'catalog' ? catalog : team);
   assert.equal((kind === 'catalog' ? originalView : originalView.tasks).length, 1);
   if (own) record(fork, kind, child);
   const sessions = [source, child, fork];
-  if (realChild) sessions.push(builder.sessions.create('synthetic-fork-child', {
-    meta: { origin: 'subagent', parentSession: fork.id, delegationDepth: 1 },
-  }));
+  if (realChild) sessions.push(Session.fromData(await builder.sessionData.create('synthetic-fork-child', {
+    origin: 'subagent', parentSession: fork.id, delegationDepth: 1,
+  }), { mode: 'create' }));
   for (const session of sessions) {
     const writer = await ctx.sessionPersistence.create(session.header, { inheritedEventCount: session.inheritedEventCount });
-    try { await writer.append(session.snapshotEvents()); await writer.flush(); }
+    try { await writer.append(await session.readEvents()); await writer.flush(); }
     finally { await writer.close(); }
   }
   const paths = new Map(), originals = new Map();
@@ -146,9 +147,10 @@ for (const compression of ['none', 'zstd']) {
       cleanup: async id => { cleanups.push(id); throw new Error('derived state unavailable'); },
     }), /derived state unavailable/);
     assert.equal(f.storage.dshGoDeletion.deleted(childId), true);
-    assert.equal(f.storage.dshGoDeletion.deleted(f.fork.id), false);
+    assert.equal(f.storage.dshGoDeletion.deleted(f.fork.id), true);
     await assert.rejects(readFile(f.paths.get(childId)), { code: 'ENOENT' });
-    await f.unchanged([f.source.id, f.child.id, f.fork.id]);
+    await assert.rejects(readFile(f.paths.get(f.fork.id)), { code: 'ENOENT' });
+    await f.unchanged([f.source.id, f.child.id]);
 
     await f.reopen();
     assert.equal(await f.storage.stat(childId), undefined);
@@ -175,8 +177,9 @@ test('a second storage instance cannot overtake a parent deletion during child c
     await entered;
     assert.equal(await peer.sessionPersistence.stat('synthetic-fork-child'), undefined);
     await assert.rejects(peer.sessionPersistence.dshGoDeletion.delete(f.fork.id, hooks()), { name: 'SessionAlreadyOwnedError' });
-    assert.equal(f.storage.dshGoDeletion.deleted(f.fork.id), false);
-    await f.unchanged([f.source.id, f.child.id, f.fork.id]);
+    assert.equal(f.storage.dshGoDeletion.deleted(f.fork.id), true);
+    await assert.rejects(readFile(f.paths.get(f.fork.id)), { code: 'ENOENT' });
+    await f.unchanged([f.source.id, f.child.id]);
   } finally {
     release();
     try { await deleting; } finally { await peer.fiber.dispose(); }

@@ -32,14 +32,20 @@ test('bridge phone ownership follows the actual projection service lifecycle', {
       tapIndex: () => () => {}, registerUpgrade: () => () => {},
       register(route) { routes.add(route); return () => routes.delete(route); },
     });
+    await ctx.plugin((await engine.load('dsh-session-data-persisted')).default);
     await ctx.plugin(engine.session.SessionStore);
     await ctx.plugin(await engine.load('dsh-session-persistence-jsonl'), {
       root: join(home, 'sessions'), compression: 'none', listConcurrency: 1,
     });
     const agents = new Map();
     const addAgent = async id => {
-      const session = ctx.sessions.create(id);
-      handles.push(await ctx.get('sessionPersistence').create(session.header, { inheritedEventCount: 0 }));
+      const data = await ctx.sessionData.create(id);
+      handles.push(data);
+      const session = ctx.sessions.prepare(data, { mode: 'create' });
+      await data.flush();
+      const detach = ctx.sessions.enter(session);
+      ctx.effect(() => detach);
+      ctx.sessions.announce(session);
       session.append('agent-preset/selected', { agentPreset: 'dsh-go-companion-full' });
       const agent = { id: session.id, session,
         ctx: { get: name => name === 'llm' ? { dshGoPhoneMemory: true } : undefined } };

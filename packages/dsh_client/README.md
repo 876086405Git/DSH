@@ -1,6 +1,6 @@
 # dsh_client
 
-Pure-Dart client for the DeepSeek Harness `dsh web` API (current engine pin: DSH 0.2.2-rc.1; baseline capture fixtures in `test/fixtures/`).
+Pure-Dart client for the DeepSeek Harness `dsh web` API (current engine pin: DSH 0.3.0-rc.1; baseline capture fixtures in `test/fixtures/`).
 
 ## Layers
 
@@ -33,8 +33,12 @@ A carrier implements:
 Carriers can also narrow the surface:
 
 - `supportsUplink`: when false, `MuxStream.send` throws `UnsupportedError`.
-- `allowsEndpoint`: refused endpoints resolve to `METHOD_NOT_ALLOWED`, which `DshClient.supportsEndpoint` exposes.
+- `allowsEndpoint` and `DshClient.supportsEndpoint` report local routing only. An older Host can still reject a method. For optional features use `client.isOptionalEndpointAbsent(error, endpoint)`, not a blanket catch for `METHOD_NOT_ALLOWED`.
 - `DshCarrierRefusedException(code)`: a carrier throws it from `openLink` when only user action can help. The mux stops in `DshConnectionState.unauthorized` (like HTTP 401/403) until `mux.reconnect()`.
+
+`listSessions()` includes archived rows and subagents. `listSessionsFor` requests a single partition if the carrier and Host can filter it; otherwise it returns the full inventory. Do not replace an all-session cache with a single partition.
+
+`tryStagePromptFile` returns a session-bound receipt or `null` when it is safe to use a workspace path instead. A missing reply is an error, not a fallback signal. `readFile` can consume a binary download incrementally; existing carriers keep the previous HTTP and windowed reads.
 
 `DshClient.connection` is only available on the HTTP carrier; it throws `StateError` otherwise.
 

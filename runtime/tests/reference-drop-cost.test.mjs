@@ -8,15 +8,15 @@ import { load, fixture, serializedDuring, preparedData } from '../tools/referenc
 const api = await load(process.env.DSH_PREFIX);
 const rows = size => Array.from({ length: size }, (_, i) => `message-${String(i).padStart(4, '0')}:` + 'x'.repeat(256));
 const jsonBytes = value => Buffer.byteLength(JSON.stringify(value).replaceAll('<', '\\u003c'), 'utf8');
-function setup(t, texts, budget = 4096) {
-  const f = fixture(api, texts, budget);
+async function setup(t, texts, budget = 4096) {
+  const f = await fixture(api, texts, budget);
   t.after(() => f.ctx.fiber.dispose());
   return f;
 }
 
 for (const size of [1, 20, 200, 1000]) {
   test(`real prepare drops old messages from ${size} entries without reserializing the whole preview`, async t => {
-    const texts = rows(size), f = setup(t, texts);
+    const texts = rows(size), f = await setup(t, texts);
     const { result, counts } = await serializedDuring(f.prepare);
     const data = preparedData(result)[0], kept = Math.min(size, 13), dropped = size - kept;
     assert.deepEqual(data.conversation, texts.slice(-kept).map(text => ({ role: 'user', text })));
@@ -28,42 +28,55 @@ for (const size of [1, 20, 200, 1000]) {
     t.diagnostic(JSON.stringify({ size, kept, dropped, ...counts }));
     assert.equal(counts.fullCalls, 1);
     assert.equal(counts.itemCalls, dropped);
+    assert.ok(counts.tailReferenceMoves + counts.retainedFilterCopies <= size,
+      'eviction must not repeatedly copy the surviving suffix');
   });
 }
 
 test('exact budget and one byte less keep correct suffix through JSON escaping and UTF-8', async t => {
   const texts = Array.from({ length: 8 }, (_, i) => `row-${i}:<\"\\\n\ufeff\ud800中😀${'z'.repeat(20)}`);
-  const whole = setup(t, texts, 65536);
+  const whole = await setup(t, texts, 65536);
   const full = preparedData(await whole.prepare())[0];
   const expected = { ...full, conversation: full.conversation.slice(-2) };
   const cap = jsonBytes(expected);
-  const exact = setup(t, texts, cap);
+  const exact = await setup(t, texts, cap);
   assert.deepEqual(preparedData(await exact.prepare())[0], expected);
-  const below = setup(t, texts, cap - 1);
+  const below = await setup(t, texts, cap - 1);
   assert.deepEqual(preparedData(await below.prepare())[0].conversation, full.conversation.slice(-1));
 });
 
 test('checkpoints and newest message survive eviction; protected long entries still use original truncation', async t => {
   const texts = [{ checkpoint: true, text: 'keep checkpoint' }, 'old A'.repeat(40), 'old B'.repeat(40), 'newest'];
-  const f = setup(t, texts, 256);
+  const f = await setup(t, texts, 256);
   const result = await f.prepare(), data = preparedData(result)[0];
   assert.deepEqual(data.conversation, [{ role: 'user', text: 'keep checkpoint' }, { role: 'user', text: 'newest' }]);
   const stats = result.additionalContext.source.references[0];
   assert.equal(stats.compacted, true);
   assert.equal(stats.omittedMessages, 2);
   assert.equal(stats.omittedBytes, 400);
-  const protectedOnly = setup(t, [{ checkpoint: true, text: 'C'.repeat(1000) }, 'N'.repeat(1000)], 512);
-  const short = await protectedOnly.prepare(), preview = preparedData(short)[0];
+  const protectedOnly = await setup(t, [{ checkpoint: true, text: 'C'.repeat(1000) }, 'N'.repeat(1000)], 512);
+  const measured = await serializedDuring(protectedOnly.prepare);
+  const short = measured.result, preview = preparedData(short)[0];
   assert.equal(preview.conversation.length, 2);
+  assert.deepEqual(preview.conversation, [
+    { role: 'user', text: '' },
+    { role: 'user', text: 'N'.repeat(309) + '\n[… omitted 691 UTF-8 bytes …]' },
+  ]);
   assert.ok(jsonBytes(preview) <= 512);
   assert.equal(short.additionalContext.source.references[0].omittedMessages, 0);
+  assert.equal(short.additionalContext.source.references[0].omittedBytes, 1691);
   assert.equal(short.additionalContext.source.references[0].compacted, true);
   assert.equal(short.additionalContext.source.references[0].truncated, true);
+  assert.deepEqual((await protectedOnly.query.readSurface(protectedOnly.source.id)).events.map(e => e.data.content[0].text),
+    ['C'.repeat(1000), 'N'.repeat(1000)]);
+  t.diagnostic(JSON.stringify({ protectedText: true, ...measured.counts }));
+  assert.ok(measured.counts.fullCalls <= 4, 'truncation must not rescan the full preview for every guard and overflow check');
+  assert.equal(measured.counts.itemCalls, 0);
 });
 
 test('actual full transcript spill retains every source message after inline eviction', async t => {
   const texts = Array.from({ length: 16 }, (_, i) => `full-${i}:` + '中😀'.repeat(30));
-  const f = setup(t, texts, 512);
+  const f = await setup(t, texts, 512);
   const root = await mkdtemp(join(tmpdir(), 'reference-drop-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await f.ctx.plugin(api.LocalSpillStore, { root, cleanupPeriodDays: 0 });
@@ -82,10 +95,10 @@ test('actual full transcript spill retains every source message after inline evi
 });
 
 test('empty conversation and fixed metadata too large preserve their original outcomes', async t => {
-  const empty = setup(t, [], 4096);
+  const empty = await setup(t, [], 4096);
   const result = await empty.prepare();
   assert.deepEqual(preparedData(result)[0].conversation, []);
   assert.equal(result.additionalContext.source.references[0].truncated, false);
-  const tiny = setup(t, ['small'], 1);
+  const tiny = await setup(t, ['small'], 1);
   await assert.rejects(tiny.prepare(), e => e instanceof api.SessionReferenceError && e.code === 'SESSION_REFERENCE_BUDGET_EXCEEDED');
 });

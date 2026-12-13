@@ -1,0 +1,109 @@
+# Keep logical-workspace @file discovery on the active FS provider; Node fs cannot address grant paths.
+# Preserve native no-follow enumeration outside that namespace; real physical/logical completion regression.
+--- a/node_modules/@deepseek-ai/dsh-file-reference-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-file-reference-local/lib/index.js
+@@ -3,6 +3,7 @@
+ import { lstat, readdir } from "node:fs/promises";
+ import { isAbsolute, join, relative, resolve, sep } from "node:path";
+ import "@deepseek-ai/dsh-file-reference/grammar";
++const ohosWorkspacePaths = process.platform === "openharmony" ? globalThis[Symbol.for("dsh.go.ohos.workspace-paths")] : void 0;
+ //#region lib/types/search.js
+ /**
+ * Host-workspace discovery for `@file` completion. The index contains paths
+@@ -58,7 +59,9 @@
+ 	/** Monotonic invalidation counter; a settled index below it is stale. */
+ 	invalidations = 0;
+ 	disposed = false;
+-	constructor(root, config) {
++	fs;
++	constructor(root, config, fs) {
++		this.fs = fs;
+ 		this.root = root;
+ 		this.config = config;
+ 		if (!Number.isSafeInteger(config.maxResults) || config.maxResults <= 0) throw new Error("file search maxResults must be a positive safe integer");
+@@ -156,7 +159,7 @@
+ 			const directory = directories[cursor];
+ 			/* v8 ignore next 3 -- cursor is bounded by this exact queue's length. */
+ 			if (directory === void 0) throw new Error("file search selected a missing directory");
+-			const entries = cursor === 0 ? await readWorkspaceRoot(directory.absolute, signal) : await readDirectory(directory.absolute, signal);
++			const entries = cursor === 0 ? await readWorkspaceRoot(this.fs, directory.absolute, signal) : await readDirectory(this.fs, directory.absolute, signal);
+ 			for (const entry of entries) {
+ 				signal.throwIfAborted();
+ 				const path = directory.relative === "" ? entry.name : `${directory.relative}/${entry.name}`;
+@@ -181,9 +184,9 @@
+ 	}
+ 	async listDirectory(displayDirectory, fragment, signal) {
+ 		if (displayDirectory.split("/").some((segment) => this.excludedDirectories.has(segment))) return [];
+-		const absolute = await resolveDisplayDirectory(this.root, displayDirectory, signal);
++		const absolute = await resolveDisplayDirectory(this.fs, this.root, displayDirectory, signal);
+ 		if (absolute === void 0) return [];
+-		const entries = await readDirectory(absolute, signal);
++		const entries = await readDirectory(this.fs, absolute, signal);
+ 		const candidates = [];
+ 		for (const entry of entries) {
+ 			if (entry.name.startsWith(".") && !fragment.startsWith(".")) continue;
+@@ -201,7 +204,7 @@
+ 		return rankCandidates(candidates, fragment, this.config.maxResults);
+ 	}
+ };
+-async function resolveDisplayDirectory(root, displayDirectory, signal) {
++async function resolveDisplayDirectory(fs, root, displayDirectory, signal) {
+ 	const resolvedRoot = resolve(root);
+ 	const absolute = resolve(resolvedRoot, displayDirectory === "" ? "." : displayDirectory);
+ 	const fromRoot = relative(resolvedRoot, absolute);
+@@ -213,9 +216,9 @@
+ 		signal.throwIfAborted();
+ 		current = join(current, segment);
+ 		try {
+-			const status = await lstat(current);
++			const status = fs === void 0 ? await lstat(current) : await fs.lstat(current, { cwd: root }, signal);
+ 			signal.throwIfAborted();
+-			if (status.isSymbolicLink() || !status.isDirectory()) return void 0;
++			if (fs === void 0 ? status.isSymbolicLink() || !status.isDirectory() : status?.type !== "directory") return void 0;
+ 		} catch (_error) {
+ 			signal.throwIfAborted();
+ 			return;
+@@ -223,18 +226,18 @@
+ 	}
+ 	return absolute;
+ }
+-async function readWorkspaceRoot(absolute, signal) {
++async function readWorkspaceRoot(fs, absolute, signal) {
+ 	signal.throwIfAborted();
+-	const entries = await readdir(absolute, { withFileTypes: true });
++	const entries = fs === void 0 ? await readdir(absolute, { withFileTypes: true })
++		: (await fs.listDir(await fs.resolve(absolute, { signal }), signal)).map(entry => ({
++			name: entry.name, isDirectory: () => entry.type === "directory", isFile: () => entry.type === "file"
++		}));
+ 	signal.throwIfAborted();
+ 	return entries.sort((left, right) => compareText(left.name, right.name));
+ }
+-async function readDirectory(absolute, signal) {
+-	signal.throwIfAborted();
++async function readDirectory(fs, absolute, signal) {
+ 	try {
+-		const entries = await readdir(absolute, { withFileTypes: true });
+-		signal.throwIfAborted();
+-		return entries.sort((left, right) => compareText(left.name, right.name));
++		return await readWorkspaceRoot(fs, absolute, signal);
+ 	} catch (_error) {
+ 		/* v8 ignore start -- Windows chmod cannot make the unreadable-directory fixture fail readdir; POSIX behavior covers this fallback. */
+ 		signal.throwIfAborted();
+@@ -326,7 +329,7 @@
+ */
+ /** Local-filesystem owner of the file-reference discovery service. */
+ var LocalFileReferenceService = class extends FileReferenceService {
+-	static inject = ["agents", "workingDirectory"];
++	static inject = ["agents", "workingDirectory", "fs"];
+ 	static Config = z.object({
+ 		maxResults: z.number().step(1).min(1).default(20),
+ 		maxEntries: z.number().step(1).min(1).default(DEFAULT_FILE_SEARCH_MAX_ENTRIES),
+@@ -403,7 +406,7 @@
+ 			cached?.search.dispose();
+ 			cached = {
+ 				cwd,
+-				search: new WorkspaceFileSearch(cwd, this.config)
++				search: new WorkspaceFileSearch(cwd, this.config, ohosWorkspacePaths?.handles(cwd) ? this.ctx.fs : void 0)
+ 			};
+ 			this.searches.set(agent, cached);
+ 		}

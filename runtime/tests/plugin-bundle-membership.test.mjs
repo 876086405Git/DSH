@@ -20,7 +20,7 @@ async function fixture(t, count) {
   await writeFile(main, '[]\n');
   const rows = [{ insert: [{ id: 'manager', name: pathToFileURL(join(base, 'dsh-plugin-manager/lib/index.js')).href }] }];
   await writeFile(patchPath, JSON.stringify(rows));
-  const profile = { dir, home, installAnchor: join(base, 'dsh/package.json'), patchPath, overlays: [], startedBundles: [], telemetryDisabledEnv: '1' };
+  const profile = { dir, home, installAnchor: join(base, 'dsh/package.json'), patchPath, overlayPaths: [], startedBundles: [], telemetryDisabledEnv: '1' };
   ctx = await boot('dsh', main, rows, async c => { c.provide('profileContext', profile); });
   const names = Array.from({ length: count }, (_, i) => `membership-fixture-${i}`);
   for (const name of names) {
@@ -88,7 +88,7 @@ test('own JSON __proto__ dependency remains installed and malformed JSON still t
   const result = await f.ctx.pluginManager.listBundles();
   assert.equal(result.find(row => row.name === '__proto__').installed, true);
   await writeFile(f.manifestPath, '{');
-  assert.throws(() => f.ctx.pluginManager.listBundles(), SyntaxError);
+  await assert.rejects(f.ctx.pluginManager.listBundles(), { code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' });
 });
 
 test('unvalidated JSON field shapes retain enumerable membership and string selection behavior', async t => {

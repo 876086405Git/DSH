@@ -56,7 +56,7 @@ Ark 模块使用系统 `napi_*`，Node 引擎及自编 addon 使用改名后的 
 
 ## 4. 托管技能安装（`dsh/runtime.installManagedSkill`）
 
-复用 Android 协议与逐文件事务粒度，固定写入 `<guestRoot>/root/.dsh/skills/<name>`，允许名白名单为 `dsh-go-ui`、`dsh-go-plugin`、`dsh-go-guide`、`dsh-go-support`。
+复用 Android 协议与逐文件事务粒度，固定写入 `<guestRoot>/root/.dsh/skills/<name>`，允许名白名单为 `dsh-go-ui`、`dsh-go-plugin`、`dsh-go-guide`、`dsh-go-support`、`dsh-go-visual`。
 
 - **参数与预算**：校验 `requestId`（≤200 UTF-16，未结束不可重名）、`expectedRoot`（IO 阶段 canonical path 校验）、`expectedToken`（内存比对）、`expectedGeneration`（正安全整数，须匹配当前许可）、`files`（1–64 项，必含 `SKILL.md`，路径 ≤512 且禁绝对路径/`.`/`..`）；单文件 ≤512 KiB、总计 ≤1 MiB（UTF-16 预检 + UTF-8 严检）。
 - **返回**：`{result, current, reason}`，其中 `result` 为 `installed` / `updated` / `unchanged` / `userOwned` / `noHome` / `null`；旧 owner、旧 token 或旧 Node 世代均拒绝写入。

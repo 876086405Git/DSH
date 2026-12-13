@@ -80,7 +80,7 @@ try:
     status,_=request(path,data={} if method=='POST' else None,headers=headers);assert status==403,(headers,status);guards.append({'method':method,'status':status})
  results['guards']=guards
  with (root/'route-guard.log').open('w') as gate:
-  subprocess.run(['node',str(here/'route-guard.mjs'),'http://127.0.0.1:'+port+'',m[1],'--guard','patched'],env={**os.environ,'TZ':'Asia/Shanghai'},stdout=gate,stderr=subprocess.STDOUT,check=True)
+  subprocess.run(['node',str(here/'route-guard.mjs'),'http://127.0.0.1:'+port+'',m[1],'--guard','native'],env={**os.environ,'TZ':'Asia/Shanghai'},stdout=gate,stderr=subprocess.STDOUT,check=True)
  before=get();assert before['value']['ordinary']=='ordinary-old';assert before['value']['count']==7
  assert 'SYNTHETIC_' not in json.dumps(before)
  assert before['schema']['refs']

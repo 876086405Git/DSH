@@ -1,0 +1,28 @@
+# Inherited recall: upstream has no source-owner admission around manager-owned fork history reads, including empty forks (companion-history-runtime.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-subagent/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-subagent/lib/index.js
+@@ -6,7 +6,7 @@
+ import { canonicalClientTimeZone } from "@deepseek-ai/dsh-util-time";
+ import { Remote, RemoteError, TypertRemoteService, principalOf } from "@deepseek-ai/dsh-typert-protocol";
+ import { AttachmentError } from "@deepseek-ai/dsh-attachment";
+-import { HarnessError, LlmError, boundContextSummary, contentHasImage, createUserMessage, errorChain, joinAssistantStreamText } from "@deepseek-ai/dsh-llm";
++import { dshGoRecall, HarnessError, LlmError, boundContextSummary, contentHasImage, createUserMessage, errorChain, joinAssistantStreamText } from "@deepseek-ai/dsh-llm";
+ import { z as z$1 } from "zod";
+ import { randomUUID } from "node:crypto";
+ import { isAbsolute, resolve } from "node:path";
+@@ -2202,8 +2202,15 @@
+ 			}
+ 		} else {
+ 			const { create, childId } = inputs;
++			const guardFork = () => {
++				if (create?.forkAsOf !== void 0) {
++					dshGoRecall.guardSession(create.parent.ctx, { sessionId: create.parent.id, agent: create.parent, operation: "fork", recallHistory: create.parent.session.dshGoRecallHistory });
++				}
++			};
++			guardFork();
+ 			const forkEvents = create?.forkAsOf === void 0 ? void 0 : await create.parent.session.readEvents(SessionLogOffset(0), create.forkAsOf);
+ 			const forkAt = forkEvents?.findLast((event) => event.type === "turn/end")?.seq;
++			guardFork();
+ 			inputs.signal.throwIfAborted();
+ 			let structured;
+ 			const setup = async (childCtx, child) => {

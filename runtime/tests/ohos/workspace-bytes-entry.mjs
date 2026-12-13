@@ -1,6 +1,7 @@
 // Exactly two ordinary 11-byte file windows; direct actual service components.
 // SDK chooser/Preferences are explicit fixtures, not phone or RPC execution.
 import { isMainThread } from 'node:worker_threads';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 if (isMainThread) {
   const assert = (await import('node:assert/strict')).default;
   const fs = await import('node:fs/promises');
@@ -89,10 +90,10 @@ if (isMainThread) {
     assert.equal(typeof globalThis[Symbol.for('dsh.go.ohos.workspace-paths')]?.statFile, 'function');
     assert.equal(globalThis[Symbol.for('dsh.go.direct')], undefined);
     report.noSeparateDirectMapping = true;
-    const [{ Context }, { Session, SessionStore }, { SystemPrompt }, { SessionProjectionRegistry },
+    const [{ Context }, { Session }, { SystemPrompt }, { SessionProjectionRegistry },
       { SandboxPolicyService }, { SandboxedFileSystem }, { LocalFileSystem },
       { TypertRegistry }, { WorkspaceFiles }, { FsError }, { remoteErrorOf }] = await Promise.all([
-        'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+        'cordis', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
         'dsh-sandbox-policy', 'dsh-fs-sandbox', 'dsh-fs-local',
         'dsh-typert-registry', 'dsh-api-workspace-files', 'dsh-fs', 'dsh-typert-protocol',
       ].map(load));
@@ -110,9 +111,10 @@ if (isMainThread) {
       try {
         ctx = new Context();
         await ctx.plugin(SystemPrompt, {});
+        await installMemorySessions(ctx, load);
         await ctx.plugin(SessionProjectionRegistry);
         await ctx.plugin(TypertRegistry);
-        await ctx.plugin(SessionStore);
+
         await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: directory });
         await ctx.plugin(SandboxedFileSystem, { cwd: directory });
         await ctx.plugin(WorkspaceFiles, {});
@@ -126,7 +128,7 @@ if (isMainThread) {
         assert.equal(entry.services.workspaceFiles, 'WorkspaceFiles');
         assert.equal(entry.services.mode, 'read-only');
         const id = '939-' + entry.name;
-        session = ctx.sessions.create(id, { meta: { cwd: directory } });
+        session = await createSession(ctx, id, { cwd: directory });
         assert(session instanceof Session);
         assert.equal(ctx.sessions.get(id), session);
         assert.equal(session.header.cwd, directory);

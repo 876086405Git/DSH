@@ -33,7 +33,7 @@ async function tree(path) {
   return result;
 }
 async function fixture(t, compression, ids = ['good', 'bad']) {
-  const [{ Context }, { Session }, jsonl, { Storage }, json, domain, { WorkspaceRegistry }, errors] = await runtime();
+  const [{ Context }, { buildSessionHeader }, jsonl, { Storage }, json, domain, { WorkspaceRegistry }, errors] = await runtime();
   const root = await fs.mkdtemp(join(tmpdir(), 'session-artifact-isolation-'));
   const cwd = join(root, 'workspace');
   const store = join(root, 'sessions');
@@ -48,7 +48,7 @@ async function fixture(t, compression, ids = ['good', 'bad']) {
   await jsonl.apply(writer, { root: store, compression, listConcurrency: 2 });
   const paths = {};
   for (const id of ids) {
-    const header = Session.create(id, undefined, { ...Session.create(id).header, cwd }).header;
+    const header = buildSessionHeader(id, { cwd });
     const handle = await writer.sessionPersistence.create(header);
     await handle.flush();
     await handle.close();
@@ -109,8 +109,8 @@ for (const compression of ['none', 'zstd']) {
 
   test(`${compression}: released-v3 listing includes its corpus despite an unrelated flat artifact`, async t => {
     const f = await fixture(t, compression);
-    const [, { Session }, , , , , , , { releasedV3SessionFormatCodec }] = await runtime();
-    const header = { ...Session.create('good').header, version: 3, cwd: f.cwd, delegationDepth: 0 };
+    const [, { buildSessionHeader }, , , , , , , { releasedV3SessionFormatCodec }] = await runtime();
+    const header = { ...buildSessionHeader('good'), version: 3, cwd: f.cwd, delegationDepth: 0 };
     const encoded = Buffer.from(`${JSON.stringify(releasedV3SessionFormatCodec.encodeHeader(header, 0))}\n`);
     const historical = f.paths.good.replace('session.v4.', 'session.v3.');
     await fs.unlink(f.paths.good);

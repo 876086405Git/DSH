@@ -1,6 +1,7 @@
 // Three ordinary owned-file reads through the actual default tool pipeline.
 // SDK chooser/Preferences and the in-memory Agent carrier are explicit fixtures.
 import { isMainThread } from 'node:worker_threads';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 
 if (isMainThread) {
   const assert = (await import('node:assert/strict')).default;
@@ -14,7 +15,7 @@ if (isMainThread) {
   const names = ['physical-default-whole', 'selected-logical-default-whole', 'selected-logical-small-stream'];
   const report = {
     schema: 1,
-    scope: 'Actual DSH bin and sole product preload; actual default read, ToolRuntime, NativeToolExecutor, SandboxedFileSystem, read-only policy, Session and WorkingDirectory. Explicit SDK chooser/Preferences doubles and in-memory Agent carrier. Not a full Web Host, chat, persistent Session, SDK or device test.',
+    scope: 'Actual DSH bin and sole product preload; actual default read, ToolRuntime, NativeToolRegistry, SandboxedFileSystem, read-only policy, Session and WorkingDirectory. Explicit SDK chooser/Preferences doubles and in-memory Agent carrier. Not a full Web Host, chat, persistent Session, SDK or device test.',
     started: new Date().toISOString(),
     cases: names.map(name => ({ name, status: 'BLOCKED', pass: false, batchReturned: false })),
     observations: [], modules: [], cleanupErrors: [],
@@ -51,9 +52,9 @@ if (isMainThread) {
     const [{ Context }, { Session }, { SystemPrompt }, { SessionProjectionRegistry },
       { SandboxPolicyService }, { SandboxedFileSystem }, { LocalFileSystem },
       { WorkingDirectoryService }, { ToolRuntime }, native, fsTools] = await Promise.all([
-        'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+        'cordis', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
         'dsh-sandbox-policy', 'dsh-fs-sandbox', 'dsh-fs-local',
-        'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs',
+        'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs',
       ].map(load));
     observer = observeProviderReads(LocalFileSystem);
     await fs.mkdir(config.physical, { recursive: true, mode: 0o700 });
@@ -72,6 +73,7 @@ if (isMainThread) {
       try {
         ctx = new Context();
         await ctx.plugin(SystemPrompt, {});
+        await installMemorySessions(ctx, load);
         await ctx.plugin(SessionProjectionRegistry);
         await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: directory });
         await ctx.plugin(SandboxedFileSystem, { cwd: directory });
@@ -80,21 +82,21 @@ if (isMainThread) {
         await ctx.plugin(native);
         await ctx.plugin(fsTools, entry.toolConfig);
         entry.services = { fs: ctx.fs.constructor.name, policy: ctx.sandboxPolicy.constructor.name,
-          executor: ctx.tools.selectExecutor().constructor.name, tools: ctx.tools.constructor.name,
+          registry: ctx.tools.selectRoot().constructor.name, tools: ctx.tools.constructor.name,
           directory: ctx.workingDirectory.constructor.name,
           projections: ctx.sessionProjections.constructor.name, mode: ctx.fs.sandboxMode };
         assert.equal(entry.services.fs, 'SandboxedFileSystem');
-        assert.equal(entry.services.executor, 'NativeToolExecutor');
+        assert.equal(entry.services.registry, 'NativeToolRegistry');
         assert.equal(entry.services.mode, 'read-only');
-        assert(ctx.tools.definitions().some(tool => tool.name === 'read'));
+        assert(ctx.tools.getAll().some(tool => tool.name === 'read'));
         ctx.on('fs/observed', (target, observed, execution) => report.observations.push({
           target: { displayPath: target.displayPath, targetKey: String(target.targetKey) },
           observed, callId: execution.callId,
         }));
         const id = '936-' + entry.name;
-        const session = Session.create(id, undefined, {
-          version: 4, id, createdAt: Date.now(), isSeeded: false, cwd: directory,
-        });
+        const session = await createSession(ctx, id, { cwd: directory });
+        assert(session instanceof Session);
+        assert.equal(ctx.sessions.get(id), session);
         session.append('turn/start', { turn: 1 });
         const notices = [];
         const agent = { id, session, ctx, inject: notice => notices.push(notice) };

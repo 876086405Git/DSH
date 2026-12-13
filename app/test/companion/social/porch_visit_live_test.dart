@@ -89,4 +89,28 @@ void main() {
     expect(social.state.receiveGuests, isFalse);
     expect(social.state.shareVisitMemories, isTrue);
   });
+
+  testWidgets('she hosts five guests a day in person unless the owner changes it', (tester) async {
+    final social = await openPorch(tester);
+    final cap = find.text('每天最多亲自接待');
+    await tester.dragUntilVisible(cap, find.byType(CustomScrollView).last, const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('5 次'), findsOneWidget);
+
+    await tester.tap(cap);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不限').last);
+    await tester.pump();
+    expect(social.state.hostDailyCap, isNull);
+    await tester.tap(find.text('3 次'));
+    await tester.pump();
+    expect(social.state.hostDailyCap, 3);
+    Navigator.of(tester.element(find.text('3 次').last)).pop();
+    await tester.pumpAndSettle();
+
+    // Not hosting at all: there is no limit to set.
+    await tester.tap(find.text('她自己接待客人'));
+    await tester.pumpAndSettle();
+    expect(cap, findsNothing);
+  });
 }

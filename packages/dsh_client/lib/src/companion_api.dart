@@ -651,14 +651,18 @@ extension CompanionApi on DshClient {
   /// Explicitly adopt an existing full-mode companion session into the phone
   /// archive so it can continue receiving phone memory across restarts. When
   /// [ifUnowned] is true, the bridge refuses to overwrite an existing different
-  /// phone ownership (used for automatic pre-1.7.0 legacy adoption). False
-  /// means an older bridge/engine or relay; other failures throw for caller policy.
+  /// phone ownership (used for automatic pre-1.7.0 legacy adoption). When
+  /// [ifOwned] is true, it only moves a session this archive already holds at
+  /// the same history cutoff to a newer control revision; an older bridge
+  /// refuses the field (400). False means an older bridge/engine or relay;
+  /// other failures throw for caller policy.
   Future<bool> rebindCompanionPhoneMemory({
     required String sessionId,
     required String archiveId,
     required int controlRevision,
     required int historyAfterSeq,
     bool ifUnowned = false,
+    bool ifOwned = false,
   }) => _postPhoneMemoryBinding(
     '$dshGoCompanionPath/phone-memory/rebind',
     sessionId: sessionId,
@@ -666,6 +670,7 @@ extension CompanionApi on DshClient {
     controlRevision: controlRevision,
     historyAfterSeq: historyAfterSeq,
     ifUnowned: ifUnowned,
+    ifOwned: ifOwned,
   );
 
   Future<bool> _postPhoneMemoryBinding(
@@ -675,6 +680,7 @@ extension CompanionApi on DshClient {
     required int controlRevision,
     required int historyAfterSeq,
     bool ifUnowned = false,
+    bool ifOwned = false,
   }) async {
     if (!canReachDshGo) return false;
     final expected = <String, Object?>{
@@ -683,7 +689,7 @@ extension CompanionApi on DshClient {
       'controlRevision': controlRevision,
       'historyAfterSeq': historyAfterSeq,
     };
-    final payload = <String, Object?>{...expected, if (ifUnowned) 'ifUnowned': true};
+    final payload = <String, Object?>{...expected, if (ifUnowned) 'ifUnowned': true, if (ifOwned) 'ifOwned': true};
     final response = await _bridge.postJson(path, payload, timeout: const Duration(seconds: 8));
     final code = _codeOf(response);
     if (response.statusCode == 404 && (code == null || code == 'route-not-found' || code == 'companion/not-found') ||

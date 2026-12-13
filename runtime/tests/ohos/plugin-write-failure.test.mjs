@@ -8,7 +8,7 @@ const actor = fileURLToPath(new URL('./plugin-write-failure-actor.mjs', import.m
 const preload = process.env.DSH_PLUGIN_SIM_PRELOAD
   ?? fileURLToPath(new URL('../../ohos/sim/preload.mjs', import.meta.url));
 
-for (const mode of ['manager-rollback', 'commit-marker']) {
+for (const mode of ['manager-rollback', 'commit-marker', 'download-storage']) {
   test(`actual EFBIG during ${mode} releases ownership for durable recovery`, { timeout: 30000 }, async t => {
     assert.equal(process.platform, 'linux', 'the kernel resource-limit fixture requires Linux');
     const child = spawn(process.execPath, ['--jitless', '--experimental-import-meta-resolve',
@@ -26,7 +26,7 @@ for (const mode of ['manager-rollback', 'commit-marker']) {
       if (message.stage !== 'limit' && message.stage !== 'restore') return;
       try {
         execFileSync('prlimit', ['--pid', String(child.pid),
-          message.stage === 'limit' ? '--fsize=0:unlimited' : '--fsize=unlimited:unlimited']);
+          message.stage === 'limit' ? `--fsize=${message.limitBytes ?? 0}:unlimited` : '--fsize=unlimited:unlimited']);
         child.send({ stage: message.stage });
       } catch (error) {
         fixtureError = error;

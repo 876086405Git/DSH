@@ -12,7 +12,7 @@ test('concurrent cold opens keep their own bytes and only decode identical input
 }, async t => {
   const packages = resolve(process.env.DSH_PREFIX, 'node_modules/@deepseek-ai');
   const load = name => import(pathToFileURL(join(packages, name, 'lib/index.js')));
-  const [{ Context }, { Session }, { sessionFormatCatalog }, jsonl] = await Promise.all(
+  const [{ Context }, { buildSessionHeader }, { sessionFormatCatalog }, jsonl] = await Promise.all(
     ['cordis', 'dsh-session', 'dsh-session-format-catalog', 'dsh-session-persistence-jsonl'].map(load));
   const root = await fs.mkdtemp(join(tmpdir(), 'jsonl-cold-read-'));
   const ctx = new Context();
@@ -24,7 +24,7 @@ test('concurrent cold opens keep their own bytes and only decode identical input
   });
   await jsonl.apply(ctx, { root, compression: 'zstd' });
   const backend = ctx.sessionPersistence;
-  const header = Session.create('cold-read').header;
+  const header = buildSessionHeader('cold-read');
   const path = backend.locate(header).path;
   const record = sessionFormatCatalog.encodeCurrentHeader({ ...header, delegationDepth: header.delegationDepth ?? 0 }, 0);
   await fs.mkdir(dirname(path), { recursive: true });

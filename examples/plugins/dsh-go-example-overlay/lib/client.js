@@ -158,7 +158,7 @@ window.__ModuleLoader__.load({
         h("span", { style: badgeStyle }, String(count)),
       );
     }
-    const Settings = () => h(Counter, { title: "Overlay sample settings", subtitle: "Isolated settings.plugins.tab page island" });
+    const Settings = () => h(Counter, { title: "Overlay sample settings", subtitle: "Isolated settings.section page island" });
     const Detail = ({ subject }) => subject?.pkg?.name === NAME
       ? h(Counter, { title: "Overlay sample detail", subtitle: "Isolated plugins.detail.section page island" }) : null;
 
@@ -169,7 +169,7 @@ window.__ModuleLoader__.load({
         for (const [name, id, label, component] of [
           ["shell.overlay", "overlay", "Overlay sample", Overlay],
           ["sidebar.footer.action", "footer", "Overlay sample sidebar", Footer],
-          ["settings.plugins.tab", "settings", "Overlay sample settings", Settings],
+          ["settings.section", "settings", "Overlay sample settings", Settings],
           ["plugins.detail.section", "detail", "Overlay sample detail", Detail],
         ]) {
           ctx.slots.inject(name, () => ctx.slots.register(

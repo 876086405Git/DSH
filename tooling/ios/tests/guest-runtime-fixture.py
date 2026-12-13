@@ -20,8 +20,9 @@ def module(name, path):
 def generate(prefix, out):
     prefix = prefix.resolve(strict=True)
     report = json.loads((prefix / 'target-report.json').read_text())
-    if report['target'] != 'ohos' or report['dshVersion'] != '0.2.2-rc.1':
-        raise ValueError('Requires an isolated, repository-patched DSH 0.2.2-rc.1 prefix')
+    config = json.loads((REPO / 'runtime/ohos/package/composition.json').read_text())
+    if report['target'] != 'ohos' or report['dshVersion'] != config['dshVersion']:
+        raise ValueError(f"Requires an isolated, repository-patched DSH {config['dshVersion']} prefix")
     out.mkdir()  # Refuse an existing output, including a symlink.
     guest = module('guest_specialization', REPO / 'tooling/ios/guest-specialization.py')
     ios = module('ios_specialization', REPO / 'tooling/ios/specialize-runtime.py')
@@ -59,6 +60,7 @@ def generate(prefix, out):
     (out / 'runtime/ios/guest/overrides.json').write_text(json.dumps(mapping))
     shutil.copyfile(REPO / 'runtime/tests/fixtures/ios-guest-runtime.mjs', out / 'fixture.test.mjs')
     shutil.copyfile(REPO / 'runtime/tests/fixtures/ios-root-grants-channel.mjs', out / 'root-grants-channel.test.mjs')
+    shutil.copyfile(REPO / 'tooling/ios/guest-tests/filesystem-runtime.mjs', out / 'filesystem.test.mjs')
 
 
 if __name__ == '__main__':

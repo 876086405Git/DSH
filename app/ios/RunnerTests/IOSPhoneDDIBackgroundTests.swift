@@ -106,4 +106,38 @@ final class IOSPhoneDDIBackgroundTests: XCTestCase {
     catch is CancellationError { }
     XCTAssertFalse(gate.started)
   }
+
+  func testDefaultVariantAndCachedStatusTrackDiskAndDiscard() throws {
+    XCTAssertEqual(IOSPhoneDDICache.defaultVariant(majorVersion: 17), .personalized)
+    XCTAssertEqual(IOSPhoneDDICache.defaultVariant(majorVersion: 26), .personalized)
+    XCTAssertEqual(IOSPhoneDDICache.defaultVariant(majorVersion: 27), .cryptex)
+
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("dsh-ddi-cache-" + UUID().uuidString, isDirectory: true)
+      .resolvingSymlinksInPath()
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let cache = IOSPhoneDDICache(root: root)
+    XCTAssertFalse(cache.hasCachedFiles(.cryptex))
+    XCTAssertEqual(cache.status(preferredVariant: .cryptex)["readyToMount"] as? Bool, false)
+    XCTAssertEqual(cache.status(preferredVariant: .cryptex)["cachedVariants"] as? [String], [])
+
+    let variantDir = root.appendingPathComponent("cryptex", isDirectory: true)
+    try FileManager.default.createDirectory(at: variantDir, withIntermediateDirectories: false)
+    for asset in IOSPhoneDDICache.assets(.cryptex) {
+      try Data("x".utf8).write(to: variantDir.appendingPathComponent(asset.filename), options: .atomic)
+    }
+
+    XCTAssertTrue(cache.hasCachedFiles(.cryptex))
+    XCTAssertFalse(cache.hasCachedFiles(.personalized))
+    let ready = cache.status(preferredVariant: .cryptex)
+    XCTAssertEqual(ready["readyToMount"] as? Bool, true)
+    XCTAssertEqual(ready["cachedVariants"] as? [String], ["cryptex"])
+    XCTAssertEqual(cache.status(preferredVariant: .personalized)["readyToMount"] as? Bool, false)
+
+    cache.discardCached(.cryptex)
+    XCTAssertFalse(cache.hasCachedFiles(.cryptex))
+    XCTAssertEqual(cache.status(preferredVariant: .cryptex)["readyToMount"] as? Bool, false)
+  }
 }

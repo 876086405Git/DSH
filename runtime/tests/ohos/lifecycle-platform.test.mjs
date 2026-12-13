@@ -6,15 +6,16 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import * as lifecyclePlugin from '../../ohos/lifecycle/index.mjs';
 import { loadActualScheduler } from './lifecycle-engine-fixture.mjs';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 
 const require = createRequire(join(resolve(process.env.DSH_LIFECYCLE_TEST_PREFIX), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
-const [{ Context }, { SystemPrompt }, { ToolRuntime, defineTool }, { SessionStore }, { AgentRegistry }, { createAssistantMessage }, timeout, { SessionProjectionRegistry }] = await Promise.all([
-  'cordis', 'dsh-system-prompt', 'dsh-tools', 'dsh-session', 'dsh-agent', 'dsh-llm', 'dsh-timeout', 'dsh-session-projection',
+const [{ Context }, { SystemPrompt }, { defineTool }, { AgentRegistry }, { createAssistantMessage }, timeout, { SessionProjectionRegistry }] = await Promise.all([
+  'cordis', 'dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-timeout', 'dsh-session-projection',
 ].map(load));
-// Same real executor and sibling dependencies, different public pipeline bytes.
-const { NativeToolExecutor: original } = await loadActualScheduler({ sourcePath: resolve(process.env.DSH_LIFECYCLE_BASE_PIPELINE) });
-const { NativeToolExecutor: changed } = await loadActualScheduler();
+// Same real registry and sibling dependencies, different public pipeline bytes.
+const original = await loadActualScheduler({ sourcePath: resolve(process.env.DSH_LIFECYCLE_BASE_PIPELINE) });
+const changed = await loadActualScheduler();
 const key = Symbol.for('dsh.go.ohos.lifecycle');
 const platform = Object.getOwnPropertyDescriptor(process, 'platform');
 assert.equal(globalThis[Symbol.for('dsh.go.ohos.sim')], undefined, 'platform test must run without the simulation marker');
@@ -23,11 +24,12 @@ function normalized(value) {
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'time' && key !== 'id').map(([key, child]) => [key, normalized(child)]));
 }
-async function run(NativeToolExecutor) {
+async function run({ ToolRuntime, NativeToolRegistry }) {
   const ctx = new Context(), events = [];
   await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {});
-  await ctx.plugin(SessionStore); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(AgentRegistry);
-  ctx.tools.setExecutor(new NativeToolExecutor(ctx, () => 2));
+  await installMemorySessions(ctx, load);
+  await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(AgentRegistry);
+  ctx.tools.setRoot(new NativeToolRegistry());
   ctx.on('session/event', (_session, event) => events.push(event));
   ctx.tools.register(defineTool({ name: 'echo', description: 'platform path', parameters: {},
     output: {
@@ -36,7 +38,7 @@ async function run(NativeToolExecutor) {
       render: (_args, value) => value,
     },
     execute: async () => [{ type: 'text', text: 'original behavior 中文' }] }));
-  const session = ctx.sessions.create('platform-session', { meta: { cwd: process.cwd() } });
+  const session = await createSession(ctx, 'platform-session', { cwd: process.cwd() });
   const agent = { id: session.id, ctx, session, inject() {} };
   const calls = [{ type: 'tool-call', id: 'call', name: 'echo', arguments: '{}' }];
   session.append('turn/start', { turn: 1 }); session.append('step/start', { turn: 1, step: 1 });

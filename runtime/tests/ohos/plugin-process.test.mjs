@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { once } from 'node:events';
+import { getEventListeners, once } from 'node:events';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -127,4 +127,61 @@ test('dispose closes all admissions synchronously while a provider still owns re
   assert.throws(() => f.router.spawnTerminal(), { code: 'ERR_OHOS_PROCESS_CLOSED' });
   closing.resolve(); await done;
   assert.equal(f.router.virtual.live.size + f.router.pluginNode.live.size, 0);
+});
+
+test('running execFile abort preserves the cancellation error and selected signal', { timeout: 10000 }, async t => {
+  const f = await setup(t), controller = new AbortController(), reason = new Error('request cancelled');
+  const pending = promisify(f.cp.execFile)('node', ['-e', 'process.stdout.write("ready\\n");setInterval(()=>{},1000);'],
+    { cwd: f.work, signal: controller.signal, killSignal: 'SIGKILL' });
+  const result = pending.catch(error => error), child = pending.child, errors = [], order = [];
+  child.on('error', error => { errors.push(error); order.push('error'); });
+  child.on('close', () => order.push('close'));
+  const done = closed(child);
+  assert.equal((await once(child.stdout, 'data'))[0].toString(), 'ready\n');
+  controller.abort(reason);
+  const error = await result;
+  assert.deepEqual(await done, { code: null, signal: 'SIGKILL' });
+  assert.equal(error.name, 'AbortError');
+  assert.equal(error.code, 'ABORT_ERR');
+  assert.equal(error.cause, reason);
+  assert.equal(error.stdout, 'ready\n');
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0], error);
+  assert.deepEqual(order, ['error', 'close']);
+  assert.equal(child.killed, true);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  assert.equal(f.router.pluginNode.live.size, 0);
+});
+
+test('abort after natural exit cannot replace success while output still awaits draining', { timeout: 10000 }, async t => {
+  const f = await setup(t), controller = new AbortController(), errors = [];
+  const child = f.cp.spawn('node', ['-e', 'process.stdout.write("complete");'], { cwd: f.work, signal: controller.signal });
+  const hold = () => {};
+  child.stdout.on('readable', hold); child.stderr.resume();
+  child.on('error', error => errors.push(error));
+  const done = closed(child);
+  try {
+    assert.deepEqual(await once(child, 'exit'), [0, null]);
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+    controller.abort();
+    assert.equal(child.kill(), false);
+  } finally { child.stdout.off('readable', hold); child.stdout.resume(); }
+  assert.deepEqual(await done, { code: 0, signal: null });
+  assert.deepEqual(errors, []);
+  assert.equal(f.router.pluginNode.live.size, 0);
+});
+
+test('manual plugin kill retains its exit signal without a cancellation error', { timeout: 10000 }, async t => {
+  const f = await setup(t), controller = new AbortController(), errors = [];
+  const child = f.cp.spawn('node', ['-e', 'process.stdout.write("ready\\n");setInterval(()=>{},1000);'],
+    { cwd: f.work, signal: controller.signal });
+  child.on('error', error => errors.push(error)); child.stderr.resume();
+  const done = closed(child);
+  await once(child.stdout, 'data');
+  assert.equal(child.kill('SIGKILL'), true);
+  assert.deepEqual(await done, { code: null, signal: 'SIGKILL' });
+  controller.abort();
+  assert.deepEqual(errors, []);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  assert.equal(f.router.pluginNode.live.size, 0);
 });

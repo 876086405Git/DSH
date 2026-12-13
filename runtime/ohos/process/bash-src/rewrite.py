@@ -21,11 +21,30 @@ def rewrite(inputs):
     # Catch sites: cd, input/readwrite descriptor, direct input redirection, cat.
     index = 'index.js'
     cat = 'chunks/chunk-MHDZERK4.js'
+    # Date loses sub-millisecond differences needed by rg's modified ordering.
+    change_many(index, 'mtime:s.mtime,dev:s.dev', 'mtime:s.mtime,mtimeMs:s.mtimeMs,dev:s.dev', 2)
     change(index, 'catch{return T(`bash: cd: ${n}: No such file or directory\n`)}', 'catch(ohosError){return T(`bash: cd: ${n}: ${' + denial('ohosError') + '?"EACCES: Permission denied":"No such file or directory"}\n`)}')
     change(index, 'catch{if(!n)return{error:L("",`bash: ${t}: No such file or directory\n`,1)};', 'catch(ohosError){if(' + denial('ohosError') + ')return{error:L("",`bash: ${t}: EACCES: Permission denied\n`,1)};if(!n)return{error:L("",`bash: ${t}: No such file or directory\n`,1)};')
     change(index, '}catch{return{error:L("",`bash: ${t}: No such file or directory\n`,1)}}}}var Ip=', '}catch(ohosError){return{error:L("",`bash: ${t}: ${' + denial('ohosError') + '?"EACCES: Permission denied":"No such file or directory"}\n`,1)}}}}var Ip=')
     change(index, 'catch{return h(L("",`bash: ${v}: No such file or directory\n`,1),y)}}else if(g.operator==="<>")', 'catch(ohosError){return h(L("",`bash: ${v}: ${' + denial('ohosError') + '?"EACCES: Permission denied":"No such file or directory"}\n`,1),y)}}else if(g.operator==="<>")')
     change(cat, '$(T),h+=`cat: ${y}: No such file or directory\n`,d=1', '$(T),h+=`cat: ${y}: ${' + denial('T') + '?"EACCES: Permission denied":"No such file or directory"}\n`,d=1')
+    # Force skips absent operands, but must report a refused mutation.
+    # Native grants keep errno codes; ReadWriteFs uses errno message prefixes.
+    rm = 'chunks/chunk-N6W6FM4N.js'
+    change(rm, 'catch(n){if(!a){let o=u(n);',
+           'catch(n){let o=u(n);if(!a||!(n?.code==="ENOENT"||n?.code==="ENOTDIR"||(n?.code==null&&/^(ENOENT|ENOTDIR):/.test(o)))){')
+    # A non-directory ancestor is not a confinement failure. Keep its errno
+    # without leaking the physical path from the underlying realpath error.
+    change(index, 'catch(n){if(n.code==="ENOENT"){let r=$e.dirname(e);',
+           'catch(n){if(n.code==="ENOTDIR")throw Object.assign(new Error("ENOTDIR: path component is not a directory"),{code:"ENOTDIR"});if(n.code==="ENOENT"){let r=$e.dirname(e);')
+    # A failed recursive symlink target keeps its original refusal result.
+    change(index, '}catch{}return $e.join(s,$e.basename(e))',
+           '}catch(ohosError){if(ohosError?.code==="ENOTDIR")return null}return $e.join(s,$e.basename(e))')
+    # Removing a leaf may succeed before its parent fails. Preserve that
+    # failure and the completed output; the outer loop still visits operands.
+    rmdir = 'chunks/chunk-YZH7FUSY.js'
+    change(rmdir, 'if(o+=p.stdout,p.exitCode!==0)break;',
+           'if(o+=p.stdout,s+=p.stderr,p.exitCode!==0)return{stdout:o,stderr:s,exitCode:p.exitCode};')
     change(index, 'r.appendResult(i,ii(i))', 'r.appendResult(i)')
     change(index, 'n.appendResult(f,ii(f))', 'n.appendResult(f)')
     change(index, 't.stdout=jf(t.stdout),t.stderr=jf(t.stderr),t', 'Kf(t)!=="bytes"&&t.stdoutKind!=="text"&&(t.stdout=jf(t.stdout)),t.stderrKind!=="bytes"&&t.stderrKind!=="text"&&(t.stderr=jf(t.stderr)),t')
@@ -68,6 +87,12 @@ def rewrite(inputs):
     # buffered output must preserve a longer tail written by another open.
     # This is not a path-equality merge and does not change persistent FDs.
     change(index, 'A.append?await e.fs.appendFile(A.path,P,N):await e.fs.writeFile(A.path,P,N)', 'A.append?await e.fs.appendFile(A.path,P,N):await e.fs.writeFile(A.path,P,{encoding:N,ohosOverwriteAtStart:true})')
+    # Node rm rejects directories without recursion. Use a nonrecursive
+    # directory operation so children added after inspection still stop removal.
+    change(index,
+           'await O.promises.rm(s,{recursive:n?.recursive??!1,force:n?.force??!1})',
+           'i.isDirectory()&&!n?.recursive?await O.promises.rmdir(s):await O.promises.rm(s,{recursive:n?.recursive??!1,force:n?.force??!1})')
+
     # Keep the fixed ReadWriteFs mutation queue, canonical-path validation,
     # special-file refusal and copy-on-write policy. Empty append isolates a
     # multiply-linked inode using the existing bounded copy implementation;
@@ -418,6 +443,39 @@ function ohosReadCharEnd(s,count){let end=0,characters=0;while(end<s.length&&cha
     change(index, 'if(g){let I=Ls(e,u);',
            'if(g){if(y?.kind==="readwrite"&&(l>=0?l:a)!==0){try{y.content=await In(e.fs,y.path)}catch(ohosError){return L("",`bash: read: ${u}: ${ohosError.message}\n`,1)}}let I=Ls(e,u);')
 
+    # Plain multi-key uniqueness must include every selected key. Preserve the
+    # complete legacy path for single/no keys, global -b and specialized
+    # comparisons: their normalization rules differ from string equality.
+    # JSON encodes the tuple without separator collisions; retained rows keep
+    # their original text and the existing sorted order.
+    change('chunks/chunk-6R4OQQWP.js', 'function E(u,r){',
+           'function E(u,r){if(r.keys.length>1&&!r.ignoreLeadingBlanks&&!r.keys.some(n=>["numeric","humanNumeric","versionSort","dictionaryOrder","monthSort"].some(d=>n[d]??r[d]))){let e=new Set;return u.filter(s=>{let i=JSON.stringify(r.keys.map(n=>{let d=v(s,n,r.fieldDelimiter);return(n.ignoreCase??r.ignoreCase)?d.toLowerCase():d}));return e.has(i)?!1:(e.add(i),!0)})}')
+    # Endpoint tolerance must not admit a starting value outside the directed range.
+    change('chunks/chunk-RIIUVFUS.js', 'let s=[],q=t=>',
+           'if(a>0?d>l:d<l)return{stdout:"",stderr:"",exitCode:0};let s=[],q=t=>')
+    # Scientific notation carries decimal places in its exponent.
+    change('chunks/chunk-RIIUVFUS.js', 'q=t=>{let o=String(t),F=o.indexOf(".");return F===-1?0:o.length-F-1}',
+           'q=t=>{let[o,F="0"]=String(t).split("e"),n=o.indexOf(".");return Math.max(0,(n===-1?0:o.length-n-1)-Number(F))}')
+    # toFixed is limited to 100 places; retain smaller nonzero values without expansion.
+    change_many('chunks/chunk-RIIUVFUS.js', 'h>0?t.toFixed(h):String(Math.round(t))',
+                'h>100?String(t):h>0?t.toFixed(h):String(Math.round(t))', 2)
+    # All-slash operands denote the virtual root; an empty operand must stay empty.
+    change('chunks/chunk-ZDPFA4L3.js', 'let e=t.replace(/\\/+$/,"")',
+           'let e=t.replace(/\\/+$/,"")||t.slice(0,1)')
+    change('chunks/chunk-FX4RBUYU.js', 'let a=n.replace(/\\/+$/,"")',
+           'let a=n.replace(/\\/+$/,"")||n.slice(0,1)')
+    # Keep each record's LF when reversing; an unterminated record gets none.
+    tac = 'chunks/chunk-LI6PTSPD.js'
+    change(tac, 'async function c(t,e){',
+           'function ohosTacRecords(t){let n=t.split("\\n");for(let i=0;i<n.length-1;i++)n[i]+="\\n";return n.reverse().join("")}async function c(t,e){')
+    change(tac, 'let s=(await e.fs.readFile(i)).split(`\n`);s[s.length-1]===""&&s.pop();let r=s.reverse();return{stdout:r.length>0?`${r.join(`\n`)}\n`:""',
+           'return{stdout:ohosTacRecords(await e.fs.readFile(i))')
+    change(tac, 'let n=e.stdin.split(`\n`);n[n.length-1]===""&&n.pop();let o=n.reverse();return{stdout:o.length>0?`${o.join(`\n`)}\n`:""',
+           'return{stdout:ohosTacRecords(e.stdin)')
+    # A true OR result must not leave valid following terms unparsed.
+    change('chunks/chunk-TUQG2YRH.js', 'if(e!=="0"&&e!=="")return e;e=r',
+           'if(e==="0"||e==="")e=r')
+
     # wc -m and -c are independent columns, including combined options and totals.
     wc = 'chunks/chunk-P5BOIHWV.js'
     change(wc, 'x(r,o,n,c,"",0)', 'x(r,o,n,c,"",0,l,e)')
@@ -429,6 +487,87 @@ function ohosReadCharEnd(s,count){let end=0,characters=0;while(end<s.length&&cha
     change(wc, '{lines:l,words:e,third:n}', '{lines:l,words:e,third:n,bytes:o}')
     change(wc, 'function x(a,f,s,o,n,l){', 'function x(a,f,s,o,n,l,ohosBytes,ohosChars){')
     change(wc, 'o&&e.push(String(a.third).padStart(l))', 'o&&ohosChars&&e.push(String(a.third).padStart(l)),o&&ohosBytes&&e.push(String(a.bytes).padStart(l))')
+    # A BOM is a character; preserve the decoder's invalid-byte fallback.
+    change(wc, 'n=f?Array.from(b(a)).length:o',
+           r'ohosWcText=f?b(a):a,n=f?Array.from(ohosWcText).length+(a.startsWith("\xEF\xBB\xBF")&&ohosWcText!==a?1:0):o')
+
+    # VT and FF end words without increasing the newline count.
+    change(wc, 'i===" "||i==="\t"||i==="\\r"?',
+           'i===" "||i==="\t"||i==="\\r"||i==="\\v"||i==="\\f"?')
+
+    # Refine every prefix in a tied, finite large Number group. Choosing exact
+    # comparison for only some prefix spellings could make ordering cyclic.
+    # In this group, the finite magnitude bounds the true exponent by the
+    # input length plus the finite decimal range; no exponent-sized allocation.
+    sort_module = 'chunks/chunk-6R4OQQWP.js'
+    sort_numeric_helpers = r'''function ohosDecimalSpan(text) {
+  let at = 0;
+  const space = /\s/;
+  while (at < text.length && space.test(text[at])) at++;
+  if (text[at] === "+" || text[at] === "-") at++;
+  let whole = 0, leading = 0, first = -1, dot = false;
+  while (at < text.length) {
+    const code = text.charCodeAt(at);
+    if (code >= 48 && code <= 57) {
+      if (!dot) whole++;
+      if (first < 0) {
+        if (code === 48) leading++;
+        else first = at;
+      }
+      at++;
+      continue;
+    }
+    if (code === 46 && !dot) { dot = true; at++; continue; }
+    break;
+  }
+  const end = at;
+  let exponent = 0;
+  if (text[at] === "e" || text[at] === "E") {
+    let next = at + 1, negative = false;
+    if (text[next] === "+" || text[next] === "-") {
+      negative = text[next] === "-";
+      next++;
+    }
+    // A finite large Number cannot need an exponent beyond this bound.
+    const cap = text.length + 400;
+    while (next < text.length) {
+      const code = text.charCodeAt(next);
+      if (code < 48 || code > 57) break;
+      exponent = Math.min(cap, exponent * 10 + code - 48);
+      next++;
+    }
+    if (negative) exponent = -exponent;
+  }
+  return { first, end, order: whole - leading - 1 + exponent };
+}
+function ohosCompareLargeDecimal(left, right, negative) {
+  const a = ohosDecimalSpan(left), b = ohosDecimalSpan(right);
+  let delta = a.order - b.order;
+  if (delta === 0) {
+    let i = a.first, j = b.first;
+    while (i < a.end || j < b.end) {
+      if (left[i] === ".") i++;
+      if (right[j] === ".") j++;
+      const x = i < a.end ? left.charCodeAt(i++) : 48;
+      const y = j < b.end ? right.charCodeAt(j++) : 48;
+      if (x !== y) { delta = x - y; break; }
+    }
+  }
+  if (delta === 0) return 0;
+  return negative ? -delta : delta;
+}
+'''
+    change(sort_module, 'function I(u,r,e){', sort_numeric_helpers + 'function I(u,r,e){')
+    change(sort_module,
+           'if(e.numeric){let i=parseFloat(l)||0,n=parseFloat(s)||0;return i-n}',
+           'if(e.numeric){let i=parseFloat(l)||0,n=parseFloat(s)||0;if(i===n&&Number.isFinite(i)&&Math.abs(i)>Number.MAX_SAFE_INTEGER)return ohosCompareLargeDecimal(l,s,i<0);return i-n}')
+
+    # Match SET positions to the codepoints already used for input and deletion.
+    # Repeat the last whole SET2 character; an empty SET2 leaves undefined so
+    # the existing nullish fallback still preserves the input character.
+    change('chunks/chunk-7M672HB6.js',
+           'let p=new Map;for(let i=0;i<h.length;i++){let O=i<e.length?e[i]:e[e.length-1];p.set(h[i],O)}',
+           'let p=new Map,ohosSet2=e[Symbol.iterator](),ohosLast;for(let i of h){let O=ohosSet2.next();if(!O.done)ohosLast=O.value;p.set(i,ohosLast)}')
 
     # MountableFs routes the link location and target in the same virtual
     # namespace. ReadWriteFs confines a link to one root; another mounted
@@ -451,6 +590,47 @@ function ohosReadCharEnd(s,count){let end=0,characters=0;while(end<s.length&&cha
     change('chunks/chunk-5ATEFZLC.js', 'p=t!==null?b(t,l):new Date',
            'p=t!==null?b(t,i?"UTC":l):new Date')
 
+    # Native timestamps can differ within one Date millisecond. Keep the
+    # Date fallback for the in-memory filesystem's existing stat shape.
+    change('chunks/chunk-5BMPT6SF.js', '(w.mtime??new Date(0)).getTime()',
+           '(w.mtimeMs??(w.mtime??new Date(0)).getTime())')
+    # Strip trailing separators only for an ordinary final source component.
+    # Keep special dot components/root handling and use the same name for -v.
+    mv = 'chunks/chunk-VGCXKMXN.js'
+    change_many(mv, 't.split("/").pop()||t', 'ohosMoveBasename(t)', 2)
+    change(mv, 'var A={name:"mv",',
+           'function ohosMoveBasename(t){let n=t.replace(/\\/+$/,"").split("/").pop();return n&&n!=="."&&n!==".."?n:t.split("/").pop()||t}var A={name:"mv",')
+    # When copying into an existing directory, strip trailing separators only
+    # for an ordinary final source component. Keep dot/root fallbacks intact.
+    change('chunks/chunk-H42OAUJL.js', 'if(f){let c=t.split("/").pop()||t;r=',
+           'if(f){let ohosName=t.replace(/\\/+$/,"").split("/").pop(),c=ohosName&&ohosName!=="."&&ohosName!==".."?ohosName:t.split("/").pop()||t;r=')
+    # The shared gzip wrappers advertise binary stdout. Encode list text once
+    # before it enters that carrier so filenames keep their UTF-8 bytes.
+    change('chunks/chunk-MHZF23KB.js',
+           'return{stdout:h,stderr:l,exitCode:d}}if(n.test)',
+           'return{stdout:b(h),stderr:l,exitCode:d}}if(n.test)')
+    # X tests the mode at the start of each clause, or the actual directory
+    # kind. Both direct operands and recursive entries already have that stat.
+    chmod = 'chunks/chunk-T4INBNHX.js'
+    change(chmod, 'function p(e,a=420){', 'function p(e,a=420,ohosDirectory=false){')
+    change(chmod, '(s.includes("x")||s.includes("X"))&&(u|=1)',
+           '(s.includes("x")||s.includes("X")&&(ohosDirectory||(i&73)!==0))&&(u|=1)')
+    change(chmod, 'p(r,g.mode)', 'p(r,g.mode,g.isDirectory)')
+    change(chmod, 'p(f,o.stat.mode)', 'p(f,o.stat.mode,o.stat.isDirectory)')
+    # A literal '-' uses the existing batch stdin byte carrier. Only ordinary
+    # files add input accounting; metadata headers still need UTF-8 encoding.
+    head_tail = 'chunks/chunk-CGI6V2HW.js'
+    change(head_tail, 'let p=e.fs.resolvePath(e.cwd,c);if((await e.fs.stat(p)).size>',
+           'let p=c==="-"?null:e.fs.resolvePath(e.cwd,c);if(p!==null&&(await e.fs.stat(p)).size>')
+    change(head_tail, 'let d=await b(e.fs,p);', 'let d=p===null?e.stdin:await b(e.fs,p);')
+    change(head_tail, 'g+=d.length,e.executionScope?.consumeInput(d.length,i),B&&',
+           'g+=d.length,p!==null&&e.executionScope?.consumeInput(d.length,i),B&&')
+    change(head_tail, 'o.append(I(`==> ${c} <==\n`))',
+           'o.append(I(`==> ${p===null?"standard input":c} <==\n`))')
+    # Case folding is for matching; default output keeps the source join field.
+    change('chunks/chunk-B5Z5HTFY.js', 'r=i?.joinKey??l?.joinKey??""',
+           'r=(i?i.fields[n.field1-1]:l?.fields[n.field2-1])??""')
+
     # Avoid one cons-string node per output byte: large valid UTF-8 output
     # otherwise exhausts the fixed Worker heap before reaching its 64 MiB cap.
     # Keep the original length checks before allocating and alter only this
@@ -461,6 +641,25 @@ function ohosReadCharEnd(s,count){let end=0,characters=0;while(end<s.length&&cha
            'return ohosBuffer.from(t,"utf8").toString("latin1")')
     change(codec, 'let e="";for(let o=0;o<t.length;o++)e+=String.fromCharCode(t[o]);return e',
            'return ohosBuffer.from(t).toString("latin1")')
+
+    # Keep the age predicates' existing mtime input. Only -newer compares
+    # the extra precision carried by ordinary and stat-dependent prune contexts.
+    find = 'chunks/chunk-YUFU7O6I.js'
+    change(find, 'ne.set(c,p.mtime?.getTime()??Date.now())',
+           'ne.set(c,p.mtimeMs??p.mtime?.getTime()??Date.now())')
+    change(find, 'isEmpty:h.isEmpty,mtime:h.stat?.mtime?.getTime()??Date.now(),size:',
+           'isEmpty:h.isEmpty,mtime:h.stat?.mtime?.getTime()??Date.now(),mtimeMs:h.stat?.mtimeMs,size:')
+    change(find, 'isEmpty:Y,mtime:m?.mtime?.getTime()??Date.now(),size:',
+           'isEmpty:Y,mtime:m?.mtime?.getTime()??Date.now(),mtimeMs:m?.mtimeMs,size:')
+    change(find, '{matches:t.mtime>n,pruned:!1,printed:!1}',
+           '{matches:(t.mtimeMs??t.mtime)>n,pruned:!1,printed:!1}')
+
+    # File timestamp predicates keep the filesystem's fractional precision;
+    # Date remains the existing fallback when no numeric timestamp is supplied.
+    change(index, 'return o!==null&&(a===null||o.mtime>a.mtime)',
+           'return o!==null&&(a===null||(o.mtimeMs??o.mtime)>(a.mtimeMs??a.mtime))')
+    change(index, 'return a!==null&&(o===null||o.mtime<a.mtime)',
+           'return a!==null&&(o===null||(o.mtimeMs??o.mtime)<(a.mtimeMs??a.mtime))')
 
     notice = ('/* Modified for dsh-go OHOS: permission diagnostics, typed output and statement delivery.\n'
               ' * Derived from just-bash 3.6.0; Apache-2.0. See LICENSE and PROVENANCE.json. */\n')

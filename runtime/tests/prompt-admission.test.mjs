@@ -1,197 +1,124 @@
-// Real pinned controller/attachment/inbox/loop methods, controlled storage and model boundaries.
-// DSH_PREFIX=/private/patched/prefix node --test runtime/tests/prompt-admission.test.mjs
-import test, { after } from 'node:test';
+// Actual 0.3 controller, Agent, attachment store and JSONL; only storage timing and model I/O are controlled.
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createDeletionSeam } from '../session-deletion/core.mjs';
-if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to a private patched candidate');
-const prefix = resolve(process.env.DSH_PREFIX);
-const base = join(prefix, 'node_modules/@deepseek-ai');
-const temporary = mkdtempSync(join(tmpdir(), 'dsh-prompt-admission-'));
-after(() => rmSync(temporary, { recursive: true, force: true }));
-symlinkSync(join(prefix, 'node_modules'), join(temporary, 'node_modules'), 'dir');
-const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
-async function expose(name, exports) {
-  const file = join(temporary, `${name}.mjs`);
-  // Append private exports to the entire actual module; do not copy its algorithm.
-  writeFileSync(file, readFileSync(join(base, name, 'lib/index.js'), 'utf8') + `\nexport { ${exports} };\n`);
-  return import(pathToFileURL(file));
-}
-const { Context } = await load('cordis');
-const { Session } = await load('dsh-session');
-const { AttachmentStore } = await load('dsh-attachment');
-const { createUserMessage } = await load('dsh-llm');
-const { SessionProjectionRegistry } = await load('dsh-session-projection');
-const { AgentLoop, ReactLoopInbox, ReactLoopAgent, inboxProjectionDefinition, RuntimeContextProjection, SystemPromptProjection } = await expose('dsh-agent-loop', 'ReactLoopInbox, ReactLoopAgent, inboxProjectionDefinition, RuntimeContextProjection, SystemPromptProjection');
-const { SessionCommandController, ApiSessionAgentController } = await expose('dsh-api-session-controller', 'SessionCommandController, ApiSessionAgentController');
-symlinkSync(join(base, 'dsh-session-persistence-jsonl/lib/dsh-go-deletion.mjs'), join(temporary, 'dsh-go-deletion.mjs'));
-const { SessionWriteLease } = await expose('dsh-session-persistence-jsonl', 'SessionWriteLease');
-const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4//8/AAX+Av6nNYGEAAAAAElFTkSuQmCC';
-function deferred() {
-  let resolve;
-  const promise = new Promise(yes => { resolve = yes; });
-  return { promise, resolve };
-}
-async function fixture(t, { failFirst = false } = {}) {
-  const ctx = new Context();
-  t.after(() => ctx.fiber.dispose());
-  const projections = new SessionProjectionRegistry(ctx);
-  const projection = await projections.register(inboxProjectionDefinition);
-  const session = Session.create('concurrent-prompt');
-  const dispatch = { emit() {}, waterfall: async (_type, _args, fallback) => fallback() };
-  const inbox = new ReactLoopInbox(projection.readerFor(session), session, dispatch);
-  // Use actual send/followup/steer/step methods; scheduler waking and model I/O are controlled.
-  const agent = Object.assign(Object.create(ReactLoopAgent.prototype), {
-    id: session.id, session, inbox, dispatch,
-    phase: { kind: 'maintenance', abort: new AbortController() },
-    options: {},
-    model: { current: () => ({ provider: 'fixture', model: 'image' }) },
-    wakeDriver() {},
-    loopCtx: {
-      get() {}, systemPrompt: { refreshContext: assembly => assembly },
-      llm: { async prepareCall(config) { return { config }; } },
-    },
-    runtimeContext: new RuntimeContextProjection(ctx, session),
-    systemPrompt: new SystemPromptProjection(session),
-    buildRequest() { throw Error('controlled stop before model stream'); },
-  });
-  const started = deferred(), gate = deferred();
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { fixture, load, events, userRequests, inserted } from './fixtures/input-receipts-runtime.mjs';
+
+const sharp = createRequire(join(resolve(process.env.DSH_PREFIX), 'package.json'))('sharp');
+const png = (await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 100, g: 120, b: 140 } } }).png().toBuffer()).toString('base64');
+const deferred = () => Promise.withResolvers();
+
+async function imageFixture(t, { failFirst = false } = {}) {
+  const held = deferred(), entered = deferred(), started = deferred(), storage = deferred();
+  t.after(() => { held.resolve(); storage.resolve(); });
+  const f = await fixture(t), live = await f.open();
+  const { ctx, agent, controller, apiAgents } = live;
+  const maintenance = agent.runMaintenance(async () => { entered.resolve(); await held.promise; });
+  await entered.promise;
   const counts = { admissions: 0, bindings: 0 };
-  class Store extends AttachmentStore {
-    async saveImages(inputs) {
-      counts.admissions++;
-      assert.equal(inputs[0].mediaType, 'image/png');
-      assert.equal(Buffer.from(inputs[0].data).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
-      if (counts.admissions === 1) {
-        started.resolve();
-        await gate.promise;
-        if (failFirst) throw Error('controlled image storage failure');
-      }
-      return inputs.map(input => ({ attachmentId: 'fixture-png', mediaType: 'image/png', bytes: input.data.length, width: 1, height: 1 }));
+  const save = ctx.attachments.saveImages.bind(ctx.attachments);
+  ctx.attachments.saveImages = async inputs => {
+    counts.admissions++;
+    assert.equal(inputs[0].mediaType, 'image/png');
+    assert.equal(Buffer.from(inputs[0].data).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    if (counts.admissions === 1) {
+      started.resolve(); await storage.promise;
+      if (failFirst) throw Error('controlled image storage failure');
     }
-  }
-  const host = {
-    typert: { lookups: { configure() {} }, contexts: { configureHost() {} } },
-    agents: { get: id => id === agent.id ? agent : undefined },
-    attachments: new Store(ctx),
-    llm: { async resolveModelInfo() { return { inputModalities: ['text', 'image'] }; } },
-    fileUploads: {
-      resolve() { throw Error('unexpected receipt'); },
-      bindPrompt() { counts.bindings++; return { commit() {}, [Symbol.dispose]() {} }; },
-    },
+    return save(inputs);
   };
-  const agents = new ApiSessionAgentController(host);
-  const controller = new SessionCommandController(host, agents, '/fixture');
+  const bind = ctx.fileUploads.bindPrompt.bind(ctx.fileUploads);
+  ctx.fileUploads.bindPrompt = (...args) => { counts.bindings++; return bind(...args); };
   const submit = (requestId, mode = 'followup') => controller.prompt({
-    sessionId: session.id, requestId, mode,
+    sessionId: f.id, requestId, mode,
     content: [{ type: 'image', mediaType: 'image/png', data: png }],
   }, { kind: 'user', rpcId: requestId });
   async function overlap(secondId = 'same-id', mode = 'followup') {
-    const first = submit('same-id', mode);
-    // Attach immediately, including when a storage failure is expected.
-    const firstResult = first.then(value => ({ value }), error => ({ error }));
+    const first = submit('same-id', mode).then(value => ({ value }), error => ({ error }));
     await started.promise;
-    const firstTail = agents.imageAdmissionChains.get(agent);
+    const firstTail = apiAgents.imageAdmissionChains.get(agent);
     const second = submit(secondId, mode);
     for (let i = 0; i < 12; i++) await Promise.resolve();
-    assert.notEqual(agents.imageAdmissionChains.get(agent), firstTail, 'second request actually joined the real image queue');
+    assert.notEqual(apiAgents.imageAdmissionChains.get(agent), firstTail, 'retry joined the actual image admission queue');
     assert.equal(counts.admissions, 1);
-    assert.equal(inbox.nextTurn.length + inbox.nextStep.length, 0);
-    gate.resolve();
-    return { first: await firstResult, second: await second };
+    assert.equal(agent.inbox.nextTurn.length + agent.inbox.nextStep.length, 0);
+    storage.resolve();
+    return { first: await first, second: await second };
   }
-  async function commitPending() {
-    let turn = 0;
-    while (inbox.hasPending) {
-      agent.phase = { kind: 'running', turn: ++turn, step: 0, abort: new AbortController() };
-      const messages = inbox.claim('next-turn', turn);
-      await assert.rejects(agent.step({ messages, selection: { provider: 'fixture', model: 'image' }, assembly: { sections: [], contexts: [], variables: {}, tools: [] } }), /controlled stop before model stream/);
-    }
-    return session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source.kind === 'user');
+  async function complete() {
+    held.resolve(); await maintenance; await agent.whenIdle();
+    return userRequests(agent);
   }
-  return { overlap, submit, inbox, session, counts, commitPending, agent, host, controller };
+  return { ...live, id: f.id, counts, submit, overlap, complete };
 }
-for (const mode of ['followup', 'steer']) test(`overlapping ${mode} image retries commit one business input`, async t => {
-  const f = await fixture(t);
-  const results = await f.overlap('same-id', mode);
-  assert.deepEqual(results, { first: { value: { accepted: true } }, second: { accepted: true } });
-  assert.equal(f.inbox.nextTurn.length + f.inbox.nextStep.length, 1);
+
+for (const mode of ['followup', 'steer']) test(`overlapping ${mode} image retries commit one business input`, { timeout: 5000 }, async t => {
+  const f = await imageFixture(t);
+  assert.deepEqual(await f.overlap('same-id', mode), { first: { value: { accepted: true } }, second: { accepted: true } });
+  assert.equal(f.agent.inbox.nextTurn.length + f.agent.inbox.nextStep.length, 1);
   assert.equal(f.counts.bindings, 1);
-  assert.equal(f.counts.admissions, 2, 'late commit check does not promise storage deduplication');
-  const inserted = f.session.snapshotEvents().filter(event => event.type === 'agent/inbox/spliced').flatMap(event => event.data.inserted);
-  assert.equal(inserted.length, 1);
-  const messages = await f.commitPending();
-  assert.equal(messages.length, 1);
-  assert.equal(messages[0].data.source.rpcId, 'same-id');
+  assert.equal(f.counts.admissions, 1, '0.3 checks the durable receipt before a serialized retry repeats storage');
+  assert.equal(inserted(f.agent, 'same-id').length, 1);
+  assert.equal((await f.complete()).length, 1);
   assert.deepEqual(await f.submit('same-id', mode), { accepted: true });
-  assert.equal(f.counts.admissions, 2, 'durable message still satisfies the existing early dedup check');
+  assert.equal(f.counts.admissions, 1);
 });
-test('different request IDs remain distinct after overlapping admission', async t => {
-  const f = await fixture(t);
+
+test('different request IDs remain distinct after overlapping admission', { timeout: 5000 }, async t => {
+  const f = await imageFixture(t);
   assert.deepEqual(await f.overlap('different-id'), { first: { value: { accepted: true } }, second: { accepted: true } });
   assert.equal(f.counts.bindings, 2);
-  assert.equal(f.inbox.nextTurn.length, 2);
-  assert.deepEqual((await f.commitPending()).map(event => event.data.source.rpcId), ['same-id', 'different-id']);
+  assert.equal(f.counts.admissions, 2);
+  assert.equal(f.agent.inbox.nextTurn.length, 2);
+  assert.deepEqual((await f.complete()).map(message => message.requestId), ['same-id', 'different-id']);
 });
-test('failed first storage admission does not suppress a queued same-ID retry', async t => {
-  const f = await fixture(t, { failFirst: true });
+
+test('failed first storage admission does not suppress a queued same-ID retry', { timeout: 5000 }, async t => {
+  const f = await imageFixture(t, { failFirst: true });
   const result = await f.overlap();
   assert(result.first.error);
   assert.deepEqual(result.second, { accepted: true });
   assert.equal(f.counts.bindings, 1);
-  assert.equal(f.inbox.nextTurn.length, 1);
-  assert.equal((await f.commitPending()).length, 1);
+  assert.equal(f.counts.admissions, 2);
+  assert.equal(f.agent.inbox.nextTurn.length, 1);
+  assert.equal((await f.complete()).length, 1);
 });
 
-test('a refused deletion cannot drop a queued prompt moved to steering', async t => {
-  const f = await fixture(t);
-  const root = mkdtempSync(join(temporary, 'queue-deletion-'));
-  const entered = deferred(), release = deferred();
-  const acquired = [];
-  const storage = {
-    root, tracker: { writers: new Map() },
-    ctx: { get: name => name === 'sessions' ? { list: () => [f.session] } : undefined },
-    async list() { entered.resolve(); await release.promise; return [{ header: f.session.header }]; },
-  };
-  const seam = createDeletionSeam(storage, {
-    acquire: async (dir, id) => {
-      const lease = await SessionWriteLease.acquire(dir, id);
-      acquired.push({ dir, id });
-      return lease;
-    },
-    parseGeneration: () => undefined,
-    notFound: id => Object.assign(new Error(`fenced ${id}`), { code: 'not-found' }),
-  });
-  storage.dshGoDeletion = seam;
-  f.host.get = f.agent.loopCtx.get = name => name === 'sessionPersistence' ? storage : undefined;
-  f.agent.phase = { kind: 'running', abort: new AbortController() };
-  const message = createUserMessage({ content: [{ type: 'text', text: 'synthetic queued input' }], source: { kind: 'user' } });
-  f.inbox.append('next-turn', message);
-  const before = f.session.snapshotEvents();
-  const deleting = seam.delete(f.agent.id, {
-    dispose: (id, options) => AgentLoop.prototype.dshGoDisposeForDeletion.call({ runtime: { ctx: f.host } }, id, options),
-  });
+test('a refused deletion cannot drop a queued prompt moved to steering', { timeout: 5000 }, async t => {
+  const modelEntered = deferred(), modelRelease = deferred(), entered = deferred(), release = deferred();
+  t.after(() => { modelRelease.resolve(); release.resolve(); });
+  const f = await fixture(t), live = await f.open();
+  const { ctx, agent, adapter, controller } = live;
+  const { createUserMessage } = await load('dsh-llm');
+  const { AgentLoop } = await load('dsh-agent-loop');
+  const stream = adapter.stream.bind(adapter);
+  adapter.stream = async function* (options) { modelEntered.resolve(); await modelRelease.promise; yield* stream(options); };
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'running input' }], source: { kind: 'user' } }));
+  await modelEntered.promise;
+  const message = createUserMessage({ content: [{ type: 'text', text: 'queued input' }], source: { kind: 'user' } });
+  agent.followup(message);
+  const before = events(agent);
+  const storage = ctx.sessionPersistence, seam = storage.dshGoDeletion;
+  const list = storage.list.bind(storage);
+  storage.list = async (...args) => { entered.resolve(); await release.promise; return list(...args); };
+  const loop = Object.assign(Object.create(AgentLoop.prototype), { runtime: { ctx } });
+  const deleting = seam.delete(f.id, { dispose: (id, options) => loop.dshGoDisposeForDeletion(id, options) });
   const refused = assert.rejects(deleting, { code: 'session-active' });
   await entered.promise;
-  const move = () => f.controller.updateQueue({ sessionId: f.agent.id, itemId: message.id, action: { kind: 'steer' } });
+  const move = () => controller.updateQueue({ sessionId: f.id, itemId: message.id, action: { kind: 'steer' } });
   try {
-    assert.equal(acquired.length, 1, 'deletion owns its operation lease before listing');
-    await assert.rejects(move(), { code: 'not-found' });
-    assert.deepEqual(f.inbox.nextTurn.map(item => item.id), [message.id]);
-    assert.deepEqual(f.inbox.nextStep, []);
-    assert.deepEqual(f.session.snapshotEvents(), before, 'refused move must not append a cancellation');
+    await assert.rejects(move(), error => error.name === 'SessionPersistenceNotFoundError' && error.message.includes(f.id));
+    assert.deepEqual(agent.inbox.nextTurn.map(item => item.id), [message.id]);
+    assert.deepEqual(agent.inbox.nextStep, []);
+    assert.deepEqual(events(agent), before, 'refused move must not append a cancellation');
   } finally {
-    release.resolve();
-    await refused;
+    release.resolve(); await refused; storage.list = list;
   }
   assert.equal(seam.pending.size, 0);
-  assert.equal(seam.deleted(f.agent.id), false);
-  const released = await SessionWriteLease.acquire(acquired[0].dir, acquired[0].id);
-  await released.release();
+  assert.equal(seam.deleted(f.id), false);
   assert.deepEqual(await move(), { accepted: true });
-  assert.deepEqual(f.inbox.nextTurn, []);
-  assert.deepEqual(f.inbox.nextStep.map(item => item.id), [message.id]);
+  assert.deepEqual(agent.inbox.nextTurn, []);
+  assert.deepEqual(agent.inbox.nextStep.map(item => item.id), [message.id]);
+  modelRelease.resolve(); await agent.whenIdle();
 });

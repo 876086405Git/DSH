@@ -56,6 +56,12 @@ const companionAdaptSkillName = 'companion-adapt';
 /// can run them on the host.
 const petThemeSkillName = 'pet-theme';
 
+/// The full manual for visual replies (```dsh-ui cards, ```dsh-app mini apps).
+/// Installed whatever the 可视化回复 setting: a folder the app wrote is never
+/// taken back, so the setting gates it in the skill's own `whenToUse` and in
+/// the AGENTS.md section that points to it (written only while it is on).
+const visualSkillName = 'dsh-go-visual';
+
 /// The managed line inside SKILL.md's front matter.
 const uiSkillManagedMarker = '# dsh-go:managed';
 
@@ -182,6 +188,9 @@ final extraSkillLoadersProvider = Provider<List<UiSkillBundleLoader>>((ref) {
     () => loadUiSkillBundle(null, pluginSkillName),
     () => loadUiSkillBundle(null, guideSkillName, os),
     () => loadUiSkillBundle(null, supportSkillName),
+    // Before the companion skills: iOS and HarmonyOS do not take those, and a
+    // refused one can end the batch.
+    () => loadUiSkillBundle(null, visualSkillName),
     () => loadUiSkillBundle(null, companionAdaptSkillName),
     () => loadUiSkillBundle(null, petThemeSkillName),
   ];

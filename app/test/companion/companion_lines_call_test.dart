@@ -1,12 +1,19 @@
 // Her own lines (from a pack), her marks kept out of the main chat, and a
 // call in her room ending each turn once.
 
+import 'dart:convert';
+
 import 'package:dsh_app/companion/companion_call.dart';
 import 'package:dsh_app/companion/companion_lines.dart';
 import 'package:dsh_app/companion/companion_reply.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('a pack brings lines for known moments only', () {
     final lines = CompanionLines.parse({
       'pat': ['  嘿嘿 ', ''],
@@ -17,6 +24,73 @@ void main() {
     expect(lines['tapTail'], ['别碰我的翅膀！']);
     expect(lines['dance'], isNull);
     expect(CompanionLines.parse(null).isEmpty, isTrue);
+  });
+
+  test('pack lines repair lone surrogates and keep valid Unicode', () {
+    final json = jsonDecode(
+      r'{"tapHead":" A \ud800. ","pat":[" B \udfff. "," \ud83d\udc0b Cafe\u0301 \u200b "," ",7],'
+      r'"dance":["Ignored"]}',
+    );
+    final lines = CompanionLines.parse(json);
+    expect(lines['tapHead'], ['A \uFFFD.']);
+    expect(lines['pat'], ['B \uFFFD.', '🐋 Cafe\u0301 \u200B']);
+    expect(lines['dance'], isNull);
+    expect(CompanionLines.parse(lines.toJson()).toJson(), lines.toJson());
+  });
+
+  test('cached lines repair display text without rewriting the old cache', () async {
+    const key = 'companion_lines_v1:reader';
+    const raw = r'{"fingerprint":"rain","lines":{"snack":[" Tea \ud800 and \udc00. "]}}';
+    SharedPreferences.setMockInitialValues({key: raw});
+
+    final lines = await companionLinesCached('reader', 'rain');
+
+    expect(lines?['snack'], ['Tea \uFFFD and \uFFFD.']);
+    expect((await SharedPreferences.getInstance()).getString(key), raw);
+  });
+
+  test('written lines repair escaped surrogates before returning and caching', () async {
+    SharedPreferences.setMockInitialValues({});
+    const words = r'{"tapHead":["Model \ud800 \ud83d\udc0b."]}';
+    var posts = 0;
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      posts++;
+      final frames = [
+        {'type': 'message_start', 'message': {'usage': {'input_tokens': 28}}},
+        {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': ''}},
+        {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': words}},
+        {'type': 'content_block_stop', 'index': 0},
+        {
+          'type': 'message_delta',
+          'delta': {'stop_reason': 'end_turn'},
+          'usage': {'input_tokens': 28, 'output_tokens': 6},
+        },
+        {'type': 'message_stop'},
+      ];
+      return http.Response(
+        frames.map((event) => 'data: ${jsonEncode(event)}\n\n').join(),
+        200,
+        headers: {'content-type': 'text/event-stream; charset=utf-8'},
+      );
+    });
+    addTearDown(client.close);
+
+    final lines = await companionLinesWrite(
+      client: client,
+      apiKey: 'local',
+      character: 'reader',
+      fingerprint: 'rain',
+      persona: 'A quiet companion.',
+      language: 'en',
+    );
+
+    expect(posts, 1);
+    expect(lines?['tapHead'], ['Model \uFFFD 🐋.']);
+    expect((await companionLinesCached('reader', 'rain'))?['tapHead'], ['Model \uFFFD 🐋.']);
+    final raw = (await SharedPreferences.getInstance()).getString('companion_lines_v1:reader')!;
+    final saved = jsonDecode(raw) as Map;
+    expect((saved['lines'] as Map)['tapHead'], ['Model \uFFFD 🐋.']);
   });
 
   test('her marks come out of the words, half- and full-width', () {

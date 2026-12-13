@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
 import { createCompanionScreenLines } from '../bridge/dsh-go-bridge/lib/companion/screen-lines.js';
@@ -19,6 +22,20 @@ const line = (id, text = '我们一起看到 star 涨了。', at = saidAtUtc) =>
 });
 const screenEvents = session => session.snapshotEvents().filter(event =>
   event.type === 'assistant/message' && event.data.message.id.startsWith('screen:'));
+
+// Cold-read validation uses the real 0.3 SessionData owner and Session constructor.
+function restoredSession(f, reader, read) {
+  const log = f.engine.session.checkSessionLog(reader.header.id, structuredClone(reader.header),
+    read.events, reader.inheritedEventCount, read.eventState);
+  return f.engine.session.Session.fromData(new f.engine.dataTypes.ArraySessionData(log, f.ctx.sessionData), { mode: 'restore' });
+}
+
+function nativeClaim(agent) {
+  const state = agent.session.readonlyView().getState('inbox');
+  assert(state, 'the actual owner inbox state is registered');
+  assert.equal(state.meta.error, false);
+  return [...state.value.claim.pending, ...state.value.claim.interrupted];
+}
 
 async function fixture(t, overrides = {}) {
   const f = await createFixture({ withRecall: false, ...overrides });
@@ -44,7 +61,7 @@ async function rpcFixture(t, overrides = {}) {
   const api = f.ctx.isolate('sessionController');
   await api.plugin((await f.engine.load('dsh-api-gateway')).default).await();
   const { SessionController } = await f.engine.load('dsh-api-session-controller');
-  const controller = new SessionController(api, { nativeOpen: false });
+  const controller = new SessionController(api, {});
   const prompts = [];
   controller.commands = { async prompt(request, source) {
     prompts.push({ request, source }); return { accepted: true };
@@ -150,8 +167,7 @@ test('first-bound phone lines keep their unbound id and precede the real user pr
   const reader = await f.ctx.sessionPersistence.open(f.agent.id, 'read');
   try {
     const read = await reader.read();
-    const restored = f.engine.session.Session.fromRestore(f.agent.id, read.events, reader.header,
-      reader.inheritedEventCount, read.eventState);
+    const restored = restoredSession(f, reader, read);
     assert.equal(screenEvents(restored)[0].data.message.id, item.id);
   } finally { await reader.close(); }
   await f.send(f.agent, '我也没想到会是那个结局。');
@@ -239,7 +255,9 @@ test('forking a phone-owned Session does not inherit its phone ownership', optio
   f.promptContext.bindPhone(f.agent, { sessionId: f.agent.id, ...phone });
   assert.equal((await f.screen.append(line(f.agent.id))).status, 'appended');
   assert.equal(await f.ctx.sessions.flush(f.agent.session), true);
-  const fork = f.ctx.sessions.fork(f.agent.session, undefined, 'PHONE_OWNERSHIP_FORK');
+  const forkData = await f.agent.session.readonlyView().fork('PHONE_OWNERSHIP_FORK', { at: f.agent.session.seq - 1 });
+  t.after(() => forkData.close());
+  const fork = f.engine.session.Session.fromData(forkData, { mode: 'create' });
   assert.equal(fork.header.isSeeded, true);
   assert.equal(fork.inheritedEventCount, f.agent.session.seq);
   const inherited = fork.snapshotEvents().find(event => event.type === 'plugin:dsh-go/companion-phone-ownership');
@@ -336,9 +354,10 @@ test('ordinary queue and steer prompts retain user identity, content and time zo
     assert.deepEqual(f.prompts.at(-1), { request, source: { kind: 'user', rpcId: request.requestId,
       clientTimeZone: 'Asia/Shanghai', principal: f.guest.principal } });
   }
-  await assert.rejects(f.call({ sessionId: f.agent.id, requestId: 'empty', mode: 'queue', content: [] }),
-    error => error.code === 'gateway/bad-request');
-  assert.equal(f.prompts.length, 2);
+  assert.deepEqual(await f.call({ sessionId: f.agent.id, requestId: 'empty', mode: 'queue', content: [] }),
+    { accepted: true });
+  assert.equal(f.prompts.at(-1).source.kind, 'retry', '0.3 empty continuation remains an ordinary retry');
+  assert.equal(f.prompts.length, 3);
   assert.equal(screenEvents(f.agent.session).length, 0);
 });
 
@@ -417,8 +436,7 @@ test('screen line is ordinary durable assistant history without a new model call
   const reader = await f.ctx.sessionPersistence.open(f.agent.id, 'read');
   try {
     const read = await reader.read();
-    const restored = f.engine.session.Session.fromRestore(f.agent.id, read.events, reader.header,
-      reader.inheritedEventCount, read.eventState);
+    const restored = restoredSession(f, reader, read);
     assert.equal(screenEvents(restored).length, 1, 'real JSONL reader accepts and restores the line');
     assert(restored.deriveMessages().some(message => message.id === item.id));
   } finally { await reader.close(); }
@@ -429,8 +447,7 @@ test('screen line is ordinary durable assistant history without a new model call
   const afterTurn = await f.ctx.sessionPersistence.open(f.agent.id, 'read');
   try {
     const read = await afterTurn.read();
-    assert.equal(screenEvents(f.engine.session.Session.fromRestore(f.agent.id, read.events, afterTurn.header,
-      afterTurn.inheritedEventCount, read.eventState)).length, 1, 'first normal system prompt also survives cold read');
+    assert.equal(screenEvents(restoredSession(f, afterTurn, read)).length, 1, 'first normal system prompt also survives cold read');
   } finally { await afterTurn.close(); }
   await f.disposeAgent();
   const resumed = await f.ctx.agents.resume({ resumeSessionId: f.agent.id, agentOptions: f.route,
@@ -486,8 +503,7 @@ test('screen detail survives JSONL and cold replay without changing the spoken w
   const reader = await f.ctx.sessionPersistence.open(f.agent.id, 'read');
   try {
     const read = await reader.read();
-    const restored = f.engine.session.Session.fromRestore(f.agent.id, read.events, reader.header,
-      reader.inheritedEventCount, read.eventState);
+    const restored = restoredSession(f, reader, read);
     assert.equal(screenEvents(restored)[0].data.saw, item.saw);
     assert.deepEqual(restored.deriveMessages().find(message => message.id === item.id).content,
       [{ type: 'text', text: item.text }]);
@@ -527,8 +543,7 @@ test('an invisible legacy screen line leaves its stable id free for visible word
   const reader = await f.ctx.sessionPersistence.open(f.agent.id, 'read');
   try {
     const read = await reader.read();
-    const restored = f.engine.session.Session.fromRestore(f.agent.id, read.events, reader.header,
-      reader.inheritedEventCount, read.eventState);
+    const restored = restoredSession(f, reader, read);
     assert.deepEqual(screenEvents(restored).map(event => event.data.message.content[0].text),
       ['鲸🐋进港', '👩‍🚀', '❤️', '文字\u2060仍在']);
   } finally { await reader.close(); }
@@ -658,43 +673,39 @@ test('the immediately queued human reply sees the screen line before its own mod
   finally { await reader.close(); }
 });
 
-test('a failed input restore keeps the real user claim through cold recovery', options, async t => {
-  const f = await fixture(t), reached = Promise.withResolvers(), release = Promise.withResolvers();
-  t.after(release.resolve);
-  const prompt = f.ctx.systemPrompt, assemble = prompt.assemble;
-  const append = f.agent.session.append;
-  let failRestore = false;
-  // Controlled faults at the real preparation and persistence boundaries.
-  // Inbox projection, driver containment and JSONL recovery remain the engine's.
-  prompt.assemble = async () => {
-    reached.resolve(); await release.promise; throw Error('controlled screen test preparation failure');
-  };
-  f.agent.session.append = function(type, data, ...rest) {
-    if (failRestore && type === 'agent/inbox/spliced' && data.inserted.length > 0) {
-      throw Error('controlled screen test input restore failure');
-    }
-    return append.call(this, type, data, ...rest);
-  };
-  t.after(() => { prompt.assemble = assemble; f.agent.session.append = append; });
-  const input = f.input('这条真实输入必须留待恢复');
-  f.agent.followup(input);
-  await reached.promise;
-  assert.equal((await f.screen.append(line(f.agent.id))).status, 'queued');
-  failRestore = true; release.resolve(); await f.agent.whenIdle();
-  assert.deepEqual(f.agent.inbox.claimed.map(message => message.id), [input.id]);
-  assert.equal(screenEvents(f.agent.session).length, 0, 'screen terminal must not settle the held user claim');
-  assert.equal(f.requests.length, 0);
-  prompt.assemble = assemble; f.agent.session.append = append;
-  await f.ctx.sessions.flush(f.agent.session);
-  await f.disposeAgent();
-  const resumed = await f.ctx.agents.resume({ resumeSessionId: f.agent.id, agentOptions: f.route,
+test('a failed input restore keeps the real user claim through a fresh-process cold resume', options, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'screen-input-recovery-'));
+  let f;
+  t.after(async () => {
+    try { await f?.dispose(); }
+    finally { await rm(home, { recursive: true, force: true }); }
+  });
+  const child = await promisify(execFile)(process.execPath, ['--max-old-space-size=128',
+    fileURLToPath(new URL('./fixtures/companion-screen-interrupted.mjs', import.meta.url)), home], {
+    env: process.env, timeout: 10000, maxBuffer: 1024 * 1024,
+  });
+  const before = JSON.parse(child.stdout.trim());
+  assert.deepEqual(before.claimed, [before.inputId]);
+  assert.equal(before.screenEvents, 0); assert.equal(before.requests, 0);
+  f = await createFixture({ home, keepHome: true, withRecall: false });
+  await f.ctx.plugin(await f.engine.load('dsh-session-persistence-jsonl'), {
+    root: join(home, 'sessions'), compression: 'none', listConcurrency: 1,
+  }).await();
+  const { agent } = await f.ctx.agents.resume({ resumeSessionId: before.sessionId, agentOptions: f.route,
     setup: async agentCtx => { await f.ctx.agentPresets.mount(agentCtx, 'dsh-go-companion-full'); } });
-  assert.deepEqual(resumed.agent.inbox.nextTurn.map(message => message.id), [input.id]);
-  resumed.agent.wakeDriver(); await resumed.agent.whenIdle();
+  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), [before.inputId]);
+  assert.deepEqual(nativeClaim(agent), [], 'the core owner settles the successfully returned claim');
+  const screen = createCompanionScreenLines({ ctx: f.ctx });
+  t.after(() => screen.dispose());
+  const recovered = line(agent.id, '恢复后追加的台词');
+  assert.equal((await screen.append(recovered)).status, 'appended', 'a normal queued input does not block screen history');
+  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), [before.inputId]);
+  agent.wakeDriver(); await agent.whenIdle();
   assert.equal(f.requests.length, 1);
-  assert.equal(resumed.agent.session.snapshotEvents().filter(event =>
-    event.type === 'user/message' && event.data.id === input.id).length, 1);
-  assert.deepEqual(resumed.agent.inbox.claimed, []);
+  assert.equal(agent.session.snapshotEvents().filter(event =>
+    event.type === 'user/message' && event.data.id === before.inputId).length, 1);
+  assert.deepEqual(nativeClaim(agent), []);
+  assert(JSON.stringify(f.requests[0].body.messages).includes(recovered.text));
 });
 
 test('HTTP screen route uses owner admission and validates target before append', options, async t => {

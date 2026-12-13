@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url';
 if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to an isolated patched runtime');
 const load = name => import(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { Session, SessionStore } = await load('dsh-session');
+const { SessionStore } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { SessionProjectionRegistry } = await load('dsh-session-projection');
 const { AgentRegistry } = await load('dsh-agent');
 const { AgentLoop } = await load('dsh-agent-loop');
@@ -21,22 +22,23 @@ async function fixture(t) {
   const ctx = new Context();
   const forks = [];
   t.after(async () => { for (const fork of forks.reverse()) await fork.dispose(); await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
-  for (const plugin of [SessionProjectionRegistry, SessionStore, AgentRegistry]) { const fork = ctx.plugin(plugin); forks.push(fork); await fork.await(); }
+  for (const plugin of [PersistedSessionDataService, SessionProjectionRegistry, SessionStore, AgentRegistry]) { const fork = ctx.plugin(plugin); forks.push(fork); await fork.await(); }
   await applyPersistence(ctx, { root, compression: 'none', listConcurrency: 1 });
   let modelCalls = 0;
   ctx.provide('llm', { prepareCall() { modelCalls++; throw Error('Unexpected model execution'); } });
   ctx.provide('tools', {});
   ctx.provide('systemPrompt', { variable() {}, context() {}, getContextOrder() { return 0; } });
-  const loop = ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 }); forks.push(loop); await loop.await();
+  const loop = ctx.plugin(AgentLoop, { maxParallelToolCalls: 1 }); forks.push(loop); await loop.await();
   const approval = ctx.plugin(ApprovalService, { policy: 'never' }); forks.push(approval); await approval.await();
   return { ctx, root, get modelCalls() { return modelCalls; } };
 }
 
 const message = () => createUserMessage({ content: [{ type: 'text', text: 'synthetic queued input' }], source: { kind: 'user' } });
-async function create(f, id) { return (await f.ctx.agentLoop.createAgent(f.ctx, { sessionId: id })).agent; }
+async function create(f, id) { return (await f.ctx.agents.create({ sessionId: id })).agent; }
 function remove(f, id, beforeDispose = async () => {}) {
   return f.ctx.sessionPersistence.dshGoDeletion.delete(id, {
-    validate: async (sessionId) => {
+    validate: async (sessionId, options) => {
+      f.ctx.agentLoop.dshGoValidateForDeletion(sessionId, options);
       const activity = await f.ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]));
       assert.deepEqual(activity, []);
       await beforeDispose();
@@ -66,7 +68,7 @@ test('idle policy notification is discarded by real teardown and permanent delet
 test('permanent deletion cascades to the chat subagent sessions', async t => {
   const f = await fixture(t), parent = 'cascade-parent', child = 'cascade-child';
   await create(f, parent);
-  const { agent: childAgent } = await f.ctx.agentLoop.createAgent(f.ctx, {
+  const { agent: childAgent } = await f.ctx.agents.create({
     sessionId: child,
     meta: { origin: 'subagent', parentSession: parent, delegationDepth: 1 },
   });
@@ -84,11 +86,15 @@ test('permanent deletion cascades to the chat subagent sessions', async t => {
   }
 });
 
-test('an active subagent refuses the whole tree before the chat is disposed', async t => {
-  const f = await fixture(t), parent = 'cascade-blocked-parent', child = 'cascade-blocked-child';
+test('maintenance in an earlier sibling refuses the whole tree before any agent is disposed', async t => {
+  const f = await fixture(t), parent = 'cascade-blocked-parent', child = 'cascade-blocked-child', sibling = 'cascade-idle-sibling';
   await create(f, parent);
-  const { agent: childAgent } = await f.ctx.agentLoop.createAgent(f.ctx, {
+  const { agent: childAgent } = await f.ctx.agents.create({
     sessionId: child,
+    meta: { origin: 'subagent', parentSession: parent, delegationDepth: 1 },
+  });
+  await f.ctx.agents.create({
+    sessionId: sibling,
     meta: { origin: 'subagent', parentSession: parent, delegationDepth: 1 },
   });
   await f.ctx.sessionPersistence.flush();
@@ -96,14 +102,14 @@ test('an active subagent refuses the whole tree before the chat is disposed', as
   const work = childAgent.runMaintenance(() => release.promise);
   try {
     await assert.rejects(remove(f, parent), { code: 'session-active' });
-    for (const id of [parent, child]) {
+    for (const id of [parent, child, sibling]) {
       assert.equal(f.ctx.sessionPersistence.dshGoDeletion.deleted(id), false);
       assert.notEqual(f.ctx.agents.get(id), undefined, 'no agent in the tree is torn down by a refused cascade');
     }
   } finally { release.resolve(); await work; }
   // The whole tree stayed usable: an idle retry cascades as usual.
   await remove(f, parent);
-  for (const id of [parent, child]) assert.equal(f.ctx.sessionPersistence.dshGoDeletion.deleted(id), true);
+  for (const id of [parent, child, sibling]) assert.equal(f.ctx.sessionPersistence.dshGoDeletion.deleted(id), true);
 });
 
 test('pending fence rejects input before disposal and late microtasks cannot restart retired driver', async t => {

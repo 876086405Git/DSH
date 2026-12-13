@@ -1,0 +1,63 @@
+{
+  "viewAppUntitled": "小应用",
+  "viewAppStreaming": "正在编写小应用",
+  "viewAppWriting": "正在编写",
+  "viewAppLines": "{count} 行",
+  "@viewAppLines": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppIncomplete": "小应用没有写完",
+  "viewAppTooLarge": "小应用有 {size} KB，超过上限 {limit} KB，没有运行",
+  "@viewAppTooLarge": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppUnsupported": "这台设备不能运行小应用，下面是它的源码",
+  "viewAppStarting": "正在启动小应用",
+  "viewAppTapToRun": "点按运行",
+  "viewAppInFullscreen": "正在全屏运行",
+  "viewAppFullscreen": "全屏",
+  "viewAppReload": "重新运行",
+  "viewAppSource": "源码",
+  "viewAppClosed": "小应用已停止",
+  "viewAppErrors": "{count} 个错误",
+  "@viewAppErrors": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppFix": "让 AI 修复",
+  "viewAppFixMessage": "小应用「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 dsh-app。",
+  "@viewAppFixMessage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "errors": {
+        "type": "String"
+      }
+    }
+  },
+  "viewAppOpenLink": "在浏览器打开 {host}？",
+  "@viewAppOpenLink": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "viewAppOk": "好",
+  "viewAppLeft": "小应用试图离开自己的页面，已重新载入"
+}

@@ -1,5 +1,5 @@
 // Real pinned WebServer and ClientModuleRegistry, loopback sockets and file I/O.
-// Loader metadata and availability of the admission service are fixture inputs;
+// Loader metadata and a yielding request middleware are fixture inputs;
 // route dispatch, resource creation, cancellation and file cleanup are production code.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +20,6 @@ const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name
 const [{ Context }, { WebServer }, { ClientModuleRegistry }] = await Promise.all([
   load('cordis'), load('dsh-host-webserver'), load('dsh-client-modules'),
 ]);
-const admitted = { requestRejection() {} };
 // Returning the Node async iterator may emit its expected AbortError before close.
 const sourceClosed = stream => stream.closed ? Promise.resolve()
   : new Promise(resolve => stream.once('close', resolve));
@@ -34,7 +33,7 @@ async function within(promise, message) {
   } finally { clearTimeout(timer); }
 }
 
-async function fixture(t, ready = true) {
+async function fixture(t, pauseBeforeDispatch = false) {
   const root = await fsp.mkdtemp(join(tmpdir(), 'web-resource-abort-'));
   const streams = [], sockets = [], exchanges = [];
   const ctx = new Context();
@@ -58,10 +57,20 @@ async function fixture(t, ready = true) {
   }));
   await fsp.writeFile(join(root, 'index.js'), '');
   await fsp.writeFile(join(root, 'client.js'), 'globalThis.__resourceAbortFixture = true;');
-  const entry = { options: { name: pathToFileURL(join(root, 'index.js')).href }, fiber: {},
+  const assetFiber = ctx.plugin({ name: 'resource-abort-asset', apply() {} });
+  await assetFiber.await();
+  const entry = { options: { name: pathToFileURL(join(root, 'index.js')).href }, fiber: assetFiber,
     parent: { tree: { ctx: { baseUrl: pathToFileURL(root + '/').href } } } };
   ctx.provide('loader', { entries: () => [entry] });
-  if (ready) ctx.provide('connection', admitted);
+  const middlewareEntered = Promise.withResolvers(), release = Promise.withResolvers(), dispatched = Promise.withResolvers();
+  if (pauseBeforeDispatch) {
+    ctx.on('webserver/request', async (req, res, next) => {
+      middlewareEntered.resolve();
+      await release.promise;
+      try { return await next(); } finally { dispatched.resolve(); }
+    });
+    t.after(() => release.resolve());
+  }
 
   const readStream = fs.createReadStream;
   t.mock.method(fs, 'createReadStream', (...args) => {
@@ -85,6 +94,7 @@ async function fixture(t, ready = true) {
   const origin = web.getOrigin();
   const path = '/plugins/resource-abort-fixture/assets/';
   return { ctx, web, origin, path, small, streams, exchanges, entered: entered.promise,
+    middlewareEntered: middlewareEntered.promise, release: () => release.resolve(), dispatched: dispatched.promise,
     async open() {
       const arrived = once(web.server, 'request');
       const socket = connect(web.port, '127.0.0.1'); sockets.push(socket);
@@ -97,15 +107,15 @@ async function fixture(t, ready = true) {
   };
 }
 
-test('resource is not opened when the client closes during Connection startup', { timeout: 5000 }, async t => {
-  const f = await fixture(t, false);
+test('resource is not opened when the client closes while request middleware yields', { timeout: 5000 }, async t => {
+  const f = await fixture(t, true);
   const { socket, req, res } = await f.open();
+  await within(f.middlewareEntered, 'request did not enter the real middleware');
   const closed = once(res, 'close'); socket.destroy(); await closed;
   assert.equal(req.aborted, true); assert.equal(res.destroyed, true);
-  f.ctx.provide('connection', admitted);
-  const exchange = await within(f.entered, 'guard did not dispatch after Connection became available');
-  assert.equal(exchange.aborted, true); assert.equal(exchange.destroyed, true);
-  await within(exchange.done, 'closed response still waits for resource drain');
+  f.release();
+  await within(f.dispatched, 'closed request did not finish guarded dispatch');
+  assert.equal(f.exchanges.length, 0, 'a closed socket must be rejected before serving resources');
   assert.equal(f.streams.length, 0, 'a closed client must not open the package asset');
 });
 

@@ -507,7 +507,7 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
   function nearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-80;}
   function toBottom(){
     if(waitingForHeight)return;
-    window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});streamY=window.scrollY;
+    window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});
   }
   // The renderer cannot be queried after it dies. Keep one floor and its
   // offset in Flutter while reading back; a scroll burst sends its latest
@@ -661,20 +661,9 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
     block.appendChild(name);block.appendChild(text);m.appendChild(block);
     return m;
   }
-  var stream=null,writing=false,followStream=false,streamSize=null,streamY=0;
-  function streamScrolled(){
-    // A scroll event can arrive after another layout. A viewport still at
-    // the position we set is following even if the bottom has since moved.
-    if(window.scrollY===streamY)return;
-    streamY=window.scrollY;followStream=nearBottom();
-  }
-  // Resize notifications run after layout. Only a growing row that the
-  // reader is following moves the viewport; a stable preview does no work.
-  function followReply(){if(stream){streamScrolled();if(followStream)toBottom();}}
+  var stream=null,writing=false;
   function clearStream(){
     if(!stream)return;
-    if(streamSize)streamSize.disconnect();
-    window.removeEventListener('scroll',streamScrolled);
     stream.remove();stream=null;
   }
   // What a screen reader is told without moving there (#dsh-live): emptied
@@ -734,7 +723,9 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
           list[change[0]]=e;
         });
       }
-      var stay=nearBottom()||!chat.firstChild;
+      // Replacing a draft is still part of writing it. Even within the
+      // bottom threshold the reader may be partway through the reply.
+      var stay=!writing&&(nearBottom()||!chat.firstChild);
       var anchor=stay&&!(older&&older.disabled)?null:readingAnchor();
       clearStream();
       var replied=writing;writing=false;
@@ -794,18 +785,14 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       if(html===null){clearStream();return;}
       writing=true;
       if(!stream){
-        streamY=window.scrollY;followStream=nearBottom();
         stream=mes({mesid:chat.children.length,node:'',name:name,html:'',user:false,system:false});
         stream._preview='';stream.dataset.streaming='1';stream.setAttribute('aria-busy','true');chat.appendChild(stream);
-        window.addEventListener('scroll',streamScrolled,{passive:true});
-        if(window.ResizeObserver){if(!streamSize)streamSize=new ResizeObserver(followReply);streamSize.observe(stream);}
       }
       else if(stream.getAttribute('ch_name')!==(name||'')){stream.setAttribute('ch_name',name||'');stream.setAttribute('aria-label',name||'');stream.querySelector('.name_text').textContent=name||'';}
       if(stream._preview!==html){
         stream._preview=html;
         stream.querySelector('.mes_text').innerHTML=html;
       }
-      if(!streamSize&&followStream)requestAnimationFrame(followReply);
     }
   };
 $tavernFontStylesJs

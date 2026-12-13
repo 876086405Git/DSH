@@ -86,7 +86,11 @@ class SyncHarness {
 
   ChatController get chat => container.read(chatProvider('S').notifier);
   ChatState get state => container.read(chatProvider('S'));
-  List<String> get methods => [for (final call in host.rpcCalls) call['method']! as String];
+  // Action-order assertions omit the shared panel's read-only projection seed.
+  List<String> get methods => [
+    for (final call in host.rpcCalls)
+      if (call['method'] != 'session/projections') call['method']! as String,
+  ];
   List<int> get observedTurns => chat.events.whereType<TurnStartedEvent>().map((e) => e.turn).toList();
 
   static Future<SyncHarness> start({
@@ -123,6 +127,10 @@ class SyncHarness {
           return {'ok': true};
         };
       }
+      host.handlers['session/projections'] = (_) => {
+        'ok': true,
+        'value': syncSnapshot(h.backendRun)['projections'],
+      };
       host.handlers['session/page'] = (args) => {
         'ok': true,
         'value': {'records': <Object?>[], 'hasMore': false},
@@ -132,6 +140,10 @@ class SyncHarness {
         // the 'hold' follow: these tests close links on purpose, and a reply could
         // land on a closed socket.
         if (endpoint == 'job/list') return;
+        if (endpoint == 'session/control') {
+          socket.item(id, {'type': 'baseline', 'value': {'projections': <String, Object?>{}}});
+          return;
+        }
         if (endpoint != 'session/follow') throw StateError('Unexpected stream $endpoint');
         h.follows.add((socket: socket, id: id));
         switch (h.followMode) {

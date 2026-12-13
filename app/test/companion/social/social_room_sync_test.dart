@@ -198,6 +198,43 @@ void main() {
     expect([afterOpening - beforeOpening, afterDisabling - afterOpening, inboxGets - afterDisabling], [1, 0, 0]);
   });
 
+  for (final closeOnResume in [false, true]) {
+    testWidgets('the shared ocean count ${closeOnResume ? 'stays closed' : 'refreshes'} after porch resume', (
+      tester,
+    ) async {
+      TestWidgetsFlutterBinding.ensureInitialized().handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final methods = <String>[];
+      final paths = <String>[];
+      final httpClient = MockClient((request) async {
+        paths.add(request.url.path);
+        methods.add(request.method);
+        return http.Response('{"online":2,"today":${methods.length},"at":1}', 200);
+      });
+      final controller = _CountingController();
+      final container = _roomContainer(controller, httpClient);
+      final room = container.listen(companionSocialProvider, (_, _) {});
+      final porch = container.listen(oceanPulseProvider, (_, _) {});
+      try {
+        await tester.pump(Duration.zero);
+        expect(methods, ['POST']);
+        porch.pause();
+        await tester.pump(Duration.zero);
+        porch.resume();
+        if (closeOnResume) porch.close();
+        await tester.pump(Duration.zero);
+        expect(tester.takeException(), isNull);
+        expect(methods, closeOnResume ? ['POST'] : ['POST', 'GET']);
+        expect(paths, everyElement('/api/ocean/v1/pulse'));
+        if (!closeOnResume) expect(container.read(oceanPulseProvider).value?.today, 2);
+      } finally {
+        if (!closeOnResume) porch.close();
+        room.close();
+        container.dispose();
+        httpClient.close();
+      }
+    });
+  }
+
   testWidgets('the porch keeps its mail tick across a sharing change and stops it on disposal', (tester) async {
     final controller = _CountingController();
     final httpClient = MockClient((_) async => http.Response('{"online":2,"today":3,"at":1}', 200));

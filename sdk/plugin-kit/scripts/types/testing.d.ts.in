@@ -35,6 +35,13 @@ export interface TestHost {
   readonly pending: Array<{ missing: string[]; callback: (ctx: any) => void }>
   readonly logs: unknown[][]
   readonly violations: unknown[]
+  registrations(): {
+    panels: string[]
+    strips: string[]
+    notes: string[]
+    handlers: string[]
+    dataPanels: string[]
+  }
   /** The plugin's row in GET /dsh-go/v1/contributions. */
   contributions(caps?: Partial<Caps>): ContributionsPlugin
   /** POST /dsh-go/v1/invoke; rejects with HostError where the bridge answers an error. */

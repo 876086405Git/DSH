@@ -26,44 +26,28 @@ def sha(path):
 
 
 
+def composition(root):
+    return json.loads((root / 'runtime/ohos/package/composition.json').read_text())
+
+
 def android_inputs(root):
-    """Read the real baseline's catalog, including legacy schema1 main."""
+    """Use each tree's real patch selector and identity calculation."""
     runtime = root / 'runtime'
     pins = json.loads((runtime / 'patches/pins.json').read_text())
-    present = {path.name for path in (runtime / 'patches').glob('*.diff')}
-    series = runtime / 'patches/series'
-    # Main applies patches in its series order (filename order before series existed).
-    order = ([line.strip() for line in series.read_text().splitlines()
-              if line.strip() and not line.lstrip().startswith('#')] if series.exists() else sorted(present))
-    assert sorted(order) == sorted(present), 'series must list every diff once'
-    legacy = pins.get('schema') == 1
-    if legacy:
-        assert present == set(pins['patches']), 'Legacy patch catalog mismatch'
-        names = order
-    else:
-        assert pins.get('schema') == 2
-        android = pins['targetSets']['android']
-        assert len(android) == len(set(android)) and set(android) <= present
-        names = [name for name in order if name in set(android)]
-    inputs = {'schema': 1, 'target': 'android', 'dshVersion': '0.2.2-rc.1', 'patches': []}
-    for name in names:
-        inputs['patches'].append({'name': name, 'sha256': sha(runtime / 'patches' / name),
-                                 'pins': pins['patches'][name]['0.2.2-rc.1']})
-    if 'zzzzzz-session-deletion.diff' in names:
-        inputs['companionSha256'] = sha(runtime / 'session-deletion/core.mjs')
-    identity = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    return pins, names, inputs, identity, legacy
+    spec = importlib.util.spec_from_file_location('target_rtbuild', runtime / 'lib/rtbuild.py')
+    patcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(patcher)
+    names, _ = patcher.select_dsh_patches(pins, str(runtime / 'patches'), 'android')
+    inputs, identity = patcher.dsh_patch_inputs(pins, str(runtime / 'patches'), names,
+                                               'android', composition(root)['dshVersion'])
+    return pins, names, inputs, identity
 
 
 def patch_argv(root, prefix, target, patches_out, target_out):
-    legacy = json.loads((root / 'runtime/patches/pins.json').read_text()).get('schema') == 1
-    assert not legacy or target == 'android', 'Legacy baseline is Android only'
-    argv = [sys.executable, '-I', '-B', str(root / 'runtime/lib/rtbuild.py'),
+    return [sys.executable, '-I', '-B', str(root / 'runtime/lib/rtbuild.py'),
             'patch-dsh', '--prefix', str(prefix), '--patches', str(root / 'runtime/patches'),
-            '--dsh-version', '0.2.2-rc.1', '--out', str(patches_out)]
-    if not legacy:
-        argv += ['--target', target, '--target-report', str(target_out)]
-    return argv, legacy
+            '--dsh-version', composition(root)['dshVersion'], '--out', str(patches_out),
+            '--target', target, '--target-report', str(target_out)]
 
 
 def main():
@@ -88,8 +72,8 @@ def main():
         (out / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
 
     def run(label, root, prefix, target, expected=0):
-        argv, legacy = patch_argv(root, prefix, target, out / (label + '-patches.json'),
-                                  out / (label + '-target.json'))
+        argv = patch_argv(root, prefix, target, out / (label + '-patches.json'),
+                          out / (label + '-target.json'))
         row = {'label': label, 'argv': argv, 'cwd': str(root), 'startedUTC': utc(), 'expected': expected}
         with (out / (label + '.stdout')).open('xb') as stdout, (out / (label + '.stderr')).open('xb') as stderr:
             result = subprocess.run(argv, cwd=root, stdout=stdout, stderr=stderr, timeout=180)
@@ -98,21 +82,20 @@ def main():
         save('report.json', report)
         assert (result.returncode == 0 if expected == 0 else result.returncode != 0), row
         if expected == 0 and target == 'android':
-            _, names, _, identity, _ = android_inputs(root)
+            _, names, _, identity = android_inputs(root)
             assert json.loads((out / (label + '-patches.json')).read_text()) == names
-            if not legacy:
-                assert json.loads((out / (label + '-target.json')).read_text())['inputSha256'] == identity
+            assert json.loads((out / (label + '-target.json')).read_text())['inputSha256'] == identity
 
     try:
         for name in ('package.json', 'package-lock.json'):
-            assert (pristine / name).read_bytes() == (candidate / 'runtime/locks/dsh-0.2.2-rc.1' / name).read_bytes()
-            assert (pristine / name).read_bytes() == (base / 'runtime/locks/dsh-0.2.2-rc.1' / name).read_bytes()
+            for root in (base, candidate):
+                version = composition(root)['dshVersion']
+                assert (pristine / name).read_bytes() == (root / 'runtime/locks' / ('dsh-' + version) / name).read_bytes()
         base_catalog, candidate_catalog = android_inputs(base), android_inputs(candidate)
-        assert candidate_catalog[4] is False, 'Candidate must retain explicit schema2 target selection'
         assert base_catalog[1] == candidate_catalog[1]
         assert base_catalog[2] == candidate_catalog[2], 'Actual Android diff/pin/companion inputs differ'
         report['selectedAndroid'] = base_catalog[1]
-        report['baselineLegacySchema1'] = base_catalog[4]
+        report['dshVersion'] = composition(candidate)['dshVersion']
         spec = importlib.util.spec_from_file_location('actual_recipe_contract',
             candidate / 'runtime/tests/ohos/android-recipe-compat.test.py')
         recipe = importlib.util.module_from_spec(spec); spec.loader.exec_module(recipe)
@@ -124,7 +107,8 @@ def main():
             results = {}
             for label, root in [('base', base), ('candidate', candidate)]:
                 for stream in (True, False):
-                    proc = recipe.run_recipe(root / 'runtime', fixtures, abi, stream=stream)
+                    proc = recipe.run_recipe(root / 'runtime', fixtures, abi, stream=stream,
+                                             engine=composition(root))
                     kind = 'stream' if stream else 'suffix'
                     (out / (label + '-' + abi + '-' + kind + '.stdout')).write_bytes(proc.stdout)
                     (out / (label + '-' + abi + '-' + kind + '.stderr')).write_bytes(proc.stderr)

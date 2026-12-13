@@ -394,6 +394,7 @@
         </receiver>
 
         <receiver android:name=".notify.NotifyActionReceiver" android:exported="false" />
+        <receiver android:name=".notify.TimerAlarm$Receiver" android:exported="false" />
         <!-- Only this private native process opens Android SQLite for the existing
              companion database. The Flutter process keeps its bundled SQLite. -->
         <receiver android:name=".companion.CompanionReminderReceiver"

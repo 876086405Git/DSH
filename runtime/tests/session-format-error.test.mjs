@@ -25,22 +25,22 @@ before(async () => {
   root = await mkdtemp(join(tmpdir(), 'session-format-error-'));
   const profile = join(root, 'profile'), workspace = join(root, 'workspace'), sessions = join(root, 'sessions');
   await mkdir(profile); await mkdir(workspace);
-  const { Context } = await load('cordis'), { Session } = await load('dsh-session');
+  const { Context } = await load('cordis'), { Session } = await load('dsh-session-store');
+  const { default: SessionData } = await load('dsh-session-data-persisted');
   const jsonl = await load('dsh-session-persistence-jsonl'), { createUserMessage } = await load('dsh-llm');
   const ctx = new Context();
   try {
-    await jsonl.apply(ctx, { root: sessions, compression: 'none' });
+    await ctx.plugin(SessionData).await();
+    await ctx.plugin(jsonl, { root: sessions, compression: 'none' }).await();
     for (const id of ['unknown', 'marked', 'corrupt', 'valid']) {
-      const session = Session.create(`synthetic-${id}`, undefined, {
-        ...Session.create(`synthetic-${id}`).header, cwd: workspace,
-      });
+      const data = await ctx.sessionData.create(`synthetic-${id}`, { cwd: workspace });
+      const session = Session.fromData(data, { mode: 'create' });
       session.append('user/message', createUserMessage({
         content: [{ type: 'text', text: 'Synthetic retained message' }],
         source: { kind: 'user', rpcId: `synthetic-${id}` },
       }), { surfaceOp: 'append' });
-      const writer = await ctx.sessionPersistence.create(session.header);
-      try { await writer.append(session.snapshotEvents()); await writer.flush(); }
-      finally { await writer.close(); }
+      try { await data.flush(); }
+      finally { await data.close(); }
     }
   } finally { await ctx.fiber.dispose(); }
   for (const relative of await readdir(sessions, { recursive: true })) {

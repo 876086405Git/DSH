@@ -358,14 +358,14 @@ test('tool output is never executed and length termination remains distinguishab
 
   // Preserve complete empty/refusal outcomes while the bridge still accepts
   // the attempt; these content failures are not a successful model answer.
-  for (const code of ['EMPTY_RESPONSE', 'REFUSAL']) {
-    f.state.output = ''; f.state.stopReason = code === 'REFUSAL' ? 'refusal' : 'end_turn';
+  for (const code of ['EMPTY_RESPONSE', 'REFUSAL', 'CONTENT_REFUSED']) {
+    f.state.output = ''; f.state.stopReason = ['REFUSAL', 'CONTENT_REFUSED'].includes(code) ? 'refusal' : 'end_turn';
     f.state.finishKind = 'stop';
     f.state.completeError = Object.assign(new Error('Synthetic completed content'), { code });
     const content = await f.post({ requestId: `completed-${code}` });
     const last = content.body.at(-1);
     assert.equal(last.complete, true); assert.equal(last.usage.complete, true);
-    assert.equal(last.error.code, code); assert.equal(last.terminal, 'provider_error');
+    assert.equal(last.error.code, code); assert.equal(last.terminal, code === 'CONTENT_REFUSED' ? 'refusal' : 'provider_error');
     assert.equal(last.dispatched, true); assert.equal(last.usage.output_tokens, 7);
   }
 

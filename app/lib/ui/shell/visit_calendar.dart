@@ -3,7 +3,8 @@
 // time it opens on a day, that day's bubble lights up in front of the person
 // and the counts roll on; the very first day and streaks of 3, 7, 14, 30, 100
 // and 365 days get a line of their own. A lit bubble gives a little when
-// tapped and lets a small bubble rise from it.
+// tapped and lets a small bubble rise from it. Under the month, the past year
+// of conversations, a square a day (talk_heatmap.dart).
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -25,6 +26,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../star/star_prompt_dialog.dart' show openStarProject;
 import 'brand_mark.dart';
+import 'talk_heatmap.dart';
 
 Future<void> showVisitCalendar(BuildContext context) =>
     showAppSheet<void>(context, isScrollControlled: true, builder: (_) => const VisitCalendar());
@@ -194,8 +196,10 @@ class _VisitCalendarState extends ConsumerState<VisitCalendar> with SingleTicker
                       ),
                     ),
                   ),
+                  const SizedBox(height: 28),
+                  const TalkHeatmap(),
                   if (stars != null) ...[
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     // Goes to the project's page, as 关于's 「给 dsh-go 点个 star」 does.
                     Pressable(
                       onTap: () => openStarProject(

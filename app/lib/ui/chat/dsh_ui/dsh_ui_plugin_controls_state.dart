@@ -52,7 +52,37 @@ class PluginDraftController extends ChangeNotifier {
   final formErrors = <String, String>{};
 
   bool get enabled => !_disposed && handler != null;
+
+  /// Forms may be sent now. A plugin's always can; a live chat card's only
+  /// while its message waits for an answer.
+  bool submits = true;
+
+  /// Inputs inside a form may change: a live chat card locks them once the
+  /// form was sent or can no longer be.
+  bool formsOpen = true;
+
+  /// Said under a form that cannot be sent (「回复结束后可以提交」, 「已提交」).
+  String? submitNote;
+
+  /// A live chat card sends one form at a time and holds its fields still
+  /// meanwhile, so the locked form shows what was sent.
+  bool holdFormsWhileSending = false;
+
+  bool editable(DshUiInput input) =>
+      enabled && !input.readOnly && (!input.inForm || (formsOpen && !(holdFormsWhileSending && _busy.isNotEmpty)));
+
   bool busy(String path) => _busy.contains(path);
+
+  /// The person's edits by binding, to keep across a rebuilt card.
+  Map<String, Object?> get draftValues => {for (final e in _drafts.entries) e.key: e.value.value};
+
+  /// Puts back [values] from [draftValues] (before the first build).
+  void restoreDrafts(Map<String, Object?> values) {
+    for (final e in values.entries) {
+      _drafts[e.key] = _Draft(e.value, ++_revision);
+    }
+  }
+
   bool dirty(String bind) => _drafts[bind]?.clean == false;
 
   Object? value(DshUiInput input) {
@@ -108,7 +138,7 @@ class PluginDraftController extends ChangeNotifier {
 
   void edit(DshUiInput input, Object? value) {
     final binding = input.bind;
-    if (!enabled || input.readOnly || binding == null || !_inputs.containsKey(binding)) {
+    if (!editable(input) || binding == null || !_inputs.containsKey(binding)) {
       return;
     }
     if (value is String) {
@@ -154,9 +184,10 @@ class PluginDraftController extends ChangeNotifier {
 
   Future<bool> submit(DshUiControlContainer form) async {
     final gestureAt = _clock();
-    if (!enabled || _busy.contains(form.path) || form.submit == null) {
+    if (!enabled || !submits || _busy.contains(form.path) || form.submit == null) {
       return false;
     }
+    if (holdFormsWhileSending && _busy.isNotEmpty) return false;
     final inputs = form.inputs.where((i) => i.bind != null && !i.readOnly).toList();
     final values = <String, Object?>{};
     var valid = true;

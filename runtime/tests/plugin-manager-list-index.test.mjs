@@ -22,7 +22,7 @@ async function fixture(t, count) {
     ...Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: module, disabled: true })),
   ] }];
   await writeFile(patchPath, JSON.stringify(rows));
-  const profile = { dir, home, installAnchor: join(base, 'dsh/package.json'), patchPath, overlays: [], startedBundles: [], telemetryDisabledEnv: '1' };
+  const profile = { dir, home, installAnchor: join(base, 'dsh/package.json'), patchPath, overlayPaths: [], startedBundles: [], telemetryDisabledEnv: '1' };
   ctx = await boot('dsh', main, rows, async c => { c.provide('profileContext', profile); });
   assert.ok(ctx.pluginManager);
   return { ctx, rows, patchPath, module };

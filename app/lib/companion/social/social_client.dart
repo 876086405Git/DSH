@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../whale_island/whale_island_client.dart';
+import '../companion_elapsed_clock.dart';
 import 'social_card_codec.dart';
 import 'social_identity.dart';
 import 'social_mail.dart';
+import 'social_public_text.dart';
 import 'social_types.dart';
 
 class SocialClientException extends SocialException {
@@ -27,13 +29,31 @@ class SocialClient {
     required this.httpClient,
     this.codec = const SocialCardCodec(),
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+    int Function()? retryNowMilliseconds,
+  }) : _now = now ?? DateTime.now,
+       _retryNowMilliseconds = retryNowMilliseconds ?? _defaultRetryClock(now ?? DateTime.now);
 
   final Uri origin;
   final http.Client httpClient;
   final SocialCardCodec codec;
   final DateTime Function() _now;
+  final int Function() _retryNowMilliseconds;
   int? _lastSignatureTime;
+  int? _mailRetryAtMs;
+
+  bool get mailCoolingDown {
+    final until = _mailRetryAtMs;
+    if (until == null) return false;
+    final now = _retryNowMilliseconds();
+    return now != -1 && now < until;
+  }
+
+  static int Function() _defaultRetryClock(DateTime Function() now) {
+    // Android BOOTTIME includes deep sleep and ignores wall-clock corrections.
+    // Other platforms retain the existing wall-clock behavior.
+    if (Platform.isAndroid) return CompanionElapsedClock().readMilliseconds;
+    return () => now().millisecondsSinceEpoch;
+  }
 
   static String _fishPath(String fishId) {
     if (fishId.length != 20 || !RegExp(r'^[0-9a-f]+$').hasMatch(fishId)) {
@@ -55,6 +75,7 @@ class SocialClient {
     try {
       final card = await codec.verify(_json(response));
       if (card.card.fishId != fishId) throw const FormatException('Wrong hosted card');
+      checkSocialTextEncoding([...socialCardText(card.card), card.card.island?.handle]);
       return card;
     } on FormatException {
       throw const SocialClientException(SocialFailure.neighborGone, 'bad_card');
@@ -86,7 +107,11 @@ class SocialClient {
       // A corrupt, identified entry should be discarded and acknowledged on its
       // own. Preserve the other frames even if this one's encoding is invalid.
       Uint8List bytes = Uint8List(0);
-      if (at is int && body is String && body.length <= (maxSocialMailBytes * 4 + 2) ~/ 3) {
+      if (at is int &&
+          at >= 0 &&
+          at <= 8640000000000000 &&
+          body is String &&
+          body.length <= (maxSocialMailBytes * 4 + 2) ~/ 3) {
         try {
           final decoded = base64Url.decode(base64Url.normalize(body));
           if (encodeSocialBase64(decoded) == body) bytes = decoded;
@@ -140,6 +165,17 @@ class SocialClient {
     return time;
   }
 
+  void _rememberMailRetryAfter(http.Response response) {
+    final seconds = int.tryParse(response.headers['retry-after'] ?? '', radix: 10);
+    if (seconds == null || seconds <= 0) return;
+    final now = _retryNowMilliseconds();
+    // An unavailable native clock ignores the hint, not the HTTP failure.
+    if (now == -1) return;
+    // Cap each relay hint at one hour.
+    final until = now + Duration(seconds: seconds > 3600 ? 3600 : seconds).inMilliseconds;
+    if (_mailRetryAtMs == null || until > _mailRetryAtMs!) _mailRetryAtMs = until;
+  }
+
   Future<http.Response> _request(
     String method,
     String path, {
@@ -181,6 +217,9 @@ class SocialClient {
     } on FormatException {
       // Some network intermediaries return HTML. The HTTP status still applies.
     }
+    // Only this phone's own sending quota holds back every letter; a full
+    // mailbox is one neighbor's, and the others still go out.
+    if (code == 'rate_limited' && method == 'POST' && path.endsWith('/mail')) _rememberMailRetryAfter(response);
     final failure = switch (code) {
       'rate_limited' || 'mailbox_full' => SocialFailure.rateLimited,
       'not_found' => SocialFailure.neighborGone,

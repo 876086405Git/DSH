@@ -30,6 +30,10 @@ class _Client extends DshClient {
   final optionsSeen = <WatchOptions>[];
   String? requestId;
 
+  // The chat's panels follow session/control too; this host sends none.
+  @override
+  Stream<SessionControlUpdate> watchSessionControl() => Stream.multi((_) {});
+
   @override
   Stream<DshEvent> watch(String sessionId, {WatchOptions options = const WatchOptions()}) {
     optionsSeen.add(options);

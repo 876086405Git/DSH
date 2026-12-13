@@ -94,7 +94,11 @@ export async function apply(ctx, config) {
 
       // Read the same authenticated HTTP endpoints as the existing client.
       const origin = ctx.webServer.getOrigin();
-      const login = await fetch(ctx.connection.authenticatedUrl(origin), { redirect: 'manual', signal });
+      const entries = [];
+      ctx.emit(ctx.webServer, 'webserver/entry-url', origin, entries);
+      const [entry] = entries.filter(entry => entry.label === 'dsh web');
+      assert(entry, 'token authentication must publish its official entry URL');
+      const login = await fetch(entry.url, { redirect: 'manual', signal });
       assert.equal(login.status, 303);
       const cookie = login.headers.getSetCookie().find(value => value.startsWith('dsh-auth-')).split(';')[0];
       const query = new URLSearchParams({ sessionId: agent.session.id, seq: String(seq) });

@@ -920,6 +920,9 @@ class TavernEngine implements Tavern, TavernSPresetLogApi, TavernSPresetPageLife
   }
 
   @override
+  Future<List<DateTime>> sentTimes(DateTime from, DateTime to) => _operation(() => _store.sentTimes(from, to));
+
+  @override
   Future<TavernCharacter?> character(String id) => _operation(
     () => _libraryOperation(() async {
       final record = await _record(id);

@@ -35,6 +35,10 @@ To compare numbers, output a chart in a ```dsh-ui block: {"type":"chart","kind":
 
 `options` / `confirm` in a model's view send a message back to the model when tapped; the same components in a plugin view go to the plugin (see [Actions and effects](actions.md)).
 
+### Live cards
+
+A block whose root has `"v": 2` is a live card: it may carry `data` (starting values) and `calc` (derived values), and use sliders, steppers, segmented choices, forms, a function `plot` and a self-checking `quiz`, with formulas such as `{"=": "price*qty"}` wherever a number goes. As the user drags or taps, the card recomputes on the phone without messaging the model; only a form's Submit, and any `options` / `confirm` the card still holds, send a message back. Live-card formulas add `^`, comparisons, `if` and common math functions to the plugin-view language. See the [live card design](../../design/dsh-ui-live-cards.md) (Chinese) for the syntax and limits.
+
 ### The genui dialect
 
 On a host with `@changfenhuang/dsh-genui`, the model writes genui's own JSON in the same ` ```dsh-ui ` block (a root of `{ title?, items: [...] }`). The app recognises it and draws what it can match as a native, read-only card instead of raw JSON:

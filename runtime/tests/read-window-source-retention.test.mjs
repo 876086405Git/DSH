@@ -16,6 +16,7 @@ test('分行读取大文件时仅复制返回窗口', { skip: !prefix && '缺少
   fsTools.apply({
     tools: { register(tool) { if (tool.name === 'read') read = tool; } },
     systemPrompt: { section() {}, getSectionOrder() { return 0; } },
+    inject() {}, // File reads use the local provider, without an exec-host service.
     fs: {
       resolve: () => target,
       stat: () => ({ type: 'file', size: file.length }),
@@ -24,14 +25,15 @@ test('分行读取大文件时仅复制返回窗口', { skip: !prefix && '缺少
     },
     emit() {},
   }, { read: true, readLimit: 2000, readMaxLineLength: 2000, readMaxBytes: 51200, readStreamMinSize: 10485760 });
-  const original = globalThis.structuredClone;
+  const original = Buffer.from;
   const copied = [];
-  t.mock.method(globalThis, 'structuredClone', function(value, ...rest) {
-    if (Array.isArray(value) && value[0]?.text === first) copied.push(value.length);
-    return Reflect.apply(original, this, [value, ...rest]);
+  t.mock.method(Buffer, 'from', function(value, encoding, ...rest) {
+    if (encoding === 'utf16le') copied.push(value);
+    return Reflect.apply(original, this, [value, encoding, ...rest]);
   });
   const outcome = await read.execute({ file_path: '/doc.txt', limit: 1 }, { signal: new AbortController().signal });
   assert.deepEqual(outcome.lines, [{ number: 1, text: first }]);
   assert.equal(outcome.totalLines, 2);
-  assert.deepEqual(copied, [1]);
+  assert.deepEqual(copied, [first + '\r']);
+  t.diagnostic(JSON.stringify({ sourceUnits: file.length, copiedUnits: copied[0].length }));
 });

@@ -22,7 +22,7 @@
      } finally { await rm(temporary, { force: true }); }
      await syncMarkerDirectories(id);
    };
-@@ -195,6 +207,12 @@
+@@ -169,6 +181,12 @@
    };
    return {
      version: 2, pending, deleted, assertAdmit, assertParent, withMutation: mutation,
@@ -32,9 +32,9 @@
 +      return publication?.protocolVersion === 1 && typeof publication.publishAtomic === 'function'
 +        && !['unsupported', 'disabled-after-crash'].includes(publication.atomic);
 +    },
-     // Global identity lease closes the alternate-cwd create race; the original directory
-     // lease also excludes older runtime writers. Neither inode is ever unlinked.
-     async acquireWriter(id, dir, header) {
+     // Schedule notices are explicitly detached from the management operation.
+     // Register only that queue continuation outside its mutation token; the
+     // notice's first live persistence then acquires its own ordinary fence.
 --- a/runtime/bridge/dsh-go-bridge/lib/session-deletion.js
 +++ b/runtime/bridge/dsh-go-bridge/lib/session-deletion.js
 @@ -43,6 +43,8 @@

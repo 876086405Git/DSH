@@ -1,4 +1,4 @@
-import { textField, slider, form as makeForm, tabs, codeBlock, divider } from '../../types/index.js'
+import { textField, slider, form as makeForm, tabs, codeBlock, divider, adaptView, DEFAULT_FALLBACKS, grid, text } from '../../types/index.js'
 import type { View, ViewTextFieldComponent, ViewFormComponent, ViewSliderComponent } from '../../types/index.js'
 
 const name: ViewTextFieldComponent = { type: 'textField', label: 'Name', bind: 'data.form.name', required: true, maxLength: 80, pattern: 'slug' }
@@ -21,3 +21,11 @@ const pages: View = tabs({ items: [{ label: 'Edit', children: [built] }] })
 // @ts-expect-error a text field builder has no password argument
 textField({ label: 'Password', obscureText: true })
 void pages
+
+const degraded = adaptView(grid({ children: [text('Content')] }), { components: ['stack', 'text'] }, {
+  grid: (node, caps) => DEFAULT_FALLBACKS.grid(node, caps),
+})
+const galleryFallback = DEFAULT_FALLBACKS.gallery
+// @ts-expect-error text has no default fallback
+DEFAULT_FALLBACKS.text
+void degraded; void galleryFallback

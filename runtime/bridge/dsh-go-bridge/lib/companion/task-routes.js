@@ -1,3 +1,4 @@
+import { requestAdmission } from './request-admission.js';
 import { taskId, taskError, FIND_KIND, COMPARE_KIND, RECEIPT_KIND } from './task-schema.js';
 import { findDraftSupported } from './find-draft.js';
 import { compareDraftSupported } from './compare-drafts.js';
@@ -8,9 +9,8 @@ const jsonType = req => String(req.headers['content-type'] ?? '').split(';', 1)[
 
 export function createCompanionTaskRoutes({ctx, send, readJson}) {
   function owner(req) {
-    const connection = ctx.get('connection');
-    if (typeof connection?.admit !== 'function') throw taskError(503, 'unavailable', 'Host owner admission is unavailable');
-    const admission = connection.admit(req);
+    const admission = requestAdmission(ctx, req);
+    if (admission === undefined) throw taskError(503, 'unavailable', 'Host owner admission is unavailable');
     if (admission?.peer?.principal?.kind !== 'owner') throw taskError(admission?.rejection ?? 403, 'forbidden', 'Tasks require the paired host owner');
   }
   async function foreground(req, res, store, id) {

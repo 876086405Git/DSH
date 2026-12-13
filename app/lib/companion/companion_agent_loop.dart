@@ -246,9 +246,13 @@ class CompanionAgentModelRequest {
         },
         onUsage: (usage) {
           // Late receipts still belong to this captured physical request.
-          onUsage(usage);
-          final view = CompanionUsage.fromReceipt(usage);
-          onUsageSettled?.call(view.telemetry, partial: !view.complete);
+          try {
+            onUsage(usage);
+          } finally {
+            // A local receipt write failure does not change the observed model usage.
+            final view = CompanionUsage.fromReceipt(usage);
+            onUsageSettled?.call(CompanionUsage.normalizedTelemetry(usage) ?? view.telemetry, partial: !view.complete);
+          }
         },
       ),
     );

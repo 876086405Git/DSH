@@ -9,7 +9,23 @@ import 'dsh_ui_style.dart';
 import '../../common/smooth_size.dart';
 
 /// 骨架里的一块。
-enum DshUiGhost { metrics, chart, hbar, donut, compare, steps, text, callout, options, confirm, block }
+enum DshUiGhost {
+  metrics,
+  chart,
+  hbar,
+  donut,
+  gauge,
+  grid,
+  compare,
+  steps,
+  text,
+  callout,
+  options,
+  confirm,
+  input,
+  rows,
+  block,
+}
 
 /// 骨架的一块和它的数量（几个指标、几个选项、几行…）。
 final class DshUiGhostPart {
@@ -39,6 +55,8 @@ final class DshUiShape {
 final _typePattern = RegExp(r'"type"\s*:\s*"(\w+)"');
 final _titlePattern = RegExp(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"');
 final _kindPattern = RegExp(r'"kind"\s*:\s*"(\w+)"');
+final _rowLabelPattern = RegExp(r'"(?:name|label|task)"\s*:');
+final _horizontalPattern = RegExp(r'"(?:horizontal"\s*:\s*true|(?:orientation|direction)"\s*:\s*"horizontal)');
 final _labelPattern = RegExp(r'"label"\s*:');
 final _itemTitlePattern = RegExp(r'"title"\s*:');
 final _categoriesPattern = RegExp(r'"categories"\s*:\s*\[([^\]]*)');
@@ -81,9 +99,50 @@ DshUiShape guessDshUiShape(String partial) {
           parts.add(DshUiGhostPart(DshUiGhost.hbar, math.min(n, 12)));
         } else if (kind == 'donut' || kind == 'pie') {
           parts.add(const DshUiGhostPart(DshUiGhost.donut));
+        } else if (kind == 'gauge') {
+          parts.add(const DshUiGhostPart(DshUiGhost.gauge));
+        } else if (kind == 'heatmap') {
+          parts.add(const DshUiGhostPart(DshUiGhost.grid));
+        } else if (const {'gantt', 'timeline', 'schedule', 'roadmap', 'funnel'}.contains(kind)) {
+          // One bar per task or stage, as far as the source tells yet.
+          final n = _rowLabelPattern.allMatches(segment).length;
+          parts.add(DshUiGhostPart(DshUiGhost.hbar, n.clamp(3, 8)));
+        } else if (const {'boxplot', 'box', 'boxPlot', 'whisker'}.contains(kind) &&
+            _horizontalPattern.hasMatch(segment)) {
+          parts.add(const DshUiGhostPart(DshUiGhost.hbar, 4));
         } else {
           parts.add(const DshUiGhostPart(DshUiGhost.chart));
         }
+      case 'plot':
+        parts.add(const DshUiGhostPart(DshUiGhost.chart));
+      case 'quiz':
+        parts.add(const DshUiGhostPart(DshUiGhost.options, 3));
+      case 'table' || 'list' || 'keyValue' || 'checklist':
+        parts.add(const DshUiGhostPart(DshUiGhost.rows, 4));
+      case 'timer':
+        parts.add(const DshUiGhostPart(DshUiGhost.gauge));
+      case 'countdown':
+        parts.add(const DshUiGhostPart(DshUiGhost.block));
+      case 'slider' ||
+          'stepper' ||
+          'number' ||
+          'segmented' ||
+          'select' ||
+          'chips' ||
+          'toggle' ||
+          'textField' ||
+          'date' ||
+          'time' ||
+          'rating' ||
+          'progress':
+        final last = parts.isEmpty ? null : parts.last;
+        if (last?.kind == DshUiGhost.input && last!.count < 4) {
+          parts[parts.length - 1] = DshUiGhostPart(DshUiGhost.input, last.count + 1);
+        } else {
+          parts.add(const DshUiGhostPart(DshUiGhost.input));
+        }
+      case 'image' || 'gallery':
+        parts.add(const DshUiGhostPart(DshUiGhost.block));
       case 'compare':
         parts.add(DshUiGhostPart(DshUiGhost.compare, count(_itemTitlePattern, 2).clamp(2, 4)));
       case 'steps':
@@ -115,7 +174,51 @@ class DshUiSkeleton extends StatefulWidget {
   State<DshUiSkeleton> createState() => _DshUiSkeletonState();
 }
 
-class _DshUiSkeletonState extends State<DshUiSkeleton> with SingleTickerProviderStateMixin {
+class _DshUiSkeletonState extends State<DshUiSkeleton> {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final shape = widget.shape;
+    return Semantics(
+      label: l10n.viewUiGenerating,
+      child: GlassSurface(
+        tier: GlassTier.card,
+        borderRadius: AppShape.radiusLg,
+        padding: const EdgeInsets.all(DshUiMetrics.cardPadding),
+        child: SmoothSize(
+          duration: AppMotion.of(context, AppMotion.standard),
+          curve: AppMotion.std,
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (shape.title case final title?) ...[
+                Text(title, style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurface)),
+                const SizedBox(height: 12),
+              ],
+              DshUiGhostParts(parts: shape.parts),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Grey blocks shaped like [parts], breathing slowly (still when animations
+/// are off): the body of a skeleton card, or, inside a card being streamed,
+/// the component still being written below the finished ones.
+class DshUiGhostParts extends StatefulWidget {
+  const DshUiGhostParts({super.key, required this.parts});
+
+  final List<DshUiGhostPart> parts;
+
+  @override
+  State<DshUiGhostParts> createState() => _DshUiGhostPartsState();
+}
+
+class _DshUiGhostPartsState extends State<DshUiGhostParts> with SingleTickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(vsync: this, duration: AppMotion.breath);
 
   @override
@@ -138,50 +241,28 @@ class _DshUiSkeletonState extends State<DshUiSkeleton> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final shape = widget.shape;
+    final parts = widget.parts;
     final ghost = Theme.of(context).brightness == Brightness.dark
         ? const Color(0xFFFFFFFF).withValues(alpha: 0.08)
         : NeutralTones.current(context).shadowInk.withValues(alpha: 0.07);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < shape.parts.length; i++) ...[
+        for (var i = 0; i < parts.length; i++) ...[
           if (i > 0) const SizedBox(height: DshUiMetrics.gap),
-          _GhostPart(part: shape.parts[i], color: ghost),
+          _GhostPart(part: parts[i], color: ghost),
         ],
       ],
     );
-    return Semantics(
-      label: l10n.viewUiGenerating,
-      child: GlassSurface(
-        tier: GlassTier.card,
-        borderRadius: AppShape.radiusLg,
-        padding: const EdgeInsets.all(DshUiMetrics.cardPadding),
-        child: SmoothSize(
-          duration: AppMotion.of(context, AppMotion.standard),
-          curve: AppMotion.std,
-          alignment: Alignment.topCenter,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (shape.title case final title?) ...[
-                Text(title, style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurface)),
-                const SizedBox(height: 12),
-              ],
-              AnimatedBuilder(
-                animation: _pulse,
-                child: body,
-                builder: (context, child) {
-                  // 0.55 ↔ 1 的余弦呼吸。
-                  final v = 0.775 + 0.225 * math.cos(_pulse.value * 2 * math.pi);
-                  return Opacity(opacity: v, child: child);
-                },
-              ),
-            ],
-          ),
-        ),
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _pulse,
+        child: body,
+        builder: (context, child) {
+          // 0.55 ↔ 1 的余弦呼吸。
+          final v = 0.775 + 0.225 * math.cos(_pulse.value * 2 * math.pi);
+          return Opacity(opacity: v, child: child);
+        },
       ),
     );
   }
@@ -369,6 +450,91 @@ class _GhostPart extends StatelessWidget {
         return _well(48);
       case DshUiGhost.block:
         return _well(120);
+      case DshUiGhost.gauge:
+        return SizedBox(
+          height: DshUiMetrics.chartHeight * 0.8,
+          child: Center(
+            child: AspectRatio(aspectRatio: 2, child: CustomPaint(painter: _GaugeGhost(color))),
+          ),
+        );
+      case DshUiGhost.grid:
+        return SizedBox(
+          height: 120,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              const rows = 5;
+              final columns = math.max(4, (box.maxWidth / 26).floor());
+              return Column(
+                children: [
+                  for (var r = 0; r < rows; r++)
+                    Expanded(
+                      child: Row(
+                        children: [
+                          for (var c = 0; c < columns; c++)
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: _bar(double.infinity, double.infinity, radius: 3),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        );
+      case DshUiGhost.input:
+        return Column(
+          children: [
+            for (var i = 0; i < n; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              SizedBox(
+                height: 52,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [_bar(64, 10), _bar(double.infinity, 6, radius: 3)],
+                ),
+              ),
+            ],
+          ],
+        );
+      case DshUiGhost.rows:
+        return Column(
+          children: [
+            for (var i = 0; i < n; i++)
+              SizedBox(height: 36, child: Row(children: [_bar(72 + (i % 2) * 24.0, 10), const Spacer(), _bar(48, 10)])),
+          ],
+        );
     }
   }
+}
+
+/// The ring of a gauge still being written: half a thick arc.
+class _GaugeGhost extends CustomPainter {
+  const _GaugeGhost(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = size.height * 0.16;
+    final radius = math.min(size.width / 2, size.height) - stroke / 2;
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(size.width / 2, size.height - stroke / 2), radius: radius),
+      math.pi,
+      math.pi,
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GaugeGhost old) => old.color != color;
 }

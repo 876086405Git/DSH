@@ -31,6 +31,8 @@
 - 插件 SDK：Node.js 22.19 或更新版本。SDK 在 `sdk/plugin-kit/` 内使用，尚未发布到 npm。
 - 鸿蒙：OpenHarmony 公开 SDK（API 26）和 JDK 17 就能在 Linux 上编 ArkTS；Dart 产物由 Actions 在 macOS 上编。详见 [app/ohos/README.md](app/ohos/README.md)。
 
+内置运行时使用 DSH `0.3.0-rc.1`，Android 的 Node.js 为 `24.22.3`。运行时构建和 CI 按 `runtime/build-runtime.sh` 的 `DSH_VERSION` 选择 lock；`runtime/locks/dsh-0.2.1-rc.4/` 和 `runtime/locks/dsh-0.2.2-rc.1/` 保留作旧主机兼容测试基线。
+
 ## 修改范围
 
 让一个 PR 解决一个可以单独审阅的问题。修复时说明原来的行为、触发条件和改后的行为；避免夹带无关重命名、格式化和目录调整。

@@ -12,3 +12,4 @@ await import('./publication/preload.mjs');
 await import('./image/preload.mjs');
 await import('./plugins/preload.mjs');
 await import('./process/node-worker-preload.mjs');
+await import('./local-web-preload.mjs');

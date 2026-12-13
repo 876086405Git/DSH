@@ -24,7 +24,8 @@ import 'rpc_envelope.dart';
 /// crosses the isolate boundary; each branch constructs the existing DTOs.
 enum BackgroundListKind {
   sessions('session/list'),
-  models('session/modelCatalog'),
+  models('models/catalog'),
+  legacyModels('session/modelCatalog'),
   providers('llm/listProviders'),
   configurableProviders('llm/listConfigurableProviders'),
   providerSettings('settings/describe'),
@@ -525,6 +526,7 @@ Object? _readListValue(BackgroundListKind kind, Object? value) {
       rows(items.length);
       return items.map(SessionSummary.fromJson).toList(growable: false);
     case BackgroundListKind.models:
+    case BackgroundListKind.legacyModels:
       final groups = asListOrEmpty(map['groups']);
       rows(groups.length);
       var count = 0;

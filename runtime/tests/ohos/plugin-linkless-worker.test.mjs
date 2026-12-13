@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { Worker } from 'node:worker_threads';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fixture, name, selectedPackage } from './plugin-package-harness.mjs';
@@ -11,6 +11,8 @@ import { tarFile, toolSource } from './plugin-package-fixture.mjs';
 
 test('real inherited DSH Worker resolver preserves old private imports and selects new active files', { timeout: 30000 }, async t => {
   const dependency = 'ohos-worker-private', versions = {}, archives = {};
+  const hostPeers = Object.fromEntries(await Promise.all(['@deepseek-ai/dsh-app-boot', '@deepseek-ai/cordis'].map(async name =>
+    [name, JSON.parse(await readFile(join(process.env.DSH_PREFIX, 'node_modules', name, 'package.json'), 'utf8')).version])));
   for (const version of ['1.0.0', '2.0.0']) {
     const manifest = { name: dependency, version,
       exports: { import: './i.mjs', require: './c.cjs' } };
@@ -40,7 +42,7 @@ test('real inherited DSH Worker resolver preserves old private imports and selec
   const definitions = Object.fromEntries(['1.0.0', '2.0.0'].map(version => [version, {
     yaml: JSON.stringify([{ insert: [{ id: 'owned-tool', name }] }]), source: toolSource(version),
     manifest: { dependencies: { [dependency]: version }, imports: { '#value': dependency },
-      peerDependencies: { '@deepseek-ai/dsh-app-boot': '^0.2.2-rc.1', '@deepseek-ai/cordis': '^4.1.0' } },
+      peerDependencies: hostPeers },
     files: { 'worker.mjs': source },
   }]));
   const f = await fixture(t, definitions, { hmr: true, network: {

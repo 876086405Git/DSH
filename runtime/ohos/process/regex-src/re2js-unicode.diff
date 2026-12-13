@@ -74,3 +74,69 @@
  import { Utils } from './Utils'
  import { CharClass } from './CharClass'
  import { RE2JSSyntaxException } from './exceptions'
+@@ -111,6 +112,8 @@
+ 
+   // Parse errors
+   static ERR_INVALID_CHAR_RANGE = 'invalid character class range'
++  static ERR_UNSUPPORTED_CLASS_SET = 'unsupported character class set syntax'
+   static ERR_INVALID_ESCAPE = 'invalid escape sequence'
++  static ERR_UNSUPPORTED_WORD_BOUNDARY = 'unsupported directional word boundary'
+   static ERR_INVALID_NAMED_CAPTURE = 'invalid named capture'
+   static ERR_INVALID_PERL_OP = 'invalid or unsupported Perl syntax'
+@@ -472,6 +475,9 @@
+         }
+         return x * 16 + y
+       }
++      case Codepoint.CODES.get('<'):
++      case Codepoint.CODES.get('>'):
++        throw new RE2JSSyntaxException(Parser.ERR_UNSUPPORTED_WORD_BOUNDARY, t.from(startPos))
+       case Codepoint.CODES.get('a'):
+         return Codepoint.CODES.get('\x07')
+       case Codepoint.CODES.get('f'):
+@@ -1400,6 +1406,11 @@
+                   this.op(Regexp.Op.BEGIN_TEXT)
+                   break bigswitch
+                 case Codepoint.CODES.get('b'):
++                  // Rust names directional assertions here; numeric repeats still follow the normal path.
++                  if (t.lookingAt('{start}') || t.lookingAt('{end}') ||
++                      t.lookingAt('{start-half}') || t.lookingAt('{end-half}')) {
++                    throw new RE2JSSyntaxException(Parser.ERR_UNSUPPORTED_WORD_BOUNDARY, '\\b' + t.rest())
++                  }
+                   this.op(Regexp.Op.WORD_BOUNDARY)
+                   break bigswitch
+                 case Codepoint.CODES.get('B'):
+@@ -1821,6 +1832,12 @@
+     }
+ 
+     let first = true // ']' and '-' are okay as first char in class
++    // Rust treats every leading hyphen as a literal, before set operators.
++    while (t.more() && t.lookingAt('-')) {
++      cc.appendRange(Codepoint.CODES.get('-'), Codepoint.CODES.get('-'))
++      t.skip(1)
++      first = false
++    }
+     while (!t.more() || t.peek() !== Codepoint.CODES.get(']') || first) {
+       // POSIX: - is only okay unescaped as first or last in class.
+       // Perl: - is okay anywhere.
+@@ -1842,6 +1859,11 @@
+         t.rewindTo(beforePos)
+       }
+ 
++      // Rust set operators cannot be interpreted as RE2 literal class members.
++      if (t.lookingAt('[') || t.lookingAt('&&') || t.lookingAt('--') || t.lookingAt('~~')) {
++        throw new RE2JSSyntaxException(Parser.ERR_UNSUPPORTED_CLASS_SET, t.rest())
++      }
++
+       // Look for Unicode character group like \p{Han}.
+       if (this.parseUnicodeClass(t, cc)) {
+         continue
+@@ -1856,6 +1878,9 @@
+       // Single character or simple range.
+       const lo = Parser.parseClassChar(t, startPos)
+       let hi = lo
++      if (t.lookingAt('--')) {
++        throw new RE2JSSyntaxException(Parser.ERR_UNSUPPORTED_CLASS_SET, t.rest())
++      }
+       if (t.more() && t.lookingAt('-')) {
+         t.skip(1)
+         if (t.more() && t.lookingAt(']')) {

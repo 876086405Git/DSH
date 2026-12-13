@@ -43,14 +43,15 @@
       "target": {
         "width": 3,
         "height": 2,
-        "maxBytes": 1024
+        "maxImageBytes": 1024,
+        "imageTargetBytes": 1024
       },
       "request": {
         "bytes": 240,
         "sha256": "f3b66a540781d611848810b4081f669f0ea8778a055c4df5ecfbeeb9da9dff11",
         "hex": "ffd8ffe000104a46494600010100000100010000ffdb00430001010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101ffc00011080002000303011100021100031100ffc40026000100000000000000000000000000000000100100000000000000000000000000000000ffda000c03010002000300003f0055111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111ffd9"
       },
-      "variantId": "sha256:4059ea711dca06a30627e568a80cd2bda2e75a23e9d9f44b4c1b90038a491394",
+      "variantId": "sha256:66cbd72cc8ecc60589eb2e394e6807d705f4aaab3390f895edb086eec8ef261e",
       "sourceFacts": {
         "mediaType": "image/jpeg",
         "width": 6,
@@ -88,14 +89,15 @@
       "target": {
         "width": 3,
         "height": 2,
-        "maxBytes": 1024
+        "maxImageBytes": 1024,
+        "imageTargetBytes": 1024
       },
       "request": {
         "bytes": 240,
         "sha256": "a51287c8f7e89a689d0460c0d0c891f91bfa07afd62dca90d7a7177efcb1f01d",
         "hex": "52494646e800000057454250565038580a00000010000000020000010000414c50480700000000007ffe007ffe0056503820ba0000003000009d012a030002003535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353555"
       },
-      "variantId": "sha256:cf8c0a73d736853293a1dfb7446355be89a60c790df612d72e05361ab3a0ef88",
+      "variantId": "sha256:9a0cf49eee3b73f5cd5a00063f130cc95ad5127f38d050273230ab2d87b83b66",
       "sourceFacts": {
         "mediaType": "image/png",
         "width": 6,
@@ -125,5 +127,9 @@
     "quality": 85,
     "liveSdkObjectsAtEveryAwait": 0
   },
-  "scope": "Real production attachment/facade/bridge/NDK/scanner/ladder, real publication fixture and disk I/O; SDK implements deterministic typed calls and independent fixture facts, not actual pixels. Two image paths + one sequential request, not device success."
+  "scope": "Real production attachment/facade/bridge/NDK/scanner/ladder, real publication fixture and disk I/O; SDK implements deterministic typed calls and independent fixture facts, not actual pixels. Two image paths + one sequential request, not device success.",
+  "resizePolicy": {
+    "minShrinkFactor": 1.1,
+    "byteHeadroom": 0.95
+  }
 }

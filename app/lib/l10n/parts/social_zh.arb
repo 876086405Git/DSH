@@ -144,6 +144,7 @@
   "porchFailNoModel": "先在设置里配好模型，她才能出门",
   "porchFailRateLimited": "太频繁了，歇一会儿再来",
   "porchFailVisit": "她半路折回来了，晚点再出门试试",
+  "porchFailDraft": "这次没写成，再试一次，或者换个模型",
   "porchPairWaiting": "已经递给 {fish} 了",
   "@porchPairWaiting": {"placeholders": {"fish": {"type": "String"}}},
   "porchPairWaitingBody": "对方打开 DSH Go 就会回应，结成了会出现在邻居里",
@@ -163,6 +164,8 @@
   "porchVisitStalled": "串门时有一句话没说出来",
   "porchReceiveGuests": "她自己接待客人",
   "porchReceiveGuestsHint": "邻居来串门时，她亲口回话",
+  "porchHostCap": "每天最多亲自接待",
+  "porchHostCapNote": "超出的客人照样能来，这趟由对方的伙伴在她自己那边走完，不用你的额度。",
   "porchShareMemories": "串门时可以聊起你们的事",
   "porchShareMemoriesHint": "挑一件最近的小事聊，隐去私人信息"
 }

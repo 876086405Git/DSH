@@ -1,3 +1,4 @@
+// Exercise the real Agent scope, native registry, filesystem tool and LocalFileSystem.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, symlink } from 'node:fs/promises';
@@ -14,6 +15,13 @@ const { SystemPrompt } = await load('dsh-system-prompt');
 const { ToolRuntime } = await load('dsh-tools');
 const fsTools = await load('dsh-tool-fs');
 const { Deque } = await load('dsh-deque');
+const { default: LlmRuntime, LlmAdapter } = await load('dsh-llm');
+const runtime = await Promise.all(['dsh-session-store', 'dsh-session-data-persisted', 'dsh-session-projection', 'dsh-tool-registry-native', 'dsh-agent', 'dsh-agent-loop', 'dsh-working-directory'].map(load));
+class LocalAdapter extends LlmAdapter {
+  resolveModel(provider, model) { return Promise.resolve({ provider, id: model, name: model }); }
+  async *stream() { throw Error('No model request is part of this filesystem proof'); }
+}
+
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'workspace-observations-'));
@@ -30,13 +38,20 @@ async function fixture(t) {
     await rm(root, { recursive: true, force: true });
   });
   await ctx.plugin(LocalFileSystem, { cwd: root });
+  await ctx.plugin(LlmRuntime, {});
+  for (const plugin of runtime.slice(0, 3)) await ctx.plugin(plugin.default ?? plugin, {});
   await ctx.plugin(SystemPrompt, {});
   await ctx.plugin(ToolRuntime, {});
+  for (const plugin of runtime.slice(3, 6)) await ctx.plugin(plugin.default ?? plugin, {});
+  await ctx.plugin(runtime[6].default ?? runtime[6], { defaultDirectory: root });
+  ctx.llm.registerAdapter(['fs-fixture'], new LocalAdapter());
   // Exercise the public local service API; no remote session lookup is needed.
   const files = new WorkspaceFiles(ctx, WorkspaceFiles.Config({}));
   fsTools.apply(ctx, fsTools.Config({ write: false, edit: false, readImage: false }));
-  const exec = { signal: new AbortController().signal };
-  const read = path => ctx.tools.get('read').execute({ file_path: path }, exec);
+  const handle = await ctx.agents.create({ sessionId: 'fs-observations', agentOptions: { provider: 'fs-fixture', model: 'none' } });
+  t.after(() => handle.dispose());
+  const exec = { agent: handle.agent, signal: new AbortController().signal };
+  const read = path => ctx.tools.get('read', handle.agent).execute({ file_path: path }, exec);
   const follow = async (path = 'watched.txt') => {
     const control = new AbortController();
     const iterator = files.changes({ workspaceRoot: root }, path, control.signal);

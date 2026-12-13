@@ -15,6 +15,7 @@ if (!process.env.DSH_PREFIX) throw new Error('Set DSH_PREFIX to the prepared pat
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
+const { LocalFileSystem } = await load('dsh-fs-local');
 const { LlmAdapter, createUserMessage, isAgentLoopRequest } = await load('dsh-llm');
 const { renderSkillContent } = await load('dsh-skill');
 let sequence = 0;
@@ -33,16 +34,27 @@ async function until(check) {
 async function fixture(t, { script = [], skills = [item()], nativeFailure, restricted = false,
   quarantine = [], beforeRequest, suppress = false, guestRoot, mountLate = false, beforeAux,
   auxiliary = 'delta', replaceAdapter = false, omitCaller = false, replacePreStepSignal = false,
-  nativeFinish, nativeOffer, nativeRead, nativeGet, initialGuestNames, onBridgeClose } = {}) {
+  nativeFinish, nativeOffer, nativeRead, nativeGet, initialGuestNames, onBridgeClose, ptc = false } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'phone-skills-host-'));
   const ctx = new Context(), requests = [], calls = [], actions = [], events = [], warnings = [];
-  t.after(() => ctx.fiber.dispose());
-  for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-llm',
-    'dsh-tools', 'dsh-system-prompt', 'dsh-skill'])
-    await ctx.plugin((await load(name)).default);
-  ctx.provide('workingDirectory', { ensure: async () => '/tmp' });
-  await ctx.plugin(await load('dsh-tool-executor-native'));
-  await ctx.plugin(await load('dsh-tool-skill'));
-  await ctx.plugin((await load('dsh-agent-loop')).AgentLoop, { agents: [] });
+  t.after(async () => { try { await ctx.fiber.dispose(); } finally { await rm(root, { recursive: true, force: true }); } });
+  await ctx.plugin(LocalFileSystem, { cwd: root }).await();
+  for (const name of ['dsh-llm', 'dsh-session-store', 'dsh-session-data-persisted', 'dsh-session-projection',
+    'dsh-system-prompt', 'dsh-tools', ...(ptc ? [] : ['dsh-tool-registry-native']), 'dsh-agent', 'dsh-agent-loop', 'dsh-skill', 'dsh-tool-skill']) {
+    const plugin = await load(name);
+    await ctx.plugin(plugin.default ?? plugin, {}).await();
+  }
+  await ctx.plugin((await load('dsh-working-directory')).default, { defaultDirectory: root }).await();
+  if (ptc) {
+    for (const [name, config] of [
+      ['dsh-subprocess-local', {}], ['dsh-sandbox-local', {}],
+      ['dsh-sandbox-policy', { mode: 'danger-full-access', workspaceRoot: root }],
+      ['dsh-ptc-runtime-node', { executionMode: 'per-call' }], ['dsh-tool-registry-ptc', {}],
+    ]) {
+      const plugin = await load(name);
+      await ctx.plugin(plugin.default ?? plugin, config).await();
+    }
+  }
   t.after(ctx.logger.exporter({ export(message) {
     if (message.type === 'warn') warnings.push(message.args.map(String).join(' '));
   } }));
@@ -112,6 +124,7 @@ async function fixture(t, { script = [], skills = [item()], nativeFailure, restr
   if (!mountLate) await mount();
   ctx.on('session/event', (_session, event) => events.push(event));
   const handle = await ctx.agents.create({ sessionId: 'phone-skills-' + ++sequence,
+    meta: { cwd: root },
     agentOptions: { provider: 'actual-provider', model: 'actual-model' } });
   const { agent } = handle;
   if (mountLate) await mount();
@@ -1066,4 +1079,35 @@ test('Direct paths and a later relay connection work without replaying a failed 
   await assert.rejects(bridge.call({ op: 'catalog' }), /PHONE_SKILLS_UNAVAILABLE/);
   await writeFile(config, JSON.stringify({ fail: false }));
   assert.deepEqual(await bridge.call({ op: 'get' }), { operation: 'get' });
+});
+
+
+for (const restricted of [false, true]) test(`real PTC phone bindings respect scoped visibility (${restricted ? 'restricted' : 'available'})`, { timeout: 15_000 }, async t => {
+  const f = await fixture(t, { ptc: true, restricted, skills: [], script: [
+    [tool('run_code', { code: "inspect(await tools.mcp__phone__tap({}));", description: 'Synthetic phone action' })],
+    [{ type: 'text', text: 'The requested action completed.' }],
+  ] });
+  await f.send('Perform the synthetic phone action.');
+  const main = f.requests.filter(request => request.sessionId !== undefined);
+  assert.equal(main.length, 2);
+  assert.deepEqual(main[0].tools.map(tool => tool.name), ['run_code'], 'phone tools are PTC bindings, not root declarations');
+  assert.equal(f.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+  if (restricted) {
+    assert.deepEqual(f.actions, []);
+    assert.equal(f.calls.filter(call => call.op === 'catalog').length, 0);
+    assert.equal(f.calls.filter(call => call.op === 'finish').length, 0);
+    assert.equal(f.calls.filter(call => call.op === 'offer').length, 0);
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 0);
+    const result = f.events.find(event => event.type === 'tool/result').data.message;
+    assert.equal(result.isError, true, 'the real PTC pipeline must reject an unavailable binding');
+  } else {
+    assert.deepEqual(f.actions, [0]);
+    await until(() => f.calls.some(call => call.op === 'offer'));
+    const finishes = f.calls.filter(call => call.op === 'finish');
+    assert.equal(finishes.length, 1);
+    assert.equal(finishes[0].draft, true);
+    assert.equal(finishes[0].observationComplete, true);
+    assert.equal(finishes[0].completion, 'completed');
+    assert.equal(f.requests.filter(request => request.sessionId === undefined).length, 1);
+  }
 });

@@ -94,6 +94,8 @@
   },
   "historicalOrResearchOnly": {
     "runtime/tests/ohos/android-recipe-compat.test.py": "Historical f387 input assertions. The current gate calls current-android-targets.py against the supplied exact Android baseline and fresh target prefixes; no claim that this historic file passed.",
+    "runtime/tests/ohos/client-hmr-idle.test.mjs": "Historical OH HMR entry. Current plain/jitless coverage uses runtime/tests/client-hmr-idle.test.mjs and runtime/tests/client-hmr-closed-response.test.mjs against the 0.3 pluginEvents.follow service; this retained file is not invoked or reported as passing.",
+    "runtime/tests/ohos/client-hmr-disposal.test.mjs": "Historical OH HMR disposal entry. Current coverage uses the core client-hmr-idle and client-hmr-closed-response tests for abort, iterator return, HMR-only disposal and late follow; this retained file is not invoked or reported as passing.",
     "runtime/tests/ohos/publication-fallback-evaluation/fallback-io.test.mjs": "Research comparison of baseline/naive/guarded experimental implementations, not the current product. Current publication atomic/fuse/errno/installed gates remain mandatory."
   }
 }

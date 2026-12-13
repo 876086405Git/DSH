@@ -18,6 +18,7 @@ import '../../common/text_shimmer.dart';
 import '../../pets/pet_perch.dart';
 import '../../theme/theme.dart';
 import '../activity_copy.dart';
+import '../dock/dock_pill.dart';
 import '../run_info.dart';
 import 'live_clock.dart';
 import 'whale_tail.dart';
@@ -128,16 +129,19 @@ class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with Sing
             child: PetPerch(
               kind: PerchKind.strip,
               active: shown != null,
-              child: ValueListenableBuilder<PerchKind?>(
-                valueListenable: perches?.occupied ?? _noPet,
-                builder: (context, occupied, _) => ActivityStrip(
-                  activity: strip,
-                  speedLevel: _lastLevel,
-                  tokensPerSecond: () => pulse.tokensPerSecond,
-                  onTap: shown == null ? null : widget.onTap,
-                  todoProgress: widget.todoProgress,
-                  whale: occupied != PerchKind.strip,
-                  operatingSystem: operatingSystem,
+              child: DockCardFace(
+                stadium: true,
+                child: ValueListenableBuilder<PerchKind?>(
+                  valueListenable: perches?.occupied ?? _noPet,
+                  builder: (context, occupied, _) => ActivityStrip(
+                    activity: strip,
+                    speedLevel: _lastLevel,
+                    tokensPerSecond: () => pulse.tokensPerSecond,
+                    onTap: shown == null ? null : widget.onTap,
+                    todoProgress: widget.todoProgress,
+                    whale: occupied != PerchKind.strip,
+                    operatingSystem: operatingSystem,
+                  ),
                 ),
               ),
             ),

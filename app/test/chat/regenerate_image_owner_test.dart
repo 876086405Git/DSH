@@ -70,12 +70,18 @@ class _Host {
             'ok': true,
             'value': {'attachment': image, 'data': base64Encode(tinyPng)},
           };
-    h.server.handlers['session/projections'] = (_) => {'ok': true, 'value': null};
+    // An empty inbox: regenerate sends only when it knows nothing queued came along.
+    h.server.handlers['session/projections'] = (_) => {
+      'ok': true,
+      'value': {'asOfSeq': 0, 'values': <String, Object?>{}},
+    };
     h.server.handlers['session/fork'] = (_) => {
       'ok': true,
       'value': {'sessionId': 'fork-S'},
     };
     h.server.onOpen = (socket, id, endpoint, _) {
+      // The chat's panels follow session/control too; this host sends none.
+      if (endpoint == 'session/control') return;
       if (endpoint != 'session/follow') throw StateError(endpoint);
       final snapshot = syncSnapshot(1);
       snapshot['cursor'] = 4;
@@ -205,7 +211,7 @@ void main() {
                   sessionId: 'S',
                   topInset: 0,
                   bottomInset: 0,
-                  onResend: (id, text, List<DraftAttachment> images) async {
+                  onResend: (id, text, List<DraftAttachment> images, {bool send = true}) async {
                     resent.add('$id:$text:${images.length}');
                   },
                 ),

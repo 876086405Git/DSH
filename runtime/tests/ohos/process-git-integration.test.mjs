@@ -19,9 +19,9 @@ const dependency = createRequire(new URL('../../ohos/process/package.json', impo
 const isomorphicGit = dependency('isomorphic-git');
 const providerPath = require.resolve('@deepseek-ai/dsh-workspace-changes');
 const providerSource = await readFile(providerPath, 'utf8');
-assert.equal(createHash('sha256').update(providerSource).digest('hex'), '0640af53762c8b2ebbdc5c38412fcd75badfe36edef12875d8d87969415f04ed');
+assert.equal(createHash('sha256').update(providerSource).digest('hex'), 'b4e25fc33a75b3d022f85422a9943a774340e8f7a5e3a236514231320d44dba9');
 const instrumented = join(dirname(providerPath), `.ohos-worker-test-${randomUUID()}.mjs`);
-await writeFile(instrumented, providerSource + '\nexport { GitRunner, TurnRecorder, workspaceTemporaryRoot };\n', { flag: 'wx' });
+await writeFile(instrumented, providerSource + '\nexport { GitRunner, TurnRecorder };\n', { flag: 'wx' });
 let provider;
 try { provider = await import(pathToFileURL(instrumented)); } finally { await rm(instrumented); }
 const author = { GIT_AUTHOR_NAME: '测试作者', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: '测试作者',
@@ -98,7 +98,7 @@ test('真实GitRunner与TurnRecorder经subprocess/worker完成快照，无file-t
   const runner = new provider.GitRunner(f.runtime, executable, { timeoutMs: 30000, outputMaxBytes: 2 * 1024 * 1024 });
   const events = [], warnings = [];
   const session = { append(type, data) { const event = { type, data, seq: events.length + 20 }; events.push(event); return event; } };
-  const recorder = new provider.TurnRecorder(session, f.work, { git: Promise.resolve(runner), tempRoot: provider.workspaceTemporaryRoot({ subprocess: f.runtime }),
+  const recorder = new provider.TurnRecorder(session, f.work, { git: Promise.resolve(runner), tempRoot: f.temp,
     maxFiles: 100, maxFileBytes: 2 * 1024 * 1024, diffTimeoutMs: 100, warn: message => warnings.push(message) });
   try {
     recorder.start(1); await recorder.settled();
@@ -352,3 +352,21 @@ test('clone hard terminate 等待在途主线程metadata写入，才清理stage�
   await assert.rejects(lstat(s.target), {code: 'ENOENT'});
   await f.git(['clone', s.url, s.target]);
 })));
+
+
+test('git check-ignore stdin keeps bracket and wildcard filenames literal', async () => fixture(async f => {
+  await seed(f);
+  await mkdir(join(f.work, 'build'));
+  await writeFile(join(f.work, '.gitignore'), 'build/\n');
+  const ignored = ['build/[id].tsx', 'build/star*.txt'];
+  for (const path of ignored) await writeFile(join(f.work, path), 'generated\n');
+  const original = await hashes(join(f.work, '.git'));
+  const result = await f.run(['git', 'check-ignore', '-z', '--stdin'], {
+    stdio: { ...f.spec.stdio, stdin: { data: [...ignored, '中文.txt'].join('\0') + '\0' } },
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, ignored.join('\0') + '\0');
+  assert.equal(result.stderr, '');
+  assert.deepEqual(await hashes(join(f.work, '.git')), original);
+  assert.equal(f.runtime.live.size, 0);
+}));

@@ -23,6 +23,8 @@ void main() {
           DshHttpCarrier(connection),
           muxOptions: const MuxOptions(retryCaps: [Duration(milliseconds: 20)]),
         );
+        // The App's connection dials the link as it is made; the panels follow it.
+        await client.mux.ready();
         var reopened = false;
         var reads = 0;
         var opens = 0;

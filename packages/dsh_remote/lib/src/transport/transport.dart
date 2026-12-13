@@ -24,6 +24,9 @@ import 'webrtc_transport.dart' show WebRtcTransport;
 /// Data plane in use; mirrors the `transport.selected` vocabulary.
 enum RemoteTransportMode { lan, p2p, turn, relay }
 
+/// Server-selected Control/TURN entry, independent of the eventual data path.
+enum RemoteGatewayLane { primary, other }
+
 enum RemoteIpVersion { ipv4, ipv6 }
 
 enum RemoteIceProtocol { udp, tcp }
@@ -55,6 +58,7 @@ class RemoteNetworkDiagnostics {
   const RemoteNetworkDiagnostics({
     required this.transportMode,
     required this.observedAt,
+    this.gatewayLane,
     this.connectionDuration,
     this.roundTripTime,
     this.fallbackReason,
@@ -62,6 +66,7 @@ class RemoteNetworkDiagnostics {
   });
 
   final RemoteTransportMode? transportMode;
+  final RemoteGatewayLane? gatewayLane;
   final Duration? connectionDuration;
   final Duration? roundTripTime;
   final RemoteNetworkFallbackReason? fallbackReason;

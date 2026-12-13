@@ -108,6 +108,24 @@ void main() {
     }
   });
 
+  test('draft interests keep their first occurrence after cleaning and clipping', () async {
+    for (final (tags, expected) in const [
+      ([' tea ', 'tea', 'rain', 'unused'], ['tea', 'rain']),
+      (['coffee roasting', 'coffee roasters', 'rain', 'unused'], ['coffee roast', 'rain']),
+      (['paper\nboats', 'paper boats', 'rain'], ['paper boats', 'rain']),
+      (['caf\u00e9', 'cafe\u0301', 'caf\u00e9'], ['caf\u00e9', 'cafe\u0301']),
+    ]) {
+      final inputs = <String>[];
+      final response = jsonEncode({..._reply, 'tags': tags});
+      final draft = await ModelSocialCardDrafter(
+        _replies([response], inputs),
+        () => 'en',
+      ).draft(base: _base, persona: '', variant: 0);
+      expect(draft.tags, expected);
+      expect(inputs, hasLength(1));
+    }
+  });
+
   test('blank tags do not hide a non-string tag in the same reply', () async {
     final inputs = <String>[];
     final draft = await ModelSocialCardDrafter(
@@ -254,43 +272,31 @@ void main() {
     expect(inputs.last, isNot(contains('malformed-private-draft')));
   });
 
-  test('unrenderable model fields use one correction and preserve valid Unicode', () async {
+  test('model text repairs lone surrogates without another call and preserves valid Unicode', () async {
     const greeting = 'Cafe\u0301 tea 👩🏽‍🌾';
     final valid = jsonEncode({
       ..._reply,
       'greetingLine': greeting,
       'tags': ['', 'tea', '🌾', 'unused'],
     });
-    for (final invalid in _invalidUtf16Cards) {
-      // These are valid ASCII JSON responses; jsonDecode introduces the surrogate.
-      expect(invalid.codeUnits.every((unit) => unit < 128), isTrue);
+    for (final (response, expectedGreeting, expectedTags) in [
+      (_invalidUtf16Cards[0], 'REJECTED_UTF16\uFFFD', ['tea']),
+      (_invalidUtf16Cards[1], 'Tea is warm.', ['bad\uFFFD', 'rain']),
+      (valid, greeting, ['tea', '🌾']),
+    ]) {
       final inputs = <String>[];
       final draft = await ModelSocialCardDrafter(
-        _replies([invalid, valid], inputs),
+        _replies([response], inputs),
         () => 'en',
       ).draft(base: _base, persona: '', variant: 0);
-      expect(inputs, hasLength(2));
-      expect(inputs.last, inputs.first);
-      expect(inputs.last, isNot(contains('REJECTED_UTF16')));
-      expect(draft.greetingLine, greeting);
-      expect(draft.tags, ['tea', '🌾']);
+      expect(inputs, hasLength(1));
+      expect(draft.greetingLine, expectedGreeting);
+      expect(draft.tags, expectedTags);
       for (final text in [draft.greetingLine, ...draft.tags]) {
         final paragraph = (ui.ParagraphBuilder(ui.ParagraphStyle())..addText(text)).build();
         paragraph.dispose();
       }
     }
-  });
-
-  test('two unrenderable cards keep the existing noModel failure and request limit', () async {
-    final inputs = <String>[];
-    await expectLater(
-      ModelSocialCardDrafter(
-        _replies(_invalidUtf16Cards, inputs),
-        () => 'en',
-      ).draft(base: _base, persona: '', variant: 0),
-      throwsA(isA<SocialException>().having((error) => error.failure, 'failure', SocialFailure.noModel)),
-    );
-    expect(inputs, hasLength(2));
   });
 
   test('clipped malformed suffixes and unselected tags do not discard a usable card', () async {
@@ -308,13 +314,13 @@ void main() {
     expect(draft.tags, ['tea', 'rain']);
   });
 
-  test('two invalid shapes end in noModel, while transport errors propagate immediately', () async {
+  test('two invalid shapes end in draftFailed, while transport errors propagate immediately', () async {
     final inputs = <String>[];
     final wrongShape = jsonEncode({..._reply, 'tags': 'a string'});
     final broken = ModelSocialCardDrafter(_replies([wrongShape, '{}'], inputs), () => 'en');
     await expectLater(
       broken.draft(base: _base, persona: '', variant: 0),
-      throwsA(isA<SocialException>().having((error) => error.failure, 'failure', SocialFailure.noModel)),
+      throwsA(isA<SocialException>().having((error) => error.failure, 'failure', SocialFailure.draftFailed)),
     );
     expect(inputs.length, 2);
     var calls = 0;

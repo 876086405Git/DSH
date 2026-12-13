@@ -22,10 +22,11 @@ export class ActiveBudgetClock {
   pause() {
     if (this.paused) return;
     // An already expired budget cannot be resurrected by pausing before its
-    // delayed timer callback happens to run.
+    // delayed timer callback happens to run. Publish the frozen boundary before
+    // synchronous abort listeners observe the clock or create another deadline.
+    this.#pauseStart = performance.now();
     const now = this.now();
     for (const entry of [...this.#deadlines]) if (entry.end <= now) entry.expire();
-    this.#pauseStart = performance.now();
     for (const entry of this.#deadlines) entry.disarm();
   }
   resume() {

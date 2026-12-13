@@ -28,7 +28,7 @@ function validText(value) {
   return value;
 }
 function quote(value) {
-  return validText(value).replace(/_x([0-9a-fA-F]{4})_/g, '_x005F_x$1_')
+  return validText(value).replace(/_(?=x[0-9a-fA-F]{4}_)/g, '_x005F_')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     .replaceAll('\r', '&#13;').replaceAll('\n', '&#10;');
 }

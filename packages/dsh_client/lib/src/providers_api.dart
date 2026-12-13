@@ -19,6 +19,7 @@
 library;
 
 import 'background_session_read.dart';
+import 'engine_settings_api.dart';
 import 'features_api.dart';
 import 'json.dart';
 import 'session_api.dart';
@@ -280,7 +281,7 @@ class ModelOverride {
   };
 }
 
-/// One `providers.<route>` profile of the pi-ai section.
+/// One provider profile, in an adapter dict or its own settings row.
 class ProviderProfile {
   const ProviderProfile({
     required this.route,
@@ -372,7 +373,7 @@ class ProviderProfile {
   };
 }
 
-/// The pi-ai section as read back from the Host.
+/// A legacy pi-ai section or one directory-addressed provider profile.
 class ProviderSettings {
   const ProviderSettings({
     required this.profiles,
@@ -382,7 +383,25 @@ class ProviderSettings {
     this.baseRoutes = const {},
   });
 
-  factory ProviderSettings.fromSection(SettingsSection section) {
+  factory ProviderSettings.fromSection(SettingsSection section, {ConfigurableProvider? target}) {
+    if (target != null) {
+      final path = target._profilePath;
+      final value = asMap(lookupPath(section.value, path).$2);
+      final legacyEntry =
+          target._settingsNamespace == piAiSettingsNs &&
+          path.length == 2 &&
+          path[0] == 'providers' &&
+          path[1] == target.provider;
+      return ProviderSettings(
+        profiles: [if (value != null) ProviderProfile.fromJson(target.provider, value)],
+        revision: section.revision,
+        writable: section.writable,
+        // Only legacy dictionary entries use removeProvider; a row belongs to
+        // its Loader entry even when its profile fields have user overrides.
+        userRoutes: {if (legacyEntry && lookupPath(section.user, path).$1) target.provider},
+        baseRoutes: {if (lookupPath(section.base, path).$1) target.provider},
+      );
+    }
     Set<String> routes(Map<String, Object?>? layer) => asMapOrEmpty(layer?['providers']).keys.toSet();
     final providers = asMapOrEmpty(section.value['providers']);
     return ProviderSettings(
@@ -458,11 +477,12 @@ class ConfigurableProvider {
     required this.provider,
     required this.displayName,
     required this.settingsNs,
-    this.settingsPath = const [],
+    List<String>? settingsPath,
     this.declared,
     this.defaultBaseUrl,
     this.error,
-  });
+  }) : settingsPath = settingsPath ?? const [],
+       _hasSettingsPath = settingsPath != null;
 
   static ConfigurableProvider? fromJson(Object? json) {
     final map = asMap(json);
@@ -472,7 +492,7 @@ class ConfigurableProvider {
       provider: provider,
       displayName: asString(map['displayName']) ?? provider,
       settingsNs: asString(map['settingsNs']) ?? '',
-      settingsPath: asStringList(map['settingsPath']),
+      settingsPath: asList(map['settingsPath']) == null ? null : asStringList(map['settingsPath']),
       declared: asBool(map['declared']),
       defaultBaseUrl: asString(map['defaultBaseURL']),
       error: asString(map['error']),
@@ -483,6 +503,14 @@ class ConfigurableProvider {
   final String displayName;
   final String settingsNs;
   final List<String> settingsPath;
+  final bool _hasSettingsPath;
+
+  /// Both address fields were supplied. An empty path is a whole provider
+  /// row; an absent address on an older Host uses the legacy adapter dict.
+  bool get hasSettingsAddress => settingsNs.isNotEmpty && _hasSettingsPath;
+
+  String get _settingsNamespace => hasSettingsAddress ? settingsNs : piAiSettingsNs;
+  List<String> get _profilePath => hasSettingsAddress ? settingsPath : ['providers', provider];
 
   /// The adapter knows this route only because configuration declared it.
   final bool? declared;
@@ -494,9 +522,14 @@ class ConfigurableProvider {
 }
 
 extension ProvidersApi on DshClient {
-  /// The pi-ai section (`settings/describe`); null when the Host does not
-  /// mount the adapter.
-  Future<ProviderSettings?> providerSettings() async {
+  /// The legacy pi-ai section, or one current directory [target]'s profile.
+  /// The returned revision and writability belong to that target's namespace.
+  /// Null means its settings namespace is absent.
+  Future<ProviderSettings?> providerSettings({ConfigurableProvider? target}) async {
+    if (target != null) {
+      final section = (await describeSettings()).namespaces[target._settingsNamespace]?.section;
+      return section == null ? null : ProviderSettings.fromSection(section, target: target);
+    }
     final read = tryBackgroundListRead(BackgroundListKind.providerSettings);
     if (read != null) return (await read) as ProviderSettings?;
     final section = await settingsSection(piAiSettingsNs);
@@ -517,7 +550,8 @@ extension ProvidersApi on DshClient {
   /// Sets only the given fields of an existing profile, in one atomic write,
   /// so omitted fields (`compat`, retry policy, unedited headers) stay as they
   /// are. [models] replaces the whole list; [headers] replaces the whole map,
-  /// with an empty map explicitly clearing inherited headers.
+  /// with an empty map explicitly clearing inherited headers. Pass the current
+  /// directory [target] and the revision read from its settings namespace.
   Future<ProviderSettings> updateProvider(
     String route, {
     String? displayName,
@@ -527,9 +561,11 @@ extension ProvidersApi on DshClient {
     List<ProviderModelSpec>? models,
     Map<String, String>? headers,
     int? expectedRevision,
+    ConfigurableProvider? target,
   }) async {
     _checkRoute(route);
-    List<String> at(String field) => ['providers', route, field];
+    final path = target?._profilePath ?? ['providers', route];
+    List<String> at(String field) => [...path, field];
     final ops = [
       if (displayName != null) SettingsOp.set(at('displayName'), displayName),
       if (api != null) SettingsOp.set(at('api'), api.wire),
@@ -539,46 +575,56 @@ extension ProvidersApi on DshClient {
       if (headers != null) SettingsOp.set(at('headers'), headers),
     ];
     if (ops.isEmpty) throw ArgumentError('nothing to update');
-    final section = await mutateSettings(piAiSettingsNs, ops, expectedRevision: expectedRevision);
-    return ProviderSettings.fromSection(section);
+    final section = await mutateSettings(
+      target?._settingsNamespace ?? piAiSettingsNs,
+      ops,
+      expectedRevision: expectedRevision,
+    );
+    return ProviderSettings.fromSection(section, target: target);
   }
 
   /// Sets one `modelOverrides.<modelId>` entry of an existing route — the
   /// only way to correct one fact about a model a catalog route serves (its
   /// context length, say) without restating that route's whole model list.
   /// The Host validates the route on write and the change takes effect on the
-  /// next request.
+  /// next request. [target] and [expectedRevision] name the same current namespace.
   Future<ProviderSettings> setModelOverride(
     String route,
     String modelId,
     ModelOverride override, {
     int? expectedRevision,
+    ConfigurableProvider? target,
   }) async {
     _checkRoute(route);
     final id = modelId.trim();
     if (id.isEmpty) throw ArgumentError.value(modelId, 'modelId', 'must not be empty');
-    final section = await mutateSettings(piAiSettingsNs, [
-      SettingsOp.set(['providers', route, 'modelOverrides', id], override.toJson()),
+    final path = target?._profilePath ?? ['providers', route];
+    final section = await mutateSettings(target?._settingsNamespace ?? piAiSettingsNs, [
+      SettingsOp.set([...path, 'modelOverrides', id], override.toJson()),
     ], expectedRevision: expectedRevision);
-    return ProviderSettings.fromSection(section);
+    return ProviderSettings.fromSection(section, target: target);
   }
 
   /// Drops one `modelOverrides.<modelId>` entry, back to the shipped catalog
   /// figure. Pass [last] when it was the route's only override, so the empty
   /// `modelOverrides` dict goes with it and the route reads as untouched.
+  /// [target] uses the same settings address as [setModelOverride].
   Future<ProviderSettings> clearModelOverride(
     String route,
     String modelId, {
     bool last = false,
     int? expectedRevision,
+    ConfigurableProvider? target,
   }) async {
     _checkRoute(route);
-    final section = await mutateSettings(piAiSettingsNs, [
-      last
-          ? SettingsOp.unset(['providers', route, 'modelOverrides'])
-          : SettingsOp.unset(['providers', route, 'modelOverrides', modelId.trim()]),
+    final path = [
+      ...(target?._profilePath ?? ['providers', route]),
+      'modelOverrides',
+    ];
+    final section = await mutateSettings(target?._settingsNamespace ?? piAiSettingsNs, [
+      SettingsOp.unset(last ? path : [...path, modelId.trim()]),
     ], expectedRevision: expectedRevision);
-    return ProviderSettings.fromSection(section);
+    return ProviderSettings.fromSection(section, target: target);
   }
 
   /// Removes `providers.<route>`; the route unregisters on the next request.

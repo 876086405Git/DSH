@@ -68,9 +68,6 @@ export function registerPhoneRoutes(ctx, queue) {
       res.writeHead(status, headers); res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
     };
     try {
-      const connection = ctx.get('connection');
-      const rejected = connection === undefined ? 503 : connection.requestRejection(req);
-      if (rejected !== undefined) { reply(rejected, { error: { code: 'host_auth', message: STATUS_CODES[rejected] } }); return; }
       if (req.method !== 'POST') { headers.allow = 'POST'; reply(405, { error: { code: 'method', message: 'Method Not Allowed' } }); return; }
       if (new URL(req.url, 'http://localhost').search) throw fail('unexpected_query');
       const body = await readControl(req);
@@ -100,7 +97,7 @@ export function registerPhoneRoutes(ctx, queue) {
   };
   for (const action of ['next', 'claim', 'result', 'cancel']) {
     const path = '/dsh-go/v1/phone/' + action;
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path, handler: handler(action) }), 'ohos phone ' + action);
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path, auth: 'required', handler: handler(action) }), 'ohos phone ' + action);
   }
   ctx.effect(() => () => poll?.(fail('closed', 410)), 'ohos phone pending read');
 }

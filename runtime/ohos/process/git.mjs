@@ -36,8 +36,8 @@ function splitPaths(args) {
   const separator = args.indexOf('--');
   return separator < 0 ? { flags: args, paths: [] } : { flags: args.slice(0, separator), paths: args.slice(separator + 1) };
 }
-function filePath(ctx, options, path) {
-  if (path.startsWith(':') || /[*?\[\]]/.test(path)) unsupported('Git pathspec 目前只支持字面路径/目录和快照专用 exclude；shell glob 请先展开');
+function filePath(ctx, options, path, literal = false) {
+  if (!literal && (path.startsWith(':') || /[*?\[\]]/.test(path))) unsupported('Git pathspec 目前只支持字面路径/目录和快照专用 exclude；shell glob 请先展开');
   const absolute = resolve(ctx.cwd, path);
   if (!below(options.dir, absolute)) fault('Git path is outside this repository');
   const result = relative(options.dir, absolute).split(sep).join('/') || '.';
@@ -383,7 +383,8 @@ export async function executeGit(input, context) {
       const input = String(ctx.stdin ?? '').split(delimiter).filter(Boolean), ignored = [];
       const tracked = new Set((await readIndex(options)).map(entry => entry.path));
       for (const path of input) {
-        const rel = filePath(ctx, options, path);
+        // check-ignore --stdin supplies pathnames, not pathspec expressions.
+        const rel = filePath(ctx, options, path, true);
         if (!tracked.has(rel) && await git.isIgnored({ ...options, filepath: rel })) ignored.push(path);
       }
       return output(ignored.length ? ignored.join(delimiter) + delimiter : '', '', ignored.length ? 0 : 1);
@@ -391,11 +392,19 @@ export async function executeGit(input, context) {
     if (command === 'ls-tree') {
       const { flags, paths } = splitPaths(args); const refs = flags.filter(arg => !arg.startsWith('-'));
       if (refs.length !== 1 || flags.some(arg => arg.startsWith('-') && !['-z', '-l', '-r'].includes(arg))) unsupported('git ls-tree 参数未实现');
-      const entries = await treeEntries(git, options, refs[0]); let text = '';
-      for (const entry of entries.values()) {
+      const recursive = flags.includes('-r') || paths.length > 0;
+      const entries = await treeEntries(git, options, refs[0], recursive); let text = '';
+      const nul = flags.includes('-z'), highBytes = nul ? true : await quoteHighBytes(options);
+      let rows = entries.values();
+      // Git compares directory names with a trailing slash.
+      if (!recursive) rows = [...rows].sort((a, b) => sort(
+        a.path + (a.type === 'tree' ? '/' : ''),
+        b.path + (b.type === 'tree' ? '/' : '')));
+      for (const entry of rows) {
         if (paths.length && !paths.includes(entry.path)) continue;
         const bytes = entry.type === 'blob' ? await objectBytes(git, options, entry) : undefined;
-        text += `${entry.mode.toString(8).padStart(6, '0')} ${entry.type} ${entry.oid}${flags.includes('-l') ? ` ${String(bytes?.length ?? '-').padStart(7, ' ')}` : ''}\t${entry.path}${flags.includes('-z') ? '\0' : '\n'}`;
+        const display = nul ? entry.path : quoteGitPath(entry.path, highBytes);
+        text += `${entry.mode.toString(8).padStart(6, '0')} ${entry.type} ${entry.oid}${flags.includes('-l') ? ` ${String(bytes?.length ?? '-').padStart(7, ' ')}` : ''}\t${display}${nul ? '\0' : '\n'}`;
       }
       return output(text);
     }

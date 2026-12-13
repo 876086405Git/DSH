@@ -1,0 +1,12 @@
+# Declare local direct-phone run attribution on tool/call; upstream event types omit it; phone-caller-context.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-session/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-session/lib/types/types.d.ts
+@@ -356,6 +356,8 @@
+         callId: ToolCallId;
+         name: string;
+         arguments: string;
++        /** Host caller run for a directly scheduled phone task, when available. */
++        phoneRunId?: string;
+     };
+     /**
+      * A completed tool call's model-facing result, optional internal failure

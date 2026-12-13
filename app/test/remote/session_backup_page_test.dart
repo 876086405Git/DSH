@@ -26,6 +26,11 @@ const _server = 'https://backup.example.invalid';
 const _deviceId = 'original-device';
 const _restoredId = 'known-restored-session';
 const _backupTitle = 'Backup snapshot';
+const _commitMethods = [
+  'session.transfer.import.open',
+  'session.transfer.import.chunk',
+  'session.transfer.import.commit',
+];
 const _host = RelayHost(id: 'host-one', name: 'Backup Host', online: true, fingerprint: 'HOST FINGERPRINT');
 const _peer = BackupPeer(
   server: _server,
@@ -84,6 +89,7 @@ class _Sessions extends SessionsController {
 class _Rpc implements remote.RemoteRpcClient {
   final calls = <(String, Map<String, Object?>)>[];
   Future<void> Function()? beforeResult;
+  bool statusUnknown = false;
   bool _closed = false;
 
   List<String> get methods => calls.map((entry) => entry.$1).toList();
@@ -103,6 +109,7 @@ class _Rpc implements remote.RemoteRpcClient {
       case 'session.transfer.import.commit':
       case 'session.transfer.import.status':
         await beforeResult?.call();
+        if (method.endsWith('.status') && statusUnknown) return {'status': 'unknown'};
         return {
           if (method.endsWith('.status')) 'status': 'completed',
           'sessionId': _restoredId,
@@ -246,22 +253,98 @@ void main() {
     await _until(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty, 'restore confirmation');
   }
 
+  Future<void> submit(WidgetTester tester) async {
+    await openRestore(tester);
+    await tester.tap(find.widgetWithText(TextButton, appL10n.commonConfirm));
+  }
+
+  Future<void> check(WidgetTester tester) => tester.tap(find.widgetWithText(TextButton, appL10n.backupCheck));
+
+  Future<SessionBackupStore> reopen(WidgetTester tester) async =>
+      (await tester.runAsync(() => SessionBackupStore.open(root, secrets)))!;
+
   for (final operation in ['commit', 'status']) {
-    testWidgets('$operation success keeps the detached session ID when the catalog write fails', (tester) async {
+    Future<void> invoke(WidgetTester tester) async {
       if (operation == 'status') await tester.runAsync(() => store.saveRestore(pending));
+      await pump(tester);
+      if (operation == 'commit') {
+        await submit(tester);
+      } else {
+        await check(tester);
+      }
+    }
+
+    testWidgets('$operation retains a partial session across restart and manual checks', (tester) async {
+      const id = 'incomplete-session';
+      const failure = remote.RemoteRpcException('SESSION_TRANSFER_WRITE_FAILED', 'write failed', details: {
+        'sessionId': id,
+      });
+      rpc.beforeResult = () async => throw failure;
+      await invoke(tester);
+      final partial = _messageContaining(appL10n.backupPartial(id));
+      await _until(tester, () => partial.evaluate().isNotEmpty, 'partial session in pending restores');
+      expect(_messageContaining(appL10n.backupRestored(id)), findsNothing);
+      expect(_messageContaining(appL10n.backupRestoredDetached(id)), findsNothing);
+      expect(rpc.methods, operation == 'commit' ? _commitMethods : ['session.transfer.import.status']);
+
+      await tester.pumpWidget(const SizedBox());
+      store = await reopen(tester);
+      final saved = store.restores.single;
+      expect(saved.pending, isTrue);
+      expect(saved.partialSessionId, id);
+      expect(saved.sessionId, isNull);
+      expect(saved.workspaceAttached, isNull);
+      expect(saved.target.identity, _peer.identity);
+      expect(saved.workspaceId, _workspace.workspaceId);
+      expect(saved.batchId, rpc.calls.first.$2['batchId']);
+      expect(saved.requestId, rpc.calls.last.$2['requestId']);
+      await pump(tester);
+      expect(partial, findsOneWidget);
+      rpc.calls.clear();
+      await tester.tap(find.text(_backupTitle));
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(rpc.calls, isEmpty);
+
+      rpc.beforeResult = null;
+      rpc.statusUnknown = true;
+      await check(tester);
+      await tester.pump();
+      expect(rpc.calls.single.$1, 'session.transfer.import.status');
+      expect(rpc.calls.single.$2, {'batchId': saved.batchId, 'requestId': saved.requestId});
+      expect((await reopen(tester)).restores.single.toJson(), saved.toJson());
+      expect(_messageContaining(appL10n.backupUnknown), findsOneWidget);
+      expect(partial, findsOneWidget);
+      await tester.tap(find.byTooltip(appL10n.backupAcknowledge));
+      await _until(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty, 'acknowledgement confirmation');
+      await tester.tap(find.widgetWithText(TextButton, appL10n.commonConfirm));
+      await _until(tester, () => store.restores.isEmpty, 'manual acknowledgement');
+      expect((await reopen(tester)).restores, isEmpty);
+      expect(rpc.methods, ['session.transfer.import.status']);
+    });
+
+    testWidgets('$operation from a legacy Host without a session ID stays a plain error', (tester) async {
+      const code = 'SESSION_TRANSFER_WRITE_FAILED';
+      rpc.beforeResult = () async => throw const remote.RemoteRpcException(code, 'write failed');
+      await invoke(tester);
+      await _until(tester, () => _messageContaining(appL10n.backupFailed(code)).evaluate().isNotEmpty, 'Host error');
+      final disk = await reopen(tester);
+      if (operation == 'commit') {
+        expect(disk.restores, isEmpty);
+      } else {
+        expect(disk.restores.single.toJson(), pending.toJson());
+      }
+      expect(rpc.methods, operation == 'commit' ? _commitMethods : ['session.transfer.import.status']);
+    });
+
+    testWidgets('$operation success keeps the detached session ID when the catalog write fails', (tester) async {
       Uint8List? catalogBeforeFailure;
       rpc.beforeResult = () async {
         catalogBeforeFailure = await File('${root.path}/catalog.enc').readAsBytes();
         // A directory at the temporary-file path fails writes even as root.
         await Directory('${root.path}/catalog.enc.tmp').create();
       };
-      await pump(tester);
-      if (operation == 'commit') {
-        await openRestore(tester);
-        await tester.tap(find.widgetWithText(TextButton, appL10n.commonConfirm));
-      } else {
-        await tester.tap(find.widgetWithText(TextButton, appL10n.backupCheck));
-      }
+      await invoke(tester);
       await _until(
         tester,
         () => _messageContaining(appL10n.backupRecordFailed).evaluate().isNotEmpty,
@@ -272,12 +355,7 @@ void main() {
       expect(_messageContaining(appL10n.backupRestoredDetached(_restoredId)), findsOneWidget);
       expect(_messageContaining(appL10n.backupFailed('BACKUP_STORAGE_ERROR')), findsNothing);
       expect(find.widgetWithText(TextButton, appL10n.commonCancel), findsNothing);
-      expect(
-        rpc.methods,
-        operation == 'commit'
-            ? ['session.transfer.import.open', 'session.transfer.import.chunk', 'session.transfer.import.commit']
-            : ['session.transfer.import.status'],
-      );
+      expect(rpc.methods, operation == 'commit' ? _commitMethods : ['session.transfer.import.status']);
       expect(store.restores, hasLength(1));
       expect(store.restores.single.pending, isTrue);
       expect(store.restores.single.target.identity, _peer.identity);
@@ -297,6 +375,41 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('lost commit and unknown status never reimport; a later detached success is final', (tester) async {
+    rpc.beforeResult = () async => throw const remote.RemoteRpcException('RPC_TIMEOUT', 'lost', isLocal: true);
+    await pump(tester);
+    await submit(tester);
+    final unknown = _messageContaining(appL10n.backupUnknown);
+    await _until(
+      tester,
+      () => find.byType(AlertDialog).evaluate().isEmpty && unknown.evaluate().isNotEmpty,
+      'missing reply after confirmation closes',
+    );
+    final saved = (await reopen(tester)).restores.single;
+    expect(saved.pending, isTrue);
+    expect(saved.partialSessionId, isNull);
+    expect(saved.batchId, rpc.calls.first.$2['batchId']);
+    expect(saved.requestId, rpc.calls.last.$2['requestId']);
+    rpc.beforeResult = null;
+    rpc.statusUnknown = true;
+    await check(tester);
+    await tester.pump();
+    expect((await reopen(tester)).restores.single.toJson(), saved.toJson());
+    rpc.statusUnknown = false;
+    await check(tester);
+    final detached = _messageContaining(appL10n.backupRestoredDetached(_restoredId));
+    await _until(tester, () => detached.evaluate().isNotEmpty, 'detached success');
+    expect(find.text(appL10n.backupPending), findsNothing);
+    final completed = (await reopen(tester)).restores.single;
+    expect(completed.pending, isFalse);
+    expect(completed.sessionId, _restoredId);
+    expect(completed.workspaceAttached, isFalse);
+    expect(rpc.methods, [..._commitMethods, 'session.transfer.import.status', 'session.transfer.import.status']);
+    for (final call in rpc.calls.skip(_commitMethods.length)) {
+      expect(call.$2, {'batchId': saved.batchId, 'requestId': saved.requestId});
+    }
+  });
 
   testWidgets('another device cannot query the original pending request', (tester) async {
     await tester.runAsync(() => store.saveRestore(pending));

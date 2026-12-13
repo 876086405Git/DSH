@@ -491,13 +491,20 @@ class DshUiTableBlock extends StatelessWidget {
 
   static const maxColumn = 200.0;
 
+  /// The header's text and the cells' (end-aligned cells add tabular
+  /// figures); the full-screen table writes the same.
+  static (TextStyle head, TextStyle body) textStyles(BuildContext context) {
+    final theme = Theme.of(context);
+    return (
+      theme.textTheme.bodySmall!.copyWith(color: DshColors.of(context).textTertiary, fontWeight: FontWeight.w500),
+      theme.textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurface),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
-    final head = theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary, fontWeight: FontWeight.w500);
-    final body = theme.textTheme.bodyMedium!.copyWith(color: colors.onSurface);
+    final colors = Theme.of(context).colorScheme;
+    final (head, body) = textStyles(context);
     final last = node.columns.length - 1;
 
     Widget cell(int c, String text, TextStyle style, {required bool header}) {

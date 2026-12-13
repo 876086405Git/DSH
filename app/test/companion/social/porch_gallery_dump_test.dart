@@ -351,6 +351,23 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
 
+      testWidgets('empty card fields $mode', (tester) async {
+        tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final social = CompanionSocialState(
+          ready: true,
+          card: sampleMyCard.copyWith(tags: const [], greetingLine: ''),
+          postcards: samplePostcards,
+          neighbors: sampleNeighbors,
+        );
+        final shot = await _porch(tester, social: social, light: light, controller: FakeSocialController(social));
+        await _settle(tester, 6);
+        await _dump(tester, shot, 'card-empty-fields-$mode.png');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
+      });
+
       testWidgets('live visit $mode', (tester) async {
         tester.view.physicalSize = const Size(390 * 2, 844 * 2);
         tester.view.devicePixelRatio = 2;

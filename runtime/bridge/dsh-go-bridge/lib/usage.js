@@ -25,6 +25,8 @@ export function createUsage(now = Date.now) {
   function observe(event) {
     const committed = event.type === 'assistant/message';
     if (!committed && event.type !== 'assistant/attempt') return;
+    // Screen lines mirror an earlier reply without starting another model call.
+    if (committed && event.data?.message?.id?.startsWith('screen:')) return;
     const stats = day();
     if (!stats) return;
     const { counts, values } = stats;

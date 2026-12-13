@@ -4,17 +4,21 @@
 // Regenerate with
 // `flutter test --update-goldens test/chat/dock/dock_golden_test.dart`.
 
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/goal_dock_state.dart';
 import 'package:dsh_app/ui/chat/widgets/live_clock.dart';
 import 'package:dsh_app/ui/chat/dock/dock_pill.dart';
+import 'package:dsh_app/ui/chat/dock/dock_stack.dart';
 import 'package:dsh_app/ui/chat/dock/goal_bar.dart';
 import 'package:dsh_app/ui/chat/dock/todo_bar.dart';
 import 'package:dsh_app/ui/chat/widgets/activity_strip.dart';
+import 'package:dsh_app/ui/chat/widgets/permission_pill.dart' show StripRiskChip;
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
@@ -129,6 +133,82 @@ void main() {
         await tester.tap(find.byType(ActivityStrip));
         await pumpFrames(tester);
         await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/dock_deck_spread_$suffix.png'));
+      });
+
+      testWidgets('Android folded glass over contrasting wallpaper', (tester) async {
+        usePhoneView(tester);
+        Future<void> snapshot({required bool permission}) async {
+          final capture = GlobalKey();
+          final deck = DockStack(
+            cards: [
+              DockSlot(child: TodoBar(summary: TodoDockSummary.of(todosRunning, running: true)!)),
+              DockSlot(child: GoalBar(goal: DockGoal(projection: goalOf()))),
+              Padding(
+                padding: const EdgeInsets.only(bottom: DockMetrics.gap),
+                child: DockCardFace(stadium: true, child: ActivityStrip(activity: dockStrip(), todoProgress: false)),
+              ),
+            ],
+            accessory: permission
+                ? Builder(
+                    builder: (context) => StripRiskChip.permission(context, preset: 'danger-full-access', onTap: () {}),
+                  )
+                : const GlassSurface(
+                    tier: GlassTier.chrome,
+                    circle: true,
+                    grouped: true,
+                    child: SizedBox.square(
+                      dimension: DockMetrics.height,
+                      child: Icon(Icons.warning_amber_rounded, size: 18),
+                    ),
+                  ),
+          );
+          await tester.pumpWidget(
+            testApp(
+              Scaffold(
+                body: Center(
+                  child: RepaintBoundary(
+                    key: capture,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF546387), Color(0xFFD2CEDA), Color(0xFF536386)],
+                        ),
+                      ),
+                      child: BackdropGroup(child: deck),
+                    ),
+                  ),
+                ),
+              ),
+              brightness: brightness,
+              overrides: [operatingSystemProvider.overrideWithValue('android')],
+            ),
+          );
+          if (permission) {
+            final risk = find.byType(StripRiskChip);
+            expect(tester.getSize(risk).width, greaterThan(StripRiskChip.height));
+            await tester.pump(StripRiskChip.wordsFor);
+          }
+          await pumpFrames(tester);
+          if (permission) {
+            expect(tester.getSize(find.byType(StripRiskChip)), const Size.square(StripRiskChip.height));
+          }
+          final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(capture));
+          final image = (await tester.runAsync(() => boundary.toImage(pixelRatio: 3)))!;
+          addTearDown(image.dispose);
+          final name = permission ? 'risk' : 'peeks';
+          await expectLater(image, matchesGoldenFile('goldens/dock_android_${name}_$suffix.png'));
+        }
+
+        // Keep the glass probe for shadow clipping, and compare the actual chat chip.
+        final disabled = debugDisableShadows;
+        debugDisableShadows = false;
+        try {
+          await snapshot(permission: false);
+          await snapshot(permission: true);
+        } finally {
+          debugDisableShadows = disabled;
+        }
       });
 
       testWidgets('stack, checklist open', (tester) async {

@@ -221,7 +221,7 @@ void main() {
       await _summarize(guest, accepted);
       await _summarize(host, accepted);
       final budgets = [
-        for (final budget in [512, 512, 1000]) ...[budget, if (correctEveryStep) budget],
+        for (final budget in [3000, 3000, 3000]) ...[budget, if (correctEveryStep) budget],
       ];
       guest.expectCalls(budgets);
       host.expectCalls(budgets);
@@ -273,7 +273,7 @@ void main() {
     accepted.addAll(remaining.suffix);
     expect(accepted.take(3).toList(), prefix);
     await _summarize(guest, accepted, includeHostPostcard: true);
-    guest.expectCalls([512, 512, 1800, 1000]);
-    host.expectCalls([512]);
+    guest.expectCalls([3000, 3000, 3000, 3000]);
+    host.expectCalls([3000]);
   });
 }

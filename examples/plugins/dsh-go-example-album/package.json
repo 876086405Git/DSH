@@ -23,5 +23,5 @@
       "panels": [{ "id": "album", "title": { "zh": "贴纸", "en": "Stickers" }, "icon": "gallery", "placement": ["chat.panel", "features"] }]
     }
   },
-  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0" }
+  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0" }
 }

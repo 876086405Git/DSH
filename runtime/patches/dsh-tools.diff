@@ -1,0 +1,229 @@
+# Capture phone Agent epoch and logged turn before asynchronous policy; upstream has no per-call attribution; phone-caller-context.test.mjs.
+# Attach each direct task its committed tool/call sequence, without attributing skipped calls; upstream omits it; phone-caller-context.test.mjs.
+# Emit scoped phone run completion from committed turn/end; upstream has no native phone lifecycle; phone-caller-context.test.mjs.
+# Reuse annotation keys: 0.3 copies the same table for every author node; tool-author-annotation-keys.test.mjs.
+# Reuse keyword/type entries: 0.3 rebuilds them per schema node; tool-schema-keyword-types.test.mjs.
+# Keep fixed native-source literals for foreign realms without dynamic name construction; tool-schema-intrinsic-cost.test.mjs.
+# Read keyword-pair fields directly: 0.3 opens six pair iterators per scalar schema; tool-schema-intrinsic-cost.test.mjs.
+# Fast-path exact local native constructors: 0.3 converts their source repeatedly; tool-schema-intrinsic-cost.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
+@@ -1,3 +1,5 @@
++import { randomUUID } from "node:crypto";
++import { emitAgentEvent } from "@deepseek-ai/dsh-agent";
+ import { AnonymousEntries, NamedEntries, scopeTarget } from "@deepseek-ai/dsh-scope";
+ import { HarnessError, createToolResultMessage } from "@deepseek-ai/dsh-llm";
+ import { assertNever, deepFreeze, isJsonValue, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+@@ -77,7 +79,7 @@
+ 	const constructor = Object.getOwnPropertyDescriptor(prototype, "constructor")?.value;
+ 	if (typeof constructor !== "function") return false;
+ 	try {
+-		return constructor.name === name && constructor.prototype === prototype && Function.prototype.toString.call(constructor) === `function ${name}() { [native code] }`;
++		return constructor.name === name && constructor.prototype === prototype && (constructor === (name === "Object" ? Object : Array) || Function.prototype.toString.call(constructor) === (name === "Object" ? "function Object() { [native code] }" : "function Array() { [native code] }"));
+ 	} catch {
+ 		return false;
+ 	}
+@@ -155,6 +157,26 @@
+ 		default: return assertNever(type, "JsonSchemaType");
+ 	}
+ }
++const KEYWORD_TYPES = Object.entries({
++	properties: ["object"],
++	required: ["object"],
++	additionalProperties: ["object"],
++	items: ["array"],
++	enum: [
++		"string",
++		"number",
++		"integer",
++		"boolean",
++		"null"
++	],
++	const: [
++		"string",
++		"number",
++		"integer",
++		"boolean",
++		"null"
++	]
++});
+ /** Keywords that are invalid beside `oneOf`. */
+ const ONE_OF_SIBLING_KEYWORDS = [
+ 	"properties",
+@@ -254,26 +276,7 @@
+ 			continue;
+ 		}
+ 		const schemaType = type;
+-		for (const [key, types] of Object.entries({
+-			properties: ["object"],
+-			required: ["object"],
+-			additionalProperties: ["object"],
+-			items: ["array"],
+-			enum: [
+-				"string",
+-				"number",
+-				"integer",
+-				"boolean",
+-				"null"
+-			],
+-			const: [
+-				"string",
+-				"number",
+-				"integer",
+-				"boolean",
+-				"null"
+-			]
+-		})) if (Object.hasOwn(node, key) && !types.includes(schemaType)) violations.push(`${path}.${key} is not supported on type "${schemaType}"`);
++		for (const { 0: key, 1: types } of KEYWORD_TYPES) if (Object.hasOwn(node, key) && !types.includes(schemaType)) violations.push(`${path}.${key} is not supported on type "${schemaType}"`);
+ 		switch (schemaType) {
+ 			case "object": {
+ 				const properties = Object.hasOwn(node, "properties") ? node.properties : void 0;
+@@ -905,10 +908,31 @@
+ * @returns model-ordered outcomes after every started body has settled.
+ * @throws RangeError when the explicit concurrency override is not a positive integer.
+ */
++// An Agent incarnation owns its epoch; restoring the same session creates a different run identity.
++const phoneAgentEpochs = new WeakMap();
+ async function executeToolBatch(input, pipeline) {
+ 	const { calls: toolCalls, signal, agent, toolStep, maxParallelToolCalls } = input;
++	let phoneCaller;
++	if (agent !== void 0 && input.log !== void 0) {
++		let epoch = phoneAgentEpochs.get(agent);
++		if (epoch === void 0) {
++			phoneAgentEpochs.set(agent, epoch = randomUUID());
++			const session = agent.session;
++			const sessionId = session.id;
++			const capturedEpoch = epoch;
++			agent.ctx.on("session/event", (subject, event) => {
++				if (subject !== session || event.type !== "turn/end") return;
++				emitAgentEvent(agent.ctx, agent, "dsh-go/phone-run-end", {
++					sessionId, runId: `${capturedEpoch}:${event.data.turn}`,
++					completion: event.data.reason?.kind === "completed" ? "completed"
++						: ["aborted", "error", "blocked", "max-tokens"].includes(event.data.reason?.kind) ? "other" : "unknown"
++				});
++			});
++		}
++		phoneCaller = Object.freeze({ sessionId: agent.session.id, runId: `${epoch}:${input.log.turn}` });
++	}
+ 	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
+-	const settlement = new BatchSettlement(input);
++	const settlement = new BatchSettlement(input, phoneCaller?.runId);
+ 	try {
+ 		const planned = toolCalls.map((block) => ({
+ 			block,
+@@ -917,6 +941,7 @@
+ 				name: block.name,
+ 				arguments: parseArguments(block.arguments),
+ 				...agent === void 0 ? {} : { agent },
++				...phoneCaller === void 0 ? {} : { phoneCaller },
+ 				...toolStep === void 0 ? {} : { toolStep },
+ 				signal
+ 			}
+@@ -985,6 +1010,9 @@
+ 		const call = group[index];
+ 		callSeqs[index] = settlement.start(call.block);
+ 		started++;
++		if (call.exec.name === "mcp__phone__task" && call.exec.phoneCaller !== void 0) {
++			call.exec = { ...call.exec, phoneCaller: Object.freeze({ ...call.exec.phoneCaller, dispatchSeq: callSeqs[index] }) };
++		}
+ 		const prepared = await pipeline.prepare(call.exec);
+ 		throwSchedulerFailure();
+ 		switch (prepared.kind) {
+@@ -1059,13 +1087,15 @@
+ 	input;
+ 	results = [];
+ 	contexts = [];
+-	constructor(input) {
++	constructor(input, phoneRunId) {
+ 		this.input = input;
+-	}
+-	start(block) {
++		this.phoneRunId = phoneRunId;
++	}
++	start(block, skipped = false) {
+ 		if (this.input.log === void 0) return void 0;
+ 		const { agent, log: { turn, step } } = this.input;
+ 		return agent.session.append("tool/call", {
++			...!skipped && block.name === "mcp__phone__task" && this.phoneRunId !== void 0 ? { phoneRunId: this.phoneRunId } : {},
+ 			turn,
+ 			step,
+ 			callId: block.id,
+@@ -1111,7 +1141,7 @@
+ 					code: TOOL_ABORTED_BEFORE_DISPATCH
+ 				}
+ 			}
+-		}, this.start(block));
++		}, this.start(block, true));
+ 	}
+ 	result(concluded = this.results.some(({ result }) => result.concludesTurn === true)) {
+ 		return {
+@@ -1325,6 +1355,7 @@
+ 		const rootCallId = exec.rootCallId ?? callId;
+ 		const name = exec.name;
+ 		const agent = exec.agent;
++		const phoneCaller = exec.phoneCaller;
+ 		const parent = exec.parent;
+ 		const signal = exec.signal;
+ 		let visible;
+@@ -1377,6 +1408,7 @@
+ 			name,
+ 			signal,
+ 			...agent !== void 0 ? { agent } : {},
++			...phoneCaller !== void 0 ? { phoneCaller } : {},
+ 			...exec.toolStep !== void 0 ? { toolStep: exec.toolStep } : {},
+ 			...visible !== void 0 ? { definition: visible } : {},
+ 			...parent !== void 0 ? { parent } : {},
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts
+@@ -242,6 +242,13 @@
+     readonly arguments: unknown;
+     /** The agent on whose behalf the call runs (set by the agent loop). */
+     readonly agent?: Agent;
++    /** Host-captured phone attribution, independent of model arguments and inherited by program calls. */
++    readonly phoneCaller?: Readonly<{
++        sessionId: string;
++        runId: string;
++        /** Durable tool/call sequence of a direct phone task; absent for nested calls. */
++        dispatchSeq?: number;
++    }>;
+     /**
+      * Model step whose declarations admit this call and its nested program calls.
+      * A call outside a model step omits it and resolves the registry's current entries.
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/types/events.d.ts
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/types/events.d.ts
+@@ -1,9 +1,16 @@
++import type { Agent } from "@deepseek-ai/dsh-agent";
+ /** Tool contribution changes and shared execution policy events. @module */
+ import type { Scoped } from '@deepseek-ai/dsh-scope';
+ import type { ToolExecution, ToolDispatchExecution, ToolExecutionResult, PreToolDecision, PostToolDecision } from './contracts.ts';
+ import type { ToolsService } from './index.ts';
+ declare module '@deepseek-ai/cordis' {
+     interface Events {
++        /** Managed phone lifecycle from the captured Agent incarnation and committed session turn/end.
++         * @mode emit
++         */
++        'dsh-go/phone-run-end'(this: Scoped<Agent>, payload: {
++            agent: Agent; sessionId: string; runId: string; completion: 'completed' | 'other' | 'unknown';
++        }): Promise<void> | void;
+         /**
+          * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
+          * `cancel` selects the canonical pre-dispatch cancellation result, and missing
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/index.js
+@@ -12,6 +12,7 @@
+ 	"default",
+ 	"examples"
+ ];
++const REQUIRED_ANNOTATION_KEYS = [...ANNOTATION_KEYS, "required"];
+ /** Throw one author-schema violation through the shared schema error type. */
+ function authorError(message) {
+ 	throw new JsonSchemaError([message]);
+@@ -124,7 +125,7 @@
+ 		if (!isJsonSchemaRecord(input)) authorError(`${path} must be a value schema object`);
+ 		if (seen.has(input)) authorError(`${path} is circular`);
+ 		seen.add(input);
+-		const authorKeys = [...ANNOTATION_KEYS, ...task.allowRequired ? ["required"] : []];
++		const authorKeys = task.allowRequired ? REQUIRED_ANNOTATION_KEYS : ANNOTATION_KEYS;
+ 		const node = {};
+ 		assignCompiledNode(task.destination, node);
+ 		tasks.push({

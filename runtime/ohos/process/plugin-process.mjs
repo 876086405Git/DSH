@@ -61,9 +61,14 @@ export function createChildProcessFacade(spawnJob) {
         stderr: io[2] === 'ignore' ? { maxBytes: 0 } : io[2] } };
     let job, timer, emittedError = false;
     const report = error => { if (!emittedError) { emittedError = true; child.emit('error', error); } };
+    const abort = () => {
+      if (child.kill(options.killSignal ?? 'SIGTERM')) report(Object.assign(
+        failure('ABORT_ERR', 'The operation was aborted'), { name: 'AbortError', cause: options.signal.reason }));
+    };
     const closed = async outcome => {
       if (child._closing) return;
       child._closing = true; clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
       child.exitCode = outcome?.exitCode ?? null; child.signalCode = outcome?.signal ?? null;
       if (outcome) child.emit('exit', child.exitCode, child.signalCode);
       await Promise.all([child.stdout, child.stderr].filter(Boolean).map(stream => {
@@ -79,6 +84,8 @@ export function createChildProcessFacade(spawnJob) {
     };
     try {
       if (options.signal?.aborted) throw failure('ABORT_ERR', 'The command was aborted before spawn');
+      // Select the facade's kill signal before a backend observes the abort.
+      options.signal?.addEventListener('abort', abort, { once: true });
       job = spawnJob(spec);
       child._job = job;
       for (const key of ['stdin', 'stdout', 'stderr']) child[key] = job[key] ?? null;
@@ -88,6 +95,7 @@ export function createChildProcessFacade(spawnJob) {
       });
       job.done.then(closed, error => { report(error); return closed(); });
       if (options.timeout) timer = setTimeout(() => child.kill(options.killSignal ?? 'SIGTERM'), options.timeout);
+      if (options.signal?.aborted) queueMicrotask(abort);
     } catch (error) {
       queueMicrotask(() => { report(error); closed(); });
     }

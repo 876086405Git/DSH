@@ -25,7 +25,7 @@ function peer(name) {
     case '@deepseek-ai/cordis': return { Service: class {} };
     case 'react':
     case 'react/jsx-runtime':
-    case '@deepseek-ai/dsh-client-ui-primitives': return {};
+    case '@deepseek-ai/dsh-client-ui-primitives/client': return {};
     default: throw Error(`Unexpected browser peer: ${name}`);
   }
 }

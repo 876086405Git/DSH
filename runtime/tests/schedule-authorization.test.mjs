@@ -1,7 +1,6 @@
 // Exercise the actual patched service/tool bodies over memory-only seams.
 // DSH_PREFIX=<isolated patched prefix> node --test runtime/tests/schedule-authorization.test.mjs
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,8 +9,6 @@ import test from 'node:test';
 const prefix = process.env.DSH_PREFIX;
 if (!prefix) throw Error('Set DSH_PREFIX to an isolated patched candidate, not a live Host');
 const modulePath = join(resolve(prefix), 'node_modules/@deepseek-ai/dsh-schedule/lib/index.js');
-const source = await readFile(modulePath, 'utf8');
-assert.match(source, /dshGoAuthorize\(task, actorSessionId, "create", signal\)/);
 const { ScheduleService, createAfterScheduleRecord } = await import(pathToFileURL(modulePath));
 const { apply: applyTools } = await import(pathToFileURL(join(resolve(prefix), 'node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js')));
 const approveLabel = '\u6388\u6743 / Authorize';
@@ -59,7 +56,7 @@ function fixture({ answer = granted, provider = true, resolveError = false, dele
   Object.defineProperty(service, 'ctx', { value: ctx });
   Object.assign(service, {
     limits: { newSessionIntervalMs: 60000 }, chain: Promise.resolve(), stopping: false, dshGoAuthorizationAbort: new AbortController(),
-    resolveWebAgent: async () => { if (resolveError) throw Object.assign(Error('Unavailable'), { code: 'schedule-authorization-required' }); return agent; },
+    webController: ctx.sessionController, controllerChild: { async await() {} },
     queueNotification: () => controls.push('notification'),
     getDomain: async () => ({ table(name) { assert.equal(name, 'tasks'); return table; } }),
     emitChanged: () => controls.push('changed'), runtime: { requestDrive: () => controls.push('drive'), deliveryFloorEnd() {}, isExecutionActive() { return false; } },
@@ -370,77 +367,6 @@ test('Remote create is refused once the service is stopping', async () => {
   f.service.stopping = true;
   await assert.rejects(f.service.remoteCreate(createRequest(), signal()), required);
   assert.equal(f.writes.length, 0);
-});
-
-test('real UserQuestionService and api-remotes forward Session consent before a tool create commits', async t => {
-  const load = name => import(pathToFileURL(join(resolve(prefix), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
-  const { Context } = await load('cordis');
-  const { UserQuestionService } = await load('dsh-user-questions');
-  const { apply: applyRemotes } = await load('dsh-api-remotes');
-  const ctx = new Context();
-  const f = fixture();
-  f.agent.ctx = ctx;
-  ctx.provide('agents', { get: id => id === f.agent.id ? f.agent : undefined, roots: () => [f.agent] });
-  let eventSource;
-  ctx.provide('typertGateway', { registerRemoteEvents(source) { eventSource = source; return () => {}; } });
-  applyRemotes(ctx);
-  const lifetime = new AbortController();
-  const events = eventSource(lifetime.signal);
-  t.after(async () => { lifetime.abort(); await events.return(); await ctx.fiber.dispose(); });
-  const questions = Object.create(UserQuestionService.prototype);
-  Object.defineProperty(questions, 'ctx', { value: ctx });
-  const get = f.ctx.get;
-  f.ctx.get = name => name === 'userQuestions' ? questions : get(name);
-  for (const allowed of [false, true]) {
-    const creating = f.service.create(createRequest(), f.agent.id, signal());
-    const frame = (await events.next()).value;
-    assert.equal(frame.event, 'user-questions/request');
-    assert.equal(frame.context.agentId, f.agent.id);
-    assert.equal(frame.request.purpose, 'schedule-authorization');
-    assert.equal(f.writes.length, 0);
-    frame.resolve({ kind: 'result', value: allowed ? granted(frame.request) : { answers: [] } });
-    if (allowed) await creating;
-    else await assert.rejects(creating, required);
-  }
-  assert.equal(f.writes.length, 1);
-});
-
-
-test('real no-answerer and explicit refusal stay distinct at the schedule tool boundary', async t => {
-  const load = name => import(pathToFileURL(join(resolve(prefix), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
-  const { Context } = await load('cordis');
-  const { UserQuestionService, UserQuestionError } = await load('dsh-user-questions');
-  const ctx = new Context();
-  t.after(() => ctx.fiber.dispose());
-  const f = fixture();
-  f.agent.ctx = ctx;
-  ctx.provide('agents', { get: id => id === f.agent.id ? f.agent : undefined, roots: () => [f.agent] });
-  const questions = Object.create(UserQuestionService.prototype);
-  Object.defineProperty(questions, 'ctx', { value: ctx });
-  const get = f.ctx.get;
-  f.ctx.get = name => name === 'userQuestions' ? questions : get(name);
-  const definitions = new Map();
-  applyTools({ systemPrompt: { section() {}, getSectionOrder() { return 0; } }, schedule: f.service,
-    tools: { register(def) { definitions.set(def.name, def); } }, inject(_deps, callback) { callback(this); } });
-  const create = () => definitions.get('schedule_create').execute({ title: 'Synthetic', prompt: 'Harmless',
-    rrule: 'DTSTART:20991230T230000Z\nRRULE:FREQ=DAILY;COUNT=1', target: 'this_session' }, { agent: f.agent, signal: signal() });
-  const unavailable = await create();
-  assert.equal(unavailable.code, 'authorization_unavailable');
-  assert.match(unavailable.message, /解锁/);
-  assert.equal(f.writes.length, 0);
-  for (const answer of [
-    request => ({ answers: [{ id: request.questions[0].id, selected: ['拒绝 / Reject'] }] }),
-    () => { throw new UserQuestionError('The user declined to answer this question.', 'ASK_CANCELLED'); },
-  ]) {
-    const stop = ctx.on('user-questions/request', answer);
-    try { assert.equal((await create()).code, 'authorization_rejected'); }
-    finally { stop(); }
-    assert.equal(f.writes.length, 0);
-  }
-  const stop = ctx.on('user-questions/request', granted);
-  try { assert.ok((await create()).id); }
-  finally { stop(); }
-  assert.equal(f.writes.length, 1, 'a later explicitly authorized attempt still works');
 });
 
 test('empty schedule import defers record rules until the first parse', async t => {

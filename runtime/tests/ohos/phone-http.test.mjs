@@ -1,4 +1,4 @@
-import { symlinkFixture } from './host-link-fixture.mjs';
+import { createHostAuthFixture } from './host-auth-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -8,28 +8,16 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Context } from '@deepseek-ai/cordis';
 import { PhoneQueue } from '../../ohos/phone/queue.mjs';
 import { registerPhoneRoutes } from '../../ohos/phone/routes.mjs';
-import { listen, request } from '../../../tooling/ohos/tests/lifecycle-http-fixture.mjs';
+import { request } from '../../../tooling/ohos/tests/lifecycle-http-fixture.mjs';
 
-const require = createRequire(import.meta.url), prefix = fileURLToPath(new URL('../../../node_modules', import.meta.url));
-const authSource = await fs.readFile(require.resolve('@deepseek-ai/dsh-client-connection'), 'utf8');
-assert(!/from\s+['"]\./.test(authSource));
+const require = createRequire(import.meta.url);
+const authSource = await fs.readFile(require.resolve('@deepseek-ai/dsh-host-authentication-token'), 'utf8');
 const proof = 'c'.repeat(64);
 
 async function fixture(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'phone-http-'));
-  await symlinkFixture(prefix, path.join(directory, 'node_modules'), 'dir');
-  const authPath = path.join(directory, 'actual-auth.mjs');
-  await fs.writeFile(authPath, authSource + '\nexport { BrowserAuth };\n');
-  const { BrowserAuth, HostConnectionService } = await import(pathToFileURL(authPath));
-  const ctx = new Context(), routes = new Map();
-  ctx.provide('webServer', { host: '127.0.0.1', protocol: 'http:', register(route) {
-    routes.set(route.path, route.handler); return () => routes.delete(route.path);
-  } });
-  const auth = new BrowserAuth(ctx, Buffer.alloc(32, 41), 1), connection = new HostConnectionService(ctx, [], auth);
   const state = { available: true, foreground: true, nowMs: 1000, engineId: 'http-unit-engine', bridgeGeneration: 1,
     ownerHash: createHash('sha256').update(proof).digest('hex') };
   const seen = { claims: 0, complete: 0 };
@@ -43,14 +31,9 @@ async function fixture(t) {
     const dispose = subscribe(callback); subscriptions.push(callback); onSubscribe?.();
     return () => { dispose(); removals.push(callback); onRemove?.(); };
   };
-  registerPhoneRoutes(ctx, queue);
-  t.after(async () => { queue.close(); await ctx.fiber.dispose(); await fs.rm(directory, { recursive: true, force: true }); });
-  const { origin } = await listen(t, async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/') { if (connection.authorizeIndex(req, res)) res.end('index'); }
-    else if (routes.has(url.pathname)) await routes.get(url.pathname)(req, res);
-    else { res.writeHead(404); res.end(); }
-  });
+  const host = await createHostAuthFixture({ directory, registerRoutes: ctx => registerPhoneRoutes(ctx, queue) });
+  const { ctx, origin, auth } = host;
+  t.after(async () => { queue.close(); await host.close(); await fs.rm(directory, { recursive: true, force: true }); });
   const login = await request(origin + '/?token=' + encodeURIComponent(auth.launchToken));
   assert.equal(login.status, 303);
   const cookie = login.headers['set-cookie'][0].split(';')[0];
@@ -140,4 +123,27 @@ test('disposing the real route scope terminates its outstanding HTTP long read',
   const f = await fixture(t), ready = f.subscribed(), read = f.post('next'); await ready;
   await f.ctx.fiber.dispose(); assert.equal((await read).status, 410);
   assert.equal(f.queue.status().listeners, 0);
+});
+
+test('a null phone result is rejected without consuming the claimed request', async t => {
+  const f = await fixture(t), pending = f.enqueue();
+  const task = JSON.parse((await f.post('next')).text).request;
+  const claim = await f.post('claim', { requestId: task.requestId }); assert.equal(claim.status, 200);
+  const identity = { requestId: task.requestId, executionNonce: JSON.parse(claim.text).executionNonce };
+  let settled = false; pending.result.then(() => { settled = true; });
+  const before = { queue: f.queue.status(), native: { ...f.seen }, settled };
+  const invalid = await f.post('result', { ...identity, result: null });
+  const afterInvalid = { queue: f.queue.status(), native: { ...f.seen }, settled };
+  const result = { status: 'succeeded', effect: 'opened_ui', evidence: 'opened_ui',
+    dispatched: true, code: 'ok', message: '已打开系统界面。' };
+  const valid = await f.post('result', { ...identity, result });
+  assert.equal(valid.status, 200); assert.deepEqual(await pending.result, result);
+  t.diagnostic(JSON.stringify({ invalid: { status: invalid.status, body: JSON.parse(invalid.text) },
+    before, afterInvalid, afterValid: { queue: f.queue.status(), native: { ...f.seen }, settled } }));
+  assert.equal(invalid.status, 400); assert.equal(JSON.parse(invalid.text).error.code, 'bad_result');
+  assert.deepEqual(afterInvalid, before);
+  assert.deepEqual(before, { queue: { pending: 1, recent: 0, listeners: 0, timer: true },
+    native: { claims: 1, complete: 0 }, settled: false });
+  assert.deepEqual(f.queue.status(), { pending: 0, recent: 1, listeners: 0, timer: false });
+  assert.deepEqual(f.seen, { claims: 1, complete: 1 }); assert.equal(settled, true);
 });

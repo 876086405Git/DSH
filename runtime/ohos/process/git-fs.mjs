@@ -25,11 +25,12 @@ export function normalizeGitFilesystem(fs) {
 
 function nodeStat(value) {
   const type = value.isSymbolicLink ? 0o120000 : value.isDirectory ? 0o040000 : 0o100000;
+  const mtimeMs = value.mtimeMs ?? value.mtime.getTime();
   return {
     ...value,
     mode: (value.mode & 0o7777) | type,
     dev: Number(value.dev ?? 0), ino: Number(value.ino ?? 0), uid: 0, gid: 0,
-    ctime: value.mtime, ctimeMs: value.mtime.getTime(), mtimeMs: value.mtime.getTime(),
+    ctime: value.mtime, ctimeMs: mtimeMs, mtimeMs,
     isFile: () => value.isFile, isDirectory: () => value.isDirectory,
     isSymbolicLink: () => value.isSymbolicLink,
   };

@@ -64,12 +64,47 @@ void slow
 void literal
 void badDeferred
 
-import { checkView as check, checkPlugin, SchemaSet } from '../../types/check.js'
+import { checkView as check, checkManifest, checkPlugin, SchemaSet } from '../../types/check.js'
 const vc = check({ type: 'text', text: 'x' }, { budget: 'toolCard' })
 const fatal: boolean = vc.fatal
 void fatal
-void checkPlugin('.', { load: true }).then((r) => r.views.length)
+void checkPlugin('.', { load: true }).then((r) => r.views?.length)
 void new SchemaSet().validate({}, 'view.schema.json')
+
+
+// The official toolbox registers the declared turn-note id "turn".
+const turnNoteManifest: Manifest = {
+  v: 1,
+  contributes: { 'turn.note': [{ id: 'turn' }] },
+}
+const turnNotePackage = {
+  name: 'turn-note-type-consumer',
+  version: '1.0.0',
+  dshGo: turnNoteManifest,
+}
+const registrationsWithoutNotes = {
+  panels: [],
+  strips: [],
+  handlers: [],
+  dataPanels: [],
+}
+
+void checkManifest(turnNotePackage, {
+  registrations: { ...registrationsWithoutNotes, notes: ['turn'] },
+})
+
+// Omitting notes keeps the existing empty-registration meaning.
+void checkManifest(turnNotePackage, {
+  registrations: registrationsWithoutNotes,
+})
+
+void checkManifest(turnNotePackage, {
+  registrations: {
+    ...registrationsWithoutNotes,
+    // @ts-expect-error registered turn-note ids must be strings
+    notes: [1],
+  },
+})
 
 // v1.2 additions remain opt-in; static/deferred effects do not gain audio.
 import type { DshGoService as VoiceService, Effect as VoiceEffect, DeferredEffect as VoiceDeferred } from '../../types/index.js'

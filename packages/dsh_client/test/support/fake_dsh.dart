@@ -42,6 +42,9 @@ class FakeDsh {
   /// from before the route serves (and what a carrier without it looks like).
   Map<String, Object?> Function(String sessionId, String? name, List<int> bytes)? uploadFileBinary;
 
+  /// Holds the captured upload response while another mux generation connects.
+  Future<void> Function(HttpRequest request)? beforeBinaryUploadResponse;
+
   /// Called for each logical stream the client opens (not `$events`).
   void Function(FakeMuxSocket socket, String streamId, String endpoint, Map<String, Object?> payload)? onOpen;
 
@@ -156,6 +159,7 @@ class FakeDsh {
         'contentType': request.headers.contentType?.mimeType,
       });
       final handler = uploadFileBinary;
+      if (beforeBinaryUploadResponse != null) await beforeBinaryUploadResponse!(request);
       if (handler == null) {
         // A Host from before the route existed.
         response.statusCode = 404;

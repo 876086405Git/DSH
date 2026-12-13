@@ -838,6 +838,10 @@ abstract interface class Tavern {
   /// Newest first; all characters when [characterId] is null.
   Stream<List<TavernChatSummary>> watchChats({String? characterId});
 
+  /// When the person sent their own messages, in [from, to), across every
+  /// chat; messages that came in with an imported chat are left out.
+  Future<List<DateTime>> sentTimes(DateTime from, DateTime to);
+
   /// A new chat whose first message is greeting [greeting] (0 = `first_mes`).
   Future<String> createChat(String characterId, {int greeting = 0});
 

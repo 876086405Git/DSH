@@ -167,7 +167,7 @@ final _partialMark = RegExp(
   caseSensitive: false,
 );
 
-/// Reads [text]. While [streaming], a trailing partial mark is held back.
+/// Reads [text]. While [streaming], a trailing partial mark or character is held back.
 /// [emotions] and [actions] map the labels of the model's own expressions and
 /// motions to their raw names (companion_moves.dart); hers come first, since
 /// they carry her pose as well as a face.
@@ -200,8 +200,9 @@ class CompanionReplyStream {
       _committed = const CompanionReply('', []);
     }
     if (text.length == _end) return _committed;
+    final unread = text.substring(_end);
     final part = _parseReplyPart(
-      text.substring(_end),
+      unread,
       streaming: streaming,
       emotions: emotions,
       actions: actions,
@@ -210,11 +211,11 @@ class CompanionReplyStream {
       findCut: true,
     );
     final tail = part.reply;
-    // Removing marks, trimming and collapsing spaces can only shorten the
-    // input. At the same length every displayed code unit is still raw.
+    // Reuse raw text only when both the prefix and this tail stayed unchanged.
+    // Replacing an invalid character preserves length, but not its words.
     final words = tail.words.isEmpty
         ? _committed.words
-        : _committed.words.length + tail.words.length == text.length
+        : identical(_committed.words, _read) && tail.words == unread
         ? text
         : _committed.words + tail.words;
     final marks = tail.marks.isEmpty
@@ -275,6 +276,10 @@ class CompanionReplyStream {
       words = words.substring(0, partial.start);
       rawOffsets.removeRange(partial.start, rawOffsets.length);
     }
+    if (_trailingHighSurrogate.hasMatch(words)) {
+      words = words.substring(0, words.length - 1);
+      rawOffsets.removeLast();
+    }
   }
   final normalized = StringBuffer();
   final offsets = <int>[];
@@ -296,7 +301,9 @@ class CompanionReplyStream {
   final end = start + visible.length;
   return (
     reply: CompanionReply(
-      visible, marks, List<int>.unmodifiable(offsets.sublist(start, end)),
+      visible.replaceAll(_unpairedSurrogate, '\uFFFD'),
+      marks,
+      List<int>.unmodifiable(offsets.sublist(start, end)),
       (hasWords || visible.isNotEmpty) && _hardLineBreak.hasMatch(untrimmed.substring(end)),
     ),
     canCommit: canCommit,
@@ -305,10 +312,12 @@ class CompanionReplyStream {
 
 // Hard breaks in the Flutter paragraph layout; CRLF includes LF.
 final _hardLineBreak = RegExp(r'[\n\v\f\u2028\u2029]');
+final _trailingHighSurrogate = RegExp(r'[\uD800-\uDBFF]$');
+final _unpairedSurrogate = RegExp(r'\p{Cs}', unicode: true);
 
 bool _safeReplyEnd(String kept) {
   if (kept.isEmpty) return true;
-  if (kept[kept.length - 1].trim().isEmpty) return false;
+  if (_trailingHighSurrogate.hasMatch(kept) || kept[kept.length - 1].trim().isEmpty) return false;
   // Both kinds of closer terminate either kind of opener.
   for (var i = kept.length - 1; i >= 0; i--) {
     switch (kept.codeUnitAt(i)) {

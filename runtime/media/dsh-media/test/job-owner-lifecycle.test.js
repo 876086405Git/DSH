@@ -4,22 +4,27 @@ import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { installMedia, Config } from '../src/index.js';
+import { MediaError } from '../src/errors.js';
 
-// Actual rc.1 service lifecycle; no GC timing, HTTP supplier or Android action.
+// Actual host service lifecycle; the Agent and media producer are controlled.
 const load = name => import(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
 const enabled = Boolean(process.env.DSH_PREFIX);
 const value = { meta: { rid: 'synthetic-lifecycle-result', status: 'done' }, text: 'synthetic completed video' };
 async function fixture(t, generate = async () => value) {
   const { Context } = await load('cordis');
-  const { Session } = await load('dsh-session');
+  const legacySession = (await load('dsh-session')).Session;
+  const Session = legacySession ?? (await load('dsh-session-store')).Session;
   const ctx = new Context();
   const home = await mkdtemp(join(tmpdir(), 'media-owner-lifecycle-'));
   t.after(async () => { await ctx.fiber.dispose(); await rm(home, { recursive: true, force: true }); });
+  if (!legacySession) await ctx.plugin((await load('dsh-session-data-persisted')).PersistedSessionDataService);
   for (const [pkg, name] of [
     ['dsh-session-projection', 'SessionProjectionRegistry'], ['dsh-agent', 'AgentRegistry'],
     ['dsh-jobs-local', 'LocalJobRegistry'], ['dsh-system-prompt', 'SystemPrompt'], ['dsh-tools', 'ToolsService'],
   ]) await ctx.plugin((await load(pkg))[name]);
+  if (!legacySession) await ctx.plugin(await load('dsh-tool-registry-native'));
   ctx.jobs.attachController();
   ctx.provide('credentials', { describe: async () => ({ configured: true }) });
   let cache;
@@ -40,15 +45,20 @@ async function fixture(t, generate = async () => value) {
     baseUrl: 'https://ark.cn-beijing.volces.com', models: 'doubao-seedance-2-5-260628',
   }] }), { generate });
   await installed.ready;
-  const tools = new Map(ctx.tools.definitions().map(tool => [tool.name, tool]));
+  const definitions = () => legacySession ? ctx.tools.definitions() : ctx.tools.getAll();
+  const tools = new Map(definitions().map(tool => [tool.name, tool]));
   async function owner(suffix) {
     let ownerCtx;
-    const fiber = ctx.plugin({ name: `synthetic-agent-${suffix}`, apply(c) { ownerCtx = c; } });
+    const fiber = ctx.plugin({ name: `synthetic-agent-${suffix}`, inject: ['agents'], apply(c) { ownerCtx = c; } });
     await fiber.await();
-    const session = Session.create(`media-lifecycle-${suffix}`);
+    const id = `media-lifecycle-${suffix}`;
+    const session = legacySession ? Session.create(id)
+      : Session.fromData(await ctx.sessionData.create(id), { mode: 'create' });
     const agent = { id: session.id, session, ctx: ownerCtx };
-    const detach = ctx.agents.enter(agent, undefined);
-    ownerCtx.effect(() => detach);
+    if (legacySession) {
+      const detach = ctx.agents.enter(agent, undefined);
+      ownerCtx.effect(() => detach);
+    } else await ownerCtx.agents.register(agent);
     const exec = { agent, callId: `synthetic-call-${suffix}`, signal: new AbortController().signal };
     await tools.get('generate_video').execute({ prompt: 'synthetic video' }, exec);
     const job = ctx.jobs.list(session.id)[0];
@@ -57,7 +67,7 @@ async function fixture(t, generate = async () => value) {
   }
   const read = owner => tools.get('get_media_result').execute({ job_id: owner.job.id }, owner.exec);
   const wait = owner => ctx.jobs.wait(owner.job.id, 1000, owner.session.id); // Immediate completion / watchdog only.
-  return { ctx, provider, owner, read, wait, cache: () => cache, tools };
+  return { ctx, provider, owner, read, wait, cache: () => cache, tools, definitions };
 }
 
 test('completed owner removal frees its media entry while another owner remains readable', { skip: !enabled }, async t => {
@@ -117,7 +127,7 @@ test('provider disposal drains a late producer and clears its cache even while j
   await f.wait(a);
   assert.equal(f.ctx.jobs.list(a.session.id).length, 1);
   assert.equal(f.cache().size, 0);
-  assert.equal(f.ctx.tools.definitions().some(tool => tool.name === 'generate_video'), false);
+  assert.equal(f.definitions().some(tool => tool.name === 'generate_video'), false);
   await a.fiber.dispose();
   assert.equal(f.cache().size, 0);
 });
@@ -136,4 +146,39 @@ test('normal job kill keeps the failure card until explicit terminal removal', {
   f.ctx.jobs.remove(a.job.id, a.session.id);
   assert.equal(f.cache().size, 0);
   await assert.rejects(() => f.read(a));
+});
+
+test('selected execution host preserves session ownership of media results', { skip: !enabled }, async t => {
+  const { HostUnsupportedError } = await load('dsh-tools');
+  if (!HostUnsupportedError) return t.skip('This DSH version has no execution-host tool contract');
+  const require = createRequire(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai/dsh-tools/lib/index.js')));
+  const { ToolExecutionPipeline, executeToolBatch } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-tools/pipeline')));
+  const f = await fixture(t);
+  const a = await f.owner('selected'), b = await f.owner('other');
+  await Promise.all([f.wait(a), f.wait(b)]);
+  // A registry's public binding represents the selection; no remote process runs.
+  const tool = {
+    ...f.tools.get('get_media_result'),
+    resolveHost: () => ({ id: 'app-ssh-synthetic', cwd: '/synthetic/remote' }),
+  };
+  const pipeline = new ToolExecutionPipeline(f.ctx, {
+    get: name => name === tool.name ? tool : undefined,
+  });
+  async function readAs(owner, jobId, callId) {
+    const batch = await executeToolBatch({
+      agent: owner.exec.agent, signal: owner.exec.signal,
+      calls: [{ id: callId, name: 'get_media_result', arguments: JSON.stringify({ job_id: jobId }) }],
+    }, pipeline);
+    return batch.results[0].result;
+  }
+  const owned = await readAs(a, a.job.id, 'owned-result');
+  const foreign = await readAs(b, a.job.id, 'foreign-result');
+  assert.equal(owned.isError, false, JSON.stringify({ owned, foreign }));
+  assert.deepEqual(owned.value, value);
+  assert.deepEqual(owned.content, [{ type: 'text', text: value.text }]);
+  assert.deepEqual(owned.meta, { 'dsh-go/media': value.meta });
+  assert.equal(foreign.isError, true);
+  assert.equal(foreign.error.message, new MediaError('permission').message);
+  assert.equal(foreign.value, undefined);
+  assert.equal(foreign.meta, undefined);
 });

@@ -1,0 +1,121 @@
+# Defer only live incomplete UTF-8 and preserve independent byte cursors/gaps through EOF; 0.3 decodes split code points prematurely; test: subprocess-utf8-cursor.test.mjs (real Node/Jobs/BashExecutor).
+# Read consumed cursors and sole/latest chunks without copying retained output; 0.3 concatenates the full tail on every poll; tests: subprocess-idle-read.test.mjs, subprocess-single-read.test.mjs, subprocess-latest-chunk.test.mjs.
+# Preserve maxBytes=0 raw progress and spill/gap metadata while combining fast paths; 0.3 already passes this constraint but the optimized paths must not dereference an absent chunk; test: subprocess-zero-tail.test.mjs.
+# Complete spill Buffer writes or discard partial recovery files; 0.3 accepts a short writeSync count as complete; test: subprocess-spill-short.test.mjs (real RLIMIT_FSIZE short writes/EFBIG and recovery).
+# Resolve Direct executables and pass PTY launch through its process adapter; 0.3 uses native host names and node-pty bypasses child_process hooks; tests: direct-runtime-boundaries.test.mjs, direct-runtime-pty.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-subprocess-local/lib/output.js
++++ b/node_modules/@deepseek-ai/dsh-subprocess-local/lib/output.js
+@@ -1,4 +1,4 @@
+-import { closeSync, mkdtempSync, openSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
++import { closeSync, mkdtempSync, openSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { randomBytes } from "node:crypto";
+@@ -65,6 +65,23 @@
+ 		spillDir: internals.spillDir ?? privateSpillDir(),
+ 		onSpillFailure: internals.onSpillFailure ?? reportSpillFailureToStderr
+ 	};
++}
++// A live read defers only a legal incomplete UTF-8 suffix. Invalid bytes
++// remain immediately visible, and each reader keeps its own byte cursor.
++function completeUtf8End(bytes) {
++	const end = bytes.length;
++	let start = end - 1;
++	while (start >= 0 && end - start <= 3 && (bytes[start] & 192) === 128) start--;
++	if (start < 0) return end;
++	const lead = bytes[start];
++	const width = lead >= 194 && lead <= 223 ? 2 : lead >= 224 && lead <= 239 ? 3 : lead >= 240 && lead <= 244 ? 4 : 0;
++	const available = end - start;
++	if (width === 0 || available >= width) return end;
++	if (available > 1) {
++		const second = bytes[start + 1];
++		if (lead === 224 && second < 160 || lead === 237 && second > 159 || lead === 240 && second < 144 || lead === 244 && second > 143) return end;
++	}
++	return start;
+ }
+ /**
+ * Collects one stream with a bounded in-memory tail. With spill options, on
+@@ -82,6 +99,7 @@
+ * end of command output; the spill file covers the head.
+ */
+ var OutputCollector = class {
++	sealed = false;
+ 	maxBytes;
+ 	label;
+ 	spill;
+@@ -149,9 +167,9 @@
+ 				const fd = openSync(file, "wx", 384);
+ 				this.spillFile = file;
+ 				this.spillFd = fd;
+-				for (const prior of this.chunks) writeSync(fd, prior);
++				for (const prior of this.chunks) writeFileSync(fd, prior);
+ 			}
+-			writeSync(this.spillFd, chunk);
++			writeFileSync(this.spillFd, chunk);
+ 		} catch (error) {
+ 			this.discardSpill();
+ 			try {
+@@ -179,19 +197,31 @@
+ 	}
+ 	/**
+ 	* Incremental read in whole-stream byte coordinates: returns everything
+-	* pushed since `fromByte`. When `fromByte` has already slid out of the
++	* pushed since `fromByte`, except a live incomplete UTF-8 suffix deferred
++	* until continuation bytes arrive or seal() marks EOF. When `fromByte` has already slid out of the
+ 	* in-memory tail window, the read is `lossy` — it returns the whole
+ 	* retained tail and the gap is only recoverable from the spill file.
+ 	* @param fromByte - whole-stream offset to resume from (a prior read's `nextOffset`; 0 for the first read).
+ 	* @returns the delta text, the offset for the next read, the `lossy` flag, and the spill path when one was created.
+ 	*/
+ 	readFrom(fromByte) {
++		if (this.bytes === 0 || fromByte === this.total) return {
++			text: "",
++			nextOffset: this.total,
++			lossy: fromByte < this.total,
++			...this.spillFile !== void 0 ? { spillPath: this.spillFile } : {}
++		};
+ 		const windowStart = this.total - this.bytes;
+-		const buffer = Buffer.concat(this.chunks);
++		const last = this.chunks[this.chunks.length - 1];
++		const buffer = this.chunks.length === 1 || Buffer.isBuffer(last) && fromByte >= this.total - last.length
++			? last : Buffer.concat(this.chunks);
+ 		const lossy = fromByte < windowStart;
++		const available = lossy ? buffer : buffer.subarray(fromByte - (this.total - buffer.length));
++		const end = this.sealed ? available.length : completeUtf8End(available);
+ 		return {
+-			text: (lossy ? buffer : buffer.subarray(fromByte - windowStart)).toString("utf8"),
+-			nextOffset: this.total,
++			text: available.subarray(0, end).toString("utf8"),
++			// Keep an undelivered gap visible to pull sources that ignore empty text.
++			nextOffset: lossy && end === 0 ? fromByte : this.total - (available.length - end),
+ 			lossy,
+ 			...this.spillFile !== void 0 ? { spillPath: this.spillFile } : {}
+ 		};
+@@ -214,6 +244,7 @@
+ 	* never point at a still-open file.
+ 	*/
+ 	seal() {
++		this.sealed = true;
+ 		if (this.spillFd === void 0) return;
+ 		try {
+ 			closeSync(this.spillFd);
+--- a/node_modules/@deepseek-ai/dsh-subprocess-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-subprocess-local/lib/index.js
+@@ -1535,6 +1535,7 @@
+ 		if (failures.length > 1) throw new AggregateError(failures, "local subprocess teardown failed");
+ 	}
+ 	async resolveExecutable(command, env, signal) {
++		command = globalThis[Symbol.for("dsh.go.direct")]?.executable(command) ?? command;
+ 		if (command.length === 0) throw new Error("subprocess-local: executable must be non-empty");
+ 		signal?.throwIfAborted();
+ 		const environment = childEnv(env);
+@@ -1667,7 +1668,8 @@
+ 				options.cwd = scope.cwd;
+ 				options.env = scope.env;
+ 			}
+-			terminal = loadNodePty().spawn(scope?.command ?? file, scope?.args ?? [...launch.argv.slice(1)], options);
++			const direct = globalThis[Symbol.for("dsh.go.direct")]?.command(scope?.command ?? file, scope?.args ?? [...launch.argv.slice(1)], options);
++			terminal = loadNodePty().spawn(direct?.file ?? scope?.command ?? file, direct?.args ?? scope?.args ?? [...launch.argv.slice(1)], direct?.options ?? options);
+ 		} catch (error) {
+ 			scope?.cleanup();
+ 			activity?.dispose();

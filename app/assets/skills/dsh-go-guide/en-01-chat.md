@@ -11,6 +11,8 @@ Tap the menu button at the top left of the chat (or swipe in from the left edge)
 
 Type your message and tap the send button. The chat is created when you send the first message, so opening a new chat never leaves an empty one behind. With a hardware keyboard, Enter adds a line break and Ctrl+Enter or ⌘+Enter sends by default; you can switch Enter to send in Settings (see Hardware keyboard below).
 
+For a longer draft, hold `+` until it turns into `↑`, then release to edit in full screen. Slide away to cancel. A quick tap still opens the attachment menu. Enter adds a line break and send shortcuts are disabled. Tap **Done** or go back to keep your draft, references and attachments. Send from the regular message box when ready.
+
 ## Choose a model
 
 On a phone, tap into the composer, then tap the model under it. On a tablet or wider screen, tap the model capsule at the top right. Either way opens **Choose model**. Tap a model to switch right away; if it supports levels, pick one under **Thinking effort**. Typing `/model` in the composer opens it too. **Manage models** at the bottom goes straight to the models page in Settings; to add and manage models, see [Models and providers](02-models.md).
@@ -24,7 +26,11 @@ Tap the plus button next to the composer and choose **Photos**, **Take photo** o
 
 Tap an image to view it full screen: pinch to zoom up to 8x, or double-tap to zoom to 2.5x and double-tap again to fit. Swipe left or right through images in the same attachment group, reply or tool output; tool image reads also preview inline in the chat stream, with thumbnail strips on folded tool groups and turn summaries. Workspace and web images in a reply form separate groups; while zoomed in, dragging pans instead of swiping. Save and the long-press menu apply to the current picture.
 
-When the composer is empty and speech recognition is available, the send button becomes a microphone. Tap it and speak; your words fill the composer so you can check them before sending. When signed in to DeepSeek or using an API key, DeepSeek's recognizer is used by default (audio is sent to DeepSeek; you're told the first time); otherwise the voice model or the phone's service is used. If unavailable, **Change** on the notice opens Voice settings.
+When the composer is empty, press and hold it to speak. Lift your finger to stop recording. The transcript goes into the composer without being sent. If there’s already text, a long press still selects it.
+
+To dictate hands-free, tap the microphone, then tap Stop when you’re done. With a draft, the microphone sits beside Send and the transcript is inserted at the cursor. Cancel to restore the draft.
+
+When signed in to DeepSeek or using an API key, DeepSeek's recognizer is used by default (audio is sent to DeepSeek; you're told the first time); otherwise the voice model or the phone's service is used. If unavailable, **Change** on the notice opens Voice settings.
 
 ## Read aloud and voice calls
 
@@ -69,7 +75,14 @@ Sending while the AI is replying is a **Steer** (does not interrupt; the AI sees
 - **Interrupt and send**: stops the current task and handles this first
 - **Queue**: sends after this turn finishes
 
-Steered and queued messages sit at the bottom of the chat where you can **Send now**, **Steer instead** or **Undo** back into the composer. When the composer is empty during a reply, Send becomes Stop; stopping lets queued messages start the next turn.
+Steered and queued messages sit at the bottom of the chat where you can **Send now**, **Steer instead** or **Undo** back into the composer. When the composer is empty during a reply, Send becomes Stop; stopping lets queued messages start the next turn. If a turn fails mid-way, tap **Continue** or **Retry** directly; when a file search cannot read some folders, the step notes that results may be **Incomplete**.
+
+## Timeline (task tree and mid-run controls)
+
+On DSH 0.3.0 or newer hosts, multi-step work shows a **Timeline** bar above the composer with the active task title and progress percentage. Tap it to open **Tasks** and **Reports**:
+
+- Inspect the full task tree (**In progress**, **Not started**, **Done**, **Blocked**, **For you to do**, **Still uncertain**) and periodic progress reports.
+- On supporting hosts, **Pause** or **Resume** a single task or the whole plan (DSH stops at a safe checkpoint and keeps progress), adjust **Priority**, or send a **Note** that DSH reads and answers at a safe point.
 
 ## Answer questions and approvals
 
@@ -79,7 +92,7 @@ Steered and queued messages sit at the bottom of the chat where you can **Send n
 
 ## Copy, quote and regenerate
 
-The action row under a reply copies, shares, branches and regenerates in one tap. Hold an AI reply for **Copy**, **Select text**, **Quote**, **Share**, **Regenerate** and **Branch here** (plus any native plugin actions). You can also select any passage in a message and tap **Quote** to quote just that excerpt. See [Sharing and replay](07-sharing.md) for sharing rules.
+The action row under a reply copies, shares, branches and regenerates in one tap. Tap any message to reveal or hide its timestamp (and model name on AI replies) without interfering with text selection, links, or code actions. When an AI reply contains a complete `html` code block, the card renders an inline interactive web page preview, with one-tap fix if the page hits errors. Hold an AI reply for **Copy**, **Select text**, **Quote**, **Share**, **Regenerate** and **Branch here** (plus any native plugin actions). You can also select any passage in a message and tap **Quote** to quote just that excerpt. See [Sharing and replay](07-sharing.md) for sharing rules.
 
 Hold your sent message text and tap **Edit and resend** in the toolbar, or **More** for the full menu.
 
@@ -94,7 +107,7 @@ The round button at the bottom of the chat list opens **All features** for DSH W
 
 ## Organize the chat list and Days you came by
 
-- **Days you came by**: tap the active-day header at the top of the drawer to open the **Days you came by** monthly bubble calendar and live GitHub Star count.
+- **Days you came by**: tap the active-day header at the top of the drawer to open the **Days you came by** monthly bubble calendar, the past-year conversation heatmap, and live GitHub Star count.
 - Single and batch actions: hold a chat for **Pin**, **Rename**, **Move to folder**, **Share**, **Select**, **Archive** and **Delete permanently**.
   - **Archive**: stops an active turn; tap **Undo** within 4 seconds to restore it untouched (leaving the app archives immediately). Find archived chats in **Search chats** and tap **Restore and open**.
   - **Delete permanently**: removes the chat record and its subagent chats from the host and cannot be undone. Working folders, produced files, branches, shared attachments and cloud shares stay (delete cloud shares separately). Running chats must be stopped first; chats with scheduled tasks are refused; older unsupported hosts report unsupported and never silently fall back to archive. Batch **Delete** stops the rest of the batch if the connection drops mid-way — refresh before retrying.
@@ -109,8 +122,8 @@ Swipe right to left over a chat to slide in **Shortcuts** (horizontally scrollab
 
 With a chat open, the panel shows **Info** and **Plugins** tabs, with terminal and full chat details at the top right:
 
-- **Basics**: full title (tap to rename), time, steps, changed files, output speed (tokens/sec), context use and tokens spent — each number jumps to its tab in chat details.
-- Quick controls: workspace, model, thinking depth, permissions, plan mode, agent preset, host and DSH version; model, thinking depth, permissions and plan mode can be changed right here.
+- **Basics**: full title (tap to rename), time, steps, changed files, output speed (tokens/sec), context use and tokens spent — each number jumps to its tab in chat details. On the Trajectory tab of **Chat details**, finished turns start collapsed with their start time; tap a turn card to jump straight back to that turn in chat, or tap the right-hand arrow to expand its steps.
+- Quick controls: workspace, **Runs on** (choose whether this chat runs commands and reads/writes files on this host or a chosen folder on an SSH host), model, thinking depth, permissions, plan mode, agent preset, host and DSH version; model, thinking depth, permissions and plan mode can be changed right here.
 - GitHub PR tracking: when the workspace is a GitHub repo and its branch has a pull request, a **PR** row shows state (open/draft/closed/merged) and CI status dot. Tap for failed checks (with the rest folded up to 100), review/merge status and Open on GitHub; closed or merged PRs show only while the branch's current commit is in them. Public repos need no sign-in (60 req/hr, 5-minute refresh); private repos can sign in to GitHub (`repo` scope, token kept on device, refreshes every minute and after each turn).
 - Status cards: **Progress** (goal and open to-dos), **Background jobs** (running first; tap for output) and **Subagents** appear when present; tap a card title to open chat details.
 - **Plugins**: holds all plugin panels (switch along the top when there are several), with your shortcut entries at the bottom.

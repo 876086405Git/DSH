@@ -1,4 +1,4 @@
-// Real pinned Typert codecs, LlmRuntime, pi-ai plugin and loopback HTTP only.
+// Real pinned Cordis/Loader, Typert codecs, LlmRuntime, pi-ai plugin and loopback HTTP only.
 // DSH_PREFIX=<private patched prefix> node --test runtime/tests/provider-discovery-headers.test.mjs
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -15,11 +15,14 @@ const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = (pkg, file = 'lib/index.js') => import(pathToFileURL(join(base, pkg, file)));
 const { TYPERT } = await load('dsh-llm', 'lib/typert.host.js');
 const { TYPERT_REMOTE } = await load('dsh-llm', 'lib/typert.remote-client.js');
+const { Context } = await load('cordis');
+const { default: Loader } = await load('cordis-plugin-loader');
 const { LlmRuntime, attributionHeaders } = await load('dsh-llm');
-const { apply, Config } = await load('dsh-llm-pi-ai');
+const PiAi = await load('dsh-llm-pi-ai');
 const { SettingsForms } = await load('dsh-settings');
 const descriptor = TYPERT.invocations.find(item => item.method === 'discoverModels');
 const route = 'custom-header-fixture';
+let fixtureSequence = 0;
 
 async function fixture(t, { headers = {}, api = 'openai-completions', requiredHeader } = {}) {
   const received = [];
@@ -30,7 +33,9 @@ async function fixture(t, { headers = {}, api = 'openai-completions', requiredHe
       response.writeHead(403).end();
     } else if (request.url.startsWith('/v1/models')) {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ data: [{ id: 'fixture-model', name: 'Fixture Model' }] }));
+      response.end(JSON.stringify(api === 'google-generative-ai'
+        ? { models: [{ name: 'models/fixture-model', displayName: 'Fixture Model', supportedGenerationMethods: ['generateContent'] }] }
+        : { data: [{ id: 'fixture-model', name: 'Fixture Model' }] }));
     } else if (request.url === '/v1/chat/completions') {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const choice of [{ delta: { role: 'assistant', content: 'ok' }, finish_reason: null },
@@ -47,31 +52,39 @@ async function fixture(t, { headers = {}, api = 'openai-completions', requiredHe
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
   const baseURL = `http://127.0.0.1:${server.address().port}/v1`;
+  const credentialVariable = 'DSH_PROVIDER_HEADERS_FIXTURE_' + ++fixtureSequence;
+  const previousCredential = process.env[credentialVariable];
+  process.env[credentialVariable] = 'fixture-key';
+  t.after(() => {
+    if (previousCredential === undefined) delete process.env[credentialVariable];
+    else process.env[credentialVariable] = previousCredential;
+  });
   let profiles = {
-    [route]: { api, baseURL, headers, apiKeyEnv: 'FIXTURE_API_KEY', models: [{ id: 'fixture-model' }] },
+    [route]: { api, baseURL, headers, apiKeyEnv: credentialVariable, models: [{ id: 'fixture-model' }] },
   };
-  const service = Object.create(LlmRuntime.prototype);
-  service.discoveries = new Map();
-  let adapter;
-  const ctx = {
-    fiber: { entry: { options: { id: 'llm-pi-ai' } } },
-    inject() {},
-    on() { return () => {}; },
-    get(name) { return name === 'credentials' ? { resolve: async () => ({ value: 'fixture-key' }) } : undefined; },
-    waterfall(_name, _request, value) { return value; },
-    logger: { warn() {}, error(error) { throw error; } },
-    llm: {
-      registerConfigurableProviders() { return { replace() {} }; },
-      registerModelDiscovery(namespace, discover) { service.discoveries.set(namespace, discover); },
-      registerAdapter(_routes, value) { adapter = value; return { replace() {} }; },
-    },
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  await ctx.plugin(LlmRuntime);
+  await ctx.plugin(Loader);
+  ctx.loader.builtins['provider-headers-fixture'] = PiAi;
+  const entryId = await ctx.loader.create({
+    id: 'llm-pi-ai', name: 'cordis:provider-headers-fixture', config: { providers: profiles },
+  });
+  const entry = ctx.loader.resolve(entryId);
+  await entry.fiber.await();
+  // Use the same Loader update sequence as upstream settings/tests/live-config.ts.
+  const setConfig = async value => {
+    entry.fiber.resolveConfig(value);
+    await entry.update({ config: value });
+    await entry.fiber.await();
+    ctx.emit('app-boot/config-reload');
+    profiles = structuredClone(value.providers);
   };
-  apply(ctx, { providers: { get: () => profiles } });
-  return { baseURL, get profiles() { return profiles; }, setProfiles(value) { profiles = value; },
-    received, adapter, discoveries: service.discoveries,
+  return { baseURL, get profiles() { return profiles; }, setConfig, entry,
+    received, service: ctx.llm,
     discover(request) {
       const decoded = descriptor.input().create().parse({ settingsNs: 'llm-pi-ai', request });
-      return service.remoteDiscoverModels(decoded.settingsNs, decoded.request, new AbortController().signal);
+      return ctx.llm.remoteDiscoverModels(decoded.settingsNs, decoded.request, new AbortController().signal);
     },
   };
 }
@@ -103,9 +116,7 @@ test('header-aware Remote capability delegates through the same real HTTP adapte
     assert.deepEqual(item.input({ strict: true }).create().parse(args), args);
     assert.equal(item.input({ strict: true }).jsonSchemaError, undefined);
   }
-  const service = Object.create(LlmRuntime.prototype);
-  service.discoveries = f.discoveries;
-  const result = await service.remoteDiscoverModelsWithHeaders('llm-pi-ai', args.request, new AbortController().signal);
+  const result = await f.service.remoteDiscoverModelsWithHeaders('llm-pi-ai', args.request, new AbortController().signal);
   assert.equal(result[0].id, 'fixture-model');
   assert.equal(f.received[0].headers['x-opencode-session'], 'named-entry');
 });
@@ -149,20 +160,13 @@ test('omitted headers preserve the stored profile and credential', async t => {
 test('actual settings mutation replaces or clears headers; unset restores the inherited layer', async t => {
   const f = await fixture(t, { headers: { 'x-inherited': 'base' } });
   const inherited = { providers: structuredClone(f.profiles) };
-  const entry = { id: 'llm-entry', options: { id: 'llm-pi-ai', config: structuredClone(inherited) } };
-  entry.fiber = { uid: 1, state: 2, runtime: { Config }, ctx: {} };
-  const update = value => {
-    entry.options.config = structuredClone(value);
-    entry.fiber.effectiveConfig = entry.fiber.config = Config(structuredClone(value));
-    f.setProfiles(entry.fiber.config.providers.get());
-  };
-  update(inherited);
+  const entry = f.entry;
   const editor = {
     entries: () => [entry],
     configuration: () => [{ entry, inherited, override: entry.options.config }],
     async edit(target, change) {
       assert.equal(target, entry);
-      update(change(structuredClone(entry.options.config), structuredClone(inherited)));
+      await f.setConfig(change(structuredClone(entry.options.config), structuredClone(inherited)));
     },
   };
   const settings = Object.create(SettingsForms.prototype);
@@ -196,14 +200,16 @@ test('explicit draft headers replace stored keys and an empty list clears them f
   assert.deepEqual(f.profiles[route].headers, { 'x-old': 'old', 'x-opencode-session': 'stored-route' });
 });
 
-for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages']) {
+for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']) {
   test(`${api} retains controlled auth, version and attribution precedence`, async t => {
-    const f = await fixture(t);
-    await f.discover({ baseURL: f.baseURL, api, apiKey: 'draft-key', headers: [
+    const f = await fixture(t, { api });
+    const result = await f.discover({ baseURL: f.baseURL, api, apiKey: 'draft-key', headers: [
       { name: 'x-custom', value: 'visible' }, { name: 'authorization', value: 'ignored-bearer' },
       { name: 'x-api-key', value: 'ignored-key' }, { name: 'anthropic-version', value: 'ignored-version' },
+      { name: 'x-goog-api-key', value: 'ignored-google-key' },
       { name: 'user-agent', value: 'ignored-agent' }, { name: 'accept', value: 'ignored-accept' },
     ] });
+    assert.equal(result[0].id, 'fixture-model');
     const sent = f.received[0].headers;
     assert.equal(sent['x-custom'], 'visible');
     assert.equal(sent.accept, 'application/json');
@@ -211,6 +217,8 @@ for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages
     if (api === 'anthropic-messages') {
       assert.equal(sent['x-api-key'], 'draft-key');
       assert.equal(sent['anthropic-version'], '2023-06-01');
+    } else if (api === 'google-generative-ai') {
+      assert.equal(sent['x-goog-api-key'], 'draft-key');
     } else {
       assert.equal(sent.authorization, 'Bearer draft-key');
     }
@@ -220,7 +228,7 @@ for (const api of ['openai-completions', 'openai-responses', 'anthropic-messages
 test('stored custom headers reach actual inference and attribution still wins', async t => {
   const f = await fixture(t, { headers: { 'x-opencode-session': 'saved-route', 'user-agent': 'ignored-agent' },
     requiredHeader: 'saved-route' });
-  const chunks = await Array.fromAsync(f.adapter.stream({ provider: route, model: 'fixture-model',
+  const chunks = await Array.fromAsync(f.service.stream({ provider: route, model: 'fixture-model',
     tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'synthetic prompt' }] }] }));
   assert.equal(chunks.at(-1).reason.kind, 'stop');
   const sent = f.received.find(item => item.path === '/v1/chat/completions');
@@ -237,3 +245,4 @@ test('malformed draft header fails before network and does not echo its value', 
     error.code === 'llm/model-discovery-rejected' && !error.message.includes('private-value'));
   assert.equal(f.received.length, 0);
 });
+

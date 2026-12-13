@@ -9,21 +9,22 @@ const prefix=process.env.DSH_TEST_PREFIX??process.env.DSH_PREFIX;
 const options={skip:!prefix&&'prepared DSH prefix required'};
 async function api(){
  const load=n=>import(pathToFileURL(resolve(prefix,'node_modules/@deepseek-ai',n,'lib/index.js')));
- const [{Context},{Session},jsonl]=await Promise.all(['cordis','dsh-session','dsh-session-persistence-jsonl'].map(load));
- return{Context,Session,jsonl};
+ const [{Context},{buildSessionHeader},jsonl]=await Promise.all(['cordis','dsh-session','dsh-session-persistence-jsonl'].map(load));
+ return{Context,buildSessionHeader,jsonl};
 }
 async function fixture(t){
- const {Context,Session,jsonl}=await api();
+ const {Context,buildSessionHeader,jsonl}=await api();
  const root=await fs.mkdtemp(join(tmpdir(),'lifecycle-enumeration-')),cwd=join(root,'workspace'),store=join(root,'sessions');
  await fs.mkdir(cwd);const contexts=[];
  t.after(async()=>{for(const ctx of contexts.reverse())await ctx.fiber.dispose();await fs.rm(root,{recursive:true,force:true})});
  async function context(){const ctx=new Context();contexts.push(ctx);await jsonl.apply(ctx,{root:store,compression:'zstd'});return ctx}
  const writer=await context(),ids=['.ordinary','.retired-valid',...Array.from({length:10},(_,i)=>`session-${i}`)],files=new Map();
  for(const id of ids){
-  const session=Session.create(id,undefined,{...Session.create(id).header,cwd});
-  const h=await writer.sessionPersistence.create(session.header);
-  session.append('turn/start',{turn:1});session.append('turn/end',{turn:1,reason:{kind:'completed'}});
-  await h.append(session.snapshotEvents());await h.close();
+  const h=await writer.sessionPersistence.create(buildSessionHeader(id,{cwd}));
+  await h.append([
+   {type:'turn/start',seq:0,time:1,data:{turn:1}},
+   {type:'turn/end',seq:1,time:2,data:{turn:1,reason:{kind:'completed'}}},
+  ]);await h.close();
   files.set(id,(await writer.sessionPersistence.stat(id)).location.path);
  }
  await writer.fiber.dispose();contexts.splice(contexts.indexOf(writer),1);
@@ -53,8 +54,8 @@ test('a real deletion marker still hides an owned leftover log and rejects ID re
  await fs.writeFile(file,saved);
  const ids=(await ctx.sessionPersistence.list()).map(row=>row.header.id).sort();
  assert.deepEqual(ids,f.ids.filter(value=>value!==id).sort());
- const {Session}=await api();
- await assert.rejects(ctx.sessionPersistence.create(Session.create(id).header),error=>error.name==='SessionPersistenceNotFoundError');
+ const {buildSessionHeader}=await api();
+ await assert.rejects(ctx.sessionPersistence.create(buildSessionHeader(id)),error=>error.name==='SessionPersistenceNotFoundError');
  assert.deepEqual(await fs.readFile(file),saved);
 });
 test('writer identity and artifact ownership still exclude a second real context',options,async t=>{

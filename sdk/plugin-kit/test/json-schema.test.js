@@ -60,3 +60,15 @@ test('a tool writes panel or effect, not both', () => {
   ok(tool({ effect: { type: 'toast', text: 'x' } }), 'manifest.schema.json')
   bad(tool({ panel: 'p', effect: { type: 'toast', text: 'x' } }), 'manifest.schema.json')
 })
+
+test('contribution timing accepts a positive fraction', () => {
+  ok({ handlerTimeoutMs: 0.5 }, 'contributions.schema.json', '/$defs/limits')
+})
+
+test('contribution timing rejects zero', () => {
+  bad({ handlerTimeoutMs: 0 }, 'contributions.schema.json', '/$defs/limits')
+})
+
+test('contribution timing rejects a negative value', () => {
+  bad({ handlerTimeoutMs: -1 }, 'contributions.schema.json', '/$defs/limits')
+})

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Two ordinary directory listings; reuse an official payload and five existing native libraries."""
+"""Directory watch admission, listing and search; reuse a payload and native libraries."""
 from pathlib import Path
+import runpy
 import argparse
 import datetime
 import hashlib
@@ -11,8 +12,9 @@ import subprocess
 import time
 
 HERE = Path(__file__).resolve().parent
+workspace_payload_inputs = runpy.run_path(str(HERE / 'workspace_payload_inputs.py'))['workspace_payload_inputs']
 CASES = ['physical-workspace-list', 'selected-logical-workspace-list']
-TESTS = ['workspace-directory-entry.py', 'workspace-directory-entry.mjs', 'workspace-directory-instrumentation.mjs']
+TESTS = ['workspace_payload_inputs.py', 'session-fixture.mjs', 'workspace-directory-entry.py', 'workspace-directory-entry.mjs', 'workspace-directory-instrumentation.mjs']
 NATIVE = ['libdsh_host.so', 'libdsh_workspace_grants.so', 'workspace-publisher.node',
           'libdsh_flock.so', 'libdsh_require_builtin.so']
 PAYLOAD = [
@@ -27,10 +29,12 @@ PAYLOAD = [
     'node_modules/@dsh-go/ohos-native/package.json',
     'node_modules/@dsh-go/ohos-native/index.cjs',
 ] + ['node_modules/@deepseek-ai/' + name + '/lib/index.js' for name in [
-    'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+    'cordis', 'dsh-session', 'dsh-session-data', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
     'dsh-sandbox-policy', 'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-fs',
     'dsh-typert-registry', 'dsh-typert-protocol', 'dsh-api-workspace-files', 'dsh-scope',
-]] + ['node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js']
+    'dsh-util-ripgrep', 'dsh-subprocess', 'dsh-timeout',
+]] + ['node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js',
+      'node_modules/@deepseek-ai/dsh-subprocess-local/lib/output.js']
 SOURCE = [
     'runtime/ohos/sim/preload.mjs',
     'runtime/tests/ohos/authorized-workspaces-fixture.mjs',
@@ -73,12 +77,24 @@ def actor_passed(report):
         {'name': 'a.txt', 'type': 'file', 'size': 6},
         {'name': 'b-dir', 'type': 'directory'},
     ], 'truncated': False}
+    expected_search = {'matches': [{'path': 'a.txt', 'type': 'file'}],
+                       'truncated': False, 'incomplete': False}
     return (report.get('pass') is True and [r.get('name') for r in rows] == CASES
             and report.get('targetCallCount') == 2
+            and report.get('searchCallCount') == 2
             and all(r.get('status') == 'PASS' and r.get('pass') is True
                     and r.get('targetEntered') is True and r.get('targetReturned') is True
                     and r.get('targetRejected') is False and r.get('result') == expected
                     and r.get('reached', {}).get('listDir') is True
+                    and r.get('reached', {}).get('watch') is True
+                    and r.get('watch', {}).get('pass') is True
+                    and r.get('search', {}).get('entered') is True
+                    and r.get('search', {}).get('returned') is True
+                    and r.get('search', {}).get('rejected') is False
+                    and r.get('search', {}).get('pass') is True
+                    and r.get('search', {}).get('result') == expected_search
+                    and r.get('subprocessAfterSearch') == {'prepared': 0, 'live': 0}
+                    and r.get('subprocessAfterDispose') == {'prepared': 0, 'live': 0}
                     and r.get('ownedUnchanged') is True and r.get('contextDisposed') is True
                     and not r.get('setupError') and not r.get('unexpectedError')
                     and not r.get('cleanupErrors') and not r.get('behaviorErrors') for r in rows)
@@ -148,7 +164,9 @@ def main():
         if len(rows) != len(manifest['files']):
             raise ValueError('Manifest contains duplicate file records')
         payload_checks = []
-        for name in PAYLOAD:
+        payload_files = list(dict.fromkeys(workspace_payload_inputs(payload, PAYLOAD) + sorted(
+            name for name in rows if name.startswith('runtime/ohos/process/'))))
+        for name in payload_files:
             actual, recorded = identity(payload / name), rows[name]
             payload_checked_before_failure.append(actual)
             if (actual['sha256'], actual['bytes']) != (recorded['sha256'], recorded['size']):
@@ -156,7 +174,7 @@ def main():
             payload_checks.append(name)
         paths = list(dict.fromkeys(
             [HERE / name for name in TESTS] + [source / name for name in SOURCE]
-            + [payload / name for name in PAYLOAD] + [native / name for name in NATIVE]
+            + [payload / name for name in payload_files] + [native / name for name in NATIVE]
             + [node, publication, manifest_path, typescript / 'node_modules/typescript/package.json',
                typescript / 'node_modules/typescript/lib/typescript.js']))
         before = [identity(path) for path in paths]
@@ -165,7 +183,8 @@ def main():
         for name in ['home', 'tmp', 'physical', 'linux-tools']:
             (output / name).mkdir(mode=0o700)
         config = {'source': str(source), 'payload': str(payload), 'nativeDirectory': str(native),
-                  'physical': str(output / 'physical'), 'result': str(output / 'REPORT.json')}
+                  'physical': str(output / 'physical'), 'temporary': str(output / 'tmp'),
+                  'result': str(output / 'REPORT.json')}
         save(output / 'CONFIG.json', config)
         environment = {
             'PATH': os.pathsep.join([str(node.parent), '/usr/bin', '/bin']),
@@ -212,9 +231,10 @@ def main():
         result['pass'] = result['classification'] == 'PASS_SCOPED_DIRECTORY_ENTRY'
         result['inputsUnchanged'] = unchanged
         result['cases'] = [{key: row.get(key) for key in
-                            ['name', 'status', 'pass', 'targetCallStarted', 'targetEntered', 'targetReturned', 'targetRejected', 'reached', 'notReached', 'blockedBy']}
+                            ['name', 'status', 'pass', 'targetCallStarted', 'targetEntered', 'targetReturned', 'targetRejected', 'watch', 'search', 'subprocessAfterSearch', 'subprocessAfterDispose', 'reached', 'notReached', 'blockedBy']}
                            for row in report.get('cases', [])]
         result['targetCallCount'] = report.get('targetCallCount', 0)
+        result['searchCallCount'] = report.get('searchCallCount', 0)
         result['cleanupCompleted'] = report.get('cleanupCompleted', False)
         result['report'] = identity(report_path) if report_path.exists() else None
         result['logs'] = [identity(output / name) for name in ['node.stdout', 'node.stderr']]
@@ -235,7 +255,7 @@ def main():
             save(output / 'SOURCE-AFTER.json', {'files': after, 'failures': failures,
                                                'unchanged': not failures and before == after})
     result['endedUTC'] = utc()
-    result['scope'] = 'Exactly two ordinary owned-directory API-service calls with real SessionStore and registered lookup. No full Host/RPC/UI/watch, persistent Session, OH SDK/device, failure injection or native build.'
+    result['scope'] = 'Exactly two owned-directory list/search calls and watch admission through real SessionStore and registered lookup; searches explicitly ignore gitignore. No full Host/RPC/UI, external-change delivery, persistent Session, OH SDK/device, failure injection or native build.'
     save(output / 'RESULT.json', result)
     print(json.dumps({'out': str(output), 'pass': result['pass'], 'classification': result['classification'],
                       'executed': result['executed'], 'exitCode': result.get('exitCode'),

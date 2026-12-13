@@ -8,17 +8,25 @@ async function fixture(t, cap) {
   if (!prefix) { t.skip('set DSH_TEST_PREFIX or DSH_PREFIX to a prepared runtime'); return; }
   const load = name => import(pathToFileURL(join(resolve(prefix), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
   const { Context } = await load('cordis');
-  const { SessionStore } = await load('dsh-session');
+  const { SessionStore } = await load('dsh-session-store');
+  const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
+  const { SessionProjectionRegistry } = await load('dsh-session-projection');
   const { SqliteSessionQueryEngine } = await load('dsh-session-query-sqlite');
   const { createUserMessage } = await load('dsh-llm');
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(SessionStore);
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
   await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'first-search', snippetChars: cap });
-  return async (text, query = 'needleexact') => {
-    const session = ctx.sessions.create('snippet-control', { meta: { cwd: '/own-workspace', createdAt: 1 } });
+  return async (text, query = 'needleexact', afterFirstSearch) => {
+    const data = await ctx.sessionData.create('snippet-control', { cwd: '/own-workspace', createdAt: 1 });
+    const session = ctx.sessions.prepare(data, { mode: 'create' });
+    ctx.sessions.enter(session);
+    ctx.sessions.announce(session);
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' });
-    const result = await ctx.sessionQuery.searchEvents({ sessionId: session.id, query, limit: 1 });
+    const request = { sessionId: session.id, query, limit: 1 };
+    const result = await ctx.sessionQuery.searchEvents(request);
     assert.equal(result.items.length, 1);
     const item = result.items[0];
     assert.equal(item.sessionId, session.id);
@@ -26,6 +34,7 @@ async function fixture(t, cap) {
     assert.equal(item.type, 'user/message');
     assert.equal(item.surface, 'current');
     assert.ok(Array.from(item.snippet).length <= cap);
+    if (afterFirstSearch) await afterFirstSearch(() => ctx.sessionQuery.searchEvents(request), result);
     return item.snippet;
   };
 }
@@ -115,4 +124,23 @@ test('cap one returns intact short content before ellipsis branch', async t => {
 test('real trailing whitespace does not add an ellipsis to near-end text', async t => {
   const search = await fixture(t, 12);
   if (search) assert.equal(await search('前🙂 '.repeat(80) + 'needleexact\t\n\u2003'), '… 前🙂 needle…');
+});
+
+test('warm public snippet does not allocate a character array for the full document', async t => {
+  const search = await fixture(t, 240);
+  if (!search) return;
+  const text = 'needleexact ' + 'ordinary 中文🙂 tail '.repeat(65536);
+  await search(text, 'needleexact', async (again, first) => {
+    const original = Array.from;
+    let fullDocumentArrays = 0;
+    Array.from = function (value, ...rest) {
+      if (typeof value === 'string' && value.length > 1024 * 1024) fullDocumentArrays++;
+      return Reflect.apply(original, this, [value, ...rest]);
+    };
+    let second;
+    try { second = await again(); } finally { Array.from = original; }
+    assert.deepEqual(second, first);
+    t.diagnostic(`warm snippet full-document character arrays=${fullDocumentArrays}`);
+    assert.equal(fullDocumentArrays, 0, 'the warm query has no indexing work; this measures snippet allocation');
+  });
 });

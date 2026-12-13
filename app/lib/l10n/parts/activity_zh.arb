@@ -278,6 +278,7 @@
   "activityStepMissing": "这一步不在已加载的记录里",
   "activityStepQuestion": "提问",
   "activityStepSuccess": "成功",
+  "activityStepIncomplete": "结果不全",
   "activityStepNeedsPermission": "需要授权",
   "activityTools": "工具",
   "activityStepDispatched": "发出",

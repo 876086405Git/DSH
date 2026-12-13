@@ -26,8 +26,8 @@ const deferred = () => { const value = Promise.withResolvers(); value.promise.ca
 
 function guestArgv([command, ...args]) {
   const name = basename(command);
-  if (name === 'pip' || name === 'pip3') return ['python3', '-c', pip, ...args];
-  if (/^python3?$/.test(name) && args[0] === '-m' && args[1] === 'pip') return ['python3', '-c', pip, ...args.slice(2)];
+  if (command === name && (name === 'pip' || name === 'pip3')) return ['python3', '-c', pip, ...args];
+  if (/^python3?$/.test(name) && args[0] === '-m' && args[1] === 'pip') return [command === name ? 'python3' : command, '-c', pip, ...args.slice(2)];
   return [command, ...args];
 }
 
@@ -90,7 +90,7 @@ export class LinuxCommandBackend {
   }
 
   #environment(env = {}) {
-    const passed = Object.entries(env).filter(([key, value]) => value !== undefined && !hostOnly.test(key));
+    const passed = Object.entries(env).filter(([key]) => !hostOnly.test(key));
     return { PATH: '/workspace/.local/bin:/usr/local/bin:/usr/bin:/bin', HOME: '/workspace', TMPDIR: this.temporaryRoot,
       LANG: 'C.UTF-8', PIP_BREAK_SYSTEM_PACKAGES: '1', ...Object.fromEntries(passed) };
   }

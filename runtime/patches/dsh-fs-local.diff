@@ -1,0 +1,27 @@
+# Use short local staging names; 0.3.0 extends accepted long basenames beyond the filesystem limit; fs-publication-long-name.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
+@@ -98,19 +98,17 @@
+ /**
+ * The private staging directory of one publication: this process and a fresh UUID, so two writers of the same target
+ * never stage into one directory.
+-* @param path - the publication target.
+ * @returns the directory name, relative to the target's directory.
+ */
+-function stagingDirectoryName(path) {
+-	return `.${basename(path)}.${process.pid}.${randomUUID()}.tmpdir`;
++function stagingDirectoryName() {
++	return `.${process.pid}.${randomUUID()}.tmpdir`;
+ }
+ /**
+ * The staged file inside {@link stagingDirectoryName}.
+-* @param path - the publication target.
+ * @returns the file name, relative to the staging directory.
+ */
+-function stagingFileName(path) {
+-	return `${basename(path)}.tmp`;
++function stagingFileName() {
++	return "file.tmp";
+ }
+ /**
+ * Run one shared file operation on this machine. Win32 security-preserving replacement and this process's staging

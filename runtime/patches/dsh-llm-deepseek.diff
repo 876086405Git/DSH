@@ -1,0 +1,190 @@
+# Preserve attachment error code, message and cause: 0.3 wraps missing local images as TRANSPORT; deepseek-attachment-error.test.mjs.
+# Recognize unnamed provider error frames: 0.3 loses their message behind an SSE type mismatch; deepseek-unnamed-error.test.mjs.
+# Publish observed usage before interruptions, with sparse/zero evidence and detached snapshots: 0.3 only yields final normalized totals; deepseek-refusal.test.mjs.
+# Repair empty tool names only in detached request history: 0.3 still sends rejected names; empty-tool-name-replay.test.mjs.
+# Encode Files multipart as bytes and reject pre-cancelled work before construction: native FormData can reject separately from the caught upload; deepseek-files-upload-cancel.test.mjs.
+# Keep each occurrence name in normalized-image errors; rc.1 reuses the first ref for equal bytes (deepseek-image-diagnostic-name.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -3,10 +3,10 @@
+ import { assertNever, deepEqualJson } from "@deepseek-ai/dsh-util-values";
+ import { APP_IDENTITY, LlmAdapter, LlmError, RetryPolicySchema, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
+ import { MAX_TIMER_DELAY_MS, deadline, idleWatchdog, timeoutOf } from "@deepseek-ai/dsh-timeout";
+-import { longEdgeDimensions, requestImageDimensions } from "@deepseek-ai/dsh-attachment";
++import { isAttachmentError, longEdgeDimensions, requestImageDimensions } from "@deepseek-ai/dsh-attachment";
+ import { brandString } from "@deepseek-ai/dsh-brand";
+ import { setTimeout as setTimeout$1 } from "node:timers/promises";
+-import { createHash } from "node:crypto";
++import { createHash, randomUUID } from "node:crypto";
+ import { mkdir, readFile } from "node:fs/promises";
+ import { dirname, join } from "node:path";
+ import { withFileLock, writeFileAtomic } from "@deepseek-ai/dsh-atomic-write";
+@@ -717,6 +717,22 @@
+ 		].filter((field) => typeof field === "string").join(" ")
+ 	};
+ }
++/** Build one byte body: native FormData can leave a rejected pump after early cancellation. */
++function fileUploadBody(input) {
++	const boundary = `dsh-files-${randomUUID()}`;
++	const name = input.filename.replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/"/g, "%22");
++	const filename = name ? `; filename="${name}"` : "";
++	// Match Blob's printable-ASCII, lowercase MIME normalization without creating a Blob.
++	const mediaType = /[^\x20-\x7E]/.test(input.mediaType) ? "" : input.mediaType.toLowerCase();
++	return {
++		body: Buffer.concat([
++			Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="expires_after[anchor]"\r\n\r\ncreated_at\r\n--${boundary}\r\nContent-Disposition: form-data; name="expires_after[seconds]"\r\n\r\n${input.expiresAfterSeconds}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"${filename}\r\nContent-Type: ${mediaType || "application/octet-stream"}\r\n\r\n`),
++			input.data,
++			Buffer.from(`\r\n--${boundary}--\r\n`)
++		]),
++		contentType: `multipart/form-data; boundary=${boundary}`
++	};
++}
+ /** Direct Files client retaining the configured URL root and refusing redirects before credentials can leave its origin. */
+ var DeepSeekFilesClient = class {
+ 	baseURL;
+@@ -730,13 +746,15 @@
+ 		this.fetchImpl = options.fetch ?? globalThis.fetch;
+ 		this.baseURL = messagesApiRoot(options.baseURL);
+ 	}
+-	async request(path, init, signal) {
++	async request(path, init, signal, contentType) {
++		signal?.throwIfAborted();
+ 		let response;
+ 		try {
+ 			const headers = new Headers(attributionHeaders());
+ 			for (const [name, value] of Object.entries(this.requestHeaders)) headers.set(name, value);
+ 			headers.set("anthropic-version", "2023-06-01");
+ 			headers.set("anthropic-beta", MESSAGES_FILES_BETA);
++			if (contentType !== void 0) headers.set("content-type", contentType);
+ 			response = await this.fetchImpl(`${this.baseURL}${path}`, {
+ 				...init,
+ 				redirect: "error",
+@@ -762,16 +780,14 @@
+ 	*   its deadline uses upload creation plus the requested lifetime.
+ 	*/
+ 	async upload(input) {
++		input.signal?.throwIfAborted();
+ 		if (input.data.byteLength > 134217728) throw new LlmError("DeepSeek Files API upload exceeds 128 MiB.", "INVALID_REQUEST");
+ 		if (!Number.isSafeInteger(input.expiresAfterSeconds) || input.expiresAfterSeconds < 3600 || input.expiresAfterSeconds > 2592e3) throw new LlmError("DeepSeek file expiry must be between 3600 and 2592000 seconds.", "INVALID_REQUEST");
+-		const form = new FormData();
+-		form.set("expires_after[anchor]", "created_at");
+-		form.set("expires_after[seconds]", String(input.expiresAfterSeconds));
+-		form.set("file", new Blob([Uint8Array.from(input.data).buffer], { type: input.mediaType }), input.filename);
++		const { body, contentType } = fileUploadBody(input);
+ 		const file = parseFileObject(await responseJson(await this.request("/files", {
+ 			method: "POST",
+-			body: form
+-		}, input.signal), "upload"), "upload");
++			body
++		}, input.signal, contentType), "upload"), "upload");
+ 		return {
+ 			...file,
+ 			expiresAt: file.createdAt + input.expiresAfterSeconds
+@@ -1734,7 +1750,7 @@
+ 			case "tool-call": return {
+ 				type: "tool_use",
+ 				id: block.id,
+-				name: block.name,
++				name: block.name === "" ? "unknown" : block.name,
+ 				input: toolInput(block.arguments)
+ 			};
+ 			default: return unsupported(`assistant content ${block.type}`);
+@@ -1920,6 +1936,7 @@
+ 			throw new LlmError("DeepSeek Messages SSE contains invalid JSON", "MALFORMED_RESPONSE");
+ 		}
+ 		const event = object(raw);
++		if (frame.event === void 0 && event.type === void 0 && typeof event.error?.message === "string") throw providerError(event, void 0);
+ 		if (typeof event.type !== "string" || frame.event !== void 0 && frame.event !== event.type) throw new LlmError("DeepSeek Messages SSE event type mismatch", "MALFORMED_RESPONSE");
+ 		if (event.type === "error") throw providerError(event, void 0);
+ 		yield event;
+@@ -1943,7 +1960,7 @@
+ 	if (!Number.isSafeInteger(event.index) || event.index < 0) return malformed("invalid block index");
+ 	return event.index;
+ }
+-function updateUsage(usage, raw) {
++function updateUsage(usage, raw, reported, outputKnown) {
+ 	const fields = object(raw);
+ 	for (const [wire, local] of Object.entries({
+ 		input_tokens: "inputTokens",
+@@ -1955,6 +1972,8 @@
+ 		if (value === void 0) continue;
+ 		if (!Number.isSafeInteger(value) || value < 0) return malformed(`invalid ${wire}`);
+ 		usage[local] = value;
++		// message_start output is only the opening running count.
++		if (wire !== "output_tokens" || outputKnown) reported[local] = value;
+ 	}
+ }
+ function startBlock(event, index) {
+@@ -2076,13 +2095,19 @@
+ 		inputTokens: 0,
+ 		outputTokens: 0
+ 	};
++	const reported = {};
++	const usageChunk = () => ({ type: "usage", usage: { ...usage, reported: { ...reported } } });
+ 	let started = false;
+ 	let reason;
+ 	let refused;
+ 	for await (const event of events) {
+ 		if (event.type === "message_start") {
+ 			if (started) return malformed("duplicate message_start");
+-			updateUsage(usage, object(event.message).usage);
++			const initial = object(event.message).usage;
++			if (initial !== void 0) {
++				updateUsage(usage, initial, reported, false);
++				yield usageChunk();
++			}
+ 			started = true;
+ 			continue;
+ 		}
+@@ -2136,14 +2161,14 @@
+ 			const delta = object(event.delta);
+ 			if (delta.stop_reason === "refusal") refused = refusal(delta.stop_details);
+ 			else if (delta.stop_reason != null) reason = stopReason(delta.stop_reason);
+-			if (event.usage !== void 0) updateUsage(usage, event.usage);
++			if (event.usage !== void 0) {
++				updateUsage(usage, event.usage, reported, true);
++				yield usageChunk();
++			}
+ 		} else {
+ 			usage.totalTokens = usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+ 			if (refused !== void 0) {
+-				yield {
+-					type: "usage",
+-					usage
+-				};
++				yield usageChunk();
+ 				throw refused;
+ 			}
+ 			if (reason === void 0 || [...blocks.values()].some((block) => !block.closed)) return malformed("message_stop without settled blocks and stop reason");
+@@ -2151,10 +2176,7 @@
+ 			if (reason.kind !== "max-tokens") {
+ 				for (const { content } of blocks.values()) if (content.type === "tool-call") checkToolArguments(content);
+ 			}
+-			yield {
+-				type: "usage",
+-				usage
+-			};
++			yield usageChunk();
+ 			yield {
+ 				type: "finish",
+ 				reason,
+@@ -2303,6 +2325,7 @@
+ 				if (timeoutOf(watchdog.signal, "MESSAGES_IDLE") !== void 0) throw new LlmError("DeepSeek Messages stream idle timeout", "TIMEOUT", { cause: error });
+ 				if (options.signal?.aborted) throw new LlmError("DeepSeek Messages request aborted", "ABORTED", { cause: error });
+ 				if (error instanceof LlmError) throw error;
++				if (isAttachmentError(error)) throw new LlmError(error.message, error.code, { cause: error });
+ 				throw new LlmError("DeepSeek Messages transport failed", "TRANSPORT", { cause: error });
+ 			} finally {
+ 				consumer.abort();
+
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -1646,7 +1646,7 @@
+ 		let image = 0;
+ 		for (const ref of imageRefs(message.content)) {
+ 			const version = versions.get(ref.attachmentId);
+-			files.record(version, ids.get(ref.attachmentId), {
++			files.record({ ...version, attachment: ref }, ids.get(ref.attachmentId), {
+ 				message: index + 1,
+ 				image: ++image
+ 			});

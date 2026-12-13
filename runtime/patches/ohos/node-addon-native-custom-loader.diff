@@ -1,0 +1,19 @@
+# Use the HAP N-API library location instead of desktop prebuild lookup; native-loader-probe.test.mjs.
+--- a/node_modules/node-addon-native-custom-loader/lib/index.js
++++ b/node_modules/node-addon-native-custom-loader/lib/index.js
+@@ -511,4 +511,15 @@
+     const product = productForPackage(packagePrefix);
+     const backendPreference = normalizeBackend(options.backend || process.env.NARB_BACKEND);
++    if (process.platform === 'openharmony') {
++        if (backendPreference !== BACKEND_AUTO && backendPreference !== BACKEND_NAPI) {
++            throw Object.assign(new Error('OpenHarmony packages only the pinned N-API backend'), {
++                code: 'ERR_OHOS_NATIVE_BACKEND',
++            });
++        }
++        const loaded = require('@dsh-go/ohos-native').load(product);
++        const binary = { backend: BACKEND_NAPI, abi: 'napi-v9' };
++        const binding = validatePrebuiltBinding(loaded.binding, binary, loaded.path, product);
++        return { binding, path: loaded.path, source: 'ohos-hap-libs', attempts: [] };
++    }
+     const attempts = [];
+     if (process.env.NARB_DISABLE_OPTIONAL_PACKAGE !== '1') {

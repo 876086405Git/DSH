@@ -11,10 +11,20 @@ if (!process.env.DSH_PREFIX) throw new Error('Set DSH_PREFIX to a private locked
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { Session, SessionStore, appendPluginRecord } = await load('dsh-session');
+const { Session, SessionStore, appendPluginRecord } = await load('dsh-session-store');
+const { buildSessionHeader } = await load('dsh-session');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { validateStoredEvents } = await load('dsh-session-persistence');
 const { apply } = await load('dsh-session-persistence-jsonl');
 const { createUserMessage } = await load('dsh-llm');
+
+async function memoryData(t, id) {
+  const ctx = new Context();
+  await ctx.plugin(PersistedSessionDataService).await();
+  const data = await ctx.sessionData.create(id);
+  t.after(async () => { await data.close(); await ctx.fiber.dispose(); });
+  return { ctx, data };
+}
 
 function message(session, text) {
   return session.append('user/message', createUserMessage({
@@ -25,11 +35,11 @@ function message(session, text) {
 
 for (const marker of [undefined, false, true]) {
   test(`unknown append rejects before publication, including ignorable=${marker}`, async t => {
-    const ctx = new Context();
+    const { ctx, data } = await memoryData(t, 'synthetic-admission');
     const store = new SessionStore(ctx);
-    const session = store.prepare('synthetic-admission');
+    const session = store.prepare(data, { mode: 'create' });
     const detach = store.enter(session);
-    t.after(async () => { detach(); await ctx.fiber.dispose(); });
+    t.after(detach);
     store.announce(session);
     const published = [];
     ctx.on('session/event', (owner, event) => published.push({ owner, event }));
@@ -51,8 +61,9 @@ for (const marker of [undefined, false, true]) {
   });
 }
 
-test('known core event and surface metadata retain their normal path', () => {
-  const session = Session.create('synthetic-known');
+test('known core event and surface metadata retain their normal path', async t => {
+  const { data } = await memoryData(t, 'synthetic-known');
+  const session = Session.fromData(data, { mode: 'create' });
   const start = session.append('turn/start', { turnId: 'synthetic-turn' });
   const user = message(session, 'known');
   assert.deepEqual([start.seq, user.seq], [0, 1]);
@@ -61,8 +72,9 @@ test('known core event and surface metadata retain their normal path', () => {
   assert.equal(validateStoredEvents(session.header, [...session.snapshotEvents()]).length, 2);
 });
 
-test('plugin record API keeps its explicit ignorable envelope and data snapshot', () => {
-  const session = Session.create('synthetic-plugin');
+test('plugin record API keeps its explicit ignorable envelope and data snapshot', async t => {
+  const { data: sessionData } = await memoryData(t, 'synthetic-plugin');
+  const session = Session.fromData(sessionData, { mode: 'create' });
   const data = { audit: ['synthetic'] };
   assert.equal(appendPluginRecord(session, 'plugin:synthetic/audit', data), 0);
   data.audit.push('caller mutation');
@@ -74,19 +86,20 @@ test('plugin record API keeps its explicit ignorable envelope and data snapshot'
 });
 
 test('reader still refuses unknown required history and preserves ignorable history', () => {
-  const session = Session.create('synthetic-reader');
+  const header = buildSessionHeader('synthetic-reader');
   const event = { type: 'future/required', seq: 0, time: 1700000000000, data: { synthetic: true } };
-  assert.throws(() => validateStoredEvents(session.header, [event]), {
+  assert.throws(() => validateStoredEvents(header, [event]), {
     name: 'SessionFormatUnsupportedError',
   });
   const marked = { ...event, ignorable: true };
-  assert.deepEqual(validateStoredEvents(session.header, [marked]), [marked]);
+  assert.deepEqual(validateStoredEvents(header, [marked]), [marked]);
 });
 
 for (const compression of ['none', 'zstd']) {
   test(`${compression}: rejected append cannot poison a real flushed and reopened log`, async t => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-admission-'));
-    const ctx = new Context();
+    const { ctx, data } = await memoryData(t, `synthetic-${compression}`);
+    const session = Session.fromData(data, { mode: 'create' });
     let writer;
     t.after(async () => {
       await writer?.close();
@@ -94,7 +107,6 @@ for (const compression of ['none', 'zstd']) {
       await rm(root, { recursive: true, force: true });
     });
     await apply(ctx, { root, compression, listConcurrency: 1 });
-    const session = Session.create(`synthetic-${compression}`);
     message(session, 'before');
     writer = await ctx.sessionPersistence.create(session.header);
     await writer.append(session.snapshotEvents());
@@ -113,5 +125,28 @@ for (const compression of ['none', 'zstd']) {
     } finally {
       await reader.close();
     }
+  });
+}
+
+for (const unknownIndex of [0, 1, 2]) {
+  test(`batch append rejects unknown member ${unknownIndex} without committing a valid prefix`, async t => {
+    const { ctx, data } = await memoryData(t, 'synthetic-batch');
+    const store = new SessionStore(ctx);
+    const session = store.prepare(data, { mode: 'create' });
+    const detach = store.enter(session);
+    t.after(detach);
+    store.announce(session);
+    const published = [];
+    ctx.on('session/event', (_owner, event) => published.push(event));
+    message(session, 'before');
+    const previous = session.snapshotEvents();
+    const inputs = ['first', 'middle', 'last'].map(text => ['user/message', createUserMessage({
+      content: [{ type: 'text', text }], source: { kind: 'user', rpcId: text },
+    }), { surfaceOp: 'append' }]);
+    inputs[unknownIndex] = ['permissionRules/decision', { synthetic: true }, { ignorable: true }];
+    assert.throws(() => session.append(inputs), error => error instanceof TypeError && /appendPluginRecord/.test(error.message));
+    assert.equal(session.snapshotEvents(), previous);
+    assert.deepEqual(published.map(event => event.seq), [0]);
+    assert.equal(message(session, 'after').seq, 1);
   });
 }

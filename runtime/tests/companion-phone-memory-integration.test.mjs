@@ -94,7 +94,7 @@ integration('actual Session replay and compaction contain no request-only phone 
   const f = await fixture(t), { agent } = await f.createAgent('PHONE_COMPACT');
   f.prepare(agent, 'original'); await f.send(agent, 'original');
   const seed = f.events(agent.session);
-  const replayed = f.engine.session.Session.create('PHONE_REPLAY_READ', seed);
+  const replayed = f.detachedSession('PHONE_REPLAY_READ', seed);
   assert.doesNotMatch(JSON.stringify(replayed.deriveMessages()), /A03_PHONE_SELECTED|phone-z|phone-a/);
   const { agent: restored } = await f.createAgent('PHONE_RESTORED', { seed });
   fail(() => f.prepare(restored, 'reuse-history'), 'memory-context-stale');

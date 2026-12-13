@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -64,10 +65,38 @@ class SocialIdentity {
 
   static final _loading = Expando<Future<SocialIdentity>>();
   static final _publicationWrites = Expando<Future<void>>();
+  static final _recovering = Expando<Future<void>>();
 
   // A second startup/reader must wait until both keys are durably written.
-  static Future<SocialIdentity> load(SecretStore store) =>
-      _loading[store] ??= _load(store).whenComplete(() => _loading[store] = null);
+  static Future<SocialIdentity> load(SecretStore store) {
+    final recovering = _recovering[store];
+    if (recovering != null) return recovering.then((_) => load(store));
+    return _loading[store] ??= _load(store).whenComplete(() => _loading[store] = null);
+  }
+
+  /// Retire cached holders before clearing, then reopen the durable slot.
+  static Future<void> recoverStorage(
+    SecretStore store,
+    Future<void> Function() clear,
+    void Function() release,
+  ) async {
+    final gate = Completer<void>();
+    _recovering[store] = gate.future;
+    release();
+    try {
+      try {
+        await _loading[store];
+      } catch (_) {
+        // An unreadable old slot is why the person may be recovering it.
+      }
+      await _publicationWrites[store];
+      await clear();
+    } finally {
+      release();
+      _recovering[store] = null;
+      gate.complete();
+    }
+  }
 
   static Future<SocialIdentity> _load(SecretStore store) async {
     final saved = await store.read(socialIdentityKey);

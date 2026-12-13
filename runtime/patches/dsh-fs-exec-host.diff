@@ -1,0 +1,11 @@
+# Carry the source BOM through load-result decoding; 0.3.0 strips this field before patch/move; fs-exec-host-format.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-fs-exec-host/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-exec-host/lib/index.js
+@@ -82,6 +82,7 @@
+ 	load: z.object({
+ 		content: z.string(),
+ 		crlf: z.boolean(),
++		bom: z.boolean(),
+ 		version: z.string()
+ 	}),
+ 	store: z.object({ version: z.string() }),

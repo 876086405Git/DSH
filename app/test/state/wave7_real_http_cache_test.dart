@@ -116,7 +116,7 @@ class _HttpLists {
   }
 
   Object? value(String endpoint) => switch (endpoint) {
-    'session/modelCatalog' => {
+    'models/catalog' => {
       'groups': [
         for (final p in ['p', 'q'])
           {
@@ -338,7 +338,7 @@ void main() {
       }
       final scroll = _scroll(tester);
       final endpoint = switch (kind) {
-        'models' => 'session/modelCatalog',
+        'models' => 'models/catalog',
         'plugins' => 'pluginManager/listBundles',
         'providers' => 'settings/describe',
         _ => 'session/list',

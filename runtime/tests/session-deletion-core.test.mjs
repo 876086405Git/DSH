@@ -4,8 +4,10 @@
 //   node --test runtime/tests/session-deletion-core.test.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -65,8 +67,8 @@ function storage() {
       return corpus.filter((entry) => !seam.deleted(entry.id)).map((entry) => ({ header: entry }));
     },
 
-    async requireStoredLog() {
-      return { events: storedEvents };
+    async requireStoredLog(id) {
+      return { events: typeof storedEvents === 'function' ? storedEvents(id) : storedEvents };
     },
   };
 }
@@ -74,6 +76,18 @@ function storage() {
 const directory = (id) => join(root, 'aa', id);
 const cascadeFile = (id) => join(root, '.dsh-go-lifecycle', createHash('sha256').update(id).digest('hex'), 'cascade.json');
 const HEADER = (id, extra = {}) => ({ id, ...extra });
+async function failMarker(id, operation) {
+  const marker = join(root, '.dsh-go-lifecycle', createHash('sha256').update(id).digest('hex'), 'deleted.json');
+  const original = fs.link;
+  const fault = Object.assign(new Error('marker publication failed'), { code: 'EIO' });
+  fs.link = async (source, target) => {
+    if (target === marker) throw fault;
+    return original(source, target);
+  };
+  syncBuiltinESMExports();
+  try { await assert.rejects(operation(), (error) => error === fault); }
+  finally { fs.link = original; syncBuiltinESMExports(); }
+}
 const hooks = (overrides = {}) => ({
   validate: async (id) => { validations.push(id); },
   dispose: async (id, options) => { disposals.push([id, options?.cascade === true]); },
@@ -171,7 +185,13 @@ test('deletes the whole subagent tree, leaves first, and cleans every session', 
   await addSession('c1', { origin: 'subagent', parentSession: 's1' });
   await addSession('c2', { origin: 'subagent', parentSession: 's1' });
   await addSession('g1', { origin: 'subagent', parentSession: 'c1', delegationDepth: 2 });
-  await seam.delete('s1', hooks());
+  await seam.delete('s1', hooks({ validate: async (id, options) => {
+    // The lifecycle preflight must distinguish an allowed cascade member from
+    // a directly requested subagent, before any disposer takes ownership.
+    assert.deepEqual(disposals, []);
+    assert.deepEqual(options, { cascade: id !== 's1' });
+    validations.push(id);
+  } }));
   for (const id of ['s1', 'c1', 'c2', 'g1']) {
     assert.equal(seam.deleted(id), true, id);
     assert.deepEqual(await readdir(directory(id)), [], id);
@@ -214,6 +234,57 @@ test('a reminder on any member refuses the tree before disposal', async () => {
   assert.equal(seam.deleted('c1'), false);
 });
 
+for (const held of ['s1', 'c1']) {
+  test(`a writer on ${held} refuses the whole tree before any log is deleted`, async () => {
+    await addSession('c1', { origin: 'subagent', parentSession: 's1' });
+    await addSession('c2', { origin: 'subagent', parentSession: 's1' });
+    const writer = await acquire(directory(held));
+    try {
+      await assert.rejects(seam.delete('s1', hooks()), { name: 'SessionAlreadyOwnedError' });
+      for (const id of ['s1', 'c1', 'c2']) {
+        assert.equal(seam.deleted(id), false, id);
+        assert.deepEqual(await readdir(directory(id)), ['session.jsonl'], id);
+      }
+      assert.deepEqual(cleanups, []);
+      assert.equal(seam.pending.size, 0);
+    } finally { await writer.release(); }
+    await seam.delete('s1', hooks());
+    for (const id of ['s1', 'c1', 'c2']) assert.equal(seam.deleted(id), true, id);
+  });
+}
+
+test('a stored active goal refuses the whole tree before any log is deleted', async () => {
+  await addSession('c1', { origin: 'subagent', parentSession: 's1' });
+  storedEvents = (id) => id === 's1' ? [{ type: 'goal/change', data: { goal: { phase: 'active' } } }] : [];
+  await assert.rejects(seam.delete('s1', hooks()), { code: 'session-active' });
+  for (const id of ['s1', 'c1']) {
+    assert.equal(seam.deleted(id), false, id);
+    assert.deepEqual(await readdir(directory(id)), ['session.jsonl'], id);
+  }
+  assert.deepEqual(cleanups, []);
+});
+
+test('a new child discovered after disposal refuses the tree before deleting a member', async () => {
+  await addSession('c1', { origin: 'subagent', parentSession: 's1' });
+  await assert.rejects(seam.delete('s1', hooks({ dispose: async (id) => {
+    if (id === 's1') await addSession('late', { origin: 'subagent', parentSession: 's1' });
+  } })), { code: 'session-related' });
+  for (const id of ['s1', 'c1', 'late']) {
+    assert.equal(seam.deleted(id), false, id);
+    assert.deepEqual(await readdir(directory(id)), ['session.jsonl'], id);
+  }
+});
+
+test('cleanup runs outside the mutation fence after new children are durably refused', async () => {
+  await addSession('c1', { origin: 'subagent', parentSession: 's1' });
+  const peer = createDeletionSeam(storage(), { acquire, parseGeneration, notFound });
+  await seam.delete('s1', hooks({ cleanup: async () => {
+    await assert.rejects(peer.materialize(HEADER('late', { origin: 'subagent', parentSession: 's1' }),
+      () => addSession('late', { origin: 'subagent', parentSession: 's1' })), { code: 'not-found' });
+  } }));
+  assert.equal(files.late, undefined);
+});
+
 test('a failed child cleanup is retried and the tree still completes', async () => {
   await addSession('c1', { origin: 'subagent', parentSession: 's1' });
   await addSession('c2', { origin: 'subagent', parentSession: 's1' });
@@ -226,9 +297,9 @@ test('a failed child cleanup is retried and the tree still completes', async () 
     }
   };
   await assert.rejects(seam.delete('s1', hooks({ cleanup })), (e) => e.code === 'failed');
-  assert.equal(seam.deleted('s1'), false);
+  assert.equal(seam.deleted('s1'), true);
   assert.equal(seam.deleted('c2'), true);
-  assert.equal(seam.deleted('c1'), false);
+  assert.equal(seam.deleted('c1'), true);
   // Retry resumes from the tombstoned child and finishes the requested chat.
   await seam.delete('s1', hooks());
   for (const id of ['s1', 'c1', 'c2']) assert.equal(seam.deleted(id), true, id);
@@ -261,59 +332,53 @@ for (const gate of ['active', 'scheduled']) {
   test(`a ${gate} surviving member still blocks a retry before further cleanup`, async () => {
     await addSession('c1', { origin: 'subagent', parentSession: 's1' });
     await addSession('c2', { origin: 'subagent', parentSession: 's1' });
-    await assert.rejects(seam.delete('s1', hooks({ cleanup: async (id) => {
-      cleanups.push(id); throw new Error('cleanup failed');
-    } })), /cleanup failed/);
+    await failMarker('c1', () => seam.delete('s1', hooks()));
     const blocked = gate === 'active'
       ? { validate: async (id) => { if (id === 'c1') throw Object.assign(new Error('active'), { code: 'session-active' }); } }
       : { inspectTasks: async (id) => id === 'c1' };
     disposals = [];
     await assert.rejects(seam.delete('s1', hooks(blocked)), { code: gate === 'active' ? 'session-active' : 'session-related' });
-    assert.deepEqual(cleanups, ['c2']);
+    assert.deepEqual(cleanups, []);
     assert.deepEqual(disposals, []);
     for (const id of ['s1', 'c1']) {
       assert.equal(seam.deleted(id), false);
       assert.deepEqual(await readdir(directory(id)), ['session.jsonl']);
     }
     await seam.delete('s1', hooks());
-    assert.deepEqual(cleanups, ['c2', 'c2', 'c1', 's1']);
+    assert.deepEqual(cleanups, ['c2', 'c1', 's1']);
   });
 }
 
 test('a saved surviving member must still belong to the recorded parent', async () => {
   await addSession('c1', { origin: 'subagent', parentSession: 's1' });
   await addSession('c2', { origin: 'subagent', parentSession: 's1' });
-  await assert.rejects(seam.delete('s1', hooks({ cleanup: async (id) => {
-    cleanups.push(id); throw new Error('cleanup failed');
-  } })), /cleanup failed/);
+  await failMarker('c1', () => seam.delete('s1', hooks()));
   headers.c1.parentSession = 'unrelated-chat';
   disposals = [];
   await assert.rejects(seam.delete('s1', hooks()), { code: 'session-related' });
-  assert.deepEqual(cleanups, ['c2']);
+  assert.deepEqual(cleanups, []);
   assert.deepEqual(disposals, []);
   assert.equal(seam.deleted('s1'), false);
   assert.equal(seam.deleted('c1'), false);
   assert.deepEqual(await readdir(directory('c1')), ['session.jsonl']);
   headers.c1.parentSession = 's1';
   await seam.delete('s1', hooks());
-  assert.deepEqual(cleanups, ['c2', 'c2', 'c1', 's1']);
+  assert.deepEqual(cleanups, ['c2', 'c1', 's1']);
 });
 
 test('a retry includes new descendants without forgetting the tombstoned member', async () => {
   await addSession('c1', { origin: 'subagent', parentSession: 's1' });
   await addSession('c2', { origin: 'subagent', parentSession: 's1' });
-  await assert.rejects(seam.delete('s1', hooks({ cleanup: async (id) => {
-    cleanups.push(id); throw new Error('cleanup failed');
-  } })), /cleanup failed/);
+  await failMarker('c1', () => seam.delete('s1', hooks()));
   await addSession('g1', { origin: 'subagent', parentSession: 'c1' });
   await seam.delete('s1', hooks());
-  assert.deepEqual(cleanups, ['c2', 'g1', 'c2', 'c1', 's1']);
+  assert.deepEqual(cleanups, ['g1', 'c2', 'c1', 's1']);
   for (const id of ['s1', 'c1', 'c2', 'g1']) assert.equal(seam.deleted(id), true, id);
 });
 
 test('a damaged cascade record refuses deletion without losing the remaining logs', async () => {
   await addSession('c1', { origin: 'subagent', parentSession: 's1' });
-  await assert.rejects(seam.delete('s1', hooks({ cleanup: async () => { throw new Error('cleanup failed'); } })), /cleanup failed/);
+  await failMarker('s1', () => seam.delete('s1', hooks()));
   const saved = await readFile(cascadeFile('s1'));
   const record = JSON.parse(saved);
   record.children[0].parentSession = 'unrelated-chat';

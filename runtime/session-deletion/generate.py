@@ -1,22 +1,38 @@
 #!/usr/bin/env python3
-"""Generate the rc1 deletion patch/pins from read-only vetted npm code.
+"""Generate per-package deletion diffs from untouched 0.3.0 npm code.
 
-Run by the Lead; never writes the input prefix. Earlier patch chains are applied
-in memory first; the input must be the untouched 0.2.2-rc.1 npm prefix.
+The explicit output directory is an intermediate for the package patch owners.
+No source, shipped patch chain, or shipped pins are changed by this generator.
 """
 import argparse
 import difflib
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-RUNTIME = HERE.parent
-PATCH_NAME = 'zzzzzz-session-deletion.diff'
-spec = importlib.util.spec_from_file_location('rtbuild', RUNTIME / 'lib/rtbuild.py')
-rt = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(rt)
+DSH_VERSION = '0.3.0-rc.1'
+PURPOSES = {
+    'dsh-session-persistence-jsonl': [
+        'Add durable deletion leases/tombstones; upstream has no delete API (session-deletion-core, inherited).',
+        'Fence late creation, writers, and discovery; upstream has no tombstone lifecycle (session-deletion-inbox, live).',
+        'Acquire the first live-write fence before sharing its drain or empty flush (session-first-write).',
+    ],
+    'dsh-session-store': ['Fence store entry; upstream cannot observe pending deletion (session-deletion-inbox).'],
+    'dsh-agent-loop': [
+        'Preflight the complete tree and retain its disposer; public idle hides maintenance (session-deletion-inbox, route).',
+        'Fence creation, input, and late wakeups; upstream retirement has no deletion fence (session-deletion-inbox, live).',
+    ],
+    'dsh-session-projection-cache': ['Forget checkpoints and fence stale reads/writes; upstream has no delete lifecycle (session-deletion-core, live).'],
+    'dsh-session-query': ['Forget observations; upstream cache does not consume deletion events (session-deletion-route, live).'],
+    'dsh-session-query-sqlite': ['Remove search rows and fence reconciliation; upstream has no delete operation (session-deletion-route, live).'],
+    'dsh-schedule': [
+        'Inspect durable task references; public catalog only sees its cached domain (session-deletion-inherited, live).',
+        'Fence target/mutation admission; upstream queue has no deletion lock (session-deletion-core, live).',
+        'Keep asynchronous notices outside their management mutation token (session-first-write).',
+    ],
+    'dsh-workspace': ['Forget membership/indexes and fence discovery; upstream archive remains reversible (session-deletion-route, live).'],
+    'dsh-storage-json': ['Filter stale schedule/workspace writes; upstream whole-file publication can resurrect references (session-deletion-core, live).'],
+}
 
 
 def replace(text, old, new):
@@ -52,16 +68,41 @@ def transforms():
         '\t\treturn this.dshGoDeletion.acquireWriter(id, dir);')
     add('dsh-session-persistence-jsonl', '\t\treturn this.acquireLease(header.id, header.cwd);',
         '\t\treturn this.dshGoDeletion.acquireWriter(header.id, sessionDir(this.root, header.cwd, header.id), header);')
+    # A live first write must enter the mutation fence before publishing a drain
+    # that a fenced Schedule delivery can join. The empty-buffer flush pair also
+    # needs one fence: its second half materializes the header through run().
+    # A completed empty drain can still own its Promise. Recheck the buffer
+    # and first-write fence together before every subsequent drain.
+    add('dsh-session-persistence-jsonl', '\tdrainLive() {\n\t\treturn this.draining', '''\tdshGoFlushLive() {
+\t\tconst flush = async () => {
+\t\t\tawait this.drainLive();
+\t\t\tawait this.flush();
+\t\t};
+\t\treturn this.state.materialized ? flush() : this.storage.dshGoDeletion.withMutation(flush);
+\t}
+\tasync drainLive() {
+\t\tdo {
+\t\t\tif (this.access === "write" && !this.state.materialized && this.buffered.length > 0)
+\t\t\t\tawait this.storage.dshGoDeletion.withMutation(() => this.dshGoDrainLive());
+\t\t\telse await this.dshGoDrainLive();
+\t\t} while (this.buffered.length > 0);
+\t}
+\tdshGoDrainLive() {
+\t\treturn this.draining''')
+    add('dsh-session-persistence-jsonl', '\t\t\t\tawait writer.drainLive();\n\t\t\t\tawait writer.flush();',
+        '\t\t\t\tawait writer.dshGoFlushLive();')
+    add('dsh-session-persistence-jsonl', '\t\t\t\t\tawait writer.drainLive();\n\t\t\t\t\tawait writer.flush();',
+        '\t\t\t\t\tawait writer.dshGoFlushLive();')
     add('dsh-session-persistence-jsonl', '\tasync materialize(meta, inheritedEventCount, events) {', '''\tasync materialize(meta, inheritedEventCount, events) {
 \t\treturn this.dshGoDeletion.materialize(meta, () => this.dshGoMaterialize(meta, inheritedEventCount, events));
 \t}
 \tasync dshGoMaterialize(meta, inheritedEventCount, events) {''')
     add('dsh-session-persistence-jsonl', '\tasync findLog(id, signal) {',
         '\tasync findLog(id, signal) {\n\t\tif (this.dshGoDeletion.deleted(id)) return void 0;')
-    add('dsh-session-persistence-jsonl', '\t\t\tif (metadata === void 0) continue;',
-        '\t\t\tif (metadata === void 0 || this.dshGoDeletion.deleted(metadata.header.id)) continue;')
+    add('dsh-session-persistence-jsonl', '\t\t\tif (identity === void 0 || metadata === void 0) continue;',
+        '\t\t\tif (identity === void 0 || metadata === void 0 || this.dshGoDeletion.deleted(metadata.header.id)) continue;')
 
-    add('dsh-session', '\tenter(session) {\n\t\tconst id = session.id;',
+    add('dsh-session-store', '\tenter(session) {\n\t\tconst id = session.id;',
         '\tenter(session) {\n\t\tconst id = session.id;\n\t\tthis.ctx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(id);')
     add('dsh-agent-loop', '\tsend(message, target, wakeup) {', '''\tsend(message, target, wakeup) {
 \t\tif (this.dshGoDeleting) throw new Error("session is being deleted");
@@ -72,8 +113,7 @@ def transforms():
     add('dsh-agent-loop', '\twakeDriver(wakeAfterAbort = false) {', '''\twakeDriver(wakeAfterAbort = false) {
 \t\tif (this.dshGoDeleting) throw new Error("session is being deleted");
 \t\tthis.loopCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(this.id);''')
-    add('dsh-agent-loop', '\tasync initializeAgent(ownerCtx, options) {', '''\tdshGoDeletionVersion = 2;
-\tasync dshGoDisposeForDeletion(id, options) {
+    add('dsh-agent-loop', '\tasync initializeAgent(ownerCtx, options) {', '''\tdshGoValidateForDeletion(id, options) {
 \t\tconst agent = this.runtime.ctx.agents.get(id);
 \t\tif (agent === void 0) return;
 \t\tif (!options?.cascade && (agent.session.header.origin === "subagent" || (agent.session.header.delegationDepth ?? 0) > 0))
@@ -81,12 +121,17 @@ def transforms():
 \t\tif (agent.phase?.kind !== "idle")
 \t\t\tthrow Object.assign(new Error("active agent"), { code: "session-active" });
 \t\tif (typeof agent.dshGoDispose !== "function") throw Object.assign(new Error("writer held"), { code: "writer-held" });
+\t\treturn agent;
+\t}
+\tasync dshGoDisposeForDeletion(id, options) {
+\t\tconst agent = this.dshGoValidateForDeletion(id, options);
+\t\tif (agent === void 0) return;
 \t\tagent.dshGoDeleting = true;
 \t\tawait agent.dshGoDispose();
 \t}
 \tasync initializeAgent(ownerCtx, options) {''')
     add('dsh-agent-loop', '\t\t\tassertAgentOptions(agentOptions);', '''\t\t\townerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(id);
-\t\t\tif (parentAgent !== void 0) ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(parentAgent.id);
+\t\t\townerCtx.get("sessionPersistence")?.dshGoDeletion?.assertParent(session.header);
 \t\t\tassertAgentOptions(agentOptions);''')
     add('dsh-agent-loop', '\t\t\tconst agent = machine;\n\t\t\tassertLive();',
         '\t\t\tconst agent = machine;\n\t\t\tagent.dshGoDispose = dispose;\n\t\t\tassertLive();')
@@ -107,10 +152,8 @@ def transforms():
 \tasync dshGoPut(id, identity, rows) {''')
     add('dsh-session-projection-cache', '\trecordFor(id, expected) {',
         '\trecordFor(id, expected) {\n\t\tif (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(id)) return void 0;')
-    add('dsh-session-projection-cache', '\tcachedSnapshot(meta, keys) {',
-        '\tcachedSnapshot(meta, keys) {\n\t\tif (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(meta.id)) return void 0;')
-    add('dsh-session-projection-cache', '\tcachedPredecessorTitle(meta) {',
-        '\tcachedPredecessorTitle(meta) {\n\t\tif (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(meta.id)) return void 0;')
+    add('dsh-session-projection-cache', '\tcheckpointRowsForHeader(header, options) {',
+        '\tcheckpointRowsForHeader(header, options) {\n\t\tif (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(header.id)) return void 0;')
 
     add('dsh-session-query', '\tobserveSession(sessionId, options = {}) {', '''\tdshGoDeletionVersion = 1;
 \tdshGoForget(id) {
@@ -154,10 +197,11 @@ def transforms():
 \t\t\treturn unit?.descriptor?.name === "schedule" && typeof unit.path === "string";
 \t\t}
 \t\tserialize(work) {''')
-    add('dsh-schedule', '\t\t\tconst pending = this.chain.then(work);', '''\t\t\tconst pending = this.chain.then(() => {
-\t\t\t\tconst seam = this.ctx.sessionPersistence.dshGoDeletion;
-\t\t\t\treturn seam === void 0 ? work() : seam.withMutation(work);
-\t\t\t});''')
+    add('dsh-schedule', '\t\t\t\t\treturn await work();', '''\t\t\t\t\tconst seam = this.ctx.sessionPersistence.dshGoDeletion;
+\t\t\t\t\treturn seam === void 0 ? await work() : await seam.withMutation(work);''')
+    add('dsh-schedule', '\t\t\tthis.notifications = this.notifications.then(() => this.notify(task, actorSessionId, change));', '''\t\t\tconst notify = () => this.notify(task, actorSessionId, change);
+\t\t\tconst seam = this.ctx.sessionPersistence.dshGoDeletion;
+\t\t\tthis.notifications = seam === void 0 ? this.notifications.then(notify) : seam.queueScheduleNotification(this.notifications, notify);''')
     add('dsh-schedule', '\t\tasync validateTarget(target, signal) {',
         '\t\tasync validateTarget(target, signal) {\n\t\t\tif (target.kind !== "new") this.ctx.sessionPersistence.dshGoDeletion?.assertAdmit(target.sessionId);')
     add('dsh-schedule', '\t\t\t\tawait domain.table("tasks").put(id, task);',
@@ -169,7 +213,7 @@ def transforms():
 
     add('dsh-workspace', '\tasync sessionKnown(id) {',
         '\tasync sessionKnown(id) {\n\t\tif (this.ctx.sessionPersistence.dshGoDeletion?.deleted(id)) return false;')
-    add('dsh-workspace', '\tconstructor(ctx) {\n\t\tsuper(ctx, "workspaceRegistry");', '''\tdshGoDeletionVersion = 1;
+    add('dsh-workspace', '\tconstructor(ctx, config = {}) {\n\t\tsuper(ctx, "workspaceRegistry");', '''\tdshGoDeletionVersion = 1;
 \tasync dshGoForget(id) {
 \t\treturn this.enqueueOperation(async () => {
 \t\t\tfor (const entity of this.entities.values()) await entity.detachSession(id);
@@ -184,7 +228,7 @@ def transforms():
 \t\t\tthis.invalidSessionPaths.delete(id);
 \t\t});
 \t}
-\tconstructor(ctx) {
+\tconstructor(ctx, config = {}) {
 \t\tsuper(ctx, "workspaceRegistry");''')
     # Any older cached whole-file domain snapshot must not re-publish deleted references.
     add('dsh-storage-json', '\t\tthis.open.set(descriptor.name, unit);',
@@ -211,20 +255,11 @@ def transforms():
 
 def build(prefix):
     changes = {}
-    pins = json.loads((RUNTIME / 'patches/pins.json').read_text())
-    names, _ = rt.select_dsh_patches(pins, str(RUNTIME / 'patches'), 'android')
-    preceding = names[:names.index(PATCH_NAME)]
     for rel, edits in transforms().items():
-        raw = (prefix / rel).read_text()
-        # Input is the untouched rc1 npm prefix; replay the Android build's explicit order.
+        raw = (prefix / rel).read_text(encoding='utf-8')
         package = prefix / Path(rel).parent.parent / 'package.json'
-        if json.loads(package.read_text())['version'] != '0.2.2-rc.1':
-            raise ValueError('expected unpatched 0.2.2-rc.1 input: ' + rel)
-        for name in preceding:
-            patch = RUNTIME / 'patches' / name
-            hunks = dict(rt.parse_unified_diff(patch.read_text())).get(rel)
-            if hunks:
-                raw = rt.apply_hunks(raw, hunks, rel)
+        if json.loads(package.read_text(encoding='utf-8'))['version'] != DSH_VERSION:
+            raise ValueError('expected untouched ' + DSH_VERSION + ' input: ' + rel)
         updated = raw
         for old, new in edits:
             updated = replace(updated, old, new)
@@ -232,22 +267,42 @@ def build(prefix):
     return changes
 
 
+def generate(source, output):
+    source, output = source.resolve(), output.resolve()
+    if output == source or output.is_relative_to(source):
+        raise ValueError('output must be outside the read-only source prefix')
+    changes = build(source)
+    patches = {}
+    pins = {'schema': 2, 'patches': {}, 'targetSets': {}}
+    for rel, (before, after) in changes.items():
+        package = Path(rel).parts[2]
+        name = package + '.diff'
+        if name not in patches:
+            patches[name] = ''.join('# Session deletion: ' + purpose + '\n' for purpose in PURPOSES[package])
+            pins['patches'][name] = {DSH_VERSION: {}}
+        patches[name] += ''.join(difflib.unified_diff(
+            before.splitlines(True), after.splitlines(True), 'a/' + rel, 'b/' + rel))
+        pins['patches'][name][DSH_VERSION][rel] = {
+            side: hashlib.sha256(text.encode('utf-8')).hexdigest()
+            for side, text in [('before', before), ('after', after)]
+        }
+    names = sorted(patches)
+    pins['targetSets'] = {target: names for target in ['android', 'ohos']}
+    output.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (output / name).write_text(patches[name], encoding='utf-8')
+    (output / 'pins.json').write_text(json.dumps(pins, indent=2) + '\n', encoding='utf-8')
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    changes = build(args.source.resolve())
-    patch = '# Safe session deletion: rc1 lifecycle, durable fencing, and derived-state cleanup.\n'
-    new_pins = {}
-    for rel, (before, after) in changes.items():
-        patch += ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), 'a/' + rel, 'b/' + rel))
-        new_pins[rel] = {side: hashlib.sha256(text.encode()).hexdigest() for side, text in [('before', before), ('after', after)]}
-    (RUNTIME / 'patches' / PATCH_NAME).write_text(patch)
-    path = RUNTIME / 'patches/pins.json'
-    pins = json.loads(path.read_text())
-    pins['patches'][PATCH_NAME] = {'0.2.2-rc.1': new_pins}
-    path.write_text(json.dumps(pins, indent=2) + '\n')
-    print('Generated', PATCH_NAME, 'with', len(changes), 'vetted files; input prefix untouched.')
+    names = generate(args.source, args.output)
+    print('Generated', len(names), 'package diffs and partial pins in', args.output,
+          '; source and shipped patch chain untouched.')
 
 
 if __name__ == '__main__':

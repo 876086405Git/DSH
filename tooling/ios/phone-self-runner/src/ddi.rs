@@ -64,6 +64,12 @@ impl Variant {
             Self::Cryptex => Failure("ERR_PHONE_DDI_CACHE_REQUIRED:cryptex"),
         }
     }
+    fn required(self) -> Failure {
+        match self {
+            Self::Personalized => Failure("ERR_PHONE_DDI_REQUIRED:personalized"),
+            Self::Cryptex => Failure("ERR_PHONE_DDI_REQUIRED:cryptex"),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -220,15 +226,22 @@ async fn cryptex_client(tunnel: &mut Tunnel) -> Result<CryptexdClient<Box<dyn Re
     CryptexdClient::connect_rsd(&mut tunnel.adapter, &mut tunnel.handshake).await.map_err(|_| MOUNT)
 }
 
+pub(crate) fn preferred_variant(tunnel: &Tunnel, product_version: &str) -> Option<Variant> {
+    let major = major_version(product_version)?;
+    Some(choose(major, tunnel.handshake.services.get(CRYPTEX_SERVICE).and_then(|s| s.features.as_deref())))
+}
+
 pub(crate) async fn ensure(
     tunnel: &mut Tunnel, cache: Option<&DdiCache>, allow_mount: bool,
-    required: &[&str], progress: impl Fn(Progress) + Copy,
+    product_version: Option<&str>, required: &[&str], progress: impl Fn(Progress) + Copy,
     submitted: &AtomicBool,
 ) -> Result<bool, Failure> {
     if required.iter().all(|name| tunnel.handshake.services.contains_key(*name)) { return Ok(false); }
     // A status/check call never acquires mounting authority merely because the
     // bytes happen to exist. Only the foreground setup action sets this flag.
-    if !allow_mount { return Err(DDI); }
+    if !allow_mount {
+        return Err(product_version.and_then(|version| preferred_variant(tunnel, version)).map(Variant::required).unwrap_or(DDI));
+    }
     let has_mounter = tunnel.handshake.services.contains_key(ImageMounter::rsd_service_name().as_ref());
     let mut existing_mounter = None;
     let (major, ecid) = if has_mounter {
@@ -314,6 +327,9 @@ mod tests {
         assert_eq!(choose(27, Some(&[])), Variant::Personalized);
         for value in ["", "16.9", "27.beta", "27.0.", "27.0.0.1", "100.0"] { assert!(major_version(value).is_none()); }
         assert_eq!(major_version("26.4"), Some(26));
+        assert_eq!(major_version("27.3"), Some(27));
+        assert_eq!(Variant::Personalized.required().0, "ERR_PHONE_DDI_REQUIRED:personalized");
+        assert_eq!(Variant::Cryptex.required().0, "ERR_PHONE_DDI_REQUIRED:cryptex");
     }
 
     #[test]

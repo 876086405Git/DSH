@@ -87,32 +87,32 @@ async function own(ctx) {
   return bundle;
 }
 
-test('repeated successful row metadata is read once, and the next inventory reads changed locale', async t => {
+test('repeated successful row metadata is read once, per resolution base, and the next inventory reads changed locale', async t => {
   const { ctx, locale } = await fixture(t);
   const spy = observe(ctx);
   t.after(spy.restore);
   const first = await own(ctx);
   assert.equal(first.rows.length, 2);
   assert(first.rows.every(r => r.meta.title.en === 'First'));
-  assert.equal(spy.count(), 1);
+  assert.equal(spy.count(), 2);
   await writeFile(locale, JSON.stringify({ meta: { title: 'Second' } }));
   const second = await own(ctx);
   assert(second.rows.every(r => r.meta.title.en === 'Second'));
-  assert.equal(spy.count(), 2);
+  assert.equal(spy.count(), 4);
   assert.deepEqual(
     first.rows.map(r => ({ rowId: r.rowId, moduleName: r.moduleName, entryId: r.entryId })),
     second.rows.map(r => ({ rowId: r.rowId, moduleName: r.moduleName, entryId: r.entryId })),
   );
 });
 
-test('a one-row inventory preserves its metadata and performs one read', async t => {
+test('a one-row inventory preserves its metadata for both bundle and row resolution bases', async t => {
   const { ctx } = await fixture(t, 1);
   const spy = observe(ctx);
   t.after(spy.restore);
   const b = await own(ctx);
   assert.equal(b.rows.length, 1);
   assert.equal(b.rows[0].meta.title.en, 'First');
-  assert.equal(spy.count(), 1);
+  assert.equal(spy.count(), 2);
 });
 
 test('malformed locale errors are not memoized and a later request sees repair', async t => {
@@ -122,26 +122,26 @@ test('malformed locale errors are not memoized and a later request sees repair',
   t.after(spy.restore);
   const first = await own(ctx);
   assert(first.rows.every(r => typeof r.meta.error === 'string'));
-  assert.equal(spy.count(), 2);
+  assert.equal(spy.count(), 3);
   await writeFile(locale, JSON.stringify({ meta: { title: 'Repaired' } }));
   const second = await own(ctx);
   assert(second.rows.every(r => r.meta.title.en === 'Repaired'));
-  assert.equal(spy.count(), 3);
+  assert.equal(spy.count(), 5);
 });
 
 test('undefined metadata is retried for the next row, and direct declaredRows retains uncached reads', async t => {
   const { ctx } = await fixture(t);
-  const spy = observe(ctx, (value, n) => n === 1 ? undefined : value);
+  const spy = observe(ctx, (value, n) => n === 2 ? undefined : value);
   t.after(spy.restore);
   const first = await own(ctx);
   assert.equal(first.rows[0].meta, undefined);
   assert.equal(first.rows[1].meta.title.en, 'First');
-  assert.equal(spy.count(), 2);
+  assert.equal(spy.count(), 3);
   const direct = ctx.pluginManager.declaredRows('synthetic-meta-bundle', {
     dsh: { bundle: { patch: './cordis.patch.yml' } },
   });
   assert(direct.rows.every(r => r.meta.title.en === 'First'));
-  assert.equal(spy.count(), 4);
+  assert.equal(spy.count(), 5);
 });
 
 test('same module under two real bundle bases has independent metadata reads', async t => {
@@ -168,5 +168,5 @@ test('metadata retaining display text after an icon failure is not memoized', as
   t.after(spy.restore);
   const b = await own(ctx);
   assert(b.rows.every(r => r.meta.title.en === 'First' && typeof r.meta.error === 'string'));
-  assert.equal(spy.count(), 2);
+  assert.equal(spy.count(), 3);
 });

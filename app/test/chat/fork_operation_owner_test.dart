@@ -48,6 +48,8 @@ class _Peer {
           };
     host.handlers['session/projections'] = (_) => {'ok': true, 'value': null};
     host.onOpen = (socket, id, endpoint, _) {
+      // The chat's panels follow session/control too; this host sends none.
+      if (endpoint == 'session/control') return;
       if (endpoint != 'session/follow') throw StateError(endpoint);
       final snapshot = syncSnapshot(1);
       snapshot['cursor'] = withReply ? 4 : 2;

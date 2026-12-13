@@ -14,6 +14,7 @@ test('搜索卡超出字节预算时只编码一次整卡', { skip: !prefix && '
   applyGrepTool({
     tools: { register(value) { tool = value; } },
     systemPrompt: { section() {}, getSectionOrder() { return 0; } },
+    inject() {}, // No exec-host service in this presentation-only fixture.
     on() {},
   }, caps);
   const matches = ['第一', '😀', '引"号', '末尾'].map((line, i) => ({ path: '文件' + i, lineNumber: 1, line }));

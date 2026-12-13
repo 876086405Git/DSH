@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dsh_app/companion/companion_light.dart' show CompanionHostError, CompanionHostFailure;
-import 'package:dsh_app/companion/companion_memory_worker.dart' show CompanionAuxiliaryReply, CompanionMemoryTransport;
+import 'package:dsh_app/companion/companion_memory_worker.dart'
+    show CompanionAuxiliaryError, CompanionAuxiliaryReply, CompanionMemoryTransport;
 import 'package:dsh_app/companion/companion_pack.dart' show companionBundledCharacterKey;
 import 'package:dsh_app/companion/companion_state.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
@@ -22,6 +23,10 @@ import '../../../../tooling/companion/offline_http.dart';
 
 /// Her Host route as the porch sees it: any provider, no phone key behind it.
 class _HostRoute implements CompanionMemoryTransport {
+  _HostRoute({this.receipt, this.error});
+
+  final Map<String, Object?>? receipt;
+  final CompanionAuxiliaryError? error;
   final requests = <({String requestId, String category})>[];
 
   @override
@@ -45,6 +50,8 @@ class _HostRoute implements CompanionMemoryTransport {
     required void Function(Map<String, Object?>) onUsage,
   }) async {
     requests.add((requestId: requestId, category: category));
+    if (receipt case final usage?) onUsage(usage);
+    if (error case final failure?) throw failure;
     return CompanionAuxiliaryReply(
       text: jsonEncode({
         'publicPersona': '在窗台上晒太阳。',
@@ -57,12 +64,13 @@ class _HostRoute implements CompanionMemoryTransport {
   }
 }
 
-ProviderContainer _porch(Future<CompanionMemoryTransport> Function() route) {
+ProviderContainer _porch(Future<CompanionMemoryTransport> Function() route, {_Usage? usage}) {
   final container = ProviderContainer(
     overrides: [
       companionSocialRouteProvider.overrideWithValue(route),
       // No DeepSeek key: only her own route can draft.
       settingsProvider.overrideWithBuild((_, _) => const AppSettings()),
+      if (usage != null) usageStatsProvider.overrideWith(() => usage),
     ],
   );
   addTearDown(container.dispose);
@@ -85,6 +93,19 @@ class _Usage extends UsageStatsController {
     receipts.add((source: source, counts: rawUsage, partial: partial));
   }
 }
+
+Map<String, Object?> _hostReceipt(List<Map<String, Object?>> events, {String terminal = 'complete'}) => {
+  'provider': 'openrouter',
+  'model': 'selected-model',
+  'start_usage': null,
+  'final_usage': null,
+  'usage_semantics': 'unknown',
+  'runtime_normalized_usage': events,
+  'runtime_normalized_usage_semantics': 'runtime-normalized-events',
+  'terminal': terminal,
+  'complete': terminal == 'complete',
+  'http_status': null,
+};
 
 /// Saved-binding loading, route selection, SDK discovery and phone SSE parsing
 /// use production code. Preference storage and HTTP responses are local fixtures.
@@ -233,6 +254,107 @@ void main() {
     }
   });
 
+  for (final (name, events, expected) in <(String, List<Map<String, Object?>>, Map<String, Object?>)>[
+    (
+      'reported OpenAI counts',
+      [
+        {
+          'inputTokens': 17,
+          'outputTokens': 9,
+          'reported': {'inputTokens': 17, 'outputTokens': 9},
+        },
+      ],
+      {'inputTokens': 17, 'outputTokens': 9},
+    ),
+    (
+      'reported Anthropic cache components',
+      [
+        {
+          'reported': {'inputTokens': 17, 'cacheReadTokens': 11, 'cacheWriteTokens': 3, 'outputTokens': 9},
+        },
+      ],
+      {'inputTokens': 17, 'cacheReadTokens': 11, 'cacheWriteTokens': 3, 'outputTokens': 9},
+    ),
+    (
+      'the last cumulative snapshot once',
+      [
+        {
+          'reported': {'inputTokens': 17, 'outputTokens': 2},
+        },
+        {
+          'reported': {'inputTokens': 17, 'outputTokens': 9},
+        },
+      ],
+      {'inputTokens': 17, 'outputTokens': 9},
+    ),
+    (
+      'explicit zero and invalid fields',
+      [
+        {
+          'reported': {'inputTokens': 0, 'outputTokens': -1},
+        },
+      ],
+      {'inputTokens': 0, 'outputTokens': -1},
+    ),
+    (
+      'missing counts without manufacturing zero',
+      [
+        {'inputTokens': 0, 'outputTokens': 0, 'reported': <String, Object?>{}},
+      ],
+      {},
+    ),
+    (
+      'positive legacy counts without manufacturing cache zero',
+      [
+        {'inputTokens': 17, 'outputTokens': 9, 'cacheReadTokens': 0},
+      ],
+      {'inputTokens': 17, 'outputTokens': 9},
+    ),
+    ('a receipt without usage', [], {}),
+  ]) {
+    test('a generic Host card records $name', () async {
+      final usage = _Usage();
+      final route = _HostRoute(receipt: _hostReceipt(events));
+      final draft = await _porch(
+        () async => route,
+        usage: usage,
+      ).read(socialCardDrafterProvider).draft(base: base, persona: '', variant: 0);
+
+      expect(draft.greetingLine, '进来坐坐吧。');
+      expect(route.requests, hasLength(1));
+      expect(usage.receipts, hasLength(1));
+      expect(usage.receipts.single.source, UsageTokenSource.companion);
+      expect(usage.receipts.single.partial, isFalse);
+      expect(usage.receipts.single.counts, expected);
+    });
+  }
+
+  for (final terminal in ['provider_error', 'cancelled']) {
+    test('a $terminal Host receipt retains its observed counts once', () async {
+      final usage = _Usage();
+      final route = _HostRoute(
+        receipt: _hostReceipt([
+          {
+            'reported': {'inputTokens': 17, 'outputTokens': 9},
+          },
+        ], terminal: terminal),
+        error: CompanionAuxiliaryError(configuration: false, notSent: false, terminal: terminal),
+      );
+      await expectLater(
+        _porch(
+          () async => route,
+          usage: usage,
+        ).read(socialCardDrafterProvider).draft(base: base, persona: '', variant: 0),
+        throwsA(isA<SocialException>().having((e) => e.failure, 'failure', SocialFailure.offline)),
+      );
+
+      expect(route.requests, hasLength(1));
+      expect(usage.receipts, hasLength(1));
+      expect(usage.receipts.single.partial, isTrue);
+      expect(usage.receipts.single.counts, {'inputTokens': 17, 'outputTokens': 9});
+    });
+  }
+
   test('a Host she can not reach reads as offline, not as a missing model', () async {
     final drafter = _porch(() async => throw const CompanionHostError(CompanionHostFailure.disconnected))
         .read(socialCardDrafterProvider);
@@ -271,7 +393,7 @@ void main() {
       fixture.expectRequests(phoneCalls: 1);
       expect(card.greetingLine, '进来坐坐吧。');
       expect(fixture.phoneRequests.single.method, 'POST');
-      expect((jsonDecode(fixture.phoneRequests.single.body) as Map)['max_tokens'], 384);
+      expect((jsonDecode(fixture.phoneRequests.single.body) as Map)['max_tokens'], 3000);
       expect(fixture.usage.receipts.single.source, UsageTokenSource.companion);
       expect(fixture.usage.receipts.single.partial, isFalse);
       expect(fixture.usage.receipts.single.counts, {'inputTokens': 10, 'outputTokens': 11});

@@ -23,10 +23,12 @@ Map<String, Object?> field(String type, String bind, [Map<String, Object?> props
 Iterable<DshUiIssue> controlIssues(DshUiView view) => view.issues.where((issue) => issue.path != 'view.accent');
 
 void main() {
-  test('v2 owns the new catalog; model and plugin v1 remain unchanged', () {
+  test('v2 owns the new catalog; plugin v1 remains unchanged', () {
     final source = field('textField', 'data.name');
     expect(parseDshUiPluginUncached(source), isA<DshUiInvalid>());
-    expect(parseDshUiUncached(jsonEncode({'v': 2, ...source})), isA<DshUiInvalid>());
+    // A model card with `"v": 2` is a live chat card, not a plugin view.
+    final live = parseDshUiUncached(jsonEncode({'v': 2, ...source}));
+    expect((live as DshUiParsed).view.live, isNotNull);
     expect(view({'v': 2, ...source}).version, 2);
     expect(dshUiPluginComponents, hasLength(42));
   });
@@ -237,6 +239,11 @@ void main() {
     expect(evaluateDshUiFormula('data.a + data.b * data.rows[0]', data), 11);
     expect(evaluateDshUiFormula('data.b-data.a', data), 1);
     expect(evaluateDshUiFormula('clamp(abs(-8), 0, max(2, 5))', data), 5);
+    for (final live in [false, true]) {
+      final zero = evaluateDshUiFormula('clamp(1, 0, -0)', data, live: live);
+      expect(zero, 0, reason: 'live: $live');
+      expect(zero!.isNegative, isFalse, reason: 'live: $live');
+    }
     expect(evaluateDshUiFormula('-5 % 3', data), 1);
     for (final invalid in [
       '1/0',

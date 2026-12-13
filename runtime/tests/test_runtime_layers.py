@@ -83,19 +83,19 @@ class LayerPackaging(unittest.TestCase):
         self.jni = self.root / 'jni.json'
         self.jni.write_text('{}')
 
-    def command(self, name, *, layered=True, with_python=True, compress='gz'):
+    def command(self, name, *, layered=True, with_python=True, compress='gz', abi='arm64-v8a'):
         out = self.root / name
         out.mkdir()
         command = [sys.executable, '-I', str(HERE / 'lib/rtbuild.py'), 'assemble',
-                   '--abi', 'arm64-v8a', '--base', str(self.base), '--node', str(self.node),
+                   '--abi', abi, '--base', str(self.base), '--node', str(self.node),
                    '--dsh-prefix', str(self.root / 'dsh'), '--pnpm-prefix', str(self.root / 'pnpm'),
-                   '--bridge', str(self.root / 'bridge'), '--runtime-info', json.dumps(self.versions),
+                   '--bridge', str(self.root / 'bridge'), '--runtime-info', json.dumps({**self.versions, 'abi': abi}),
                    '--report', str(out / 'report.json'), '--compress', compress, '--threads', '4']
         if with_python:
             command += ['--python', str(self.python)]
         if layered:
-            command += ['--base-out', str(out / ('base-arm64-v8a.tar.' + compress)),
-                        '--engine-out', str(out / ('engine-arm64-v8a.tar.' + compress)),
+            command += ['--base-out', str(out / (f'base-{abi}.tar.' + compress)),
+                        '--engine-out', str(out / (f'engine-{abi}.tar.' + compress)),
                         '--base-cache', str(self.root / 'cache')]
         else:
             command += ['--out', str(out / ('rootfs.tar.' + compress))]
@@ -155,6 +155,50 @@ class LayerPackaging(unittest.TestCase):
         self.assertEqual(candidate, {path: value for path, value in original.items() if path not in removed})
         self.assertEqual((before / 'base-arm64-v8a.tar.gz').read_bytes(),
                          (after / 'base-arm64-v8a.tar.gz').read_bytes())
+
+    def test_android_packages_keep_office_and_session_locks_without_desktop_bundles(self):
+        packages = self.root / 'dsh/node_modules/@deepseek-ai'
+        common = {'node-addon-system/lib/flock.js', 'libreoffice-kit/lib/index.js',
+                  'dsh-office-kit/lib/index.js'}
+        desktop = {'dsh-cua', 'dsh-cua-animations', 'dsh-cua-bundle',
+                   'dsh-cua-mcp', 'dsh-cua-windows'}
+        paths = common | {name + '/lib/index.js' for name in desktop}
+        for cpu in ('arm64', 'x64'):
+            paths |= {f'node-addon-system-linux-{cpu}/bin/glibc/system.node',
+                      f'node-addon-system-linux-{cpu}/bin/musl/system.node',
+                      f'node-addon-system-linux-{cpu}/bin/landlock-run',
+                      f'libreoffice-kit-linux-{cpu}-glibc/bin/dsoffice',
+                      f'libreoffice-kit-linux-{cpu}-glibc/program/share/registry/main.xcd',
+                      f'libreoffice-kit-linux-{cpu}-glibc/licenses/LibreOffice-third-party.html'}
+        paths |= {'node-addon-system-darwin-arm64/bin/system.node',
+                  'libreoffice-kit-win32-x64/program/registry/main.xcd',
+                  'dsh-cua-windows/native/bin/local/config.json'}
+        for relative in paths:
+            path = packages / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(relative)
+        (packages / 'dsh-cua-macos').symlink_to('dsh-office-kit')
+        dependencies = {'@deepseek-ai/' + name: '0.3.0-rc.1' for name in desktop | {'dsh-cua-macos'}}
+        kept_dependencies = {'@deepseek-ai/dsh-office-kit': '0.3.0-rc.1'}
+        manifest = packages / 'dsh/package.json'
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({'dependencies': {**dependencies, **kept_dependencies}}))
+        for abi, cpu in (('arm64-v8a', 'arm64'), ('x86_64', 'x64')):
+            with self.subTest(abi=abi):
+                out, _ = self.build('android-packages-' + cpu, abi=abi)
+                contents = members(out / f'engine-{abi}.tar.gz')
+                prefix = 'opt/dsh/node_modules/@deepseek-ai/'
+                retained = common | {path for path in paths if path.startswith((
+                    f'node-addon-system-linux-{cpu}/bin/glibc/',
+                    f'node-addon-system-linux-{cpu}/bin/landlock-run',
+                    f'libreoffice-kit-linux-{cpu}-glibc/'))}
+                for path in paths:
+                    self.assertEqual(prefix + path in contents, path in retained, path)
+                self.assertFalse(any(path.startswith(prefix + 'dsh-cua') for path in contents))
+                self.assertEqual(json.loads(contents[prefix + 'dsh/package.json'][3])['dependencies'],
+                                 kept_dependencies)
+                self.assertEqual(json.loads(manifest.read_text())['dependencies'],
+                                 {**dependencies, **kept_dependencies})
 
     def test_assembly_without_file_digest_keeps_archives_and_report(self):
         # Simulate the missing Python 3.11 API, not a different interpreter.

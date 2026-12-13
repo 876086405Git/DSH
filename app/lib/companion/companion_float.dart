@@ -252,8 +252,10 @@ final companionPackNameProvider = FutureProvider.autoDispose<String?>((ref) asyn
   try {
     final store = await ref.watch(companionFloatStoreProvider)();
     // A pack installed or removed anywhere (the room, the workshop) renames her.
-    final changes = store.revisions.listen((_) => ref.invalidateSelf());
-    ref.onDispose(changes.cancel);
+    if (ref.mounted) {
+      final changes = store.revisions.listen((_) => ref.invalidateSelf());
+      ref.onDispose(changes.cancel);
+    }
     return (await store.character()).name;
   } on Object {
     return null;
@@ -327,7 +329,7 @@ class CompanionFloatController extends Notifier<CompanionFloatState> {
                   !overlay.ios &&
                   prefs.loaded &&
                   (resident || prefs.enabled) &&
-                  (resident || prefs.overlayRenderer == PetOverlayRenderer.companion) &&
+                  prefs.overlayRenderer == PetOverlayRenderer.companion &&
                   overlay.working,
               zoom: prefs.floatZoom,
               y: prefs.floatY,

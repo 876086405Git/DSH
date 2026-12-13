@@ -18,7 +18,7 @@ try {
   // The configured, local package manager performs only these temporary file writes.
   await writeFile(script, `import {writeSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs';import{join}from'node:path';
 const dir=process.cwd();const p=JSON.parse(readFileSync(join(dir,'package.json'),'utf8'));p.dependencies={'own-short-log':'file:'+${JSON.stringify(bundle)}};writeFileSync(join(dir,'package.json'),JSON.stringify(p));mkdirSync(join(dir,'node_modules/own-short-log'),{recursive:true});writeFileSync(join(dir,'node_modules/own-short-log/package.json'),${JSON.stringify(JSON.stringify(manifest))});writeFileSync(join(dir,'node_modules/own-short-log/cordis.patch.yml'),'[]');writeSync(1,Buffer.alloc(8192,65));`);
-  const profile = { name: 'own', dir, home: dir, cwd: dir, patchPath: join(dir, 'cordis.patch.yml'), overlays: [], telemetryDisabledEnv: '1', installAnchor: join(prefix, 'package.json'), startedBundles: [], packageManager: { command: process.execPath, args: [script] } };
+  const profile = { name: 'own', dir, home: dir, cwd: dir, patchPath: join(dir, 'cordis.patch.yml'), overlayPaths: [], telemetryDisabledEnv: '1', installAnchor: join(prefix, 'package.json'), startedBundles: [], packageManager: { command: process.execPath, args: [script] } };
   let output = '', result, change, error;
   try {
     if (entry === 'service') {

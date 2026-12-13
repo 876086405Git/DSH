@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
@@ -15,7 +16,8 @@ async function fixture(t) {
     for (const producer of producers) producer.done.resolve({ status: 'killed', detail: 'fixture cleanup' });
     await ctx.fiber.dispose();
   });
-  for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-jobs-local']) {
+  await installMemorySessions(ctx, load);
+  for (const name of ['dsh-session-projection', 'dsh-agent', 'dsh-jobs-local']) {
     await ctx.plugin((await load(name)).default);
   }
   const jobs = ctx.jobs;
@@ -47,7 +49,7 @@ async function fixture(t) {
     let ownerCtx;
     const fiber = ctx.plugin({ inject: ['agents'], apply(child) { ownerCtx = child; } });
     await fiber;
-    const session = ctx.sessions.create(`jobs-active-owner-${++serial}`);
+    const session = await createSession(ctx, `jobs-active-owner-${++serial}`);
     // register() accepts an already-constructed Agent. Session, Registry,
     // registration/disposer and owner fiber are real; no AgentLoop/LLM runs.
     const agent = { id: session.id, session, ctx: ownerCtx, status: 'idle' };

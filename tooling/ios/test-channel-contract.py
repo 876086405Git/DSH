@@ -57,6 +57,20 @@ class SpeechChannelContract(unittest.TestCase):
         native = swift.split('private final class MediaChannel', 1)[1].split('// MARK: - dsh/notify', 1)[0]
         self.assertIn('case "saveVideoFile":', native)
 
+    def test_ios_phone_link_methods_match_swift_handler(self):
+        dart = (ROOT / 'app/lib/phone/ios_phone_link.dart').read_text()
+        swift = (ROOT / 'app/ios/Runner/IOSPhoneLink.swift').read_text()
+        dart_methods = set(re.findall(r"(?:_call|invokeMapMethod(?:<[^>]+>)?)\('([A-Za-z]+)'", dart))
+        handler = swift.split('private func handle(', 1)[1].split('default: reply(FlutterMethodNotImplemented)', 1)[0]
+        ios_methods = {
+            name
+            for line in handler.splitlines()
+            if line.lstrip().startswith('case ')
+            for name in re.findall(r'"([A-Za-z]+)"', line)
+        }
+        self.assertTrue({'status', 'checkConnection', 'downloadDDI', 'mountDDI'} <= dart_methods)
+        self.assertFalse(dart_methods - ios_methods, sorted(dart_methods - ios_methods))
+
 
 class IOSProjectSourceContract(unittest.TestCase):
     @staticmethod

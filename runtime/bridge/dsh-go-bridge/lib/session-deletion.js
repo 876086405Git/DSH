@@ -20,7 +20,8 @@ export function createSessionDeletion(ctx, { readBody, send }) {
     const query = ctx.get("sessionQuery");
     const schedule = ctx.get("schedule");
     const workspace = ctx.get("workspaceRegistry");
-    if (persistence?.dshGoDeletion?.version !== 2 || lifecycle?.dshGoDeletionVersion !== 2
+    if (persistence?.dshGoDeletion?.version !== 2
+      || typeof lifecycle?.dshGoValidateForDeletion !== "function" || typeof lifecycle?.dshGoDisposeForDeletion !== "function"
       || cache?.dshGoDeletionVersion !== 1 || query?.dshGoDeletionVersion !== 1
       || schedule?.dshGoDeletionVersion !== 1 || workspace?.dshGoDeletionVersion !== 1) return;
     if (process.platform === "win32") return;
@@ -28,10 +29,11 @@ export function createSessionDeletion(ctx, { readBody, send }) {
     return { persistence, lifecycle, cache, query, schedule, workspace };
   };
   // The seam walks the chat's whole subagent tree and calls these once per session.
-  // Every session is validated before any agent is disposed; disposal and deletion
-  // then go leaves first, so a refusal never leaves a partly torn-down chat.
+  // Public idle includes maintenance: validate the owned lifecycle too, before
+  // disposing any member. Log admission is checked again with the whole tree leased.
   const hooks = (services) => ({
-    validate: async (sessionId) => {
+    validate: async (sessionId, options) => {
+      await services.lifecycle.dshGoValidateForDeletion(sessionId, options);
       const activity = await ctx.waterfall("workspace/session-activity", { sessionId }, () => Promise.resolve([]));
       if (activity.length) throw Object.assign(new Error("Session has active work."), { code: "session-active" });
     },

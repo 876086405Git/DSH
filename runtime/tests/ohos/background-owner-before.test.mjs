@@ -1,4 +1,4 @@
-import { symlinkFixture } from './host-link-fixture.mjs';
+import { createHostAuthFixture } from './host-auth-fixture.mjs';
 import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -16,20 +16,11 @@ import { httpState, loadHttpTransport, listen, request } from '../../../tooling/
 
 const prefix = path.resolve(process.env.DSH_LIFECYCLE_TEST_PREFIX);
 const require = createRequire(path.join(prefix, 'package.json'));
-const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')));
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const source = path.join(root, 'app/ohos/entry/src/main/ets/runtime');
 const modules = await loadHostModules(source);
 const { OhosLifecycleTransport } = await loadHttpTransport(source, modules.directory);
-// The actual pinned authentication implementation is bundled into this one JS
-// file. Export its private constructor in a private copy; do not edit the prefix.
-const authInput = require.resolve('@deepseek-ai/dsh-client-connection');
-const authSource = await fs.readFile(authInput, 'utf8');
-assert(!/from\s+['"]\./.test(authSource));
-await symlinkFixture(path.join(prefix, 'node_modules'), path.join(modules.directory, 'node_modules'), 'dir');
-const authFixture = path.join(modules.directory, 'actual-browser-auth.mjs');
-await fs.writeFile(authFixture, authSource + '\nexport { BrowserAuth };\n');
-const { BrowserAuth, HostConnectionService } = await import(pathToFileURL(authFixture));
+const authSource = await fs.readFile(require.resolve('@deepseek-ai/dsh-host-authentication-token'), 'utf8');
 after(() => modules.close());
 afterEach(() => {
   assert.equal(httpState.active.size, 0, 'all native-boundary HTTP clients were destroyed');
@@ -43,26 +34,16 @@ async function fixture(t, options = {}) {
     lockExclusive: process._linkedBinding('dsh_ohos_publication').lockExclusive, ...options.journal });
   const coordinator = new BoundaryCoordinator({ journal, bootId: 'actual-host-http-test',
     flushSession: async () => true, readEvents: async () => [], ...options.coordinator });
-  const routes = new Map(), ctx = new Context();
-  ctx.provide('webServer', { host: '127.0.0.1', protocol: 'http:', register(route) {
-    routes.set(route.path, route.handler); return () => routes.delete(route.path);
-  } });
-  ctx.provide('ohosLifecycle', coordinator);
-  const auth = new BrowserAuth(ctx, Buffer.alloc(32, 23), 1);
-  const connection = new HostConnectionService(ctx, [], auth);
-  (options.registerRoutes ?? registerLifecycleRoutes)(ctx, coordinator, { status: () => ({ fixture: 'HTTP transport not rotated by this adapter' }) });
   const seen = [];
-  const { origin } = await listen(t, async (req, res) => {
-    const url = new URL(req.url, 'http://localhost'); seen.push({ method: req.method, path: url.pathname });
-    if (url.pathname === '/') {
-      if (await options.login?.(req, res) === false) return;
-      if (connection.authorizeIndex(req, res)) res.end('index');
-    } else {
-      const handler = routes.get(url.pathname);
-      if (handler) await handler(req, res); else { res.writeHead(404); res.end(); }
-    }
-  });
-  t.after(async () => { await coordinator.close(); await ctx.fiber.dispose(); await fs.rm(directory, { recursive: true, force: true }); });
+  const host = await createHostAuthFixture({ directory, prefix, login: options.login,
+    onRequest(req) { seen.push({ method: req.method, path: new URL(req.url, 'http://localhost').pathname }); },
+    registerRoutes(ctx) {
+      ctx.provide('ohosLifecycle', coordinator);
+      (options.registerRoutes ?? registerLifecycleRoutes)(ctx, coordinator,
+        { status: () => ({ fixture: 'HTTP transport not rotated by this adapter' }) });
+    } });
+  const { ctx, connection, auth, origin } = host;
+  t.after(async () => { await coordinator.close(); await host.close(); await fs.rm(directory, { recursive: true, force: true }); });
   const login = async () => {
     const response = await request(origin + '/?token=' + encodeURIComponent(auth.launchToken));
     assert.equal(response.status, 303); return response.headers['set-cookie'][0].split(';')[0];

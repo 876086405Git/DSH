@@ -24,7 +24,7 @@ concurrency:
 
 env:
   FLUTTER_VERSION: 3.47.7
-  NODE_VERSION: 24.22.1
+  NODE_VERSION: 24.22.3
   GRADLE_VERSION: 9.3.1
   TZ: Asia/Shanghai
 
@@ -174,7 +174,7 @@ jobs:
           (cd market && npm ci --ignore-scripts --no-audit --no-fund && npm test)
           (cd site/home && npm run check && npm run check:content && npm test)
           (cd services/share-worker && npm ci --ignore-scripts --no-audit --no-fund && npm run build && npm run typecheck && npm test)
-          node --test site/share/test/viewer_test.mjs
+          node --test site/share/test/viewer_test.mjs site/share/test/share_test.mjs
 
   # A job of its own: on a test shard its minute was the difference between that shard and the others.
   analyze:
@@ -511,17 +511,27 @@ jobs:
           key: ${{ steps.runtime-prefixes.outputs.cache-primary-key }}
       - name: Install the locked bridge extraction dependency
         run: npm ci --prefix runtime/bridge/dsh-go-bridge --ignore-scripts --omit=optional --no-audit --no-fund
+      - name: Install the locked client UI test dependencies
+        run: npm ci --prefix runtime/tests/fixtures/client-ui --ignore-scripts --no-audit --no-fund
       - name: Export the runtime test paths
         run: |
           prefix="$RUNNER_TEMP/dsh"
           pnpm_prefix="$RUNNER_TEMP/pnpm"
           companion_task_harness="$RUNNER_TEMP/companion-task-source"
+          companion_task_storage_harness="$RUNNER_TEMP/companion-task-storage"
           python3 -I runtime/tests/fixtures/prepare-companion-task-source.py \
-            --node-modules "$prefix/node_modules" --target android --out "$companion_task_harness"
+            --prefix "$prefix" --bridge-prefix runtime/bridge/dsh-go-bridge --out "$companion_task_harness"
+          python3 -I runtime/tests/fixtures/prepare-companion-task-storage-runtime.py \
+            --prefix "$prefix" --out "$companion_task_storage_harness"
+          # Shipped, the bridge sits inside the DSH prefix and resolves zod, Temporal and the
+          # rest from it; tests load the bridge from the repo, so give it the same parent.
+          ln -sfn "$prefix/node_modules" runtime/bridge/node_modules
           {
             echo "DSH_PREFIX=$prefix"
             echo "DSH_TEST_PREFIX=$prefix"
             echo "COMPANION_TASK_HARNESS=$companion_task_harness"
+            echo "COMPANION_TASK_STORAGE_HARNESS=$companion_task_storage_harness"
+            echo "DSH_COMPANION_TASK_IO_ROOT=$RUNNER_TEMP"
             echo "PNPM_BIN=$pnpm_prefix/node_modules/pnpm/bin/pnpm.mjs"
             echo "DSH_INSTALL=$prefix/node_modules/@deepseek-ai/dsh"
             echo "DSH_TOOLS_DIR=$prefix/node_modules/@deepseek-ai/dsh-tools"
@@ -551,7 +561,12 @@ jobs:
           retention-days: 7
       - name: Media and example plugins
         run: |
-          (cd runtime/media/dsh-media && npm install --ignore-scripts --no-package-lock --no-audit --no-fund && npm test)
+          # The engine packages it tests against are the shipped engine version, not
+          # whatever newer prerelease the peer ranges also admit.
+          version=$(sed -nE 's/^DSH_VERSION="\$\{DSH_VERSION:-(.+)\}"$/\1/p' runtime/build-runtime.sh)
+          (cd runtime/media/dsh-media && npm install --ignore-scripts --no-package-lock --no-save --no-audit --no-fund \
+            $(node -p "const p = require('./package.json'); Object.keys({...p.dependencies, ...p.peerDependencies, ...p.devDependencies}).filter((n) => n.startsWith('@deepseek-ai/dsh-')).map((n) => n + '@' + process.argv[1]).join(' ')" "$version") \
+            && npm test)
           for plugin in examples/plugins/dsh-go-example-*/; do
             (cd "$plugin" && npm test && npm run check)
           done

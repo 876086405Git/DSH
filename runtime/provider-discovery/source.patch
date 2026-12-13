@@ -1,8 +1,7 @@
 diff --git a/packages/llm/llm-pi-ai/src/discovery.ts b/packages/llm/llm-pi-ai/src/discovery.ts
-index d171b302..24f96c83 100644
 --- a/packages/llm/llm-pi-ai/src/discovery.ts
 +++ b/packages/llm/llm-pi-ai/src/discovery.ts
-@@ -315,7 +315,9 @@ export async function discoverModels(
+@@ -369,7 +369,9 @@ export async function discoverModels(
    const apiKey = supplied === undefined ? undefined : usableProbeKey(supplied)
    let response: Response
    try {
@@ -14,10 +13,9 @@ index d171b302..24f96c83 100644
      if (api === 'anthropic-messages') {
        headers.set('anthropic-version', ANTHROPIC_VERSION)
 diff --git a/packages/llm/llm/src/index.ts b/packages/llm/llm/src/index.ts
-index 14be9c87..898c3d1f 100644
 --- a/packages/llm/llm/src/index.ts
 +++ b/packages/llm/llm/src/index.ts
-@@ -660,6 +660,23 @@ export class LlmRuntime extends TypertRemoteService {
+@@ -642,6 +642,23 @@ export class LlmRuntime extends TypertRemoteService {
      }
    }
  
@@ -42,7 +40,6 @@ index 14be9c87..898c3d1f 100644
     * Resolve the retry policy captured when one provider route was registered.
     * @param provider - registered provider route to inspect.
 diff --git a/packages/llm/llm/src/types.ts b/packages/llm/llm/src/types.ts
-index 8a48b898..0a5c7fe5 100644
 --- a/packages/llm/llm/src/types.ts
 +++ b/packages/llm/llm/src/types.ts
 @@ -315,6 +315,8 @@ export interface LlmModelDiscoveryRequest {

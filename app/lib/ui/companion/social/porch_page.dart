@@ -80,6 +80,12 @@ class _PorchPageState extends ConsumerState<PorchPage> {
   SocialCard? _editedDraft;
   SocialCard? _editedFrom;
 
+  /// The card already out, as last edited here: shown, and built on by the
+  /// next edit, until the controller has published it.
+  SocialCard? _publishing;
+  // The last edit that couldn't go out for want of a connection.
+  SocialCard? _unsent;
+
   /// First visit to the porch: she drafts her outfit card unasked, so the
   /// owner only ever reads and confirms.
   void _draftOnFirstVisit(CompanionSocialState state) {
@@ -95,18 +101,42 @@ class _PorchPageState extends ConsumerState<PorchPage> {
     // draft that lands while the editor is open wins, and this edit is
     // dropped rather than put on it or published over it.
     final from = ref.read(companionSocialProvider).draft;
-    final edited = await showOutfitFieldEditor(context, card, field);
-    if (edited == null || !mounted) return;
-    if (!identical(ref.read(companionSocialProvider).draft, from)) return;
+    final edit = await showOutfitFieldEditor(context, card, field);
+    if (edit == null || !mounted) return;
+    final state = ref.read(companionSocialProvider);
+    if (!identical(state.draft, from)) return;
     if (from != null) {
       setState(() {
-        _editedDraft = edited;
+        _editedDraft = edit(card);
         _editedFrom = from;
       });
       return;
     }
-    // The card already out is updated at once.
-    await runPorchAction(context, () => ref.read(companionSocialProvider.notifier).publishCard(edited));
+    // The card already out is updated at once, on top of an edit still going out.
+    final edited = edit(_publishing ?? state.card ?? card);
+    setState(() => _publishing = edited);
+    var sent = false, offline = false;
+    try {
+      await runPorchAction(context, () async {
+        try {
+          await ref.read(companionSocialProvider.notifier).publishCard(edited);
+          sent = true;
+        } on SocialException catch (e) {
+          offline = e.failure == SocialFailure.offline;
+          rethrow;
+        }
+      });
+    } finally {
+      // Sent: the stored card shows again. Offline: the edit stays for the
+      // next try. Rejected: back to the last edit waiting on a connection, if
+      // any, so a bad field doesn't ride along with later edits.
+      if (offline) {
+        _unsent = edited;
+      } else {
+        if (sent) _unsent = null;
+        if (mounted && identical(_publishing, edited)) setState(() => _publishing = sent ? null : _unsent);
+      }
+    }
   }
 
   void _openPostcard(VisitPostcard postcard) => unawaited(
@@ -160,12 +190,16 @@ class _PorchPageState extends ConsumerState<PorchPage> {
         // A change the relay hasn't taken yet goes out on the next sync.
         note: state.hostingPending && state.card != null && !state.hidden ? l10n.porchCardPending : l10n.porchCardHint,
         child: OutfitCardSection(
-          card: state.card,
+          card: state.card == null ? null : _publishing ?? state.card,
           draft: draft,
           drafting: state.drafting,
           base: base,
           onRedraft: () => porchAction(context, social.draftCard),
-          onWear: (card) => porchAction(context, () => social.publishCard(card)),
+          onWear: (card) {
+            // A new outfit replaces an edit that never went out.
+            setState(() => _publishing = _unsent = null);
+            porchAction(context, () => social.publishCard(card));
+          },
           onEdit: (card, field) => unawaited(_edit(card, field)),
           onShowCode: () => unawaited(showPairSheet(context)),
         ),
@@ -262,6 +296,17 @@ class _PorchPageState extends ConsumerState<PorchPage> {
             value: state.receiveGuests,
             onChanged: (on) => porchAction(context, () => social.setReceiveGuests(on)),
           ),
+          if (state.receiveGuests)
+            SettingsTile(
+              icon: AppIcons.calendar,
+              title: l10n.porchHostCap,
+              tint: 4,
+              value: Text(switch (state.hostDailyCap) {
+                null => l10n.porchPaceCapNone,
+                final cap => l10n.porchPaceCapTimes(cap),
+              }),
+              onTap: () => unawaited(showHostCapSheet(context)),
+            ),
           SettingsSwitchTile(
             icon: AppIcons.companionRoom,
             title: l10n.porchShareMemories,

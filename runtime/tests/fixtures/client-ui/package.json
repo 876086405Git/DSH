@@ -1,0 +1,10 @@
+{
+  "name": "dsh-go-client-ui-fixture",
+  "private": true,
+  "version": "1.0.0",
+  "description": "React dependencies for the real DSH client UI bundle tests.",
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

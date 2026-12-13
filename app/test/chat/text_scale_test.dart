@@ -3,6 +3,7 @@ import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/chat_list.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,8 +30,9 @@ class _NonlinearScaler extends TextScaler {
 void main() {
   setUpAll(() => chatClock = () => DateTime(2026, 10, 23, 9));
 
-  for (final (factor, label) in chatTextScales) {
-    testWidgets('nonlinear system scale stays nonlinear at $label', (tester) async {
+  const scales = [8 / 16, 0.9, 1.0, 1.15, 1.3, 17.25 / 16];
+  for (final factor in scales) {
+    testWidgets('nonlinear system scale stays nonlinear at $factor', (tester) async {
       usePhoneView(tester);
       mockClipboard(tester);
       final harness = ChatHarness(
@@ -53,6 +55,7 @@ void main() {
       expect(scaler.scale(10), closeTo(20 * factor, 1e-9));
       expect(scaler.scale(20), closeTo(26 * factor, 1e-9));
       expect(MediaQuery.textScalerOf(tester.element(find.byType(ChatHeader))), isA<_NonlinearScaler>());
+      expect(MediaQuery.textScalerOf(tester.element(find.byType(Composer))), isA<_NonlinearScaler>());
     });
   }
 
@@ -65,8 +68,8 @@ void main() {
     expect(big.copyWith(chatTextScale: 0.9).foldCompletedTurns, isTrue);
   });
 
-  for (final (scale, label) in chatTextScales) {
-    testWidgets('对话字号 $label scales the chat only', (tester) async {
+  for (final scale in scales) {
+    testWidgets('对话字号 $scale scales the chat only', (tester) async {
       await pumpScreen(
         tester,
         ChatHarness(
@@ -77,6 +80,7 @@ void main() {
       );
       expect(scaleIn(tester, find.byType(ChatList)), closeTo(scale, 1e-9));
       expect(scaleIn(tester, find.byType(ChatHeader)), 1.0);
+      expect(scaleIn(tester, find.byType(Composer)), 1.0);
     });
   }
 }

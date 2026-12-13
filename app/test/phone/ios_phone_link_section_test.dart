@@ -50,6 +50,8 @@ class _Link implements PhoneLinkApi {
   @override
   Future<PhoneLinkResult> checkConnection() => _step('checkConnection');
   @override
+  Future<PhoneLinkResult> downloadDDI() => _step('downloadDDI');
+  @override
   Future<PhoneLinkResult> mountDDI() => _step('mountDDI');
   @override
   Future<PhoneLinkResult> cancelPreparation() => _step('cancelPreparation');
@@ -71,7 +73,9 @@ PhoneLinkStatus _status({
   int total = 0,
   bool clipboard = false,
   String? lastCheckCode,
+  Map<String, bool> lastCheckChecks = const {},
   Map<String, bool> capabilities = const {},
+  bool ddiCached = false,
   PhoneLinkPhase phase = PhoneLinkPhase.idle,
 }) => PhoneLinkStatus(
   buildAvailable: available,
@@ -85,7 +89,9 @@ PhoneLinkStatus _status({
   clipboardPending: clipboard,
   lastCheck: lastCheckCode == null ? null : DateTime(2026, 11, 8),
   lastCheckCode: lastCheckCode,
+  lastCheckChecks: lastCheckChecks,
   lastCheckCapabilities: capabilities,
+  ddiCached: ddiCached,
   phase: phase,
 );
 
@@ -182,6 +188,63 @@ void main() {
 
     await tapAndSettle(tester, find.text('准备'));
     expect(link.calls.last, 'mountDDI');
+  }, variant: ios);
+
+  testWidgets('reused device DDI shows mounted right after check and hides cache download', (tester) async {
+    link = _Link(_status(paired: true, enabled: true));
+    await show(tester);
+    expect(find.text('先下载镜像缓存'), findsOneWidget);
+
+    link.next = _status(
+      paired: true,
+      enabled: true,
+      lastCheckCode: 'OK',
+      lastCheckChecks: const {'vpnReachable': true, 'pairingVerified': true, 'lockdownReady': true, 'ddiMounted': true},
+    );
+    await tapAndSettle(tester, find.text('检查'));
+    expect(link.calls.last, 'checkConnection');
+    expect(find.text('连接正常'), findsOneWidget);
+    expect(find.text('已挂载'), findsOneWidget);
+    expect(find.text('已检测到本机开发者镜像，无需重复下载。'), findsOneWidget);
+    expect(find.text('准备'), findsNothing);
+    expect(find.text('先下载镜像缓存'), findsNothing);
+  }, variant: ios);
+
+  testWidgets('split download caches first without VPN, then offers mount and shows row-local errors', (tester) async {
+    link = _Link(_status(paired: true, enabled: true));
+    await show(tester);
+    expect(find.text('先下载镜像缓存'), findsOneWidget);
+    expect(find.text('准备'), findsOneWidget);
+
+    link.nextCode = 'ERR_PHONE_DDI_DOWNLOAD';
+    link.next = _status(paired: true, enabled: true, ddiCached: true);
+    await tapAndSettle(tester, find.text('下载'));
+    expect(link.calls.last, 'downloadDDI');
+    expect(find.text('先下载镜像缓存'), findsOneWidget);
+    expect(find.text('镜像下载没成功。检查网络后再试。'), findsOneWidget);
+
+    link.next = _status(paired: true, enabled: true, ddiCached: true);
+    await tapAndSettle(tester, find.text('下载'));
+    expect(link.calls.last, 'downloadDDI');
+    expect(find.text('先下载镜像缓存'), findsNothing);
+    expect(find.text('挂载'), findsOneWidget);
+    expect(find.textContaining('镜像已缓存在本机'), findsOneWidget);
+
+    link.nextCode = 'ERR_PHONE_DDI_MOUNT';
+    await tapAndSettle(tester, find.text('挂载'));
+    expect(link.calls.last, 'mountDDI');
+    expect(find.text('挂载没成功。已经在用的其他镜像不会被替换。'), findsOneWidget);
+
+    link.next = _status(
+      paired: true,
+      enabled: true,
+      ddiCached: true,
+      lastCheckCode: 'OK',
+      lastCheckChecks: const {'ddiMounted': true},
+    );
+    await tapAndSettle(tester, find.text('挂载'));
+    expect(find.text('已挂载'), findsOneWidget);
+    expect(find.text('挂载'), findsNothing);
   }, variant: ios);
 
   testWidgets('a connection that never confirmed it closed: check waits, and restarting is the way back', (
@@ -290,7 +353,13 @@ void main() {
           'capabilities': {'screenshot': true, 'touch': false, 'junk': 'x'},
         },
       },
-      'ddiCache': {'catalogId': 'x', 'downloading': false, 'verifiedThisProcess': true},
+      'ddiCache': {
+        'catalogId': 'x',
+        'downloading': false,
+        'verifiedThisProcess': ['cryptex'],
+        'cachedVariants': ['cryptex'],
+        'readyToMount': true,
+      },
       'operationPending': false,
       'progress': {'stage': 'downloading', 'completedBytes': 10, 'totalBytes': 20},
       'clipboard': {'pendingRestore': true, 'pasteMayHaveBeenDispatched': true},
@@ -304,6 +373,7 @@ void main() {
     expect(status.lastCheckCapabilities, {'screenshot': true, 'touch': false});
     expect(status.lastCheck, DateTime.fromMillisecondsSinceEpoch(1794000000 * 1000));
     expect(status.ddiVerified, isTrue);
+    expect(status.ddiCached, isTrue);
     expect(status.downloading, isTrue);
     expect(status.clipboardPending, isTrue);
     expect(status.pasteMayHaveHappened, isTrue);

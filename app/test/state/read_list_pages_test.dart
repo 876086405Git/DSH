@@ -90,7 +90,7 @@ void main() {
         for (var i = 0; i < 40; i++) {'id': 'q-$i', 'name': 'Q Model $i', 'description': 'Description'},
       ],
     });
-    host.carrier.handlers['session/modelCatalog'] = (_) => host.request('models', response);
+    host.carrier.handlers['models/catalog'] = (_) => host.request('models', response);
     var picks = 0;
     await tester.pumpWidget(
       testApp(

@@ -44,5 +44,26 @@
         "format": "decimalPattern"
       }
     }
-  }
+  },
+  "talkHeatPastYear": "过去一年的对话",
+  "talkHeatTurnsUnit": "{count, plural, other{轮}}",
+  "@talkHeatTurnsUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatLess": "少",
+  "talkHeatMore": "多",
+  "talkHeatBest": "最多的一天聊了 {count} 轮",
+  "@talkHeatBest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatEmpty": "聊一轮，今天这格就会亮起来",
+  "talkHeatFilling": "正在翻出以前的对话…"
 }

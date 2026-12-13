@@ -1,0 +1,13 @@
+# Load the packaged HAP flock binding: upstream only resolves Linux/macOS addons; publication-lock.test.mjs.
+--- a/node_modules/@deepseek-ai/node-addon-system/lib/flock.js
++++ b/node_modules/@deepseek-ai/node-addon-system/lib/flock.js
+@@ -8,4 +8,9 @@
+         return binding;
+     const { platform, arch } = process;
++    if (platform === 'openharmony') {
++        const require = createRequire(import.meta.url);
++        binding = require('@dsh-go/ohos-native').load('flock').binding;
++        return binding;
++    }
+     if (platform !== 'linux' && platform !== 'darwin') {
+         throw Object.assign(new Error(`flock is not supported on ${platform}-${arch}`), {

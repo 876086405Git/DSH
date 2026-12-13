@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
-import timers from 'node:timers/promises';
-import {syncBuiltinESMExports} from 'node:module';
-let lockRetries=0;
-const originalDelay=timers.setTimeout;
-// Test clock: only the companion's 20 ms lock retry. Real locks and other timers remain intact.
-timers.setTimeout=function(ms,...args){if(ms===20 && new Error().stack.includes('/dsh-go-deletion.mjs:')){lockRetries++;return Promise.resolve(args[0]);}return originalDelay.call(this,ms,...args);};
-syncBuiltinESMExports();
+import { pathToFileURL } from 'node:url';
+assert.ok(process.env.DSH_TEST_SCHEDULE_ENTRY, 'observer needs the installed Schedule owner');
+const { default: Schedule } = await import(pathToFileURL(process.env.DSH_TEST_SCHEDULE_ENTRY));
 export const name='schedule-run-cancel-probe';
-export const inject=['schedule','agents','sessions','sessionController'];
+export const inject=['schedule','agents','sessions','sessionData','sessionController'];
 export function apply(ctx){process.once('message',async msg=>{
  if(msg?.kind!=='run-probe')return;
  const steps=[];
  try{
+  assert.ok(ctx.schedule instanceof Schedule, 'web profile must expose the installed Schedule service');
+  assert.ok(ctx.sessionData, 'web profile must provide current persisted SessionData');
   const created=await ctx.sessionController.create({sessionId:'synthetic-schedule-run-cancel',cwd:process.cwd()});
   const agent=ctx.agents.get(created.sessionId);assert.ok(agent);await ctx.sessions.flush(agent.session);
   const delivered=[];
@@ -44,6 +42,6 @@ export function apply(ctx){process.once('message',async msg=>{
   const accepted=await ctx.schedule.run({id:late.id},lateCancel.signal);abortOnDelivery=undefined;
   assert.equal(lateCancel.signal.aborted,true);assert.equal(accepted.id,late.id);assert.equal((await history(late)).records.length,1);assert.equal(delivered.length,2);
   steps.push({case:'cancel-after-inbox-enqueue',history:1,deliveries:2,runAccepted:true});
-  process.send?.({kind:'schedule-run-cancel-result',passed:true,steps,lockRetries});
- }catch(error){process.send?.({kind:'schedule-run-cancel-result',passed:false,error:{message:error.message,stack:error.stack},steps,lockRetries});}
+  process.send?.({kind:'schedule-run-cancel-result',passed:true,steps});
+ }catch(error){process.send?.({kind:'schedule-run-cancel-result',passed:false,error:{message:error.message,stack:error.stack},steps});}
 });}

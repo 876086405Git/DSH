@@ -79,22 +79,26 @@ const sectionChildren = (n) => ({ type: 'stack', children: rows(n.items).flatMap
 export const DEFAULT_FALLBACKS = Object.freeze({
   list: (n) => ({
     type: 'text',
-    text: rows(n.items).map((r) => `- ${str(r?.title)}${r?.trailing !== undefined ? ` · ${str(r.trailing)}` : ''}`).join('\n') || '—',
+    text: rows(n.items).map((r) => isBinding(r) ? '- —' : `- ${str(r?.title)}${r?.trailing !== undefined ? ` · ${str(r.trailing)}` : ''}`).join('\n') || '—',
   }),
   keyValue: (n) => ({
     type: 'text',
-    text: (Array.isArray(n.items) ? n.items.map((p) => (Array.isArray(p) ? p : [p?.label, p?.value])) : Object.entries(n.items ?? {}))
-      .map(([k, v]) => `${str(k)}：${str(v)}`).join('\n') || '—',
+    text: isBinding(n.items) ? '—' : (Array.isArray(n.items) ? n.items : Object.entries(n.items ?? {}))
+      .map((p) => {
+        if (isBinding(p)) return '—'
+        const [k, v] = Array.isArray(p) ? p : [p?.label, p?.value]
+        return `${str(k)}：${str(v)}`
+      }).join('\n') || '—',
   }),
   progress: (n) => {
     const value = Number(n.value)
     const max = n.max === undefined ? 100 : Number(n.max)
-    const pct = Number.isFinite(value) && Number.isFinite(max) && max > 0 ? `${Math.round((value / max) * 100)}%` : '—'
+    const pct = n.value !== null && Number.isFinite(value) && Number.isFinite(max) && max > 0 ? `${Math.round((value / max) * 100)}%` : '—'
     return { type: 'metric', label: str(n.label) || '—', value: pct, ...(n.caption !== undefined ? { caption: str(n.caption) } : {}) }
   },
   table: (n) => ({
     type: 'text',
-    text: rows(n.rows).map((r) => rows(r).map(str).join(' · ')).join('\n') || '—',
+    text: rows(n.rows).map((r) => isBinding(r) ? '—' : rows(r).map(str).join(' · ')).join('\n') || '—',
   }),
   actions: () => null,
   image: () => null,
@@ -141,8 +145,9 @@ export function adaptView(view, caps, fallbacks = {}) {
     if (!hasComponent(caps, current.type) && typeof table[current.type] === 'function') {
       const replaced = table[current.type](current, caps)
       if (replaced === null || replaced === undefined) return null
-      if (current.title !== undefined && replaced.title === undefined) replaced.title = current.title
-      current = replaced
+      current = current.title !== undefined && replaced.title === undefined
+        ? { ...replaced, title: current.title }
+        : replaced
     }
     if (Array.isArray(current.children)) {
       current = { ...current, children: current.children.map(visit).filter((c) => c !== null) }

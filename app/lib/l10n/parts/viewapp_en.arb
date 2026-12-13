@@ -1,0 +1,22 @@
+{
+  "viewAppUntitled": "Mini app",
+  "viewAppStreaming": "Writing a mini app",
+  "viewAppWriting": "Writing",
+  "viewAppLines": "{count, plural, =1{1 line} other{{count} lines}}",
+  "viewAppIncomplete": "The mini app wasn’t finished",
+  "viewAppTooLarge": "This mini app is {size} KB, over the {limit} KB limit, so it didn’t run",
+  "viewAppUnsupported": "Mini apps can’t run on this device. Here’s its source.",
+  "viewAppStarting": "Starting the mini app",
+  "viewAppTapToRun": "Tap to run",
+  "viewAppInFullscreen": "Running full screen",
+  "viewAppFullscreen": "Full screen",
+  "viewAppReload": "Run again",
+  "viewAppSource": "Source",
+  "viewAppClosed": "Mini app stopped",
+  "viewAppErrors": "{count, plural, =1{1 error} other{{count} errors}}",
+  "viewAppFix": "Ask AI to fix",
+  "viewAppFixMessage": "The mini app “{title}” ran into errors:\n{errors}\nPlease fix them and send the complete dsh-app again.",
+  "viewAppOpenLink": "Open {host} in the browser?",
+  "viewAppOk": "OK",
+  "viewAppLeft": "The app tried to leave its page and was loaded again"
+}

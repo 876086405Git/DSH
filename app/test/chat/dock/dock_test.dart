@@ -23,8 +23,9 @@ import 'support/goal_fakes.dart';
 ChatState _state({List<TodoItem>? todos, GoalProjection? goal, bool running = true}) =>
     ChatState(loading: false, running: running, todos: todos, goal: goal);
 
+/// Every slot together: timeline, todo and goal.
 double _dockHeight(WidgetTester tester) =>
-    tester.getSize(find.byType(DockSlot).first).height + tester.getSize(find.byType(DockSlot).last).height;
+    find.byType(DockSlot).evaluate().fold(0.0, (sum, e) => sum + e.size!.height);
 
 void main() {
   setUpAll(() async {

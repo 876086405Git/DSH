@@ -41,6 +41,20 @@ String socialPublicName(String name) {
   return '';
 }
 
+// Only new network text is rejected; stored cards and dialogue replay stay readable.
+final _unpairedSurrogate = RegExp(r'\p{Cs}', unicode: true);
+
+void checkSocialTextEncoding(Object? value) {
+  if (value is Map) value = value.values;
+  if (value is Iterable) {
+    for (final field in value) {
+      checkSocialTextEncoding(field);
+    }
+  } else if (value is String && _unpairedSurrogate.hasMatch(value)) {
+    throw const FormatException('Unrenderable UTF-16 text');
+  }
+}
+
 void requirePublicText(Iterable<String> fields) {
   for (final text in fields) {
     if (socialPublicText(text) != text) throw const SocialException(SocialFailure.privateText);

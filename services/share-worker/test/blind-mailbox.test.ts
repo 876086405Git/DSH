@@ -91,9 +91,10 @@ function setup(now?: () => number) {
   return { boxes, quotas, fish, post, call, get, burst };
 }
 
-async function expectError(r: Response, status: number, code: string) {
+async function expectError(r: Response, status: number, code: string, retryAfter?: number) {
   expect(r.status).toBe(status);
   expect(await r.json()).toEqual({ error: code });
+  if (retryAfter !== undefined) expect(r.headers.get('Retry-After')).toBe(String(retryAfter));
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(START); });
@@ -599,7 +600,7 @@ describe('fish cards and blind mail', () => {
     const one = Uint8Array.of(1), source = '2001:db8::1:2:3:192.0.2.1';
     const attempts = await Promise.all(Array.from({ length: 9 }, (_, i) => post(one, i % 2 ? source : '2001:db8:0:1:2:3:c000:201')));
     expect(attempts.filter(r => r.status === 204)).toHaveLength(8);
-    await expectError(attempts.find(r => r.status === 429)!, 429, 'mailbox_full');
+    await expectError(attempts.find(r => r.status === 429)!, 429, 'mailbox_full', 300);
     expect((await post(one, '2001:db8::2:2:3:192.0.2.1')).status).toBe(204);
     expect((await post(one, source, identity())).status).toBe(204);
     boxes.restart(fish.id);
@@ -620,7 +621,7 @@ describe('fish cards and blind mail', () => {
     const bytes = new Uint8Array(8192), source = '192.0.2.10';
     expect((await post(bytes, source)).status).toBe(204);
     expect((await post(bytes, source)).status).toBe(204);
-    await expectError(await post(Uint8Array.of(1), source), 429, 'mailbox_full');
+    await expectError(await post(Uint8Array.of(1), source), 429, 'mailbox_full', 300);
     expect((await post(bytes, '192.0.2.11')).status).toBe(204);
     const { frames } = await (await get()).json();
     expect((await call(fish.signed('POST', 'mail/ack', JSON.stringify({ ids: [frames[0].id] })))).status).toBe(204);
@@ -659,7 +660,7 @@ describe('fish cards and blind mail', () => {
     await expectError(await post(new Uint8Array()), 400, 'bad_request');
     const attempts = await Promise.all(Array.from({ length: 9 }, (_, i) => post(bytes, '192.0.2.' + (i + 10))));
     expect(attempts.filter(r => r.status === 204)).toHaveLength(8);
-    await expectError(attempts.find(r => r.status === 413)!, 413, 'mailbox_full');
+    await expectError(attempts.find(r => r.status === 413)!, 413, 'mailbox_full', 300);
     const received = await get();
     expect(received.headers.get('Cache-Control')).toBe('no-store');
     const { frames } = await received.json();
@@ -840,7 +841,7 @@ describe('fish cards and blind mail', () => {
     const { burst, fish, post, quotas } = setup(() => now);
     const fish2 = identity(), bytes = new Uint8Array(8192);
     burst.allow = 0;
-    await expectError(await post(bytes), 429, 'rate_limited');
+    await expectError(await post(bytes), 429, 'rate_limited', 60);
     expect(quotas.objects.size).toBe(0);
     burst.allow = Infinity;
     for (let i = 0; i < 32; i++) {
@@ -852,12 +853,30 @@ describe('fish cards and blind mail', () => {
     const name = [...quotas.objects.keys()][0]!;
     quotas.restart(name);
     now = START + HOUR - 1;
-    await expectError(await post(Uint8Array.of(1), '2001:db8::3', identity()), 429, 'rate_limited');
+    await expectError(await post(Uint8Array.of(1), '2001:db8::3', identity()), 429, 'rate_limited', 1);
     expect((await post(bytes, '2001:db8:0:1::1', identity())).status).toBe(204);
     now = START + HOUR;
     await quotas.entry(name).object.alarm();
     expect((await post(bytes, '2001:db8::4', identity())).status).toBe(204);
     await expectError(await post(Uint8Array.of(1), '2001:db8::4', identity()), 429, 'rate_limited');
+  });
+
+  it('rounds hourly count backoff up to the first reservation expiry across restart', async () => {
+    const quotas = namespace(FishMailQuota), client = 'opaque-test-name';
+    const reserve = () => quotas.entry(client).object.fetch(new Request('https://quota/reserve', { method: 'POST', body: '1' }));
+    expect((await reserve()).status).toBe(204);
+    vi.setSystemTime(START + 1000);
+    for (let i = 1; i < 128; i++) expect((await reserve()).status).toBe(204);
+    vi.setSystemTime(START + HOUR - 1001);
+    await expectError(await reserve(), 429, 'rate_limited', 2);
+    quotas.restart(client);
+    vi.setSystemTime(START + HOUR - 1);
+    await expectError(await reserve(), 429, 'rate_limited', 1);
+    vi.setSystemTime(START + HOUR);
+    const admitted = await reserve();
+    expect(admitted.status).toBe(204);
+    expect(admitted.headers.get('Retry-After')).toBeNull();
+    await expectError(await reserve(), 429, 'rate_limited', 1);
   });
 
   it('never ages a later admission before an earlier one across a wall-clock correction and cold restart', async () => {
@@ -871,14 +890,15 @@ describe('fish cards and blind mail', () => {
       now = i < 16 ? later : START;
       expect((await post(bytes, undefined, boxes[Math.floor(i / 2)])).status).toBe(204);
     }
+    await expectError(await post(Uint8Array.of(1), undefined, boxes[16]), 429, 'rate_limited', 4200);
     const [name] = quotas.objects.keys();
     quotas.restart(name!);
     now = START + HOUR;
     await quotas.entry(name!).object.alarm();
     expect(quotas.entry(name!).storage.alarm).toBe(later + HOUR);
-    await expectError(await post(Uint8Array.of(1), undefined, boxes[16]), 429, 'rate_limited');
+    await expectError(await post(Uint8Array.of(1), undefined, boxes[16]), 429, 'rate_limited', 600);
     now = later + HOUR - 1;
-    await expectError(await post(bytes, undefined, boxes[16]), 429, 'rate_limited');
+    await expectError(await post(bytes, undefined, boxes[16]), 429, 'rate_limited', 1);
     now = later + HOUR;
     await quotas.entry(name!).object.alarm();
     expect((await post(bytes, undefined, boxes[16])).status).toBe(204);
@@ -915,8 +935,11 @@ describe('fish cards and blind mail', () => {
     vi.setSystemTime(START + HOUR / 2);
     for (let i = 0; i < 31; i++) await reserve(8192);
     await reserve(8191);
+    vi.setSystemTime(START + HOUR - 1);
+    // The first expiry need not free enough bytes for this frame.
+    await expectError(await reserve(2), 429, 'rate_limited', 1);
     vi.setSystemTime(START + HOUR);
-    await expectError(await reserve(2), 429, 'rate_limited');
+    await expectError(await reserve(2), 429, 'rate_limited', 1800);
     expect(quotas.entry(client).storage.alarm).toBe(START + HOUR * 1.5);
     quotas.restart(client);
     vi.setSystemTime(START + HOUR - 1);

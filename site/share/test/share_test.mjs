@@ -1,4 +1,4 @@
-// Verifies site/share/share.js profile rendering with and without `body.workshop`.
+// Verifies site/share/share.js profile titles and optional workshop rendering.
 //   node site/share/test/share_test.mjs
 
 import assert from 'node:assert/strict';
@@ -38,7 +38,7 @@ function makeEl(tag) {
   };
 }
 
-async function runSharePage(payload, language) {
+async function runSharePage(payload, language, globals = {}) {
   const code = encodeShareCode(payload);
   const nodes = {
     tile: makeEl('div'),
@@ -74,6 +74,7 @@ async function runSharePage(payload, language) {
     atob,
     btoa,
     fetch: () => { throw new Error('unexpected fetch'); },
+    ...globals,
   };
   runInNewContext(shareSource, sandbox);
   // Allow async decode() microtasks/streams to flush.
@@ -146,6 +147,158 @@ await test('profile with workshop renders singular/plural English labels', async
   assert.equal(wsGroup.children[0].textContent, 'Workshop');
   const rows = wsGroup.children[1].children.map((li) => [li.children[0].textContent, li.children[1].textContent]);
   assert.deepEqual(rows, [['Cobalt Codex', 'Theme · FaustXL']]);
+});
+
+await test('profile titles keep Unicode characters intact at the display limit', async () => {
+  for (const language of ['zh-CN', 'en-US']) {
+    for (const [name, expected] of [
+      ['a'.repeat(38) + '😀x', 'a'.repeat(38) + '😀x'],
+      ['a'.repeat(38) + '😀xy', 'a'.repeat(38) + '😀…'],
+      ['a'.repeat(41), 'a'.repeat(39) + '…'],
+    ]) {
+      const { document, nodes } = await runSharePage({ v: 1, kind: 'profile', name }, language);
+      assert.equal(nodes.title.textContent, expected, language);
+      assert.equal(document.title, expected + ' · dsh-go', language);
+    }
+  }
+});
+
+class NoRawDecompressionStream {
+  constructor(format) {
+    if (format === 'deflate-raw') throw new TypeError('Unsupported compression format');
+    return new DecompressionStream(format);
+  }
+}
+
+await test('browsers without raw decompression retain the inline app link', async () => {
+  const payload = { v: 1, kind: 'profile', name: '基础配置', settings: { locale: { language: 'zh' } } };
+  for (const decompressionStream of [undefined, NoRawDecompressionStream]) {
+    const { nodes } = await runSharePage(payload, 'zh-CN', { DecompressionStream: decompressionStream });
+    assert.equal(nodes.title.textContent, 'dsh-go 分享');
+    assert.equal(nodes.sub.textContent, '在 dsh-go 里查看内容');
+    assert.equal(nodes.open.hidden, false);
+    assert.equal(nodes.open.href, 'dshgo://share/plugin?p=' + encodeShareCode(payload));
+  }
+});
+
+await test('browsers without raw decompression retain the Gist app link without fetching', async () => {
+  const gist = '1234567890abcdef1234567890abcdef';
+  const sum = 'AbCdEf12';
+  const { nodes } = await runSharePage({}, 'en-US', {
+    DecompressionStream: NoRawDecompressionStream,
+    location: { hash: `#gist=${gist}&c=${sum}` },
+  });
+  assert.equal(nodes.title.textContent, 'dsh-go share');
+  assert.equal(nodes.sub.textContent, 'View this in dsh-go');
+  assert.equal(nodes.open.hidden, false);
+  assert.equal(nodes.open.href, `dshgo://share/profile?gist=${gist}&c=${sum}`);
+});
+
+await test('a damaged checksum still hides the app link when raw decompression is supported', async () => {
+  const code = encodeShareCode({ v: 1, kind: 'profile', name: 'Broken checksum' });
+  const bad = code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A');
+  const { nodes } = await runSharePage({}, 'en-US', { location: { hash: `#p=${bad}` } });
+  assert.equal(nodes.title.textContent, 'This share code is incomplete or damaged');
+  assert.equal(nodes.open.hidden, true);
+});
+
+await test('custom settings namespaces keep their names when they match object properties', async () => {
+  const settings = JSON.parse('{"locale":{"language":"zh"},"custom-settings":{"level":1},"constructor":{"level":1},"toString":{"level":1},"__proto__":{"level":1}}');
+  for (const [language, knownLabel, count] of [['zh-CN', '语言', '1 项'], ['en-US', 'Language', '1 item']]) {
+    const { nodes } = await runSharePage({ v: 1, kind: 'profile', name: 'Custom settings', settings }, language);
+    const rows = nodes.groups.children[0].children[1].children;
+    assert.deepEqual(rows.map((li) => [li.children[0].textContent, li.children[0].className, li.children[1].textContent]), [
+      [knownLabel, '', count],
+      ['custom-settings', 'mono', count],
+      ['constructor', 'mono', count],
+      ['toString', 'mono', count],
+      ['__proto__', 'mono', count],
+    ]);
+  }
+});
+
+const gistId = '1234567890abcdef1234567890abcdef';
+
+await test('Gist request failures use the existing Gist message in both languages', async () => {
+  for (const [language, message] of [
+    ['zh-CN', '没能读取这个 Gist'],
+    ['en-US', 'Couldn’t read this Gist'],
+  ]) {
+    for (const mode of ['http', 'network']) {
+      const calls = [];
+      const { nodes } = await runSharePage({}, language, {
+        location: { hash: `#gist=${gistId}&c=AbCdEf12` },
+        fetch: async (url) => {
+          calls.push(url);
+          if (mode === 'network') throw new TypeError('offline');
+          return new Response(null, { status: 503 });
+        },
+      });
+      assert.deepEqual(calls, [`https://api.github.com/gists/${gistId}`]);
+      assert.equal(nodes.title.textContent, message, `${language}: ${mode}`);
+      assert.equal(nodes.open.hidden, true);
+      assert.equal(nodes.open.href, `dshgo://share/profile?gist=${gistId}&c=AbCdEf12`);
+    }
+  }
+});
+
+await test('Gist response and raw-file failures stay in the retrieval stage', async () => {
+  const code = encodeShareCode({ v: 1, kind: 'profile', name: 'Raw Gist profile' });
+  const sum = code.split('.')[1];
+  const apiUrl = `https://api.github.com/gists/${gistId}`;
+  const rawUrl = 'https://gist.githubusercontent.com/example/raw/share.dshgo';
+  const brokenBody = () => new Response(new ReadableStream({
+    start(controller) { controller.error(new TypeError('connection reset')); },
+  }));
+  for (const [language, message] of [
+    ['zh-CN', '没能读取这个 Gist'],
+    ['en-US', 'Couldn’t read this Gist'],
+  ]) {
+    for (const mode of ['metadata-body', 'metadata-json', 'raw-network', 'raw-body', 'raw-http', 'raw-ok']) {
+      const calls = [];
+      const { nodes } = await runSharePage({}, language, {
+        location: { hash: `#gist=${gistId}&c=${sum}` },
+        fetch: async (url) => {
+          calls.push(url);
+          if (url === apiUrl) {
+            if (mode === 'metadata-body') return brokenBody();
+            if (mode === 'metadata-json') return new Response('{');
+            return Response.json({ files: {
+              'share.dshgo': { filename: 'share.dshgo', truncated: true, raw_url: rawUrl },
+            } });
+          }
+          if (mode === 'raw-network') throw new TypeError('offline');
+          if (mode === 'raw-body') return brokenBody();
+          if (mode === 'raw-http') return new Response('Unavailable', { status: 503 });
+          return new Response(JSON.stringify({ dshgo: 1, code }));
+        },
+      });
+      assert.deepEqual(calls, mode.startsWith('metadata-') ? [apiUrl] : [apiUrl, rawUrl]);
+      assert.equal(nodes.title.textContent, mode === 'raw-ok' ? 'Raw Gist profile' : message, `${language}: ${mode}`);
+      assert.equal(nodes.open.hidden, mode !== 'raw-ok');
+      assert.equal(nodes.open.href, `dshgo://share/profile?gist=${gistId}&c=${sum}`);
+    }
+  }
+});
+
+await test('retrieved Gist codes keep their checksum and version classifications', async () => {
+  const payload = { v: 1, kind: 'profile', name: 'Gist profile' };
+  const valid = encodeShareCode(payload);
+  const bad = valid.slice(0, -1) + (valid.endsWith('A') ? 'B' : 'A');
+  for (const [code, title, hidden] of [
+    [valid, 'Gist profile', false],
+    [bad, 'This share code is incomplete or damaged', true],
+    [encodeShareCode({ ...payload, v: 2 }), 'Update dsh-go to open this', true],
+  ]) {
+    const { nodes } = await runSharePage({}, 'en-US', {
+      location: { hash: `#gist=${gistId}&c=${code.split('.')[1]}` },
+      fetch: async () => Response.json({ files: {
+        'share.dshgo': { filename: 'share.dshgo', content: JSON.stringify({ dshgo: 1, code }) },
+      } }),
+    });
+    assert.equal(nodes.title.textContent, title);
+    assert.equal(nodes.open.hidden, hidden);
+  }
 });
 
 console.log(`${passed} passed`);

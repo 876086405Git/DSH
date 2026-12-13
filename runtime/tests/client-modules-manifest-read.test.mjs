@@ -22,7 +22,7 @@ test('客户端插件本轮使用首次匹配的清单，下轮读取已替换�
   const manifest = immediately => JSON.stringify({
     name: 'client-fixture', exports: { './client': './client.js' }, dsh: { client: { platform: 'web', immediately } },
   });
-  const entry = { options: { name: pathToFileURL(join(dir, 'client.js')).href }, fiber: {},
+  const entry = { options: { name: pathToFileURL(join(dir, 'client.js')).href }, fiber: { ctx },
     parent: { tree: { ctx: { baseUrl: pathToFileURL(dir + '/').href } } } };
   ctx.provide('loader', { entries: () => [entry] });
   const readFile = fs.readFileSync;
@@ -43,9 +43,10 @@ test('客户端插件本轮使用首次匹配的清单，下轮读取已替换�
   await writeFile(replacement, manifest(true));
   await writeFile(join(dir, 'client.js'), 'void 0;');
   await ctx.plugin(ClientModuleRegistry).await();
+  t.diagnostic(JSON.stringify({ firstManifestReads: reads, firstImmediately: ctx.clientModules.graph().entries[0].immediately ?? false }));
   assert.equal(ctx.clientModules.graph().entries[0].immediately, undefined);
   assert.equal(reads, 1);
-  ctx.emit('internal/plugin', { entry });
+  ctx.emit('internal/plugin', { entry, parent: ctx, ctx, uid: 'fixture', state: 2 });
   await setImmediate();
   assert.equal(ctx.clientModules.graph().entries[0].immediately, true);
   assert.equal(reads, 2);

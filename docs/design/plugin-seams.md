@@ -16,12 +16,17 @@
 ## 1. 三条集成路径与座位规划
 
 1. **零 App 代码原生**：命令、技能、Config schema、工具、`dsh-ui` 围栏（含 `@changfenhuang/dsh-genui` 方言识别）与 `presentationMeta` 自动渲染在斜杠菜单、设置表单与工具卡中。
-2. **原生插件协议（`dshGo`）**：插件在 `package.json` 声明贡献，App 用声明式原生组件渲染（胶囊、消息菜单、状态条、对话详情/全部功能面板、工具卡、声音/字幕/文件能力），跨本机/SSH/Relay 均可用。
+2. **原生插件协议（`dshGo`）**：插件在 `package.json` 声明贡献，App 用声明式原生组件渲染（胶囊、消息菜单、状态条、对话详情/全部功能面板、声音/字幕/文件能力）。本机随运行时提供桥；SSH 需远端安装兼容桥且桥的 HTTP 路由经隧道可达，实时流另需 WebSocket 路由可达。Relay 当前没有这些桥通道，桥的 JSON 请求、实时流和 asset 图片不可达；工具卡仍随对话记录显示。
 3. **网页 slot 接缝**：`seat_planner.dart` 按序回落——**原生适配器 → 网页岛（WebView 加载官方网页版，经 `<div data-slot="KEY">` 仅露出目标 slot）→ 「在网页版打开」→ 隐藏**。
    - **岛预算不变量**：单岛即一套完整官方 Web 客户端（~百 MB 级），严禁“每条消息一个岛”；仅支持整页、面板、浮层三种形态，同屏最多 1–2 个。
+   - **网页占用归属**：优先读取宿主公开的 slot entry `module` 包名，晚加载的桥也能区分导出名称相同的插件。旧宿主没有该字段时保留注册时归属记录与唯一名称回退；无法区分的条目仍上报未知归属。
    - **多 slot 归位**：对话级视图（`conversation.view`、`sidebar.right.pane.tab` 等）收口到对话详情「插件」页签；聊天页 7 个输入/消息附加 slot 汇总至聊天页「插件」弹层；替换类高风险 slot（`replaceRisk: shadows-shipped-ui`）不覆写原生核心页面，未接线 slot 在插件详情如实提示「在网页版打开」。
-   - **安全前置**：启用网页岛前，本机引擎必须开启 `route-guard.diff` 路由守卫，阻断本机其他 App 无鉴权调用 webserver 插件路由；Relay 中转主机无 HTTP 通道，不启网页岛。
+   - **安全前置**：启用网页岛前，inventory 的 `routeGuard` 必须测得为 true；新版宿主使用 WebServer 原生路由认证，旧宿主使用补丁或桥的路由守卫，阻断本机其他 App 无鉴权调用插件路由；Relay 中转主机无 HTTP 通道，不启网页岛。
    - **审美边界**：插件只提供意图（结构、语义色调、`accent: "app"` 与白名单图标名），几何尺寸、边距与动效归 App 统一控制。
+
+插槽目录按 DSH `0.3.0-rc.1` 官方 client runner 的 150 项声明记录 kind、scope 与替换风险，另加 App 自有的 `dsh-go.panel`。相较 `0.2.2-rc.1` 新增 42 项、删除 `settings.plugins.tab`，无已确认的重命名；删除项仍由兼容查询保留，供旧远程主机实际报告占用时使用，不计入当前官方目录。目录只描述声明，不能替代宿主当前的注册状态或 bridge 的占用报告。
+
+`hoc` 表示可包裹宿主内容的组件；`conversation.chat.markdown.fence`、`conversation.hero.frame`、`sidebar.session.action` 的 `wraps-owner-content` 风险单独记录，不混成普通 list 或无风险项。新增插槽沿用未接线项的网页版入口策略，不增加原生座位或网页岛。`plugins.row.config` 与 `conversation.chat.commandview` 的官方风险变为 `shadows-shipped-ui`；前者保留既有插件行配置座位，风险标记不封闭其开放 key 域。
 
 ## 2. 声明式自定义（`$DSH_HOME/dsh-go/ui.json`）
 

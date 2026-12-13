@@ -1,0 +1,113 @@
+# Select and copy a bounded UTF-8 suffix with intact surrogate pairs; 0.3 expands the whole long line into a character array before retaining a small tail; test: terminal-tail.test.mjs (real BashTerminalBackend/xterm, Array.from counts, byte budgets and read metadata).
+# Use monotonic durations for prompt, silence and exact readiness gates; 0.3 wall-clock jumps complete live sends early or delay them; test: terminal-readiness-clock.test.mjs (actual backend/xterm with controlled clocks and process-handle boundary).
+# Preserve a split OSC terminator when entering bounded discard mode; 0.3 loses the trailing escape and drops following text; test: terminal-control-carry.test.mjs (same output, three chunk boundaries, real backend/xterm).
+--- a/node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js
+@@ -3,6 +3,7 @@
+ import { ENCODING_PREAMBLE, resolvePwshPath } from "@deepseek-ai/dsh-pwsh-local";
+ import z from "@deepseek-ai/schemastery";
+ import { Buffer } from "node:buffer";
++import { performance } from "node:perf_hooks";
+ import { createLazyRequire } from "@deepseek-ai/dsh-lazy-require";
+ //#region lib/types/config.js
+ /** Validated configuration for the local PTY backend. */
+@@ -191,6 +192,7 @@
+ 	enforcePendingBound() {
+ 		if (Buffer.byteLength(this.pending) <= this.maxPendingBytes) return;
+ 		this.discardMode = this.pending[1] === "]" ? "osc" : "csi";
++		this.discardOscEscape = this.discardMode === "osc" && this.pending.endsWith("\x1B");
+ 		this.pending = "";
+ 	}
+ 	discardPrefix(chunk) {
+@@ -247,17 +249,25 @@
+ 		text,
+ 		truncated: false
+ 	};
+-	const chars = Array.from(text);
+ 	let bytes = 0;
+-	let start = chars.length;
++	let start = text.length;
+ 	while (start > 0) {
+-		const next = Buffer.byteLength(chars[start - 1]);
++		let previous = start - 1;
++		const code = text.charCodeAt(previous);
++		let next = code < 128 ? 1 : code < 2048 ? 2 : 3;
++		if (code >= 56320 && code <= 57343 && previous > 0) {
++			const high = text.charCodeAt(previous - 1);
++			if (high >= 55296 && high <= 56319) {
++				previous -= 1;
++				next = 4;
++			}
++		}
+ 		if (bytes + next > maxBytes) break;
+ 		bytes += next;
+-		start -= 1;
++		start = previous;
+ 	}
+ 	return {
+-		text: chars.slice(start).join(""),
++		text: start === text.length ? "" : Buffer.from(text.slice(start), "utf16le").toString("utf16le"),
+ 		truncated: true
+ 	};
+ }
+@@ -444,7 +454,7 @@
+ 	promptTail = "";
+ 	shellPgid;
+ 	initializing = false;
+-	lastOutputAt = Date.now();
++	lastOutputAt = performance.now();
+ 	closing = false;
+ 	closePromise;
+ 	transportFailure;
+@@ -518,7 +528,7 @@
+ 			aborted.name = "AbortError";
+ 			throw aborted;
+ 		}
+-		const operation = new LocalSendOperation(this.config.maxReadBytes, Date.now(), () => {
++		const operation = new LocalSendOperation(this.config.maxReadBytes, performance.now(), () => {
+ 			this.interrupt(operation);
+ 		});
+ 		this.active = operation;
+@@ -578,7 +588,7 @@
+ 		}
+ 	}
+ 	resetReadinessEvidence() {
+-		this.lastOutputAt = Date.now();
++		this.lastOutputAt = performance.now();
+ 		this.promptSeen = false;
+ 		this.promptTextSeen = false;
+ 		this.promptTail = "";
+@@ -654,7 +664,7 @@
+ 		if (sanitized.prompt) {
+ 			this.promptSeen = true;
+ 			this.promptTail = "";
+-			this.lastOutputAt = Date.now();
++			this.lastOutputAt = performance.now();
+ 		}
+ 		if (this.promptSeen && sanitized.promptTail !== void 0) {
+ 			const remaining = Math.max(0, 6 - this.promptTail.length);
+@@ -687,7 +697,7 @@
+ 	}
+ 	appendOutput(text) {
+ 		if (text.length === 0) return;
+-		this.lastOutputAt = Date.now();
++		this.lastOutputAt = performance.now();
+ 		this.scrollback.append(text);
+ 		this.active?.append(text);
+ 	}
+@@ -713,13 +723,13 @@
+ 			let foreground = await this.terminal.inspectForeground();
+ 			if (this.protocolStateChanged(emulatorWrites, responseWrites)) foreground = await this.inspectForegroundAfterProtocol();
+ 			if (this.active !== operation || this.closing || this.interrupting === operation) return;
+-			const idleFor = Date.now() - this.lastOutputAt;
++			const idleFor = performance.now() - this.lastOutputAt;
+ 			if (this.promptSeen && foreground !== void 0 && this.shellPgid === void 0) this.shellPgid = foreground.processGroupId;
+ 			if (this.promptSeen && this.promptTextSeen && idleFor >= this.config.pollIntervalMs && foreground?.processGroupId === this.shellPgid) {
+ 				this.settleActive("stdin_read");
+ 				return;
+ 			}
+-			const elapsed = Date.now() - operation.startedAt;
++			const elapsed = performance.now() - operation.startedAt;
+ 			const startupHasOutput = !this.initializing || !this.scrollback.isEmpty;
+ 			const acceptsStdinWait = startupHasOutput && foreground !== void 0 && operation.acceptsStdinWait(foreground.processGroupId, foreground.inputWaiting);
+ 			if (elapsed >= this.config.exactProbeAfterMs && acceptsStdinWait) {

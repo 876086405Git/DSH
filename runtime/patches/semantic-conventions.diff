@@ -1,0 +1,7 @@
+# Expose the stable attributes subpath for Node SDK consumers; upstream does not export this narrower entry (otel-stable-attributes-imports.test.mjs).
+--- a/node_modules/@opentelemetry/semantic-conventions/package.json
++++ b/node_modules/@opentelemetry/semantic-conventions/package.json
+@@ -7 +7,2 @@
+-  "exports": {
++  "exports": {
++    "./stable-attributes": "./dist/stable_attributes.cjs",

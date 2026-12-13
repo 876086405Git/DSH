@@ -33,7 +33,7 @@
     "importer": "node_modules/@deepseek-ai/dsh-fs-local/lib/index.js",
     "specifier": "koffi",
     "occurrences": 1,
-    "importerSha256": "eac93d34db79b3d96554aba5c458386c3f9355a69aca1087005c3b835a5480e3",
+    "importerSha256": "5e1b309f7025e3dbb0025710d8183540c0d5ac35405906df71cb7534a785dce0",
     "reason": "The fixed filesystem implementation enters Win32 ACL helpers only when process.platform is win32; OHOS takes the POSIX/publication branch."
   },
   {
@@ -51,32 +51,32 @@
     "reason": "This is the Win32 dialog worker, started only by the win32 driver selector. Arbitrarily importing this private worker is outside the product entrypoint contract."
   },
   {
-    "importer": "node_modules/@deepseek-ai/dsh-office-to-pdf/lib/index.js",
-    "specifier": "@deepseek-ai/libreoffice-kit",
-    "occurrences": 1,
-    "importerSha256": "3cc19074929316c8d511ab757fbfd76eb6019de7e13de8dea0999b371c593f0e",
-    "reason": "convertBytes throws the explicit OHOS unavailable error before constructing or loading the converter; tested through its real consumer."
-  },
-  {
     "importer": "node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js",
     "specifier": "koffi",
     "occurrences": 1,
-    "importerSha256": "e41aefd237a3dea1a2a0a3c530d6ebdb192d8612e0ab85169b99b514bcd766ea",
+    "importerSha256": "ed913b2a1a267d02e0ead9688073b52270e9d18d8f5b9e7b3c6f7ea57dbabc13",
     "reason": "The fixed session implementation selects Win32 semaphore/MoveFileEx only for win32; OHOS uses the linked publication owner and main-thread lock path."
   },
   {
     "importer": "node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/worker.cjs",
     "specifier": "koffi",
     "occurrences": 1,
-    "importerSha256": "c5c8ccb7a661ef343e9d0c792d8d5cba376ed783ea48c6489fe90eab264ae321",
+    "importerSha256": "3dafae3b76d6ac43096aa5a7ed7a7657762ed2bc57ed837ea39d2fdaba79f3de",
     "reason": "Win32 helpers in this worker are selected only by its fixed platform branches; OHOS does not enter them."
   },
   {
-    "importer": "node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js",
+    "importer": "node_modules/@deepseek-ai/dsh-session-persistence-sqlite/lib/index.js",
+    "specifier": "koffi",
+    "occurrences": 1,
+    "importerSha256": "12eb3f34aedc56187a56e77b248f5f969a88b804e26a62ed43d6186f1bb625c0",
+    "reason": "The SQLite implementation calls its semaphore and durable-directory helpers only on win32; OHOS never imports the Windows FFI dependency."
+  },
+  {
+    "importer": "node_modules/@deepseek-ai/dsh-util-ripgrep/lib/index.js",
     "specifier": "@vscode/ripgrep",
     "occurrences": 1,
-    "importerSha256": "3c1ae6b6eb3765e21e2fe1197c9bd3bf779d38627473257c6aae0b3a2834d0f6",
-    "reason": "getRgPath returns the virtual rg token immediately on openharmony, before the native binary import; the actual strict grep round covers this path."
+    "importerSha256": "b5bdbaf6ac4b4f0e22863a29d4583c02864bfb4e86c9a59723922c2bbd4a818c",
+    "reason": "resolveRgPath returns the virtual rg token immediately on openharmony, before loading the packaged native executable."
   },
   {
     "importer": "node_modules/proxy-agent-negotiate/dist/index.js",

@@ -1,4 +1,4 @@
-// Real rc4 parser and Cordis credential service; synthetic files, no engine account or network.
+// Real engine parser and Cordis credential service; synthetic files, no engine account or network.
 // DSH_TEST_PREFIX=/private/locked/prefix node --test runtime/tests/credentials-numeric-refs.test.mjs
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -8,9 +8,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-assert.ok(process.env.DSH_TEST_PREFIX, 'set DSH_TEST_PREFIX to the locked rc4 npm prefix');
+assert.ok(process.env.DSH_TEST_PREFIX, 'set DSH_TEST_PREFIX to the locked npm prefix');
 const require = createRequire(join(resolve(process.env.DSH_TEST_PREFIX), 'package.json'));
-assert.equal(require('@deepseek-ai/dsh-credentials-local/package.json').version, '0.2.2-rc.1');
+assert.equal(require('@deepseek-ai/dsh-credentials-local/package.json').version, '0.3.0-rc.1');
 const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')));
 const { LocalCredentialProvider, parseCredentialsDocument } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-credentials-local')));
 const parse = text => parseCredentialsDocument(text, 'synthetic.credentials.yaml');

@@ -19,7 +19,7 @@ const terminalOf = (reason, error, complete, httpStatus, cancelled = false) => {
   if (httpStatus >= 400) return 'http_error';
   if (code(error) === 'STREAM_CLOSED') return 'incomplete';
   if (['TRANSPORT', 'TIMEOUT'].includes(code(error))) return 'network_error';
-  if (code(error) === 'REFUSAL') return 'refusal';
+  if (['REFUSAL', 'CONTENT_REFUSED'].includes(code(error))) return 'refusal';
   if (code(error) === 'EMPTY_RESPONSE') return 'empty_response';
   if (reason?.kind === 'max-tokens') return 'max_tokens';
   if (reason?.kind === 'tool-calls') return 'tool_calls';
@@ -221,7 +221,7 @@ export function createCompanionUsage({ instanceId, now = Date.now, limits = {} }
             update(call.record, data => { data.usage.runtime_normalized_usage.push(structuredClone(chunk.usage)); }, 'runtime_normalized_usage');
           } else if (chunk.type === 'finish') update(call.record, data => {
             data.complete = ['stop', 'tool-calls', 'max-tokens'].includes(chunk.reason?.kind) ||
-              ['REFUSAL', 'EMPTY_RESPONSE'].includes(code(chunk.reason?.failure));
+              ['REFUSAL', 'CONTENT_REFUSED', 'EMPTY_RESPONSE'].includes(code(chunk.reason?.failure));
           });
         });
       },

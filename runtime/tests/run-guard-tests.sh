@@ -4,7 +4,7 @@
 # route-probe test plugin and (unless --no-bridge) runtime/bridge/dsh-go-bridge, then runs
 # runtime/tests/route-guard.mjs. Never touches ~/.dsh.
 #
-#   runtime/tests/run-guard-tests.sh <dsh-prefix> [--port N] [--no-bridge] [--guard patched|bridge|none]
+#   runtime/tests/run-guard-tests.sh <dsh-prefix> [--port N] [--no-bridge] [--guard native|patched|bridge|none]
 #                                    [--expect-unguarded]
 #
 # <dsh-prefix> is an `npm --prefix` tree such as runtime/.work/x86_64/dsh-prefix after
@@ -19,11 +19,12 @@ while [[ $# -gt 0 ]]; do
     --port) PORT="$2"; shift 2 ;;
     --no-bridge) BRIDGE=0; shift ;;
     --expect-unguarded) TITLE_TESTS=0; EXTRA+=(--expect-unguarded); shift ;;
-    --guard) [[ "$2" == patched ]] || TITLE_TESTS=0; EXTRA+=(--guard "$2"); shift 2 ;;
+    --guard) [[ "$2" == patched || "$2" == native ]] || TITLE_TESTS=0; EXTRA+=(--guard "$2"); shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-NODE="$RUNTIME/.cache/host-node/node-v24.22.1-linux-x64/bin/node"
+NODE_VERSION="${NODE_VERSION:-$(sed -nE 's/^NODE_VERSION="\$\{NODE_VERSION:-(.+)\}"$/\1/p' "$RUNTIME/build-runtime.sh")}"
+NODE="$RUNTIME/.cache/host-node/node-v$NODE_VERSION-linux-x64/bin/node"
 [[ -x "$NODE" ]] || NODE="$(command -v node)"
 # Several CI runners can share one machine: take a free port unless one was given.
 [[ -n "$PORT" ]] || PORT="$("$NODE" -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")"
@@ -69,7 +70,6 @@ fi
 if [[ "$rc" == 0 && "$TITLE_TESTS" == 1 ]]; then
   "$NODE" "$HERE/title-cache-regression.mjs" "$PREFIX"
   "$NODE" "$HERE/title-cache-stat-regression.mjs" "$PREFIX"
-  "$NODE" "$HERE/title-cache-scale.mjs" "$PREFIX"
   PATH="$(dirname "$NODE"):$PATH" TITLE_CACHE_PORT=0 \
     python3 "$HERE/title-cache-live.py" patched "$PREFIX" "$TMP/title-live"
 fi

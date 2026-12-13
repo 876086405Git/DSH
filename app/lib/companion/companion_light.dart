@@ -222,6 +222,20 @@ class CompanionUsage {
     };
   }
 
+  /// A Host receipt's runtime-normalized report, if it has one. Its snapshots
+  /// are cumulative for one call, so the last one stands for the whole call.
+  static Map<String, Object?>? normalizedTelemetry(Map<String, Object?> receipt) {
+    if (receipt['runtime_normalized_usage'] case [..., final Map<String, Object?> last]) {
+      if (last['reported'] case final Map<String, Object?> reported) return reported;
+      return {
+        // A legacy adapter's default zero does not prove a reported zero.
+        for (final key in ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'])
+          if (last[key] case final value? when value != 0) key: value,
+      };
+    }
+    return null;
+  }
+
   /// Usage metadata only: no request body, credential, or generated text.
   Map<String, Object?> toJson() => {
     'provider': provider,
@@ -708,8 +722,12 @@ Stream<String> _streamCompanionMessage({
         httpStatus: httpStatus,
         initialProviderRejection: initialProviderRejection,
       );
-      onUsage?.call(usage);
-      onUsageSettled?.call(usage.telemetry, partial: !complete);
+      try {
+        onUsage?.call(usage);
+      } finally {
+        // A local receipt write failure does not change the observed model usage.
+        onUsageSettled?.call(usage.telemetry, partial: !complete);
+      }
     }
   }
 }

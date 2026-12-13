@@ -261,3 +261,172 @@ test('a prepared checkpoint completing after cancel cannot clear the active canc
   assert.deepEqual(result, { fulfilled: false, code: 'ERR_OHOS_LIFECYCLE_CANCELLED' });
   await assert.rejects(fs.access(join(f.root, 'workspace/prepared-after-cancel')), { code: 'ENOENT' });
 });
+
+test('legacy private tool outcomes use the official projection before public AgentRegistry cold resume', async t => {
+  const { seedRecovery, hash } = await import('./lifecycle-recovery-fixture.mjs');
+  const { recoverySessionData } = await import('../../ohos/lifecycle/recovery-format.mjs');
+  const cases = [
+    ['v3-outcome', { count: 2 }],
+    ['v3-committed', { phase: 'committed', count: 2 }],
+    ['current-v4', { current: true }],
+    ['returned-unknown', { phase: 'returned' }, true],
+    ['changed-call-hash', { damage: 'call-hash' }, true],
+    ['changed-call-sequence', { damage: 'call-sequence' }, true],
+    ['wrong-wrapper-call', { damage: 'wrapper-call' }, true],
+    ['declared-v4-wrapper', { damage: 'declared-current-wrapper' }, true],
+    ['changed-committed-hash', { phase: 'committed', damage: 'committed-hash' }, true],
+    ['changed-committed-sequence', { phase: 'committed', damage: 'committed-sequence' }, true],
+    ['missing-committed-copy', { phase: 'committed', damage: 'missing-private-copy' }, true],
+    ['changed-committed-copy', { phase: 'committed', damage: 'changed-private-copy' }, true],
+  ];
+  for (const [name, options, blocked = false] of cases) await t.test(name, async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'lifecycle-history-'));
+    try {
+      const seeded = await seedRecovery(root, options);
+      if (!options.damage && options.phase !== 'returned') for (const row of seeded.retained) {
+        const projected = await recoverySessionData(row.saved, row.identity, row.call);
+        assert.deepEqual(projected, row.expected);
+        assert.equal(hash(projected), hash(row.expected), 'detached conversion must have the full catalog JSON identity');
+        if (options.current) assert.equal(projected, row.saved.sessionData, 'v4 must not be converted again');
+      }
+      for (let boot = 0; boot < (blocked ? 1 : 2); boot++) {
+        const f = await engineFixture({ root });
+        try {
+          f.register('effect', async () => {
+            await fs.appendFile(join(root, 'workspace/effects.txt'), 'REPLAY\n');
+            return [{ type: 'text', text: 'must not replay old calls' }];
+          });
+          const restored = await f.recover(seeded.id, { publicFactory: true });
+          assert.equal(restored.publicAgentFactoryResume, true);
+          assert.equal(f.ctx.agents.get(seeded.id).constructor.name, 'ReactLoopAgent');
+          const results = restored.events.filter(event => event.type === 'tool/result');
+          assert.equal(results.length, seeded.calls.length);
+          assert.deepEqual(results.map(event => event.sourceEventSeqs), seeded.calls.map(call => [call.seq]));
+          assert.equal(await fs.readFile(join(root, 'workspace/effects.txt'), 'utf8'), seeded.effects);
+          assert.equal(restored.status.state, blocked ? 'result-unknown' : 'completed');
+          if (blocked) await assert.rejects(f.coordinator.gate(seeded.id), { code: 'ERR_OHOS_LIFECYCLE_RESULT_UNKNOWN' });
+          else {
+            await f.coordinator.gate(seeded.id);
+            assert.deepEqual(results.map(event => event.data), seeded.expected.map(event => event.data));
+          }
+          for (const row of seeded.retained) if (options.damage !== 'missing-private-copy') {
+            assert((await fs.readFile(row.path)).equals(row.bytes), 'format projection must not rewrite the old private result');
+          }
+        } finally { await f.close(); }
+      }
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
+  await t.test('non-text and extension content match the full official catalog without restoring image lifetimes', async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'lifecycle-history-content-'));
+    try {
+      const content = [{ type: 'reasoning', text: 'retained reasoning' },
+        { type: 'file', attachment: { attachmentId: 'a'.repeat(64), name: 'proof.txt', bytes: 7 } },
+        { type: 'image', attachment: { attachmentId: 'b'.repeat(64), mediaType: 'image/png', bytes: 20, width: 1, height: 1 } },
+        { type: 'custom-output', detail: { preserved: true } }];
+      const seeded = await seedRecovery(root, { content });
+      const row = seeded.retained[0], projected = await recoverySessionData(row.saved, row.identity, row.call);
+      assert.deepEqual(projected, row.expected); assert.equal(hash(projected), hash(row.expected));
+      assert.equal(projected.message.content.at(-1).type, 'plugin:custom-output');
+      const f = await engineFixture({ root });
+      try {
+        const restored = await f.recover(seeded.id, { publicFactory: true });
+        assert.equal(restored.status.state, 'result-unknown');
+        assert.equal(restored.status.calls[0].reconciliation.basis, 'outcome-with-external-resource-lifetime');
+        assert.equal(restored.events.find(event => event.type === 'tool/result').data.error.code, 'TOOL_OUTCOME_UNKNOWN');
+        assert((await fs.readFile(row.path)).equals(row.bytes));
+      } finally { await f.close(); }
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
+  await t.test('new scheduler outcomes persist the current Session format explicitly', async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'lifecycle-current-outcome-'));
+    const f = await engineFixture({ root });
+    try {
+      const owner = await f.create();
+      f.register('effect', async () => [{ type: 'text', text: 'current result' }]);
+      await owner.run([{ id: 'current-call' }]);
+      const row = f.journal.records.find(record => record.body.kind === 'outcome');
+      const saved = await f.journal.readResult(row.body.result);
+      assert.equal(saved.sessionFormatVersion, owner.session.header.version);
+      assert.equal(saved.sessionData.message.role, 'tool');
+      assert.equal(f.coordinator.status(owner.session.id).state, 'completed');
+    } finally { await f.close(); await fs.rm(root, { recursive: true, force: true }); }
+  });
+});
+
+test('result HTTP projects verified private outcomes without changing recovery state', async t => {
+  const [{ seedRecovery }, { createHostAuthFixture }, { registerLifecycleRoutes }, http] = await Promise.all([
+    import('./lifecycle-recovery-fixture.mjs'), import('./host-auth-fixture.mjs'),
+    import('../../ohos/lifecycle/index.mjs'), import('node:http'),
+  ]);
+  const request = (url, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.get(url, { headers }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+  const cases = [
+    ['current-v4', { current: true }, { resume: true, reads: 0 }],
+    ['current-v4-unavailable-session', { current: true }, { unavailable: true, reads: 0 }],
+    ['legacy-v3', {}, { resume: true }],
+    ['legacy-before-resume', {}, {}],
+    ['returned-before-resume', { phase: 'returned' }, { reads: 0 }],
+    ['missing-call', { damage: 'call-sequence' }, { error: 'ERR_OHOS_LIFECYCLE_RESULT_CONTEXT' }],
+    ['unavailable-session', {}, { unavailable: true, error: 'ERR_OHOS_LIFECYCLE_RESULT_CONTEXT' }],
+    ['changed-call-hash', { damage: 'call-hash' }, { error: 'ERR_OHOS_LIFECYCLE_IDENTITY' }],
+    ['changed-private-copy', { damage: 'changed-private-copy' }, { error: 'ERR_OHOS_LIFECYCLE_CORRUPT', reads: 0 }],
+  ];
+  for (const [name, seed, expected] of cases) await t.test(name, async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'lifecycle-result-http-'));
+    let f, host;
+    try {
+      const seeded = await seedRecovery(root, seed);
+      if (expected.unavailable) await fs.rename(join(root, 'sessions'), join(root, 'sessions-unavailable'));
+      f = await engineFixture({ root });
+      if (expected.unavailable) await assert.rejects(f.readEvents(seeded.id));
+      if (expected.resume) await f.recover(seeded.id, { publicFactory: true });
+      const beforeStatus = f.coordinator.status(seeded.id);
+      const beforeJournal = await fs.readFile(join(root, 'boundary/boundary.jsonl'));
+      const beforeEvents = expected.unavailable ? undefined : await f.readEvents(seeded.id);
+      const returned = f.journal.records.find(row => row.body.kind === 'returned');
+      const originalResult = await f.journal.readResult(returned.body.result);
+      const reads = [], readEvents = f.coordinator.readEvents;
+      f.coordinator.readEvents = (...args) => { reads.push(args); return readEvents(...args); };
+      host = await createHostAuthFixture({ directory: root, prefix: process.env.DSH_LIFECYCLE_TEST_PREFIX,
+        registerRoutes(ctx) { registerLifecycleRoutes(ctx, f.coordinator, { status: () => ({}) }); } });
+      const url = host.origin + '/dsh-go/v1/lifecycle/result?sessionId=' + encodeURIComponent(seeded.id)
+        + '&callSeq=' + beforeStatus.calls[0].callSeq;
+      assert.equal((await request(url)).status, 401);
+      assert.equal(reads.length, 0, 'authentication rejects before the result service');
+      const login = await request(host.entryUrl);
+      assert.equal(login.status, 303);
+      const cookie = login.headers['set-cookie'].find(value => value.startsWith('dsh-auth-')).split(';')[0];
+      const response = await request(url, { cookie }), body = JSON.parse(response.text);
+      if (expected.error) {
+        assert.equal(response.status, 409); assert.equal(body.error.code, expected.error);
+        assert.equal(Object.hasOwn(body, 'sessionData'), false);
+      } else {
+        assert.equal(response.status, 200);
+        assert.deepEqual(body.identity, returned.body.identity);
+        assert.deepEqual(body.result, originalResult);
+        assert.equal(body.final, seed.phase !== 'returned');
+        if (body.final) {
+          assert.deepEqual(body.sessionData, seeded.expected[0].data);
+          if (expected.resume) assert.deepEqual(body.sessionData,
+            beforeEvents.find(row => row.type === 'tool/result').data);
+        } else assert.equal(Object.hasOwn(body, 'sessionData'), false);
+      }
+      assert.equal(reads.length, expected.reads ?? 1);
+      if (reads.length) assert.deepEqual(reads[0], [seeded.id, beforeStatus.calls[0].callSeq, 1]);
+      assert.deepEqual(f.coordinator.status(seeded.id), beforeStatus);
+      assert((await fs.readFile(join(root, 'boundary/boundary.jsonl'))).equals(beforeJournal));
+      if (beforeEvents) assert.deepEqual(await f.readEvents(seeded.id), beforeEvents);
+      for (const retained of seeded.retained) assert((await fs.readFile(retained.path)).equals(retained.bytes));
+      assert.equal(await fs.readFile(join(root, 'workspace/effects.txt'), 'utf8'), seeded.effects);
+    } finally {
+      await host?.close(); await f?.close(); await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});

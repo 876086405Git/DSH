@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 const prefix = process.argv[2];
 if (!prefix) throw new Error('用法：node link-dsh.mjs <已安装且版本锁定的 DSH prefix>');
+const { dshVersion } = JSON.parse(await readFile(new URL('../package/composition.json', import.meta.url), 'utf8'));
 const source = await realpath(join(resolve(prefix), 'node_modules/@deepseek-ai'));
 for (const name of ['dsh-subprocess', 'dsh-subprocess-local', 'dsh-sandbox']) {
   const pkg = JSON.parse(await readFile(join(source, name, 'package.json'), 'utf8'));
-  if (pkg.version !== '0.2.2-rc.1') throw new Error(`${name} 版本不符：${pkg.version}`);
+  if (pkg.version !== dshVersion) throw new Error(`${name} 版本不符：${pkg.version}，预期 ${dshVersion}`);
 }
 const target = join(dirname(fileURLToPath(import.meta.url)), 'node_modules/@deepseek-ai');
 const existing = await lstat(target).catch(error => {

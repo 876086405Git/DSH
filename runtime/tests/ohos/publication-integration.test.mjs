@@ -7,7 +7,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { loadInternals } from './load-internals.mjs';
 
 const attachment = await loadInternals('@deepseek-ai/dsh-attachment-local', ['publishImmutableAlias', 'publishStagedObject']);
-const session = await loadInternals('@deepseek-ai/dsh-session-persistence-jsonl', ['publishCurrentExclusive', 'JsonlSessionPersistence', 'SessionWriteLease']);
+const session = await loadInternals('@deepseek-ai/dsh-session-persistence-jsonl', ['publishCurrentExclusive', 'SessionWriteLease']);
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 let directory;
 let root;

@@ -104,6 +104,11 @@ enum ToolCardPlacement {
 /// 工具行要把它显示成中性的"需要授权",而不是红色错误。
 const _sandboxUnavailableMarker = 'no sandbox backend is usable';
 
+// DSH 0.3 keeps what grep / glob found when ripgrep could not read part of the
+// tree, and ends the result with this note; the presentation meta does not
+// carry the flag, so the text is the only signal.
+const _partialSearchMarker = '(Incomplete result: ripgrep reported an error for part of this search';
+
 /// 一次工具调用的展示视图:动词、摘要、命令、diff、read 窗口……
 ///
 /// 全部从 [ToolChatItem] 现算,但 diff(LCS)不便宜,所以惰性 + 由工具行的
@@ -195,6 +200,22 @@ class ToolView {
       item.status == ToolStatus.failed &&
       ((item.resultText.contains(_sandboxUnavailableMarker)) ||
           (item.failure?.reason?.contains(_sandboxUnavailableMarker) ?? false));
+
+  /// grep / glob 成功了,但有些地方读不了,结果不全(见 [_partialSearchMarker])。
+  late final bool searchIncomplete =
+      (name == 'grep' || name == 'glob') &&
+      item.status == ToolStatus.succeeded &&
+      item.resultText.contains(_partialSearchMarker);
+
+  /// The result as shown: an incomplete search without the engine's English
+  /// note for the model (the row says it in the person's words), keeping
+  /// ripgrep's own lines about what it could not read.
+  String get shownResultText {
+    if (!searchIncomplete) return item.resultText;
+    final at = item.resultText.indexOf(_partialSearchMarker);
+    final end = item.resultText.indexOf(')', at);
+    return (item.resultText.substring(0, at) + (end < 0 ? '' : item.resultText.substring(end + 1))).trimRight();
+  }
 
   /// 工具行的动词("运行"、"读取"……)。
   String get verb {

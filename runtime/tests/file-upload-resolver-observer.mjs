@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { syncBuiltinESMExports } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+assert.ok(process.env.DSH_TEST_FILE_UPLOAD_ENTRY, 'observer needs the installed FileUploads owner');
+const { FileUploads } = await import(pathToFileURL(process.env.DSH_TEST_FILE_UPLOAD_ENTRY));
 
 const connect = net.Socket.prototype.connect;
 const blockedConnections = [];
@@ -25,6 +29,7 @@ export function apply(ctx) {
   let disposeA, disposeB, disposeC;
   const unusedResolver = () => assert.fail('registration regression must not resolve an Agent');
   try {
+    assert.ok(ctx.fileUploads instanceof FileUploads, 'web profile must expose the installed FileUploads service');
     assert.equal(ctx.get('sessionController'), undefined, 'normal profile disables the controller');
     disposeA = ctx.fileUploads.registerAgentResolver(unusedResolver);
     steps.push('registered-A');

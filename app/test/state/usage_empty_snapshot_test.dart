@@ -21,6 +21,8 @@ void main() {
       final hold = ReplyHold();
       if (frameFirst) hold.arm('session/projections');
       final client = DshClient.withCarrier(HeldReplyCarrier(DshHttpCarrier(connection), hold));
+      // The App's connection dials the link as it is made; the panels follow it.
+      await client.mux.ready();
       var opens = 0;
       var seeds = 0;
       FakeMuxSocket? controlSocket;

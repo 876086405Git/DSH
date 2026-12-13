@@ -68,7 +68,8 @@ Stream<OceanPulse?> watchSocialPulse(Ref ref, {required bool Function() enabled}
   });
   ref.onResume(() {
     listening = true;
-    unawaited(refresh());
+    // Read providers after the lifecycle callback has finished.
+    scheduleMicrotask(() => unawaited(refresh()));
   });
   ref.onDispose(() {
     active = false;

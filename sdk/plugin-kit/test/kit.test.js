@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  actions, adaptView, appAtLeast, bind, callout, chart, COMPONENTS, confirm, effects, hasComponent, hasSurface,
+  actions, adaptView, appAtLeast, bind, callout, chart, COMPONENTS, confirm, effects, grid, hasComponent, hasSurface,
   image, isBinding, keyValue, list, localize, metric, options, progress, protocolAtLeast, row, stack, table, text,
   toolCard, toLosslessJson, VIEW_KEY, viewOfMeta, walkView,
 } from '../lib/index.js'
@@ -26,6 +26,20 @@ test('builders: plain JSON, undefined props dropped, both call styles', () => {
   assert.deepEqual(chart({ kind: 'line', categories: ['a'], series: [{ values: [1] }] }).type, 'chart')
   assert.deepEqual(table({ columns: ['a'], rows: [] }).type, 'table')
   assert.deepEqual(options({ id: 'o', options: ['a'] }).type, 'options')
+})
+
+test('builders: progress keeps formula values and props', () => {
+  const value = { '=': 'data.p' }
+  const props = { v: 2, label: 'p' }
+  const expected = {
+    type: 'progress', v: 2, label: 'p', value: { '=': 'data.p' },
+  }
+
+  assert.deepEqual(progress({ ...props, value }), expected)
+  assert.deepEqual(progress(bind('p'), props), {
+    type: 'progress', v: 2, label: 'p', value: { $: 'data.p' },
+  })
+  assert.deepEqual(progress(value, props), expected)
 })
 
 test('bind: data prefix added once; isBinding needs exactly one key', () => {
@@ -75,6 +89,16 @@ test('caps: lists when sent, the v1 catalog when not', () => {
   assert.equal(appAtLeast({}, '0.1.0'), false)
 })
 
+for (const [name, value, expected] of [
+  ['unknown', null, '—'],
+  ['zero', 0, '0%'],
+]) {
+  test(`adaptView: progress fallback preserves ${name}`, () => {
+    const source = progress(value, { label: 'p' })
+    assert.deepEqual(adaptView(source, { components: ['metric'] }), { type: 'metric', label: 'p', value: expected })
+  })
+}
+
 test('localize: exact, language, en, zh, first', () => {
   const t = { 'zh-TW': '用量（繁）', zh: '用量', en: 'Usage', ja: '使用量' }
   assert.equal(localize('zh-TW', t), '用量（繁）')
@@ -83,6 +107,28 @@ test('localize: exact, language, en, zh, first', () => {
   assert.equal(localize('fr', { zh: '用量', ja: 'x' }), '用量')
   assert.equal(localize('fr', { ja: 'x' }), 'x')
   assert.equal(localize('en', 'plain'), 'plain')
+})
+
+test('adaptView: row fallback preserves list bindings', () => {
+  const source = list([{ title: 'count', trailing: 0 }, bind('row')])
+  assert.deepEqual(adaptView(source, { components: ['text'] }), { type: 'text', text: '- count · 0\n- —' })
+})
+
+test('adaptView: row fallback preserves table bindings', () => {
+  const source = table({ columns: ['n'], rows: [[0], bind('row')] })
+  assert.deepEqual(adaptView(source, { components: ['text'] }), { type: 'text', text: '0\n—' })
+})
+
+test('adaptView: row fallback preserves scalars and whole-array bindings', () => {
+  const caps = { components: ['text'] }
+  assert.deepEqual(adaptView(list([{ title: 0, trailing: bind('v') }, { title: bind('t') }]), caps), {
+    type: 'text', text: '- 0 · —\n- —',
+  })
+  assert.deepEqual(adaptView(table({ columns: ['a', 'b'], rows: [[0, null], [bind('cell'), '']] }), caps), {
+    type: 'text', text: '0 · \n— · ',
+  })
+  assert.deepEqual(adaptView(list(bind('items')), caps), { type: 'text', text: '—' })
+  assert.deepEqual(adaptView(table({ columns: ['a'], rows: bind('rows') }), caps), { type: 'text', text: '—' })
 })
 
 test('adaptView: newer components degrade for an app that lacks them', () => {
@@ -108,6 +154,20 @@ test('adaptView: newer components degrade for an app that lacks them', () => {
   assert.deepEqual(adaptView(v, undefined), v, 'nothing to adapt for a current app')
 })
 
+for (const [name, child, expectedTitle] of [
+  ['input child', text('body'), 'Group'],
+  ['frozen input child', Object.freeze(text('body')), 'Group'],
+  ['fallback title', Object.freeze(text('body', { title: 'Own' })), 'Own'],
+]) {
+  test(`adaptView: custom fallback preserves ${name}`, () => {
+    const source = grid({ v: 2, title: 'Group', columns: 1, children: [child] })
+    const before = structuredClone(source)
+    const adapted = adaptView(source, { components: ['text'] }, { grid: (node) => node.children[0] })
+    assert.deepEqual(source, before)
+    assert.deepEqual(adapted, { type: 'text', text: 'body', title: expectedTitle, v: 1 })
+  })
+}
+
 test('effects: constructors match the protocol shapes', () => {
   assert.deepEqual(effects.insert('a'), { type: 'insert', text: 'a' })
   assert.deepEqual(effects.command('goal', 'x'), { type: 'command', name: 'goal', args: 'x' })
@@ -128,4 +188,26 @@ test('checkEffects / checkPending: the bridge reading of a handler result', asyn
   assert.equal(p.ok, true)
   assert.equal(p.label.length, 16)
   assert.equal(checkPending({ pending: true }).ok, false, 'pending needs result')
+})
+
+test('adaptView: keyValue fallback preserves whole binding', () => {
+  assert.deepEqual(adaptView(keyValue(bind('stats')), { components: ['text'] }), {
+    type: 'text', text: '—',
+  })
+})
+
+test('adaptView: keyValue fallback preserves row binding', () => {
+  assert.deepEqual(adaptView(keyValue([['count', 0], bind('row')]), { components: ['text'] }), {
+    type: 'text', text: 'count：0\n—',
+  })
+})
+
+test('adaptView: keyValue fallback preserves ordinary values and scalar bindings', () => {
+  const caps = { components: ['text'] }
+  assert.deepEqual(adaptView(keyValue({ items: { count: 0, pending: bind('pending') } }), caps), {
+    type: 'text', text: 'count：0\npending：—',
+  })
+  assert.deepEqual(adaptView(keyValue([{ label: bind('label'), value: bind('value') }]), caps), {
+    type: 'text', text: '—：—',
+  })
 })

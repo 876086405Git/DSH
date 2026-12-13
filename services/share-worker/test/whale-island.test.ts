@@ -617,6 +617,63 @@ describe('POST /api/island/claim and GET /api/island/stats', () => {
     expect(registryNs.getInstance().storage.sql.exec('SELECT * FROM islands').toArray()).toHaveLength(1);
   });
 
+  it.each([
+    { stage: 'fetch', name: 'Error', category: 'overloaded' },
+    { stage: 'decode', name: 'SyntaxError', category: 'runtime' },
+    { stage: 'import', name: 'DataError', category: 'runtime' },
+    { stage: 'sign', name: 'OperationError', category: 'runtime' },
+  ])('identifies $stage failures without changing the claim response', async ({ stage, name, category }) => {
+    const fixture = JSON.parse(readFileSync(new URL('./fixtures/fish-card/identity.json', import.meta.url), 'utf8'));
+    const privateKey = createPrivateKey({ format: 'jwk', key: {
+      kty: 'OKP', crv: 'Ed25519', x: fixture.signingKey, d: fixture.ed25519Seed,
+    } });
+    const secret = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64url');
+    const { env, registryNs } = makeRegistryEnv({ ISLAND_ATTEST_KEY: stage === 'import' ? 'AA' : secret });
+    const { registry, storage } = registryNs.getInstance();
+    const registryFetch = vi.spyOn(registry, 'fetch');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const detail = `private failure detail: gho_owner ${SAMPLE_FISH_ID}`;
+    if (stage === 'fetch') registryFetch.mockRejectedValueOnce(Object.assign(new Error(detail), { overloaded: true }));
+    if (stage === 'decode') registryFetch.mockResolvedValueOnce(new Response('{invalid: ' + detail));
+    if (stage === 'sign') {
+      const sign = crypto.subtle.sign.bind(crypto.subtle);
+      let fail = true;
+      vi.spyOn(crypto.subtle, 'sign').mockImplementation((algorithm, key, data) => {
+        if (algorithm === 'Ed25519' && fail) {
+          fail = false;
+          return Promise.reject(new DOMException(detail, 'OperationError'));
+        }
+        return sign(algorithm, key, data);
+      });
+    }
+    const claim = () => claimWhaleIsland(claimRequest('Bearer gho_owner'), env,
+      mockGitHubFetcher({ userBody: { id: 459, login: 'keeper' } }));
+    try {
+      const failed = await claim();
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toEqual({ error: 'registry_unavailable' });
+      expect(registryFetch).toHaveBeenCalledTimes(1);
+      if (stage === 'import' || stage === 'sign') {
+        // Registry success precedes attestation; retry must reuse that permanent row.
+        expect((await registryFetch.mock.results[0]!.value).status).toBe(200);
+        const rows = storage.sql.exec('SELECT * FROM islands').toArray();
+        expect(rows).toHaveLength(1);
+        const stats = await whaleIslandStats(new Request(`${ORIGIN}/api/island/stats`), env);
+        expect(await stats.json()).toEqual({ schemaVersion: 1, totalClaimed: 1 });
+        env.ISLAND_ATTEST_KEY = secret;
+        const retried = await claim();
+        expect(retried.status).toBe(200);
+        const proof = await retried.json() as WhaleIslandClaimResponse;
+        expect(proof).toMatchObject({ serialNo: 1, totalClaimed: 1, githubId: 459, fishId: SAMPLE_FISH_ID });
+        expect(storage.sql.exec('SELECT * FROM islands').toArray()).toEqual(rows);
+        expect(verify(null,
+          Buffer.from(`dsh.island.v2\n${proof.serialNo}\n${proof.githubId}\n${proof.dnaHash}\n${proof.fishId}`),
+          createPublicKey(privateKey), Buffer.from(proof.workerSignature!, 'base64url'))).toBe(true);
+      }
+      expect(logged.mock.calls).toEqual([['whale-island claim failed', name, { stage, category }]]);
+    } finally { storage.db.close(); }
+  });
+
   it('retries attempt 0..63 on DNA hash collision without skipping serial numbers', async () => {
     const { env, registryNs } = makeRegistryEnv();
     const { registry } = registryNs.getInstance();

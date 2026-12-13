@@ -8,6 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { installMemorySessions } from './session-fixture.mjs';
 
 const prefix=resolve(process.env.DSH_PREFIX),out=resolve(process.env.OHOS_WEB_CONVERTER_OUT);
 const mode=process.env.OHOS_WEB_CONVERTER_MODE??'cold';
@@ -47,9 +48,10 @@ const fixtures={
 let ctx,plugin,server,origin,failure;
 const requests=[];report.publicCallTimings=[];let activeRequests=0,maxInFlight=0;
 try {
- assert.equal(process.version,'v24.22.1');
+ const composition=JSON.parse(await readFile(new URL('../../ohos/package/composition.json',import.meta.url),'utf8'));
+ assert.equal(process.version,'v'+composition.nodeVersion);
  const began=performance.now();
- const [{Context},{SystemPrompt},{ToolRuntime},native,{WebRuntime},provider,tool]=await Promise.all(['cordis','dsh-system-prompt','dsh-tools','dsh-tool-executor-native','dsh-web','dsh-web-fetch-http','dsh-tool-web'].map(load));
+ const [{Context},{SystemPrompt},{SessionProjectionRegistry},{ToolRuntime},native,{WebRuntime},provider,tool]=await Promise.all(['cordis','dsh-system-prompt','dsh-session-projection','dsh-tools','dsh-tool-registry-native','dsh-web','dsh-web-fetch-http','dsh-tool-web'].map(load));
  report.importMs=performance.now()-began;checkpoint('after-import');
  server=http.createServer((req,res)=>{
   const name=new URL(req.url,'http://fixture.invalid').pathname.slice(1),f=fixtures[name];
@@ -60,15 +62,16 @@ try {
   if(name==='first'||name==='table')setTimeout(send,10);else send();
  });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${server.address().port}`;
  const canonical=value=>JSON.parse(JSON.stringify(value).replaceAll(origin,'http://fixture.invalid'));
- ctx=new Context();await ctx.plugin(SystemPrompt,{});await ctx.plugin(ToolRuntime,{});await ctx.plugin(native);await ctx.plugin(WebRuntime,{});await ctx.plugin(provider,{maxBodyChars:10000});
+ ctx=new Context();await installMemorySessions(ctx,load);await ctx.plugin(SessionProjectionRegistry);await ctx.plugin(SystemPrompt,{});await ctx.plugin(ToolRuntime,{});await ctx.plugin(native);await ctx.plugin(WebRuntime,{});await ctx.plugin(provider,{maxBodyChars:10000});
+ for(const name of ['dsh-agent','dsh-llm','dsh-session-checkpoint-policy','dsh-agent-loop']){const module=await load(name);await ctx.plugin(module.default??module,{});}
  plugin=await ctx.plugin(tool,{fetchMaxOutputChars:4096});
+ const {agent}=await ctx.agents.create({sessionId:'web-converter-fixture'});
  for(const name of ['web_search','web_fetch']){const t=ctx.tools.get(name);assert(t,name);report[name]={name:t.name,description:t.description,parameters:t.parameters,timeoutMs:t.timeoutMs};}
  checkpoint('after-registration');
  async function execute(name){
   const began=performance.now();
   const signal=new AbortController().signal;
-  const toolSet=await ctx.tools.resolve({agent:undefined,modelSelection:{provider:'local-fixture',model:'fixture'},signal});
-  try {const batch=await ctx.tools.execute({calls:[{id:'fetch-'+name,name:'web_fetch',arguments:JSON.stringify({url:origin+'/'+name})}],toolSet,signal});const result=batch.results[0].result;assert.equal(result.isError,false,JSON.stringify(result));return canonical(result);}finally{toolSet.dispose();report.publicCallTimings.push({name,durationMs:performance.now()-began});}
+  try {const batch=await ctx.tools.execute({agent,calls:[{id:'fetch-'+name,name:'web_fetch',arguments:JSON.stringify({url:origin+'/'+name})}],signal});const result=batch.results[0].result;assert.equal(result.isError,false,JSON.stringify(result));return canonical(result);}finally{report.publicCallTimings.push({name,durationMs:performance.now()-began});}
  }
  report.outputs.push({case:'text',value:await execute('text')});checkpoint('after-text');
  report.outputs.push({case:'deep',value:await execute('deep')});checkpoint('after-depth-rejection');

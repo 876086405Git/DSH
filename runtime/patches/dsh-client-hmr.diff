@@ -1,0 +1,74 @@
+# Poll only while pluginEvents has followers; upstream polls with none; test: client-hmr-idle.test.mjs.
+# Reconcile offline writes before the first baseline; no stale increments may follow it; same test.
+# Stop on abort, return and unload; reject late activation through the existing Fiber lifetime; same test.
+# Retire client-hmr-closed-response: upstream removed SSE and handles Remote cancellation; test: client-hmr-closed-response.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-client-hmr/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-client-hmr/lib/index.js
+@@ -104,7 +104,9 @@
+ 		static inject = ["clientModules"];
+ 		followers = (__runInitializers(this, _instanceExtraInitializers), /* @__PURE__ */ new Set());
++		pollingChanged;
+ 		/** @param ctx - Host context with the Web client graph. */
+-		constructor(ctx) {
++		constructor(ctx, pollingChanged) {
+ 			super(ctx, "pluginEvents", { namespace: "pluginEvents" });
++			this.pollingChanged = pollingChanged;
+ 			ctx.effect(() => {
+ 				const offGraph = ctx.clientModules.onGraphChanged(() => {
+@@ -123,4 +125,5 @@
+ 					for (const follower of this.followers) follower.close();
+ 					this.followers.clear();
++					this.pollingChanged(false);
+ 				};
+ 			}, "client-hmr: plugin event followers");
+@@ -134,7 +137,9 @@
+ 			signal.throwIfAborted();
+ 			const follower = new Follower(principalOf(this.ctx.invocation));
++			if (this.followers.size === 0) this.pollingChanged(true);
+ 			this.followers.add(follower);
+ 			const abort = () => {
+ 				follower.close();
++				if (this.followers.delete(follower) && this.followers.size === 0) this.pollingChanged(false);
+ 			};
+ 			signal.addEventListener("abort", abort, { once: true });
+@@ -151,6 +156,5 @@
+ 			} finally {
+ 				signal.removeEventListener("abort", abort);
+-				this.followers.delete(follower);
+-				follower.close();
++				abort();
+ 			}
+ 		}
+@@ -203,4 +207,9 @@
+ 	const pollIntervalMs = config.pollIntervalMs;
+ 	const watched = /* @__PURE__ */ new Map();
++	let timer;
++	const stopPolling = () => {
++		clearInterval(timer);
++		timer = void 0;
++	};
+ 	const publish = (id, watch, current) => {
+ 		try {
+@@ -263,13 +272,18 @@
+ 		syncWatches();
+ 		const unsubscribe = ctx.clientModules.onGraphChanged(syncWatches);
+-		const timer = setInterval(pollWatches, pollIntervalMs);
+-		timer.unref();
+ 		return () => {
+ 			unsubscribe();
+-			clearInterval(timer);
++			stopPolling();
+ 			watched.clear();
+ 		};
+ 	}, "client-hmr: bundle watches");
+-	ctx.plugin(PluginEvents);
++	ctx.plugin(PluginEvents, (active) => {
++		if (!active) return stopPolling();
++		ctx.fiber.assertActive();
++		// Reconcile offline writes before registering the first follower's baseline.
++		pollWatches();
++		timer = setInterval(pollWatches, pollIntervalMs);
++		timer.unref();
++	});
+ }
+ //#endregion

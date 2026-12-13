@@ -1,0 +1,57 @@
+# Count code points without a full character array; upstream allocates it even when no pruning is needed (tool-result-codepoint-count.test.mjs).
+# Copy only retained tool-result edges after locating code-point-aligned UTF-16 offsets; 0.3 materializes every discarded code point; tool-result-codepoint-count.test.mjs covers Unicode/rich blocks, native replay and allocation counts.
+--- a/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
+@@ -23,7 +23,17 @@
+ * @returns the Unicode code-point count.
+ */
+ function codePointLength(text) {
+-	return Array.from(text).length;
++	let count = text.length;
++	for (let index = 0; index + 1 < text.length; index++) {
++		const first = text.charCodeAt(index);
++		if (first < 0xd800 || first > 0xdbff) continue;
++		const second = text.charCodeAt(index + 1);
++		if (second >= 0xdc00 && second <= 0xdfff) {
++			count--;
++			index++;
++		}
++	}
++	return count;
+ }
+ /**
+ * Resolve and validate pruning budgets.
+--- a/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
+@@ -111,19 +111,25 @@
+ 				pruned.push(block);
+ 				continue;
+ 			}
+-			const points = Array.from(block.text);
+ 			const blockStart = consumed;
+-			const blockEnd = blockStart + points.length;
+-			const headEnd = Math.min(points.length, Math.max(0, removedStart - blockStart));
+-			const tailStart = Math.min(points.length, Math.max(0, removedEnd - blockStart));
++			let headEnd = 0;
++			let tailStart = blockStart >= removedEnd ? 0 : block.text.length;
++			for (let offset = 0; offset < block.text.length;) {
++				const next = offset + (block.text.codePointAt(offset) > 0xffff ? 2 : 1);
++				if (consumed < removedStart) headEnd = next;
++				if (consumed === removedEnd) tailStart = offset;
++				offset = next;
++				consumed++;
++			}
++			const blockEnd = consumed;
+ 			const marker = blockStart < removedEnd && blockEnd > removedStart && !markerInserted ? PRUNE_MARKER : "";
+ 			if (marker.length > 0) markerInserted = true;
+-			const text = points.slice(0, headEnd).join("") + marker + points.slice(tailStart).join("");
++			// Copy only retained edges so a slice cannot keep the discarded middle alive.
++			const text = Array.from(block.text.slice(0, headEnd)).join("") + marker + Array.from(block.text.slice(tailStart)).join("");
+ 			if (text.length > 0) pruned.push({
+ 				...block,
+ 				text
+ 			});
+-			consumed = blockEnd;
+ 		}
+ 		/* v8 ignore next -- totalChars > threshold and valid budgets guarantee a removed text span. */
+ 		if (!markerInserted) throw new Error("tool-result prune: failed to locate the removed text span");

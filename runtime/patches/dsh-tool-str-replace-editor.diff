@@ -1,0 +1,61 @@
+# Number only the view prefix retained by its character budget; 0.3.0 numbers the whole file; editor-view-format.test.mjs.
+# Restore the original BOM after readText decoding; 0.3.0 replacement and insertion drop it; str-editor-bom.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-tool-str-replace-editor/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-str-replace-editor/lib/index.js
+@@ -101,8 +101,11 @@
+ 		lines = finalLine === -1 ? allLines.slice(initialLine - 1) : allLines.slice(initialLine - 1, finalLine);
+ 		prompt += ` with view_range=[${initialLine}, ${finalLine}]`;
+ 	}
+-	const numbered = lines.map((line, index) => `${String(initialLine + index).padStart(6, " ")}  ${line}`).join("\n");
+-	return maybeTruncate(`${prompt}:\n${numbered}\n`, maxOutputChars);
++	let output = `${prompt}:\n`;
++	for (let index = 0; index < lines.length && output.length <= maxOutputChars; index++) {
++		output += `${String(initialLine + index).padStart(6, " ")}  ${lines[index]}\n`;
++	}
++	return maybeTruncate(output, maxOutputChars);
+ }
+ async function listDirectory(ctx, target, maxOutputChars, exec) {
+ 	async function visit(dir, depth) {
+@@ -156,6 +159,12 @@
+ 		version: outcome.version
+ 	}, exec);
+ 	return `New file created successfully at: ${target.displayPath}`;
++}
++// Restore only the original UTF-8 format marker omitted by readText.
++async function originalBom(ctx, target, info, before, signal) {
++	if (info.size === void 0 || info.size !== Buffer.byteLength(before, "utf8") + 3) return "";
++	const bytes = await ctx.fs.readByteRange(target, { offset: 0, length: 3 }, signal);
++	return bytes.length === 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191 ? "\uFEFF" : "";
+ }
+ async function replaceInFile(ctx, policy, path, oldStr, newStr, exec) {
+ 	if (newStr === null) throw new ToolArgsError(["Parameter `new_str` must be omitted or contain a string for command: str_replace"]);
+@@ -173,7 +182,8 @@
+ 	if (offsets.length > 1) throw new FsError(`No replacement was performed. Multiple occurrences of old_str \`${oldValue}\` in lines [${lineNumbersAt(before, offsets).join(", ")}]. Please ensure it is unique`, "FS_AMBIGUOUS_EDIT");
+ 	let outcome;
+ 	try {
+-		outcome = await ctx.fs.writeText(target, before.slice(0, offset) + newValue + before.slice(offset + oldValue.length), intent === void 0 ? {
++		const bom = await originalBom(ctx, target, info, before, exec.signal);
++		outcome = await ctx.fs.writeText(target, bom + before.slice(0, offset) + newValue + before.slice(offset + oldValue.length), intent === void 0 ? {
+ 			kind: "replaceIfVersion",
+ 			version: info.version
+ 		} : {
+@@ -197,7 +207,8 @@
+ 	const intent = await ctx.waterfall("fs/edit-intent", target, exec, () => void 0);
+ 	const info = await statExisting(ctx, target, "insert", exec);
+ 	if (info.type !== "file") throw new FsError(`cannot insert into "${target.displayPath}": not a regular file`, "FS_NOT_REGULAR_FILE");
+-	const lines = (await ctx.fs.readText(target, exec.signal)).split("\n");
++	const before = await ctx.fs.readText(target, exec.signal);
++	const lines = before.split("\n");
+ 	if (!Number.isInteger(insertLine) || insertLine < 0 || insertLine > lines.length) throw new ToolArgsError([`Invalid \`insert_line\` parameter: ${insertLine}. It should be within the range of lines of the file: [0, ${lines.length}]`]);
+ 	const after = [
+ 		...lines.slice(0, insertLine),
+@@ -213,7 +224,8 @@
+ 	};
+ 	let outcome;
+ 	try {
+-		outcome = await ctx.fs.writeText(target, after, expected, exec.signal, sandboxPolicy);
++		const bom = await originalBom(ctx, target, info, before, exec.signal);
++		outcome = await ctx.fs.writeText(target, bom + after, expected, exec.signal, sandboxPolicy);
+ 	} catch (error) {
+ 		throw policy.mapError(error, sandboxPolicy);
+ 	}

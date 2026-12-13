@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 const active = new Map();
 export const profileDirectories = new Set();
 const files = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'cordis.patch.yml', 'compatibility.json'];
-const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const packageName = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
 const generationName = /^generation-[A-Za-z0-9]+$/;
 const rollbackId = /^[a-f0-9]{32}$/;
 const failure = message => Object.assign(new Error(`[OHOS_PLUGIN_STORE] ${message}`), { code: 'ERR_OHOS_PLUGIN_STORE' });

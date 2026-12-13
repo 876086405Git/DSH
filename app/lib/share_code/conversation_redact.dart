@@ -65,20 +65,39 @@ String redactPaths(String text) {
 final _image = RegExp(r'!\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"\n]*")?\)');
 final _fence = RegExp(r'^\s{0,3}(`{3,}|~{3,})');
 
+int _indentWidth(String line) {
+  var width = 0;
+  for (final unit in line.codeUnits) {
+    if (unit == 0x20) {
+      width++;
+    } else if (unit == 0x09) {
+      width += 4 - width % 4; // tab stops
+    } else {
+      break;
+    }
+  }
+  return width;
+}
+
 /// A reply's Markdown with pictures as their alt text (`〔alt〕`), outside
 /// code blocks.
 String markdownWithoutImages(String markdown) {
   if (!markdown.contains('![')) return markdown;
   final out = <String>[];
-  String? fence;
+  RegExp? fence;
+  var maxFenceIndent = 3;
   for (final line in markdown.split('\n')) {
     if (fence != null) {
-      if (line.trimLeft().startsWith(fence)) fence = null;
+      if (fence.hasMatch(line.trim()) && _indentWidth(line) <= maxFenceIndent) fence = null;
       out.add(line);
       continue;
     }
-    if (_fence.firstMatch(line) case final open?) {
-      fence = open.group(1)!.substring(0, 3);
+    final open = _fence.firstMatch(line);
+    if (open != null && (open.group(1)![0] == '~' || line.indexOf('`', open.end) == -1)) {
+      final mark = open.group(1)!;
+      final indent = _indentWidth(line);
+      maxFenceIndent = indent > 3 ? indent : 3;
+      fence = RegExp('^${mark[0]}{${mark.length},}\$');
       out.add(line);
       continue;
     }

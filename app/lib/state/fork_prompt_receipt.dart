@@ -7,9 +7,12 @@ import 'connection_state.dart';
 import 'hosts_state.dart';
 
 const _receiptTimeout = Duration(seconds: 10);
-const _seedBoundary = 'session/end-seed';
+/// Where a fork's copied history ends.
+const forkSeedBoundary = 'session/end-seed';
 
-bool _isOwnPrompt(UserMessageEvent event) =>
+/// A prompt the person sent in this session itself: not injected context, and
+/// not one sent on someone's behalf.
+bool isOwnPrompt(UserMessageEvent event) =>
     event.seq >= 0 &&
     event.message.role == MessageRole.user &&
     event.isHumanPrompt &&
@@ -27,14 +30,14 @@ int? firstOwnForkPrompt(Iterable<SessionLogEvent> events) => _forkPromptTail(eve
   UserMessageEvent? first;
   for (final event in events) {
     if (previous != null && event.seq <= previous) ordered = false;
-    if (event.type == _seedBoundary) {
+    if (event.type == forkSeedBoundary) {
       // Forks copy older boundaries too. Only the latest marker counts.
       sawBoundary = true;
       continuous = event.seq >= 0;
       first = null;
     } else if (continuous) {
       continuous = event.seq == previous! + 1;
-      if (first == null && event is UserMessageEvent && _isOwnPrompt(event)) first = event;
+      if (first == null && event is UserMessageEvent && isOwnPrompt(event)) first = event;
     }
     previous = event.seq;
   }
@@ -129,13 +132,13 @@ Future<int?> waitForForkPrompt(
                   }
                 } else {
                   for (final prompt in events.whereType<UserMessageEvent>()) {
-                    if (_isOwnPrompt(prompt) && prompt.requestId == requestId) {
+                    if (isOwnPrompt(prompt) && prompt.requestId == requestId) {
                       finish(prompt.seq);
                       break;
                     }
                   }
                 }
-              case final UserMessageEvent prompt when ready && currentEpoch() && _isOwnPrompt(prompt):
+              case final UserMessageEvent prompt when ready && currentEpoch() && isOwnPrompt(prompt):
                 observePrompt(prompt);
               case ConnectionStateEvent(:final state)
                   when state == DshConnectionState.idle ||

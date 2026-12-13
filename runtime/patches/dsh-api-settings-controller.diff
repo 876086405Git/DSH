@@ -1,0 +1,381 @@
+# Preserve reasoning minimum metadata; upstream catalog omits the required wire floor (piai-anthropic-thinking.test.mjs).
+# Retain fixed, valid, and temporarily unavailable defaults on login; upstream only retains account defaults (model-defaults.test.mjs).
+# Commit startup defaults only if the reviewed selection remains current; upstream overwrites concurrent user choices (model-defaults.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js
+@@ -256,10 +256,10 @@
+ /**
+ * Build the browser model catalog without requiring a Session.
+ * @param ctx - Host context carrying the live LLM registry.
++* @param defaultSelection - stable selection captured before discovery.
+ * @returns successful non-empty provider groups and isolated provider failures.
+ */
+-async function buildModelCatalog(ctx) {
+-	const defaultSelection = ctx.agentDefaultModel.currentSelection();
++async function buildModelCatalog(ctx, defaultSelection = ctx.agentDefaultModel.currentSelection()) {
+ 	const providers = ctx.llm.listProviders();
+ 	const catalog = await Promise.all(providers.map(async (provider) => {
+ 		try {
+@@ -273,6 +273,7 @@
+ 						name: effort.name,
+ 						...effort.description === void 0 ? {} : { description: effort.description }
+ 					})),
++					...resolved.reasoning.minimum === void 0 ? {} : { minimum: resolved.reasoning.minimum },
+ 					...resolved.reasoning.defaultEffort === void 0 ? {} : { defaultEffort: resolved.reasoning.defaultEffort }
+ 				};
+ 				return {
+@@ -378,23 +379,31 @@
+ 		}
+ 		/**
+ 		* Make the default an account model after login when no provider API key is configured.
+-		* A saved default naming a listed account model is retained with its reasoning effort.
++		* Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.
+ 		* @returns after saving the first available model or retaining the existing default.
+ 		*/
+ 		async initializeDefaultModel() {
++			const defaults = this.ctx.agentDefaultModel;
++			if (!defaults.remembersLastSelection()) return;
+ 			const provider = "deepseek-account";
+ 			if (await hasProviderApiKey(this.ctx)) return;
+-			const models = (await buildModelCatalog(this.ctx)).groups.find((group) => group.id === provider)?.models ?? [];
+-			const model = models[0];
++			const current = defaults.currentSelection();
++			const catalog = await buildModelCatalog(this.ctx, current);
++			const existing = catalog.groups.find((group) => group.id === current.provider)?.models.find((model) => model.id === current.model);
++			if (existing !== void 0 && (current.reasoningEffort === void 0 || existing.reasoning?.efforts.some((effort) => effort.id === current.reasoningEffort))) return;
++			if (catalog.failures.some((failure) => failure.id === current.provider)) return;
++			const model = catalog.groups.find((group) => group.id === provider)?.models[0];
+ 			if (model === void 0) throw new RemoteError("models/provider-models-unavailable", `provider "${provider}" has no available models`, { provider });
+-			const saved = this.ctx.agentDefaultModel.currentSelection();
+-			if (saved.provider === provider && models.some((listed) => listed.id === saved.model)) return;
+ 			const selection = {
+ 				provider,
+ 				model: model.id,
+ 				...model.reasoning?.defaultEffort === void 0 ? {} : { reasoningEffort: brandString(model.reasoning.defaultEffort) }
+ 			};
+-			await this.ctx.agentDefaultModel.saveSelection(selection);
++			try {
++				await defaults.saveSelection(selection, { ifCurrent: current });
++			} catch {
++				throw new RemoteError("settings/default-save-failed", "Default model could not be saved", {});
++			}
+ 		}
+ 		/**
+ 		* Describe every currently routable model for Host-generation selectors.
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/typert.host.js
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/typert.host.js
+@@ -38,6 +38,11 @@
+   'name': z.string().readonly(),
+   'description': z.string().readonly().optional(),
+   'reasoning': z.object({
++  'minimum': z.object({
++  'effort': z.string().readonly(),
++  'maxTokens': z.number().readonly(),
++  'adaptive': z.boolean().readonly().optional(),
++}).readonly().optional().describe('Lowest required wire encoding; absent when thinking can be off.'),
+   'efforts': z.array(z.object({
+   'id': z.string().readonly(),
+   'name': z.string().readonly(),
+@@ -315,11 +320,11 @@
+         description: 'provider-grouped models, the deployment default, and isolated provider failures.',
+         jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
+       },
+-      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":144,"column":3},
++      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":155,"column":3},
+     },
+     'models/initializeDefaultModel': {
+       service: 'modelController',
+-      description: 'Make the default an account model after login when no provider API key is configured. A saved default naming a listed account model is retained with its reasoning effort.',
++      description: 'Make the default an account model after login when no provider API key is configured. Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.',
+       invocation: { kind: 'direct' },
+       parameters: [
+       ],
+@@ -330,7 +335,7 @@
+         description: 'after saving the first available model or retaining the existing default.',
+         jsonSchemaError: 'typert tool schema: unsupported void value',
+       },
+-      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":122,"column":9},
++      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":124,"column":9},
+     },
+     'settings/describe': {
+       service: 'settingsController',
+@@ -625,7 +630,7 @@
+             "name": "initializeDefaultModel",
+             "signature": "@Remote async initializeDefaultModel(): Promise<void>",
+             "summary": "Make the default an account model after login when no provider API key is configured.",
+-            "jsDoc": "/**\n * Make the default an account model after login when no provider API key is configured.\n * A saved default naming a listed account model is retained with its reasoning effort.\n * @returns after saving the first available model or retaining the existing default.\n */"
++            "jsDoc": "/**\n * Make the default an account model after login when no provider API key is configured.\n * Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.\n * @returns after saving the first available model or retaining the existing default.\n */"
+           },
+           {
+             "kind": "method",
+@@ -670,7 +675,7 @@
+           },
+           {
+             "name": "ModelReasoning",
+-            "declaration": "export interface ModelReasoning {\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly defaultEffort?: string;\n}"
++            "declaration": "export interface ModelReasoning {\n    readonly minimum?: { readonly effort: string; readonly maxTokens: number; readonly adaptive?: boolean; };\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly defaultEffort?: string;\n}"
+           },
+           {
+             "name": "ModelReasoningEffort",
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/typert.remote-client.d.ts.map
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/typert.remote-client.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"typert.remote-client.d.ts","names":["describe","set","unset","catalog","initializeDefaultModel","mutate","openSettingsDocument","replace","update"],"sources":["../src/credentials.ts","../src/models.ts","../src/index.ts"],"sourcesContent":[null,null,null],"mappings":";;;;;;;;;;;;;IAmFQA,Q;IAiBAC,G;IAaAC,K;;;IC8BNC,O;IAtBMC,sB;;;ICpBNJ,Q;IAsDMK,M;IAeAC,oB;IAlCNC,O;IAjBAC,M;;;IFpCMR,sB;IAiBAC,iB;IAaAC,mB;IC8BNC,gB;IAtBMC,+B;ICpBNJ,mB;IAsDMK,iB;IAeAC,+B;IAlCNC,kB;IAjBAC,iB","ignoreList":[]}
++{"version":3,"file":"typert.remote-client.d.ts","names":["describe","set","unset","catalog","initializeDefaultModel","mutate","openSettingsDocument","replace","update"],"sources":["../src/credentials.ts","../src/models.ts","../src/index.ts"],"sourcesContent":[null,null,null],"mappings":";;;;;;;;;;;;;IAmFQA,Q;IAiBAC,G;IAaAC,K;;;ICyCNC,O;IA/BMC,sB;;;ICtBNJ,Q;IAsDMK,M;IAeAC,oB;IAlCNC,O;IAjBAC,M;;;IFpCMR,sB;IAiBAC,iB;IAaAC,mB;ICyCNC,gB;IA/BMC,+B;ICtBNJ,mB;IAsDMK,iB;IAeAC,+B;IAlCNC,kB;IAjBAC,iB","ignoreList":[]}
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/typert.remote-client.js
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/typert.remote-client.js
+@@ -38,6 +38,11 @@
+   'name': z.string().readonly(),
+   'description': z.string().readonly().optional(),
+   'reasoning': z.object({
++  'minimum': z.object({
++  'effort': z.string().readonly(),
++  'maxTokens': z.number().readonly(),
++  'adaptive': z.boolean().readonly().optional(),
++}).readonly().optional().describe('Lowest required wire encoding; absent when thinking can be off.'),
+   'efforts': z.array(z.object({
+   'id': z.string().readonly(),
+   'name': z.string().readonly(),
+@@ -315,11 +320,11 @@
+         description: 'provider-grouped models, the deployment default, and isolated provider failures.',
+         jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
+       },
+-      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":144,"column":3},
++      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":155,"column":3},
+     },
+     'models/initializeDefaultModel': {
+       service: 'modelController',
+-      description: 'Make the default an account model after login when no provider API key is configured. A saved default naming a listed account model is retained with its reasoning effort.',
++      description: 'Make the default an account model after login when no provider API key is configured. Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.',
+       invocation: { kind: 'direct' },
+       parameters: [
+       ],
+@@ -330,7 +335,7 @@
+         description: 'after saving the first available model or retaining the existing default.',
+         jsonSchemaError: 'typert tool schema: unsupported void value',
+       },
+-      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":122,"column":9},
++      sourceLocation: {"file":"packages/api/settings-controller/src/models.ts","line":124,"column":9},
+     },
+     'settings/describe': {
+       service: 'settingsController',
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.d.ts
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.d.ts
+@@ -15,7 +15,7 @@
+     constructor(ctx: Context);
+     /**
+      * Make the default an account model after login when no provider API key is configured.
+-     * A saved default naming a listed account model is retained with its reasoning effort.
++     * Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.
+      * @returns after saving the first available model or retaining the existing default.
+      */
+     initializeDefaultModel(): Promise<void>;
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.d.ts.map
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"models.d.ts","sourceRoot":"","sources":["../../src/models.ts"],"names":[],"mappings":"AAAA,iFAAiF;AAKjF,OAAO,EAAuB,mBAAmB,EAAE,MAAM,kCAAkC,CAAA;AAG3F,OAAO,KAAK,EAAE,OAAO,EAAE,MAAM,qBAAqB,CAAA;AAClD,OAAO,KAAK,EACV,YAAY,EAEb,MAAM,YAAY,CAAA;AAuFnB,OAAO,QAAQ,qBAAqB,CAAC;IACnC,UAAU,OAAO;QACf,yDAAyD;QACzD,eAAe,EAAE,eAAe,CAAA;KACjC;CACF;AAED,yFAAyF;AACzF,qBAAa,eAAgB,SAAQ,mBAAmB;IACtD,MAAM,CAAC,MAAM,WAA+B;IAE5C,iFAAiF;gBACrE,GAAG,EAAE,OAAO;IAIxB;;;;OAIG;IAEG,sBAAsB,IAAI,OAAO,CAAC,IAAI,CAAC;IAiB7C;;;OAGG;IAEH,OAAO,IAAI,OAAO,CAAC,YAAY,CAAC;CAGjC"}
+\ No newline at end of file
++{"version":3,"file":"models.d.ts","sourceRoot":"","sources":["../../src/models.ts"],"names":[],"mappings":"AAAA,iFAAiF;AAMjF,OAAO,EAAuB,mBAAmB,EAAE,MAAM,kCAAkC,CAAA;AAG3F,OAAO,KAAK,EAAE,OAAO,EAAE,MAAM,qBAAqB,CAAA;AAClD,OAAO,KAAK,EACV,YAAY,EAEb,MAAM,YAAY,CAAA;AAwFnB,OAAO,QAAQ,qBAAqB,CAAC;IACnC,UAAU,OAAO;QACf,yDAAyD;QACzD,eAAe,EAAE,eAAe,CAAA;KACjC;CACF;AAED,yFAAyF;AACzF,qBAAa,eAAgB,SAAQ,mBAAmB;IACtD,MAAM,CAAC,MAAM,WAA+B;IAE5C,iFAAiF;gBACrE,GAAG,EAAE,OAAO;IAIxB;;;;OAIG;IAEG,sBAAsB,IAAI,OAAO,CAAC,IAAI,CAAC;IA0B7C;;;OAGG;IAEH,OAAO,IAAI,OAAO,CAAC,YAAY,CAAC;CAGjC"}
+\ No newline at end of file
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.js
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.js
+@@ -39,10 +39,10 @@
+ /**
+  * Build the browser model catalog without requiring a Session.
+  * @param ctx - Host context carrying the live LLM registry.
++ * @param defaultSelection - stable selection captured before discovery.
+  * @returns successful non-empty provider groups and isolated provider failures.
+  */
+-async function buildModelCatalog(ctx) {
+-    const defaultSelection = ctx.agentDefaultModel.currentSelection();
++async function buildModelCatalog(ctx, defaultSelection = ctx.agentDefaultModel.currentSelection()) {
+     const providers = ctx.llm.listProviders();
+     const catalog = await Promise.all(providers.map(async (provider) => {
+         try {
+@@ -57,6 +57,7 @@
+                             name: effort.name,
+                             ...(effort.description === undefined ? {} : { description: effort.description }),
+                         })),
++                        ...(resolved.reasoning.minimum === undefined ? {} : { minimum: resolved.reasoning.minimum }),
+                         ...(resolved.reasoning.defaultEffort === undefined
+                             ? {}
+                             : { defaultEffort: resolved.reasoning.defaultEffort }),
+@@ -146,26 +147,38 @@
+         }
+         /**
+          * Make the default an account model after login when no provider API key is configured.
+-         * A saved default naming a listed account model is retained with its reasoning effort.
++         * Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.
+          * @returns after saving the first available model or retaining the existing default.
+          */
+         async initializeDefaultModel() {
++            const defaults = this.ctx.agentDefaultModel;
++            if (!defaults.remembersLastSelection())
++                return;
+             const provider = 'deepseek-account';
+             if (await hasProviderApiKey(this.ctx))
+                 return;
+-            const catalog = await buildModelCatalog(this.ctx);
+-            const models = catalog.groups.find(group => group.id === provider)?.models ?? [];
+-            const model = models[0];
++            const current = defaults.currentSelection();
++            const catalog = await buildModelCatalog(this.ctx, current);
++            const existing = catalog.groups.find(group => group.id === current.provider)?.models.find(model => model.id === current.model);
++            if (existing !== undefined && (current.reasoningEffort === undefined
++                || existing.reasoning?.efforts.some(effort => effort.id === current.reasoningEffort)))
++                return;
++            // A transient provider failure is not evidence that its saved default is obsolete.
++            if (catalog.failures.some(failure => failure.id === current.provider))
++                return;
++            const model = catalog.groups.find(group => group.id === provider)?.models[0];
+             if (model === undefined)
+                 throw new RemoteError('models/provider-models-unavailable', `provider "${provider}" has no available models`, { provider });
+-            const saved = this.ctx.agentDefaultModel.currentSelection();
+-            if (saved.provider === provider && models.some(listed => listed.id === saved.model))
+-                return;
+             const selection = { provider, model: model.id,
+                 ...model.reasoning?.defaultEffort === undefined ? {}
+                     : { reasoningEffort: brandString(model.reasoning.defaultEffort) },
+             };
+-            await this.ctx.agentDefaultModel.saveSelection(selection);
++            try {
++                await defaults.saveSelection(selection, { ifCurrent: current });
++            }
++            catch {
++                throw new RemoteError('settings/default-save-failed', 'Default model could not be saved', {});
++            }
+         }
+         /**
+          * Describe every currently routable model for Host-generation selectors.
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.js.map
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/models.js.map
+@@ -1 +1 @@
+-{"version":3,"file":"models.js","sourceRoot":"","sources":["../../src/models.ts"],"names":[],"mappings":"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"}
+\ No newline at end of file
++{"version":3,"file":"models.js","sourceRoot":"","sources":["../../src/models.ts"],"names":[],"mappings":"AAAA,iFAAiF;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;AAEjF,OAAO,EAAE,WAAW,EAAE,MAAM,wBAAwB,CAAA;AAIpD,OAAO,EAAE,MAAM,EAAE,WAAW,EAAE,mBAAmB,EAAE,MAAM,kCAAkC,CAAA;AAC3F,OAAO,EAAE,aAAa,EAAE,MAAM,8BAA8B,CAAA;AAQ5D;;;;;GAKG;AACH,KAAK,UAAU,iBAAiB,CAAC,GAAY,EAAE,mBAAmC,GAAG,CAAC,iBAAiB,CAAC,gBAAgB,EAAE;IACxH,MAAM,SAAS,GAAG,GAAG,CAAC,GAAG,CAAC,aAAa,EAAE,CAAA;IACzC,MAAM,OAAO,GAAG,MAAM,OAAO,CAAC,GAAG,CAAC,SAAS,CAAC,GAAG,CAAC,KAAK,EAAE,QAAQ,EAAE,EAAE;QACjE,IAAI,CAAC;YACH,MAAM,MAAM,GAAG,MAAM,GAAG,CAAC,GAAG,CAAC,UAAU,CAAC,QAAQ,CAAC,EAAE,CAAC,CAAA;YACpD,MAAM,OAAO,GAAG,MAAM,OAAO,CAAC,GAAG,CAAC,MAAM,CAAC,GAAG,CAAC,KAAK,EAAE,KAAK,EAAE,EAAE;gBAC3D,MAAM,QAAQ,GAAG,MAAM,GAAG,CAAC,GAAG,CAAC,gBAAgB,CAAC,QAAQ,CAAC,EAAE,EAAE,KAAK,CAAC,EAAE,CAAC,CAAA;gBACtE,IAAI,SAAqC,CAAA;gBACzC,IAAI,QAAQ,CAAC,SAAS,KAAK,SAAS,EAAE,CAAC;oBACrC,SAAS,GAAG;wBACV,OAAO,EAAE,QAAQ,CAAC,SAAS,CAAC,OAAO,CAAC,GAAG,CAAC,MAAM,CAAC,EAAE,CAAC,CAAC;4BACjD,EAAE,EAAE,MAAM,CAAC,EAAE;4BACb,IAAI,EAAE,MAAM,CAAC,IAAI;4BACjB,GAAG,CAAC,MAAM,CAAC,WAAW,KAAK,SAAS,CAAC,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC,EAAE,WAAW,EAAE,MAAM,CAAC,WAAW,EAAE,CAAC;yBACjF,CAAC,CAAC;wBACH,GAAG,CAAC,QAAQ,CAAC,SAAS,CAAC,OAAO,KAAK,SAAS,CAAC,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC,EAAE,OAAO,EAAE,QAAQ,CAAC,SAAS,CAAC,OAAO,EAAE,CAAC;wBAC5F,GAAG,CAAC,QAAQ,CAAC,SAAS,CAAC,aAAa,KAAK,SAAS;4BAChD,CAAC,CAAC,EAAE;4BACJ,CAAC,CAAC,EAAE,aAAa,EAAE,QAAQ,CAAC,SAAS,CAAC,aAAa,EAAE,CAAC;qBACzD,CAAA;gBACH,CAAC;gBACD,OAAO;oBACL,EAAE,EAAE,KAAK,CAAC,EAAE;oBACZ,IAAI,EAAE,KAAK,CAAC,IAAI;oBAChB,GAAG,CAAC,KAAK,CAAC,WAAW,KAAK,SAAS,CAAC,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC,EAAE,WAAW,EAAE,KAAK,CAAC,WAAW,EAAE,CAAC;oBAC9E,GAAG,CAAC,SAAS,KAAK,SAAS,CAAC,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC,EAAE,SAAS,EAAE,CAAC;oBACjD,GAAG,CAAC,KAAK,CAAC,KAAK,KAAK,SAAS,CAAC,CAAC,CAAC,EAAE,CAAC,CAAC,CAAC,EAAE,KAAK,EAAE,KAAK,CAAC,KAAK,EAAE,CAAC;iBAC7D,CAAA;YACH,CAAC,CAAC,CAAC,CAAA;YACH,OAAO;gBACL,IAAI,EAAE,OAAgB;gBACtB,KAAK,EAAE,EAAE,EAAE,EAAE,QAAQ,CAAC,EAAE,EAAE,IAAI,EAAE,QAAQ,CAAC,IAAI,EAAE,MAAM,EAAE,OAAO,EAAE;aACjE,CAAA;QACH,CAAC;QAAC,OAAO,KAAK,EAAE,CAAC;YACf,OAAO;gBACL,IAAI,EAAE,SAAkB;gBACxB,OAAO,EAAE;oBACP,EAAE,EAAE,QAAQ,CAAC,EAAE;oBACf,IAAI,EAAE,QAAQ,CAAC,IAAI;oBACnB,OAAO,EAAE,KAAK,YAAY,KAAK,CAAC,CAAC,CAAC,KAAK,CAAC,OAAO,CAAC,CAAC,CAAC,MAAM,CAAC,KAAK,CAAC;iBAChE;aACF,CAAA;QACH,CAAC;IACH,CAAC,CAAC,CAAC,CAAA;IACH,MAAM,MAAM,GAAG,OAAO,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE,CAAC,IAAI,CAAC,IAAI,KAAK,OAAO,CAAC,CAAC,CAAC,CAAC,IAAI,CAAC,KAAK,CAAC,CAAC,CAAC,CAAC,EAAE,CAAC;SAC9E,MAAM,CAAC,KAAK,CAAC,EAAE,CAAC,KAAK,CAAC,MAAM,CAAC,MAAM,GAAG,CAAC,CAAC,CAAA;IAC3C,OAAO;QACL,OAAO,EAAE,EAAE,GAAG,gBAAgB,EAAE;QAChC,iBAAiB,EAAE,MAAM,CAAC,GAAG,CAAC,KAAK,CAAC,EAAE,CAAC,KAAK,CAAC,EAAE,CAAC;QAChD,MAAM;QACN,QAAQ,EAAE,OAAO,CAAC,OAAO,CAAC,IAAI,CAAC,EAAE,CAAC,IAAI,CAAC,IAAI,KAAK,SAAS,CAAC,CAAC,CAAC,CAAC,IAAI,CAAC,OAAO,CAAC,CAAC,CAAC,CAAC,EAAE,CAAC;KACjF,CAAA;AACH,CAAC;AAED;;;;GAIG;AACH,KAAK,UAAU,iBAAiB,CAAC,GAAY;IAC3C,MAAM,QAAQ,GAAG,GAAG,CAAC,GAAG,CAAC,UAAU,CAAC,CAAA;IACpC,MAAM,WAAW,GAAG,GAAG,CAAC,GAAG,CAAC,aAAa,CAAC,CAAA;IAC1C,IAAI,QAAQ,KAAK,SAAS,IAAI,WAAW,KAAK,SAAS,EAAE,CAAC;QACxD,MAAM,IAAI,WAAW,CAAC,yCAAyC,EAAE,sCAAsC,EAAE,EAAE,CAAC,CAAA;IAC9G,CAAC;IACD,MAAM,UAAU,GAAG,QAAQ,CAAC,QAAQ,CAAC,EAAE,aAAa,EAAE,IAAI,EAAE,CAAC,CAAA;IAC7D,KAAK,MAAM,QAAQ,IAAI,GAAG,CAAC,GAAG,CAAC,yBAAyB,EAAE,EAAE,CAAC;QAC3D,IAAI,QAAQ,CAAC,QAAQ,KAAK,kBAAkB;YAAE,SAAQ;QACtD,IAAI,OAAO,GAAG,UAAU,CAAC,IAAI,CAAC,SAAS,CAAC,EAAE,CAAC,SAAS,CAAC,EAAE,KAAK,QAAQ,CAAC,UAAU,CAAC,EAAE,KAAK,CAAA;QACvF,KAAK,MAAM,GAAG,IAAI,QAAQ,CAAC,YAAY,EAAE,CAAC;YACxC,OAAO,GAAG,OAAO,OAAO,KAAK,QAAQ,IAAI,OAAO,KAAK,IAAI,CAAC,CAAC,CAAC,OAAO,CAAC,GAAG,CAAC,OAAO,EAAE,GAAG,CAAC,CAAC,CAAC,CAAC,SAAS,CAAA;QACnG,CAAC;QACD,IAAI,OAAO,OAAO,KAAK,QAAQ,IAAI,OAAO,KAAK,IAAI;YAAE,SAAQ;QAC7D,MAAM,GAAG,GAAY,OAAO,CAAC,GAAG,CAAC,OAAO,EAAE,WAAW,CAAC,CAAA;QACtD,IAAI,OAAO,GAAG,KAAK,QAAQ,IAAI,GAAG,CAAC,MAAM,GAAG,CAAC;eACxC,CAAC,MAAM,WAAW,CAAC,QAAQ,CAAC,aAAa,CAAC,GAAG,CAAC,CAAC,CAAC,CAAC,UAAU;YAAE,OAAO,IAAI,CAAA;IAC/E,CAAC;IACD,OAAO,KAAK,CAAA;AACd,CAAC;AASD,yFAAyF;IAC5E,eAAe;sBAAS,mBAAmB;;;;iBAA3C,eAAgB,SAAQ,WAAmB;;;kDAarD,MAAM;mCA+BN,MAAM;YA9BP,qNAAM,sBAAsB,6DAwB3B;YAOD,wKAAA,OAAO,6DAEN;;;QA9CD,MAAM,CAAC,MAAM,GAAG,CAAC,KAAK,EAAE,mBAAmB,CAAC,CAAA;QAE5C,iFAAiF;QACjF,YAAY,GAAY;YACtB,KAAK,CAAC,GAAG,EAAE,iBAAiB,EAAE,EAAE,SAAS,EAAE,QAAQ,EAAE,CAAC,CAAA;YAL7C,mDAAe;SAMzB;QAED;;;;WAIG;QAEH,KAAK,CAAC,sBAAsB;YAC1B,MAAM,QAAQ,GAAG,IAAI,CAAC,GAAG,CAAC,iBAAiB,CAAA;YAC3C,IAAI,CAAC,QAAQ,CAAC,sBAAsB,EAAE;gBAAE,OAAM;YAC9C,MAAM,QAAQ,GAAG,kBAAkB,CAAA;YACnC,IAAI,MAAM,iBAAiB,CAAC,IAAI,CAAC,GAAG,CAAC;gBAAE,OAAM;YAC7C,MAAM,OAAO,GAAG,QAAQ,CAAC,gBAAgB,EAAE,CAAA;YAC3C,MAAM,OAAO,GAAG,MAAM,iBAAiB,CAAC,IAAI,CAAC,GAAG,EAAE,OAAO,CAAC,CAAA;YAC1D,MAAM,QAAQ,GAAG,OAAO,CAAC,MAAM,CAAC,IAAI,CAAC,KAAK,CAAC,EAAE,CAAC,KAAK,CAAC,EAAE,KAAK,OAAO,CAAC,QAAQ,CAAC,EAAE,MAAM,CAAC,IAAI,CAAC,KAAK,CAAC,EAAE,CAAC,KAAK,CAAC,EAAE,KAAK,OAAO,CAAC,KAAK,CAAC,CAAA;YAC9H,IAAI,QAAQ,KAAK,SAAS,IAAI,CAAC,OAAO,CAAC,eAAe,KAAK,SAAS;mBAC/D,QAAQ,CAAC,SAAS,EAAE,OAAO,CAAC,IAAI,CAAC,MAAM,CAAC,EAAE,CAAC,MAAM,CAAC,EAAE,KAAK,OAAO,CAAC,eAAe,CAAC,CAAC;gBAAE,OAAM;YAC/F,mFAAmF;YACnF,IAAI,OAAO,CAAC,QAAQ,CAAC,IAAI,CAAC,OAAO,CAAC,EAAE,CAAC,OAAO,CAAC,EAAE,KAAK,OAAO,CAAC,QAAQ,CAAC;gBAAE,OAAM;YAC7E,MAAM,KAAK,GAAG,OAAO,CAAC,MAAM,CAAC,IAAI,CAAC,KAAK,CAAC,EAAE,CAAC,KAAK,CAAC,EAAE,KAAK,QAAQ,CAAC,EAAE,MAAM,CAAC,CAAC,CAAC,CAAA;YAC5E,IAAI,KAAK,KAAK,SAAS;gBAAE,MAAM,IAAI,WAAW,CAAC,oCAAoC,EACjF,aAAa,QAAQ,2BAA2B,EAAE,EAAE,QAAQ,EAAE,CAAC,CAAA;YACjE,MAAM,SAAS,GAAG,EAAE,QAAQ,EAAE,KAAK,EAAE,KAAK,CAAC,EAAE;gBAC3C,GAAG,KAAK,CAAC,SAAS,EAAE,aAAa,KAAK,SAAS,CAAC,CAAC,CAAC,EAAE;oBAClD,CAAC,CAAC,EAAE,eAAe,EAAE,WAAW,CAAoB,KAAK,CAAC,SAAS,CAAC,aAAa,CAAC,EAAE;aACvF,CAAA;YACD,IAAI,CAAC;gBACH,MAAM,QAAQ,CAAC,aAAa,CAAC,SAAS,EAAE,EAAE,SAAS,EAAE,OAAO,EAAE,CAAC,CAAA;YACjE,CAAC;YAAC,MAAM,CAAC;gBACP,MAAM,IAAI,WAAW,CAAC,8BAA8B,EAAE,kCAAkC,EAAE,EAAE,CAAC,CAAA;YAC/F,CAAC;QACH,CAAC;QAED;;;WAGG;QAEH,OAAO;YACL,OAAO,iBAAiB,CAAC,IAAI,CAAC,GAAG,CAAC,CAAA;QACpC,CAAC;;;SA/CU,eAAe"}
+\ No newline at end of file
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/types.d.ts
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/types.d.ts
+@@ -39,6 +39,8 @@
+         'models/provider-models-unavailable': {
+             readonly provider: string;
+         };
++        /** Automatic default persistence failed; no profile path or private cause is exposed. */
++        'settings/default-save-failed': Record<string, never>;
+     }
+ }
+ /** Confirmation that the settings document was handed to the native editor. */
+@@ -53,6 +55,12 @@
+ }
+ /** Selectable reasoning metadata for one exact model route. */
+ export interface ModelReasoning {
++    /** Lowest required wire encoding; absent when thinking can be off. */
++    readonly minimum?: {
++        readonly effort: string;
++        readonly maxTokens: number;
++        readonly adaptive?: boolean;
++    };
+     readonly efforts: readonly ModelReasoningEffort[];
+     readonly defaultEffort?: string;
+ }
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/types.d.ts.map
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/types/types.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"types.d.ts","sourceRoot":"","sources":["../../src/types.ts"],"names":[],"mappings":"AAAA;;;;;;;GAOG;AAEH,OAAO,KAAK,EAAE,aAAa,EAAE,MAAM,4BAA4B,CAAA;AAE/D,OAAO,QAAQ,kCAAkC,CAAC;IAChD,UAAU,qBAAqB;QAC7B;;;WAGG;QACH,mBAAmB,EAAE;YAAE,QAAQ,CAAC,EAAE,EAAE,MAAM,CAAA;SAAE,CAAA;QAC5C;;;WAGG;QACH,mBAAmB,EAAE;YAAE,QAAQ,CAAC,EAAE,EAAE,MAAM,CAAC;YAAC,QAAQ,CAAC,QAAQ,EAAE,MAAM,CAAC;YAAC,QAAQ,CAAC,MAAM,EAAE,MAAM,CAAA;SAAE,CAAA;QAChG;;;;WAIG;QACH,qBAAqB,EAAE;YAAE,QAAQ,CAAC,GAAG,EAAE,MAAM,CAAA;SAAE,CAAA;QAC/C,gFAAgF;QAChF,yCAAyC,EAAE,MAAM,CAAC,MAAM,EAAE,KAAK,CAAC,CAAA;QAChE,kEAAkE;QAClE,oCAAoC,EAAE;YAAE,QAAQ,CAAC,QAAQ,EAAE,MAAM,CAAA;SAAE,CAAA;KACpE;CACF;AAED,+EAA+E;AAC/E,MAAM,WAAW,yBAAyB;IACxC,QAAQ,CAAC,MAAM,EAAE,IAAI,CAAA;CACtB;AAED,mEAAmE;AACnE,MAAM,WAAW,oBAAoB;IACnC,QAAQ,CAAC,EAAE,EAAE,MAAM,CAAA;IACnB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,WAAW,CAAC,EAAE,MAAM,CAAA;CAC9B;AAED,+DAA+D;AAC/D,MAAM,WAAW,cAAc;IAC7B,QAAQ,CAAC,OAAO,EAAE,SAAS,oBAAoB,EAAE,CAAA;IACjD,QAAQ,CAAC,aAAa,CAAC,EAAE,MAAM,CAAA;CAChC;AAED,qDAAqD;AACrD,MAAM,WAAW,iBAAiB;IAChC,QAAQ,CAAC,EAAE,EAAE,MAAM,CAAA;IACnB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,WAAW,CAAC,EAAE,MAAM,CAAA;IAC7B,QAAQ,CAAC,SAAS,CAAC,EAAE,cAAc,CAAA;IACnC,wEAAwE;IACxE,QAAQ,CAAC,KAAK,CAAC,EAAE,aAAa,CAAA;CAC/B;AAED,8DAA8D;AAC9D,MAAM,WAAW,kBAAkB;IACjC,QAAQ,CAAC,EAAE,EAAE,MAAM,CAAA;IACnB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,MAAM,EAAE,SAAS,iBAAiB,EAAE,CAAA;CAC9C;AAED,sDAAsD;AACtD,MAAM,WAAW,mBAAmB;IAClC,QAAQ,CAAC,EAAE,EAAE,MAAM,CAAA;IACnB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,OAAO,EAAE,MAAM,CAAA;CACzB;AAED,yDAAyD;AACzD,MAAM,WAAW,qBAAqB;IACpC,QAAQ,CAAC,QAAQ,EAAE,MAAM,CAAA;IACzB,QAAQ,CAAC,KAAK,EAAE,MAAM,CAAA;IACtB,QAAQ,CAAC,eAAe,CAAC,EAAE,MAAM,CAAA;CAClC;AAED,mFAAmF;AACnF,MAAM,WAAW,YAAY;IAC3B,QAAQ,CAAC,OAAO,EAAE,qBAAqB,CAAA;IACvC,2EAA2E;IAC3E,QAAQ,CAAC,iBAAiB,EAAE,SAAS,MAAM,EAAE,CAAA;IAC7C,QAAQ,CAAC,MAAM,EAAE,SAAS,kBAAkB,EAAE,CAAA;IAC9C,QAAQ,CAAC,QAAQ,EAAE,SAAS,mBAAmB,EAAE,CAAA;CAClD"}
+\ No newline at end of file
++{"version":3,"file":"types.d.ts","sourceRoot":"","sources":["../../src/types.ts"],"names":[],"mappings":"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"}
+\ No newline at end of file
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/src/models.ts
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/src/models.ts
+@@ -2,6 +2,7 @@
+ 
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
++import type { ModelSelection } from '@deepseek-ai/dsh-agent'
+ import type {} from '@deepseek-ai/dsh-agent-default-model'
+ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+ import { credentialRef } from '@deepseek-ai/dsh-credentials'
+@@ -15,10 +16,10 @@
+ /**
+  * Build the browser model catalog without requiring a Session.
+  * @param ctx - Host context carrying the live LLM registry.
++ * @param defaultSelection - stable selection captured before discovery.
+  * @returns successful non-empty provider groups and isolated provider failures.
+  */
+-async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
+-  const defaultSelection = ctx.agentDefaultModel.currentSelection()
++async function buildModelCatalog(ctx: Context, defaultSelection: ModelSelection = ctx.agentDefaultModel.currentSelection()): Promise<ModelCatalog> {
+   const providers = ctx.llm.listProviders()
+   const catalog = await Promise.all(providers.map(async (provider) => {
+     try {
+@@ -33,6 +34,7 @@
+               name: effort.name,
+               ...(effort.description === undefined ? {} : { description: effort.description }),
+             })),
++            ...(resolved.reasoning.minimum === undefined ? {} : { minimum: resolved.reasoning.minimum }),
+             ...(resolved.reasoning.defaultEffort === undefined
+               ? {}
+               : { defaultEffort: resolved.reasoning.defaultEffort }),
+@@ -115,25 +117,34 @@
+ 
+   /**
+    * Make the default an account model after login when no provider API key is configured.
+-   * A saved default naming a listed account model is retained with its reasoning effort.
++   * Retain fixed or currently valid defaults, and do not replace a transiently unavailable provider.
+    * @returns after saving the first available model or retaining the existing default.
+    */
+   @Remote
+   async initializeDefaultModel(): Promise<void> {
++    const defaults = this.ctx.agentDefaultModel
++    if (!defaults.remembersLastSelection()) return
+     const provider = 'deepseek-account'
+     if (await hasProviderApiKey(this.ctx)) return
+-    const catalog = await buildModelCatalog(this.ctx)
+-    const models = catalog.groups.find(group => group.id === provider)?.models ?? []
+-    const model = models[0]
++    const current = defaults.currentSelection()
++    const catalog = await buildModelCatalog(this.ctx, current)
++    const existing = catalog.groups.find(group => group.id === current.provider)?.models.find(model => model.id === current.model)
++    if (existing !== undefined && (current.reasoningEffort === undefined
++      || existing.reasoning?.efforts.some(effort => effort.id === current.reasoningEffort))) return
++    // A transient provider failure is not evidence that its saved default is obsolete.
++    if (catalog.failures.some(failure => failure.id === current.provider)) return
++    const model = catalog.groups.find(group => group.id === provider)?.models[0]
+     if (model === undefined) throw new RemoteError('models/provider-models-unavailable',
+       `provider "${provider}" has no available models`, { provider })
+-    const saved = this.ctx.agentDefaultModel.currentSelection()
+-    if (saved.provider === provider && models.some(listed => listed.id === saved.model)) return
+     const selection = { provider, model: model.id,
+       ...model.reasoning?.defaultEffort === undefined ? {}
+         : { reasoningEffort: brandString<ReasoningEffortId>(model.reasoning.defaultEffort) },
+     }
+-    await this.ctx.agentDefaultModel.saveSelection(selection)
++    try {
++      await defaults.saveSelection(selection, { ifCurrent: current })
++    } catch {
++      throw new RemoteError('settings/default-save-failed', 'Default model could not be saved', {})
++    }
+   }
+ 
+   /**
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/src/types.ts
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/src/types.ts
+@@ -31,6 +31,8 @@
+     'models/provider-credentials-unavailable': Record<string, never>
+     /** The account provider lists no model to save as the default. */
+     'models/provider-models-unavailable': { readonly provider: string }
++    /** Automatic default persistence failed; no profile path or private cause is exposed. */
++    'settings/default-save-failed': Record<string, never>
+   }
+ }
+ 
+@@ -48,6 +50,8 @@
+ 
+ /** Selectable reasoning metadata for one exact model route. */
+ export interface ModelReasoning {
++  /** Lowest required wire encoding; absent when thinking can be off. */
++  readonly minimum?: { readonly effort: string; readonly maxTokens: number; readonly adaptive?: boolean }
+   readonly efforts: readonly ModelReasoningEffort[]
+   readonly defaultEffort?: string
+ }
+

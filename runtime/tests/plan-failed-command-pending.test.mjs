@@ -1,72 +1,11 @@
-// Actual services, Commands, AgentLoop factory and JSONL close/resume; no model calls.
+// A later command error cannot erase the last successful queued plan choice.
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to an isolated runtime prefix');
-const load = name => import(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
-const { Context } = await load('cordis');
-const sharp = createRequire(join(resolve(process.env.DSH_PREFIX), 'package.json'))('sharp');
-const { apply: persistence } = await load('dsh-session-persistence-jsonl');
-let serial = 0;
-async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-plan-restore-'));
-  const live = new Set();
-  t.after(async () => {
-    for (const close of live) await close();
-    await rm(root, { recursive: true, force: true });
-  });
-  const id = `plan-restore-${++serial}`;
-  async function open(resume = false) {
-    const ctx = new Context();
-    const forks = [];
-    let owner;
-    async function close() {
-      if (!live.delete(close)) return;
-      try { if (owner) await owner.dispose(); }
-      finally {
-        for (const fork of forks.reverse()) await fork.dispose();
-        await ctx.fiber.dispose();
-      }
-    }
-    live.add(close);
-    for (const name of ['dsh-session-projection', 'dsh-session', 'dsh-agent', 'dsh-llm', 'dsh-tools', 'dsh-system-prompt', 'dsh-commands']) {
-      const fork = ctx.plugin((await load(name)).default);
-      forks.push(fork); await fork.await();
-    }
-    await persistence(ctx, { root, compression: 'none', listConcurrency: 1 });
-    const attachments = ctx.plugin((await load('dsh-attachment-local')).LocalAttachmentStore, { dshHome: root });
-    forks.push(attachments); await attachments.await();
-    const loop = ctx.plugin((await load('dsh-agent-loop')).AgentLoop, { agents: [] });
-    forks.push(loop); await loop.await();
-    const plan = ctx.plugin((await load('dsh-plan-mode')).PlanModeController, { section: 'Plan fixture guidance.' });
-    forks.push(plan); await plan.await();
-    owner = resume ? await ctx.agentLoop.resume(ctx, { resumeSessionId: id }) : await ctx.agents.create({ sessionId: id });
-    const agent = owner.agent;
-    return { ctx, agent, close,
-      command: (line, files = []) => ctx.commands.execute(agent, line, files, new AbortController().signal),
-      flush: () => ctx.sessions.flush(agent.session),
-    };
-  }
-  return { open };
-}
-// Seed only the public lifecycle events; never start the model driver. This gives
-// the real turn-boundary projection an open turn while actual Commands run.
-function begin(f, active) {
-  f.agent.session.append('plan/mode', { active });
-  f.agent.session.append('turn/start', { turn: 1 });
-}
-function end(f) { f.agent.session.append('turn/end', { turn: 1, reason: { kind: 'aborted' } }); }
-const modes = f => f.agent.session.snapshotEvents().filter(e => e.type === 'plan/mode');
-async function boundary(f, { aborted = false, rejected = false } = {}) {
-  const abort = new AbortController();
-  if (aborted) abort.abort();
-  return f.ctx.waterfall('agent/pre-step', { agent: f.agent, signal: abort.signal, messages: [] },
-    async () => rejected ? { kind: 'reject' } : { kind: 'enter', messages: [] });
-}
+import { join } from 'node:path';
+import { fixture as runtimeFixture, prefix, begin, end, boundary } from './fixtures/plan-runtime.mjs';
+const sharp = createRequire(join(prefix, 'package.json'))('sharp');
+const fixture = (t, options = {}) => runtimeFixture(t, { attachments: true, ...options });
 
 async function rejectedOffWithImage(t, f) {
   const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 100, g: 120, b: 140 } } }).png().toBuffer();
@@ -116,17 +55,31 @@ test('failure without prior wanted stays empty; a successful opposite selection 
   end(first);
 });
 
-test('version 4 checkpoint is ignored and the real registry refolds successful selection before failed command', async t => {
-  const f = await fixture(t); const first = await f.open(); begin(first, false);
+test('version 5 cached wrong result is discarded and the real state map refolds the JSONL', async t => {
+  const f = await fixture(t, { cache: true });
+  const first = await f.open(); begin(first, false);
   await first.command('/plan'); await rejectedOffWithImage(t, first); end(first);
-  const session = first.agent.session;
-  const registry = first.ctx.sessionProjections;
-  const old = registry.checkpoint(session);
-  // Exact old fold result at this cut; no live projection state is mutated.
-  old.plan = { ...old.plan, ver: 4, val: { ...old.plan.val, wanted: null } };
-  assert.equal(registry.restoreFloor(old), 0);
-  const result = registry.restore(old, session.snapshotEvents(), 0, session.header, session.inheritedEventCount);
-  assert.equal(result.checkpoint.plan.ver, 5);
-  assert.equal(result.checkpoint.plan.val.wanted, true);
-  assert.deepEqual(result.snapshot.values.plan, { active: false, pending: true });
+  await first.ctx.sessionProjectionCache.write(first.agent.session);
+  const header = first.agent.session.header;
+  await first.flush(); await first.close();
+  const second = await f.open(true, { beforeAgent: async ctx => {
+    const table = ctx.storageDomain.get('session_projcache').table('sessions');
+    const old = structuredClone(table.get(f.id));
+    // Exact 0.3 version-5 fold result at this cut, in a detached cache record.
+    old.rows.plan = { ...old.rows.plan, ver: 5, val: { ...old.rows.plan.val, wanted: null } };
+    await table.put(f.id, old);
+    const rows = ctx.sessionProjectionCache.checkpointRowsForHeader(header);
+    assert.equal(rows.plan.ver, 5);
+    assert.equal(rows.plan.val.wanted, null);
+    // 0.3 seeds checkpoints only on a read open; writable resume refolds independently.
+    const cold = await ctx.sessionData.open(f.id, { mode: 'read' });
+    try { assert.equal(cold.getState('plan').value.wanted, true); }
+    finally { await cold.close(); }
+  } });
+  assert.equal(second.ctx.planMode.planState(second.agent.session).wanted, true);
+  assert.deepEqual(second.ctx.planMode.get(second.agent), { active: false, pending: true });
+  await second.ctx.sessionProjectionCache.write(second.agent.session);
+  const row = second.ctx.sessionProjectionCache.checkpointRowsForHeader(header).plan;
+  assert.equal(row.ver, 6);
+  assert.equal(row.val.wanted, true);
 });

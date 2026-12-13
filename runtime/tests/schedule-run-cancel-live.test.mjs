@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -15,7 +15,8 @@ const prefix = process.env.DSH_TEST_PREFIX ?? process.env.DSH_PREFIX;
 assert.ok(prefix, 'set DSH_TEST_PREFIX to the locked, patched DSH npm prefix');
 const require = createRequire(join(resolve(prefix), 'package.json'));
 const cliPackage = require.resolve('@deepseek-ai/dsh/package.json');
-assert.equal(JSON.parse(await readFile(cliPackage)).version, '0.2.2-rc.1');
+// Exercise the installed 0.3 service and SessionData; an obsolete CLI tag is not a behavior assertion.
+const scheduleEntry = require.resolve('@deepseek-ai/dsh-schedule');
 const cli = join(dirname(cliPackage), 'lib/bin.js');
 const observer = fileURLToPath(new URL('./fixtures/schedule-run-cancel-observer.mjs', import.meta.url));
 
@@ -34,7 +35,8 @@ test('real Host schedule run cancellation during target resolution', { timeout: 
   const patchPath = join(directory, 'profile.patch.json');
   await writeFile(patchPath, JSON.stringify(patch, null, 2));
   const env = Object.fromEntries(['PATH', 'LANG', 'LC_ALL', 'TMPDIR'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
-  Object.assign(env, { TZ: 'Asia/Shanghai', HOME: home, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' });
+  Object.assign(env, { TZ: 'Asia/Shanghai', HOME: home, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1',
+    DSH_TEST_SCHEDULE_ENTRY: scheduleEntry });
   const argv = ['--import', observer, cli, '--profile', 'web', '--patch', patchPath,
     '--host', '127.0.0.1', '--port', '0', '--no-open'];
   const child = spawn(process.execPath, argv, { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });

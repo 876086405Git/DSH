@@ -51,9 +51,10 @@ import '../../state/draft_store.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/engine_settings_state.dart' show engineSettingsProvider;
+import '../../state/exec_host_state.dart' show execHostStateProvider;
 import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
 import '../../state/fork_prompt_receipt.dart';
-import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel;
+import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel, hostsProvider;
 import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
 import '../../state/models_state.dart';
@@ -96,6 +97,7 @@ import '../plugins/seats/plugin_overlay_layer.dart';
 import '../remote/host_status.dart';
 import '../safe_mode/engine_failure_card.dart';
 import '../safe_mode/safe_mode_banner.dart';
+import '../session/exec_host_sheet.dart' show execHostLabel;
 import '../session/session_detail_page.dart';
 import '../settings/media_settings_page.dart' show MediaSettingsPage, showMediaInstallSheet, showMediaUnavailableSheet;
 import '../settings/settings_widgets.dart' show SettingsTile;
@@ -113,6 +115,7 @@ import 'composer.dart';
 import 'composer_toast.dart';
 import 'dock/chat_dock.dart';
 import 'dock/dock_stack.dart';
+import 'dock/timeline_bar.dart';
 import 'empty_state.dart';
 import 'new_chat_options.dart';
 import 'media/generate_mode.dart';
@@ -287,6 +290,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   final _slashDraft = ValueNotifier<TextEditingValue?>(null);
   double? _keyboardInset;
   final _composerGroup = Object();
+  bool _fullscreenDraft = false;
+
+  void _setDraftEditor(bool open) {
+    if (open && _voice.active) return;
+    setState(() {
+      _sendToolbar = null;
+      _fullscreenDraft = open;
+    });
+    if (open) _focus.requestFocus();
+  }
 
   void _updateSlashDraft() {
     final value = _input.value;
@@ -605,11 +618,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   /// Attachments first: setting the text saves both.
   void _showDraft(ChatDraft? draft) {
     _drafts = draft?.attachments ?? const [];
-    final text = draft?.text ?? '';
-    _input.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
+    _input.restoreDraft(draft?.text ?? '');
   }
 
   void _reportVoice() => _voiceFlag.set(_voice.active);
@@ -618,6 +627,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final key = sessionId ?? 'new';
     if (key == _draftKey) return;
     _dropPreparedPhoneSkill();
+    _fullscreenDraft = false;
     _draftScope = Object();
     _creating = null;
     _syncWait = null;
@@ -647,6 +657,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _voice = VoiceInputController(
       input: _input,
       bridge: ref.read(voiceBridgeProvider),
+      allowRemote: ref.read(voiceSettingsProvider.notifier).allowsRemote,
       mode: () async {
         final mode = await ref.read(voiceSettingsProvider.notifier).ready();
         return mounted && ref.read(harmonyLocalVoiceProvider) ? voiceModeOnHarmonyLocal(mode) : mode;
@@ -687,6 +698,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         unawaited(_voice.refreshAfterModelChange());
       }
     });
+    // Opting into a Remote recognizer can make the microphone available.
+    ref.listenManual(voiceSettingsProvider, (_, _) {
+      if (mounted && ref.read(activeConnectionProvider).value?.kind == HostKind.relay) {
+        unawaited(_voice.refreshAfterModelChange());
+      }
+    });
     _voiceFlag = ref.read(voiceInputActiveProvider.notifier);
     _voice.addListener(_reportVoice);
     _draftKey = ref.read(currentSessionProvider) ?? 'new';
@@ -704,8 +721,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     ref.listenManual(activeConnectionProvider.select((c) => c.value?.client), (_, _) {
       _dropPreparedPhoneSkill();
       _draftScope = Object();
-      if (_creating != null || _syncWait != null || _sendToolbar != null) {
+      if (_creating != null || _syncWait != null || _sendToolbar != null || _fullscreenDraft) {
         setState(() {
+          _fullscreenDraft = false;
           _creating = null;
           _syncWait = null;
           _sendToolbar = null;
@@ -1167,13 +1185,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     await versions.bindChildPrompt(host, sessionId, seq);
   }
 
-  /// Send the original prompt in the new version. A failed send keeps its draft.
-  Future<void> _resend(String sessionId, String text, List<DraftAttachment> images) async {
-    final client = ref.read(activeConnectionProvider).value?.client;
-    if (client == null) return;
-    final chat = ref.read(chatProvider(sessionId).notifier);
-    final ok = await _sendVersionPrompt(chat, sessionId, text, client, attachments: images);
-    if (ok || !_sameHost(client)) return;
+  /// Send the original prompt in the new version. A failed send keeps its
+  /// draft; [send] false only puts it there.
+  Future<void> _resend(String sessionId, String text, List<DraftAttachment> images, {bool send = true}) async {
+    if (send) {
+      final client = ref.read(activeConnectionProvider).value?.client;
+      if (client == null) return;
+      final chat = ref.read(chatProvider(sessionId).notifier);
+      final ok = await _sendVersionPrompt(chat, sessionId, text, client, attachments: images);
+      if (ok || !_sameHost(client)) return;
+    }
     final (:quote, :body) = splitQuote(text);
     _giveBack(sessionId, quote == null ? text : body, images, quote: quote);
   }
@@ -1242,6 +1263,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         _compose(merged.text, quoteChip: false, focus: !request.voice);
         _saveDraft();
         if (request.voice) {
+          _fullscreenDraft = false;
           _focus.unfocus();
           unawaited(_voice.start());
         }
@@ -2210,10 +2232,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final liveJobs = sessionId == null
         ? 0
         : ref.watch(jobsProvider(sessionId).select((jobs) => jobs.value?.where((job) => job.live).length ?? 0));
+    // Commands running on another computer: that computer and its folder
+    // take the folder's place, since the folder is the one over there. Only
+    // the phone's engine runs on the phone's saved computers, so the header
+    // asks only then; elsewhere the side panel row shows it.
+    final canRunElsewhere = local && ref.watch(hostsProvider.select((hosts) => hosts.ssh.isNotEmpty));
+    final execHost = sessionId == null || !canRunElsewhere ? null : ref.watch(execHostStateProvider(sessionId)).value;
     final headerDetails = [
       if (!local) hostLabel(host.kind, ref.watch(hostNameProvider(host))),
       if (liveJobs > 0) l10n.chatHeaderJobs(liveJobs),
-      if (narrow && !isChild)
+      if (execHost != null && execHost.selection != null)
+        execHostLabel(l10n, execHost, phone: local)
+      else if (narrow && !isChild)
         ?folderLabel(
           ref.watch(
             sessionsProvider.select(
@@ -2507,7 +2537,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           listenable: Listenable.merge([_slashDraft, _mentions]),
                           builder: (context, _) {
                             // The `@` word at the caret wins over a "/" line.
-                            final live = connected && !readOnly;
+                            final editing = _fullscreenDraft && !readOnly;
+                            final live = connected && !readOnly && !editing;
                             final mention = live && _mentions.isOpen;
                             final content = live && !mention ? _slashContent(commands) : null;
                             // The pet steps aside while a panel is up.
@@ -2518,10 +2549,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 (chat?.running ?? false) &&
                                 AppMotion.dynamicToolbar(context);
                             return PopScope<Object?>(
-                              canPop: content == null && !sendToolbarOpen,
+                              canPop: !editing && content == null && !sendToolbarOpen,
                               onPopInvokedWithResult: (didPop, _) {
                                 if (!didPop) {
-                                  if (sendToolbarOpen) {
+                                  if (editing) {
+                                    _setDraftEditor(false);
+                                  } else if (sendToolbarOpen) {
                                     _dismissSendToolbar();
                                   } else {
                                     _dismissSlashPalette();
@@ -2706,6 +2739,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     child: DockStack(
                                       cards: [
                                         if (sessionId != null) ...[
+                                          TimelineDockSlot(sessionId: sessionId),
                                           TodoDockSlot(sessionId: sessionId),
                                           GoalDockSlot(sessionId: sessionId),
                                           ActivityStripSlot(
@@ -2800,6 +2834,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                       onDismiss: _dismissSendToolbar,
                                       panel: _SendModeToolbar(onPick: _pickSendToolbarMode),
                                       bar: Composer(
+                                        // Same-host reconnects must not detach an active hold or its editor.
+                                        key: ValueKey((host, sessionId)),
+                                        fullscreen: _fullscreenDraft,
+                                        onFullscreenChanged: _setDraftEditor,
                                         hardwareEnterSends: ref.watch(
                                           settingsProvider.select((s) => s.hardwareEnterSends),
                                         ),
@@ -2845,7 +2883,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                         onContentInserted: connected ? _pasteContent : null,
                                         onStop: _stop,
                                         hasAttachments: _drafts.isNotEmpty,
-                                        leading: AttachButton(onPressed: connected ? _attach : null),
+                                        leading: TextFieldTapRegion(
+                                          groupId: _composerGroup,
+                                          child: AttachButton(
+                                            onPressed: connected ? _attach : null,
+                                            onExpand: _creating == null && _syncWait == null
+                                                ? () => _setDraftEditor(true)
+                                                : null,
+                                          ),
+                                        ),
                                         keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
                                         footer: _composerOpens(context) && !isChild
                                             ? ComposerModelPill(

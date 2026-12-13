@@ -10,7 +10,12 @@ const schema = (name, description = name) => ({ name, description, parameters: {
 async function fixture(t, order, schemas, knownNames) {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  await ctx.plugin(SystemPrompt, { toolOrder: order });
+  for (const name of ['dsh-session-data-persisted', 'dsh-session-projection']) {
+    const module = await import(pathToFileURL(join(base, name, 'lib/index.js')));
+    await ctx.plugin(module.default ?? module).await();
+  }
+  await ctx.plugin(SystemPrompt, { toolOrder: order }).await();
+  assert.ok(ctx.systemPrompt instanceof SystemPrompt);
   let current = { schemas, ...(knownNames === undefined ? {} : { knownNames }) };
   ctx.systemPrompt.tools(() => current);
   return { ctx, run: () => ctx.systemPrompt.assemble(), set: value => { current = value; } };

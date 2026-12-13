@@ -105,7 +105,7 @@ void main() {
     expect(signed.card.greetingLine, startsWith('Hi e\u0301'));
     expect(signed.card.greetingLine.runes.length, lessThanOrEqualTo(30));
     requirePublicText(socialCardText(signed.card));
-    expect(budgets, [384]);
+    expect(budgets, [3000]);
   });
 
   test('an invisible return gift with only a new credential mask fails before the wrap-up', () async {

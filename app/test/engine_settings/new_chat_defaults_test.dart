@@ -111,7 +111,7 @@ void main() {
     addTearDown(sub.close);
     await container.read(activeConnectionProvider).value!.client.mux.ready();
     expect((await container.read(modelCatalogProvider.future))!.defaultSelection!.model, 'deepseek-flash');
-    final readsBefore = host.calls.where((call) => call.$1 == 'session/modelCatalog').length;
+    final readsBefore = host.calls.where((call) => call.$1 == 'models/catalog').length;
     host.modelCatalog = {
       ...sampleCatalog,
       'default': {'provider': 'custom-mygw', 'model': 'qwen3-coder', 'reasoningEffort': 'high'},
@@ -121,7 +121,7 @@ void main() {
     final catalog = await container.read(modelCatalogProvider.future);
     expect(catalog!.defaultSelection!.provider, 'custom-mygw');
     expect(catalog.defaultSelection!.reasoningEffort, 'high');
-    expect(host.calls.where((call) => call.$1 == 'session/modelCatalog').length, greaterThan(readsBefore));
+    expect(host.calls.where((call) => call.$1 == 'models/catalog').length, greaterThan(readsBefore));
   });
 
   test('an editor from the prior mux cannot write after same-client reconnect', () async {

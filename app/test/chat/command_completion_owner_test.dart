@@ -69,6 +69,8 @@ class _Peer {
       };
     };
     host.onOpen = (socket, id, endpoint, _) {
+      // The chat's panels follow session/control too; this host sends none.
+      if (endpoint == 'session/control') return;
       if (endpoint != 'session/follow') throw StateError(endpoint);
       peer.follows.add((socket: socket, id: id));
       if (peer.snapshots) {

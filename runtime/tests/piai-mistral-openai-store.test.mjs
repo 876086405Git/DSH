@@ -55,25 +55,26 @@ async function body(baseUrl, compat) {
 const golden = {
   model: 'deepseek-v4-1-flash-1017',
   messages: [
-    { role: 'developer', content: 'Keep the existing instruction role.' },
+    { role: 'system', content: 'Keep the existing instruction role.' },
     { role: 'user', content: 'Capture only.' },
   ],
   stream: true, stream_options: { include_usage: true },
   max_completion_tokens: 16, reasoning_effort: 'medium',
 };
 const mistral = 'https://api.mistral.ai/v1';
-for (const [name, url, compat, hasStore] of [
+for (const [name, url, compat, hasStore, role = 'system'] of [
   ['reported native endpoint', mistral, undefined, false],
   ['native endpoint with trailing slash', `${mistral}/`, undefined, false],
   ['native endpoint with canonical host and port', 'https://API.MISTRAL.AI:443/v1', undefined, false],
   ['explicit supportsStore true', mistral, { supportsStore: true }, true],
   ['explicit supportsStore false', mistral, { supportsStore: false }, false],
-  ['standard OpenAI', 'https://api.openai.com/v1', undefined, true],
+  ['standard OpenAI', 'https://api.openai.com/v1', undefined, true, 'developer'],
   ['existing Google compatibility', 'https://generativelanguage.googleapis.com/v1beta/openai', undefined, false],
   ['Mistral preview endpoint remains unchanged', 'https://api.mistral.ai/openai/v1', undefined, true],
   ['custom proxy remains unchanged', 'https://proxy.example.invalid/v1', undefined, true],
 ]) {
   test(`Mistral store compatibility: ${name}`, options, async () => {
-    assert.deepEqual(await body(url, compat), hasStore ? { ...golden, store: false } : golden);
+    const expected = { ...golden, messages: [{ ...golden.messages[0], role }, golden.messages[1]] };
+    assert.deepEqual(await body(url, compat), hasStore ? { ...expected, store: false } : expected);
   });
 }

@@ -1,0 +1,35 @@
+# Companion task ownership: check the routed lifetime-lock facet and drain physical work before domain close (companion-task-store-source, companion-task-storage-runtime).
+--- a/node_modules/@deepseek-ai/dsh-storage-domain/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-storage-domain/lib/index.js
+@@ -177,4 +177,10 @@
+ 		}
+ 	}
++	/** A fixed companion task owner must drain physical work before either owner closes this unit. */
++	dshGoBindCompanionTaskOwner(stop) {
++		if (this.name !== "companion_tasks" || typeof stop !== "function" || this.unit.dshGoBeforeCompanionClose)
++			throw new DomainError("already-open", "companion task owner is already bound or invalid");
++		this.unit.dshGoBeforeCompanionClose = stop;
++	}
+ 	/** Global singleton handle; accessing it on a spec that declares no global is a caller bug and throws. */
+ 	get global() {
+@@ -204,4 +210,5 @@
+ 	}
+ 	async runClose() {
++		if (this.unit.dshGoBeforeCompanionClose) await this.unit.dshGoBeforeCompanionClose();
+ 		this.disposing = true;
+ 		await this.chain;
+@@ -425,4 +432,14 @@
+ 		}
+ 	}
++	/** Open only on the actual routed backend that holds the task unit's lifetime lock. */
++	dshGoOpenCompanionTasks(spec) {
++		if (spec.name !== "companion_tasks" || spec.layout !== "single")
++			throw new DomainError("facet-unsupported", "invalid companion task domain");
++		const backendName = this.config.routes?.[spec.name] ?? this.config.backend;
++		const backend = this.ctx.storage.backend.get(backendName);
++		if (backend.kv?.dshGoCompanionTasks !== 1)
++			throw new DomainError("facet-unsupported", "routed backend has no companion task lifetime lock");
++		return this.open(spec);
++	}
+ 	/**
+ 	* Look up an open domain by name, untyped. Diagnostic surface; typed

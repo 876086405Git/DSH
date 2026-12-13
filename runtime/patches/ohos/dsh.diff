@@ -1,0 +1,9 @@
+# Recover an interrupted OH package transaction before default-profile initialization reads its manifest; upstream has no mobile package store; plugin-profile-recovery.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh/lib/profile-boot-CNviJeja.js
++++ b/node_modules/@deepseek-ai/dsh/lib/profile-boot-CNviJeja.js
+@@ -147,4 +147,5 @@
+ function initializeProfileFromDefault(name, fromDefaultProfile, home = resolveDshHome()) {
+ 	const dir = resolveProfileDir(name, home);
++	if (process.platform === "openharmony") globalThis[Symbol.for("dsh.go.ohos.plugins")]?.recoverProfile(dir);
+ 	const template = Object.hasOwn(PROFILE_TEMPLATES, fromDefaultProfile) ? PROFILE_TEMPLATES[fromDefaultProfile] : void 0;
+ 	if (template === void 0) {

@@ -80,6 +80,18 @@ class RemoteRpcClient {
   /// Time since the Host last sent anything (a reply, event or stream frame).
   Duration get sinceInbound => _sinceInbound.elapsed;
 
+  /// Run once after describe and before exposing this authenticated session.
+  Future<void> negotiateSecureMessages(List<String> capabilities) async {
+    if (!capabilities.contains('remote.secure.16m.v1') || _channel.maxMessageBytes == largeSecureMessageBytes) return;
+    const params = {'maxMessageBytes': largeSecureMessageBytes};
+    try {
+      await call('remote.secure.negotiate', params, timeout: const Duration(seconds: 5));
+    } on RemoteRpcException catch (error) {
+      if (!error.isLocal && (error.code == 'METHOD_NOT_FOUND' || error.code == 'FEATURE_NOT_SUPPORTED')) return;
+      rethrow;
+    }
+  }
+
   Future<Object?> call(String method, Object? params, {Duration? timeout}) {
     if (_done.isCompleted) {
       return Future.error(
@@ -147,7 +159,19 @@ class RemoteRpcClient {
         final requestId = asString(payload?['requestId']);
         if (requestId == null) return;
         final pending = _take(requestId);
-        pending?.completer.complete(payload!['result']);
+        if (pending == null) return;
+        final result = payload!['result'];
+        if (pending.method == 'remote.secure.negotiate') {
+          if (asMap(result)?['maxMessageBytes'] != largeSecureMessageBytes) {
+            pending.completer.completeError(
+              const RemoteRpcException('INVALID_MESSAGE', 'The Host returned an invalid secure message limit.'),
+            );
+            return;
+          }
+          // The next fragment can arrive synchronously, before await resumes.
+          _channel.enableLargeMessages();
+        }
+        pending.completer.complete(result);
       case 'rpc.error':
         final RpcErrorPayload error;
         try {

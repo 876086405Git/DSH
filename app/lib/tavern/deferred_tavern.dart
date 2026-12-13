@@ -102,6 +102,9 @@ class DeferredTavern implements Tavern, TavernSPresetPageLifecycle {
       _stream((t) => t.watchChats(characterId: characterId));
 
   @override
+  Future<List<DateTime>> sentTimes(DateTime from, DateTime to) async => (await _ready).sentTimes(from, to);
+
+  @override
   Future<String> createChat(String characterId, {int greeting = 0}) async =>
       (await _ready).createChat(characterId, greeting: greeting);
 

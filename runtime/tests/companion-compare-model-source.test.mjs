@@ -5,14 +5,13 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chatSourceFixture} from './fixtures/companion-chat-usage-source.mjs';
+import {createTaskModel} from './fixtures/companion-task-model.mjs';
 import {compareFixture,completeCompare,comparison,oldText,newText} from './fixtures/companion-compare-runner-fixture.mjs';
 import {load} from './fixtures/companion-find-runner-fixture.mjs';
 
 const {createNotesExecutionOwner}=await load('companion/task-execution.js');
 const {compareInputEstimate}=await load('companion/compare-drafts.js');
 const {FULL_PRESET}=await load('companion/prompt-context.js');
-const modelRoot=join(process.env.COMPANION_TASK_HARNESS,'model-source');
 const finalUsage={output_tokens:13,cache_read_input_tokens:7,vendor_field:'I-actual-final-omits-input'};
 
 async function source(t,options={}) {
@@ -37,10 +36,9 @@ async function source(t,options={}) {
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
-  const model=await chatSourceFixture(modelRoot,{lookupWindow:true,extensionFields:options.extensionFields,
-    transport(url,init){assert.equal(new URL(url).hostname,'127.0.0.1');return fetch(url,init);}});
+  const model=await createTaskModel(process.env.COMPANION_TASK_HARNESS,{
+    baseURL:`http://127.0.0.1:${server.address().port}/anthropic`,extensionFields:options.extensionFields});
   t.after(()=>model.dispose());
-  model.connection.baseURL=`http://127.0.0.1:${server.address().port}/anthropic`;
   model.connection.models[0].contextWindow=options.unknownWindow?undefined:options.window??64000;
   if(options.unknownWindow)model.connection.defaultContextWindow=undefined;
   const preparationErrors=[],actualPrepare=model.llm.prepareCompanionAuxiliaryCall.bind(model.llm);
@@ -56,12 +54,12 @@ async function source(t,options={}) {
     executionFactory(actual){
       values={fs:actual.fs,llm:model.llm,agentDefaultModel:{currentSelection:()=>structuredClone(selected)},
         sandboxPolicy:{resolve:()=>({mode:policy,workspaceRoot:join(actual.root,'notes')})},
-        approval:{config:{policy:'ask'},effectivePolicy:()=> 'ask'},
+        approval:{config:{policy:'ask'},overrideOf:()=>undefined},
         agentPresets:{presetForSession:()=>FULL_PRESET},
         agents:{get:id=>live.get(id),create:blocked('agents.create'),resume:blocked('agents.resume')},
         sessions:{flush:blocked('sessions.flush')},sessionPersistence:{stat:blocked('sessionPersistence.stat')}};
       ctx={get:key=>{accesses.push(key);assert(Object.hasOwn(values,key),'unexpected service '+key);return values[key];}};
-      origin={id:'source-session',session:{id:'source-session'},model:{current:()=>structuredClone(selected)},loopCtx:ctx};
+      origin={id:'source-session',session:{id:'source-session'},model:{current:()=>structuredClone(selected)},ctx};
       if(options.full)live.set(origin.id,origin);
       values.sessionController={resolveAgent:async id=>({agent:live.get(id)})};
       execution=createNotesExecutionOwner(ctx,actual.store);
@@ -76,7 +74,7 @@ async function source(t,options={}) {
 for(const full of [false,true])test(`I SOURCE_HTTP_IO actual ${full?'full original session':'light default'} model owner reaches the selected adapter without creating a chat or task Agent`,async t=>{
   const f=await source(t,{full});const {snapshot}=await completeCompare(f),report=comparison(snapshot);
   assert.equal(snapshot.state,'done');assert.equal(report.published,true);assert.equal(f.requests.length,1);
-  assert.equal(f.modelSource.requests.length,1);assert.equal(f.store.read(f.body.taskId).execution,null);
+  assert.equal(f.store.read(f.body.taskId).execution,null);
   assert.deepEqual(f.forbidden,[]);assert(!f.accesses.includes('sessions'));assert(!f.accesses.includes('sessionPersistence'));
   assert.equal(f.opened.origin,full?f.origin:null);assert.equal(f.opened.llm,f.modelSource.llm);
   const {body,url,headers}=f.requests[0],input=JSON.parse(body.messages[0].content[0].text);
@@ -119,7 +117,7 @@ test('I SOURCE_HTTP_IO final serialized adapter body is rejected before dispatch
   const {snapshot}=await completeCompare(f),report=comparison(snapshot);
   assert.equal(snapshot.state,'partial');assert.equal(report.published,true);assert.equal(report.differences.length,2);
   assert.equal(report.suggestions.reason,'model_input_limit');assert.equal(report.selection,'source_order');
-  assert.equal(f.requests.length,0);assert.equal(f.modelSource.requests.length,0);
+  assert.equal(f.requests.length,0);
   const step=snapshot.steps.find(s=>s.stepKey==='model');
   const observed=step.result.observations.find(event=>event.type==='model-finish');
   assert.equal(observed.dispatched,false);assert.equal(observed.inputBudget.accepted,false);
@@ -134,7 +132,7 @@ test('I SOURCE_HTTP_IO invalid actual adapter context metadata preserves verifie
   assert.equal(snapshot.state,'partial');assert.equal(report.suggestions.reason,'model_preflight_unavailable');
   assert.equal(f.preparationErrors.length,1);assert.equal(f.preparationErrors[0].code,'INVALID_MODEL_CONTEXT');
   assert.equal(report.selection,'source_order');assert(report.sources.every(s=>s.verifiedAtPublish));
-  assert.equal(f.requests.length,0);assert.equal(f.modelSource.requests.length,0);
+  assert.equal(f.requests.length,0);
   const observed=snapshot.steps.find(s=>s.stepKey==='model').result.observations.find(e=>e.type==='model-finish');
   assert.equal(observed.dispatched,false);assert.equal(observed.inputBudget,null);assert.deepEqual(f.forbidden,[]);
 });
@@ -144,5 +142,5 @@ test('I SOURCE_HTTP_IO actual auxiliary entry still rejects invalid or greater-t
   for(const maxTokens of [0,-1,1.5,4001])await assert.rejects(
     f.modelSource.llm.prepareCompanionAuxiliaryCall({...f.modelSource.config,maxTokens},new AbortController().signal,observer),
     {code:'INVALID_PREPARED_CALL'});
-  assert.equal(f.requests.length,0);assert.equal(f.modelSource.requests.length,0);assert.equal(f.counters.reads.length,0);
+  assert.equal(f.requests.length,0);assert.equal(f.counters.reads.length,0);
 });

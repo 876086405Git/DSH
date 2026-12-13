@@ -6,14 +6,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { mountPiAi } from '../tools/llm-protocol-fixture.mjs';
 if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to an isolated actual prefix');
 const prefix = resolve(process.env.DSH_PREFIX);
 const load = name => import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js')));
 const { Context } = await load('cordis');
 const { LocalCredentialProvider, parseCredentialsDocument } = await load('dsh-credentials-local');
 const { AuthorizationService } = await load('dsh-authorization');
-const { LlmRuntime } = await load('dsh-llm');
-const pi = await load('dsh-llm-pi-ai');
+const { credentialKey } = await load('dsh-credentials');
 const gate = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
 for (const cancel of [false, true]) test(`builtin API-key login ${cancel ? 'cancelled while queued never writes later' : 'queued normally commits'}`, async t => {
@@ -24,10 +24,9 @@ for (const cancel of [false, true]) test(`builtin API-key login ${cancel ? 'canc
   t.after(async () => { release.resolve(); t.mock.restoreAll(); await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   await ctx.plugin(LocalCredentialProvider, { path, watch: false }).await();
   await ctx.plugin(AuthorizationService).await();
-  await ctx.plugin(LlmRuntime).await();
-  await ctx.plugin(pi, { providers: {} }).await();
+  await mountPiAi(ctx);
   const provider = ctx.credentials;
-  const key = pi.recordKeyFor('deepseek');
+  const key = credentialKey('llm-pi-ai', 'deepseek');
   assert.ok(ctx.authorization.describe(key)?.methods.some(m => m.id === 'api-key'), 'real built-in flow registered');
   await provider.modifyRecord(key, async () => ({ kind: 'api-key', key: 'synthetic-old' }));
   let updated = 0;

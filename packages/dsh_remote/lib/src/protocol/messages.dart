@@ -14,13 +14,17 @@ import 'control.dart';
 /// Noise encryption.
 const int secureFragmentChunkBytes = 48 * 1024;
 
-/// Largest reassembled Remote message.
+/// Limit before this Noise session has negotiated larger messages.
 const int maxSecureMessageBytes = 4 * 1024 * 1024;
+const int largeSecureMessageBytes = 16 * 1024 * 1024;
+const int _maxAssemblyBytes = 32 * 1024 * 1024;
 
 const int _fragmentHeaderBytes = 17;
 const int _fragmentVersion = 1;
 const int _maxInFlightMessages = 8;
 const List<int> _fragmentMagic = [0x44, 0x53, 0x48, 0x46]; // DSHF
+const List<int> _binaryMagic = [0x44, 0x53, 0x48, 0x52, 0x44, 1, 0, 0]; // DSHRD v1
+const int _binaryPrefixBytes = 12;
 
 const List<String> remoteMessageTypes = ['rpc.request', 'rpc.response', 'rpc.error', 'event'];
 
@@ -41,11 +45,57 @@ class RemoteMessage {
 
   JsonMap toJson() => {'v': protocolVersion, 'id': id, 'type': type, 'timestamp': timestamp, 'payload': payload};
 
-  Uint8List encode() => utf8.encode(jsonEncode(toJson()));
+  JsonMap? get _binaryResult {
+    if (type != 'rpc.response') return null;
+    final result = asMap(asMap(payload)?['result']);
+    return result?['kind'] == 'workspace.binary.chunk' ? result : null;
+  }
 
-  /// Strict decode (fail closed): valid UTF-8 JSON without duplicate keys,
-  /// v1, known type.
+  static void _checkBinaryLengths(int header, int data) {
+    if (header < 1 || header > 4096 || data < 1 || data > 1024 * 1024) {
+      throw const ProtocolError('Invalid binary workspace chunk bounds.');
+    }
+  }
+
+  Uint8List encode() {
+    final result = _binaryResult;
+    final data = result?['data'];
+    if (result == null || data is! Uint8List) return utf8.encode(jsonEncode(toJson()));
+    final metadata = {...result}..remove('data');
+    final header = utf8.encode(jsonEncode({
+      ...toJson(),
+      'payload': {...asMap(payload)!, 'result': metadata},
+    }));
+    _checkBinaryLengths(header.length, data.length);
+    final frame = Uint8List(_binaryPrefixBytes + header.length + data.length)
+      ..setAll(0, _binaryMagic)
+      ..setAll(_binaryPrefixBytes, header)
+      ..setAll(_binaryPrefixBytes + header.length, data);
+    ByteData.sublistView(frame).setUint32(8, header.length);
+    return frame;
+  }
+
+  /// Binary workspace responses carry the usual JSON envelope minus data,
+  /// then the raw chunk. Keep a view rather than copying each MiB again.
   static RemoteMessage decode(List<int> bytes) {
+    if (bytes.isEmpty || bytes.first != _binaryMagic.first) return _decodeJson(bytes);
+    final frame = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    if (frame.length < _binaryPrefixBytes || !constantTimeEquals(_binaryMagic, Uint8List.sublistView(frame, 0, 8))) {
+      throw const ProtocolError('Invalid binary workspace chunk prefix.');
+    }
+    final header = ByteData.sublistView(frame).getUint32(8);
+    final start = _binaryPrefixBytes + header;
+    _checkBinaryLengths(header, frame.length - start);
+    final message = _decodeJson(Uint8List.sublistView(frame, _binaryPrefixBytes, start));
+    final result = message._binaryResult;
+    if (result == null || result.containsKey('data')) {
+      throw const ProtocolError('Invalid binary workspace chunk header.');
+    }
+    result['data'] = Uint8List.sublistView(frame, start);
+    return message;
+  }
+
+  static RemoteMessage _decodeJson(List<int> bytes) {
     final Object? json;
     try {
       json = decodeWireJson(utf8.decode(bytes));
@@ -120,10 +170,15 @@ class _Assembly {
 /// channel).
 class SecureMessageCodec {
   int _nextMessageId = 1;
+  int _limit = maxSecureMessageBytes;
   final Map<int, _Assembly> _assemblies = {};
 
+  int get maxMessageBytes => _limit;
+
+  void enableLargeMessages() => _limit = largeSecureMessageBytes;
+
   List<Uint8List> encode(Uint8List message) {
-    if (message.length > maxSecureMessageBytes) {
+    if (message.length > _limit) {
       throw const ProtocolError('Secure message exceeds the reassembly limit.', 'FRAME_TOO_LARGE');
     }
     if (message.length <= secureFragmentChunkBytes) return [message];
@@ -151,7 +206,12 @@ class SecureMessageCodec {
   /// Returns the complete message, or `null` while a fragmented message is
   /// still incomplete.
   Uint8List? decode(Uint8List frame) {
-    if (!_isFragment(frame)) return frame;
+    if (!_isFragment(frame)) {
+      if (frame.length > _limit) {
+        throw const ProtocolError('Secure message exceeds the reassembly limit.', 'FRAME_TOO_LARGE');
+      }
+      return frame;
+    }
     if (frame.length < _fragmentHeaderBytes || frame[4] != _fragmentVersion) {
       throw const ProtocolError('Secure fragment header is invalid.');
     }
@@ -164,7 +224,7 @@ class SecureMessageCodec {
         total < 2 ||
         index >= total ||
         totalBytes <= secureFragmentChunkBytes ||
-        totalBytes > maxSecureMessageBytes ||
+        totalBytes > _limit ||
         total != (totalBytes + secureFragmentChunkBytes - 1) ~/ secureFragmentChunkBytes) {
       throw const ProtocolError('Secure fragment metadata is invalid.');
     }
@@ -175,7 +235,9 @@ class SecureMessageCodec {
 
     var assembly = _assemblies[messageId];
     if (assembly == null) {
-      if (index != 0 || _assemblies.length >= _maxInFlightMessages) {
+      // Reserve declared lengths, not just the fragments received so far.
+      final reserved = _assemblies.values.fold(totalBytes, (sum, a) => sum + a.totalBytes);
+      if (index != 0 || _assemblies.length >= _maxInFlightMessages || reserved > _maxAssemblyBytes) {
         throw const ProtocolError('Secure fragment sequence is invalid.');
       }
       assembly = _assemblies[messageId] = _Assembly(total, totalBytes);
@@ -199,6 +261,7 @@ class SecureMessageCodec {
 
   void reset() {
     _nextMessageId = 1;
+    _limit = maxSecureMessageBytes;
     _assemblies.clear();
   }
 

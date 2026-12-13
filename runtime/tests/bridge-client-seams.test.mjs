@@ -11,7 +11,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 
 // The renderer elects the lowest-priority live entry of each id/key; raw
 // entries remain its inspection surface. Notifications are microtask-batched.
-function bridgePage() {
+function bridgePage({ beforeApply = () => {} } = {}) {
   const records = new Map();
   const subscriptions = new Map();
   const owners = new Map();
@@ -42,7 +42,7 @@ function bridgePage() {
     },
     snapshot: () => [...records.keys()].map((name) => ({ type: 'slot', name })),
     _register(options, component) {
-      const entry = { options, component, registrant: this.ctx.fiber.name };
+      const entry = { options, component, registrant: this.ctx.fiber.name, module: this.ctx.module };
       const list = records.get(options.name) || [];
       records.set(options.name, [...list, entry]);
       changed(options.name);
@@ -70,18 +70,22 @@ function bridgePage() {
     setTimeout: () => 1, clearTimeout: () => {},
     fetch: async (_url, options) => { posts.push(JSON.parse(options.body)); return { ok: true }; },
   });
+  function add(pkg, cell, {
+    slot = 'shell.overlay', priority = 0, field = 'id', registrant = pkg || 'unresolved',
+    module, entryName = pkg ? pkg + '/client' : undefined,
+  } = {}) {
+    const owner = pkg || 'unresolved';
+    if (pkg) owners.set(owner, { fiber: { name: registrant }, options: { name: entryName } });
+    const service = Object.create(slots);
+    service.ctx = { module, fiber: { name: registrant, ...(pkg ? { entry: { options: { name: entryName } } } : {}) } };
+    return service.register({ name: slot, [field]: cell, priority }, () => owner);
+  }
+  beforeApply(add);
   plugin.apply({
     get: (name) => name === 'slots' ? slots : name === 'loader' ? { entries: () => [...owners.values()] } : undefined,
     on: (event, fn) => { events.set(event, fn); },
     effect: (fn) => { const off = fn(); if (off) cleanups.push(off); },
   });
-  function add(pkg, cell, { slot = 'shell.overlay', priority = 0, field = 'id' } = {}) {
-    const owner = pkg || 'unresolved';
-    if (pkg) owners.set(owner, { fiber: { name: owner }, options: { name: pkg + '/client' } });
-    const service = Object.create(slots);
-    service.ctx = { fiber: { name: owner, ...(pkg ? { entry: { options: { name: pkg + '/client' } } } : {}) } };
-    return service.register({ name: slot, [field]: cell, priority }, () => owner);
-  }
   return {
     api: window.__dshGoBridge, add, posts, slots,
     visible: (key = 'shell.overlay') => slots.entriesOfSlot(key).map((e) => e.component()).filter(Boolean),
@@ -152,6 +156,38 @@ test('long-tail slots each support strict isolation without changing occupancy',
   }
 });
 
+test('public slot owners survive a late bridge, shared registrants and scoped client package names', async () => {
+  const p = bridgePage({ beforeApply(add) {
+    add('alpha-plugin', 'alpha', { registrant: 'shared', module: 'alpha-plugin' });
+    add('beta-plugin', 'beta', { registrant: 'shared', module: 'beta-plugin' });
+    add('@scope/client', 'scoped', { module: '@scope/client', entryName: '@scope/client' });
+  } });
+  const owners = () => clone(p.api.occupants('shell.overlay')).map(({ cell, package: pkg }) => [cell, pkg]);
+  assert.deepEqual(owners(), [
+    ['alpha', 'alpha-plugin'], ['beta', 'beta-plugin'], ['scoped', '@scope/client'],
+  ]);
+  assert.equal(p.api.filter('shell.overlay', [{ package: 'alpha-plugin', cell: 'alpha' }]), true);
+  assert.deepEqual(p.visible(), ['alpha-plugin']);
+  await p.api.report();
+  assert.equal(p.posts.at(-1).unresolved, 0);
+  assert.deepEqual(p.posts.at(-1).slots['shell.overlay'].map(({ cell, package: pkg }) => [cell, pkg]), owners());
+  p.dispose();
+  assert.deepEqual(p.visible(), ['alpha-plugin', 'beta-plugin', '@scope/client']);
+});
+
+test('legacy attribution retains ambiguity and preserves bare scoped client package names', () => {
+  const p = bridgePage({ beforeApply(add) {
+    add('alpha-plugin', 'alpha', { registrant: 'shared' });
+    add('beta-plugin', 'beta', { registrant: 'shared' });
+    add('@scope/client', 'before', { entryName: '@scope/client' });
+  } });
+  p.add('@later/client', 'after', { entryName: '@later/client' });
+  assert.deepEqual(clone(p.api.occupants('shell.overlay')).map(({ cell, package: pkg }) => [cell, pkg]), [
+    ['alpha', null], ['beta', null], ['before', '@scope/client'], ['after', '@later/client'],
+  ]);
+  p.dispose();
+});
+
 function island(scenario) {
   return JSON.parse(execFileSync(process.execPath, [
     fileURLToPath(new URL('app/test/plugins/islands/support/island_page_harness.mjs', root)),
@@ -191,4 +227,43 @@ test('settings tab click without selected state and missing plugin detail degrad
     const out = island({ target, package: 'one', cell: 'entry', filter: 'ok', ignoreClicks: true, occupants: occupied(slot) });
     assert.ok(!out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
   }
+});
+
+// The actual island script selects among already drawn business views. The
+// harness models the DOM and clock; this does not execute a Cordis plugin.
+test('Cordis page selects the outlet under its exact business key', () => {
+  const out = island({
+    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1',
+    views: [
+      { pluginId: 'notify-2', packageId: 'pkg-2' },
+      { pluginId: 'weather-1', packageId: 'pkg-1' },
+    ],
+  });
+  assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
+  assert.equal(out.island, 'weather-1.pkg-1');
+  assert.deepEqual(out.shown, ['notify-2.pkg-2', 'weather-1.pkg-1']);
+  assert.deepEqual(out.clicks, []);
+});
+
+test('Cordis page does not show another outlet when the anchored target is absent', () => {
+  const out = island({
+    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1',
+    views: [{ pluginId: 'weather-1', packageId: 'pkg-10' }],
+  });
+  assert.ok(!out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
+  assert.ok(out.messages.some((m) => m.t === 'empty'), JSON.stringify(out));
+  assert.equal(out.island, null);
+});
+
+test('Cordis page preserves first visible outlet selection without business anchors', () => {
+  const out = island({
+    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1', anchors: false,
+    views: [
+      { pluginId: 'notify-2', packageId: 'pkg-2' },
+      { pluginId: 'weather-1', packageId: 'pkg-1' },
+    ],
+  });
+  assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
+  // Preserve the old algorithm; an unanchored DOM does not prove ownership.
+  assert.equal(out.island, 'notify-2.pkg-2');
 });

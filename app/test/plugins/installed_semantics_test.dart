@@ -47,6 +47,43 @@ void main() {
     });
   }
 
+  testWidgets('installed avatar initial is decorative while the row and switch stay readable', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await pumpScreen(tester);
+      const title = '会话搜索';
+      final row = find.widgetWithText(BundleTile, title);
+      expect(find.descendant(of: row, matching: find.text('会')), findsOneWidget);
+      final rowNode = tester.getSemantics(row);
+      final rowData = rowNode.getSemanticsData();
+      expect(rowData.label, contains(title));
+      expect(rowData.label, contains('官方'));
+      expect(rowData.label, contains('0.2.1-rc.2'));
+      expect(rowData.label, contains('为智能体提供搜索历史会话的工具。'));
+      expect(rowData.flagsCollection.isButton, isTrue);
+      expect(rowData.hasAction(ui.SemanticsAction.tap), isTrue);
+
+      // Check spoken fragments whether Text merged into the row or stayed separate.
+      final spokenLines = find.semantics
+          .byPredicate((node) => !node.isMergedIntoParent)
+          .evaluate()
+          .expand((node) => node.getSemanticsData().label.split('\n'))
+          .map((line) => line.trim());
+      expect(spokenLines, isNot(contains('会')));
+
+      final switchNode = tester.getSemantics(toggleFor(title));
+      final switchData = switchNode.getSemanticsData();
+      expect(switchNode.id, isNot(rowNode.id));
+      expect(switchData.label, title);
+      expect(switchData.flagsCollection.isToggled, ui.Tristate.isFalse);
+      expect(switchData.flagsCollection.isEnabled, ui.Tristate.isTrue);
+      expect(switchData.hasAction(ui.SemanticsAction.tap), isTrue);
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   testWidgets('switch and details remain separate semantic actions', (tester) async {
     final semantics = tester.ensureSemantics();
     try {

@@ -1,0 +1,230 @@
+# Retain installation precedence for undeclared unbound profile-root packages in the main and Worker resolvers: 0.3 can select stale physical copies; profile-root-installation-precedence tests real Workers, declarations, links and bundle ownership.
+# Publish complete direct declarations when they change: installed-only names lose absent and late-installed packages; profile-root-installation-precedence covers the two sets and generations.
+# Reuse each BFS parent resolver across sibling dependencies: 0.3 recreates it per edge; profile-sibling-package-lookup measures actual path calculations.
+# Skip semver range work for an identical validated runtime: 0.3 calls satisfies for exact equality; plugin-compatibility-exact-version covers exact and range inputs.
+# Validate a default runtime once while retaining explicit validation: 0.3 validates its getter result twice; profile-runtime-version-validation counts real semver calls.
+# Read the runtime version once per synchronous preflight: 0.3 reads it per manifest; profile-runtime-version-preflight covers new calls and file-read counts.
+# Allow read-only profile normalization: 0.3 configuration reads rewrite retired bundle manifests; config-editor-writable covers unchanged file bytes.
+# Expose anchored patch parsing to the editor: 0.3 edits parse relative plugin paths without their file base; config-editor-path regression covers actual writes and reloads.
+# Anchor guest absolute plugin rows in the Direct runtime; 0.3 anchors them before plugin activation without virtual-root translation; test: direct-runtime-boundaries.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
+@@ -7985,7 +7985,7 @@
+ 	return runtimeVersionOf(Object.hasOwn(manifest, "version") ? manifest.version : void 0);
+ }
+ function satisfies(runtimeVersion, range) {
+-	return range.trim() !== "" && semver.satisfies(runtimeVersion, range, { includePrerelease: true });
++	return range === runtimeVersion || range.trim() !== "" && semver.satisfies(runtimeVersion, range, { includePrerelease: true });
+ }
+ function unmetRequirements(fields, runtimeVersion) {
+ 	const engines = Object.hasOwn(fields, "engines") ? objectOf$1(fields.engines, "Plugin manifest engines") : {};
+@@ -8019,8 +8019,8 @@
+ * @returns unmet requirements and exemption status, or undefined when every requirement is met.
+ * @throws for malformed manifest engines or peer fields, invalid runtime versions, or missing identity on a mismatch.
+ */
+-function evaluatePluginCompatibility(manifest, exemptions = {}, runtimeVersion = getDshRuntimeVersion()) {
+-	runtimeVersionOf(runtimeVersion);
++function evaluatePluginCompatibility(manifest, exemptions = {}, runtimeVersion) {
++	runtimeVersion = runtimeVersion === void 0 ? getDshRuntimeVersion() : runtimeVersionOf(runtimeVersion);
+ 	const fields = objectOf$1(manifest, "Plugin manifest");
+ 	const requirements = unmetRequirements(fields, runtimeVersion);
+ 	if (Object.keys(requirements).length === 0) return void 0;
+@@ -8251,6 +8251,8 @@
+ 		installationPaths: [...new Set(resolution.entries.filter((entry) => entry.scope === "installation").flatMap((entry) => prefixes(entry.packageDir)))],
+ 		linkedPaths: resolution.linkedRoots.flatMap((root) => prefixes(root.realPath)),
+ 		localPackageNames: new Set(resolution.localPackageNames),
++		declaredPackageNames: new Set(resolution.declaredPackageNames ?? resolution.localPackageNames),
++		linkedPackageNames: new Set(resolution.linkedRoots.map((root) => root.name)),
+ 		esmRoutes: /* @__PURE__ */ new Map(),
+ 		cjsRoutes: /* @__PURE__ */ new Map()
+ 	};
+@@ -8559,9 +8561,10 @@
+ 		}
+ 		if (layer.kind === "linked") return this.routeLinked(request, name, parent, resolution, flavor, cjs);
+ 		const target = resolution.entries.get(name);
++		const preferInstallation = layer.active && target?.scope === "installation" && resolution.profile.includes(parent) && !resolution.declaredPackageNames.has(name) && !resolution.linkedPackageNames.has(name);
+ 		const candidates = [];
+ 		const localSearchPaths = [];
+-		for (const searchPath of createRequire(parent).resolve.paths(name)) {
++		for (const searchPath of preferInstallation ? [] : createRequire(parent).resolve.paths(name)) {
+ 			if (!searchPath.startsWith(layer.localPrefix)) break;
+ 			localSearchPaths.push(searchPath);
+ 			const candidate = localPackageCandidate(searchPath, name, flavor);
+@@ -9250,7 +9253,7 @@
+  /* v8 ignore next -- a real app manifest always declares dependencies */
+ 	for (const dep of profileDependencyNames(next.manifest)) {
+ 		if (links.has(dep)) continue;
+-		const dir = packageDirFromAnchor(next.anchor, dep);
++		const dir = packageDirFromAnchor(next.anchor, dep, next);
+ 		if (dir === void 0) continue;
+ 		const manifestPath = join(realModuleDirectory(dir), "package.json");
+ 		let manifest;
+@@ -9302,6 +9305,7 @@
+ 		profilesDir,
+ 		profileDir: profile?.dir,
+ 		localPackageNames: Object.freeze(localPackageNames),
++		declaredPackageNames: Object.freeze(manifest === void 0 ? [] : profileDependencyNames(manifest)),
+ 		linkedRoots: Object.freeze(linkedRoots.map((root) => Object.freeze(root))),
+ 		entries: Object.freeze([...[...packageDirs].map(([name, packageDir]) => Object.freeze({
+ 			name,
+@@ -9390,6 +9394,7 @@
+ 	profilesDir;
+ 	profileDir;
+ 	localPackageNames;
++	declaredPackageNames;
+ 	entries;
+ 	bundlePlugins;
+ 	linkedRoots;
+@@ -9406,6 +9411,7 @@
+ 		this.profilesDir = table.profilesDir;
+ 		this.profileDir = table.profileDir;
+ 		this.localPackageNames = table.localPackageNames;
++		this.declaredPackageNames = table.declaredPackageNames ?? table.localPackageNames;
+ 		this.entries = table.entries;
+ 		this.bundlePlugins = table.bundlePlugins ?? [];
+ 		this.linkedRoots = table.linkedRoots;
+@@ -9465,7 +9471,7 @@
+  /* v8 ignore next -- an installable package manifest always declares dependencies or peers */
+ 		for (const dep of profileDependencyNames(next.manifest)) {
+ 			if (visited.has(dep)) continue;
+-			const dir = packageDirFromAnchor(next.anchor, dep);
++			const dir = packageDirFromAnchor(next.anchor, dep, next);
+ 			if (dir === void 0) continue;
+ 			visited.add(dep);
+ 			links.set(dep, dir);
+@@ -9564,9 +9570,10 @@
+ * matches what the Loader would import from the same anchor, and
+ * `existsSync` follows the symlinks pnpm's isolated layout uses.
+ */
+-function packageDirFromAnchor(anchor, packageName) {
++function packageDirFromAnchor(anchor, packageName, parent = {}) {
++	const resolvePaths = parent.resolvePaths ??= createRequire(anchor).resolve.paths;
+ 	/* v8 ignore next */
+-	for (const searchPath of createRequire(anchor).resolve.paths(packageName) ?? []) {
++	for (const searchPath of resolvePaths(packageName) ?? []) {
+ 		const candidate = join(searchPath, packageName);
+ 		if (existsSync(join(candidate, "package.json"))) return candidate;
+ 	}
+@@ -9601,11 +9608,12 @@
+ * @param binName - the diagnostic prefix on thrown errors.
+ * @param dir - absolute profile package directory.
+ * @param installAnchor - absolute path of the owning dsh app's package.json.
+-* @param options - `userLayer: false` skips reading `cordis.patch.yml`.
++* @param options - `userLayer: false` skips reading `cordis.patch.yml`; `readOnly: true` normalizes retired bundles in memory.
+ * @returns the successfully loaded bundle layers and optional user patch layer.
+ */
+ function loadProfileDirectory(binName, dir, installAnchor, options = {}) {
+-	const bundles = dropRetiredBundles(dir, readProfileManifest(binName, dir)).dsh?.profile?.bundles ?? [];
++	const manifest = readProfileManifest(binName, dir);
++	const bundles = options.readOnly === true ? (manifest.dsh?.profile?.bundles ?? []).filter((bundle) => !RETIRED_BUNDLES.has(bundle)) : dropRetiredBundles(dir, manifest).dsh?.profile?.bundles ?? [];
+ 	const layers = [];
+ 	const skippedBundles = [];
+ 	const exemptions = bundles.length === 0 ? {} : readProfileVersionExemptions(dir);
+@@ -10122,12 +10130,13 @@
+ 	const { exemptions, warnings } = readProfileCompatibility(profile.dir);
+ 	for (const warning of warnings) process.stderr.write(`${warning}\n`);
+ 	const includes = /* @__PURE__ */ new Set();
++	let runtimeVersion;
+ 	/** Only a compatibility conflict denies a row; every other failure keeps the Loader's own diagnosis. */
+ 	const denial = (row, base) => {
+ 		try {
+ 			const manifest = manifestOf(ctx, row.name, base);
+ 			if (manifest === void 0) return void 0;
+-			const issue = evaluatePluginCompatibility(manifest, exemptions);
++			const issue = evaluatePluginCompatibility(manifest, exemptions, runtimeVersion ??= getDshRuntimeVersion());
+ 			return issue === void 0 || issue.exempted ? void 0 : pluginCompatibilityWarning(issue);
+ 		} catch (error) {
+ 			return `its declared dsh requirements cannot be validated: ${error instanceof Error ? error.message : String(error)}`;
+@@ -11701,8 +11710,9 @@
+ }
+ /** Publish a generation unless it maps exactly what is published, which would only drop the package caches. */
+ function publish(ctx, next) {
+-	const table = ({ localPackageNames, entries, linkedRoots, bundlePlugins }) => JSON.stringify([
++	const table = ({ localPackageNames, declaredPackageNames = localPackageNames, entries, linkedRoots, bundlePlugins }) => JSON.stringify([
+ 		localPackageNames,
++		declaredPackageNames,
+ 		entries,
+ 		linkedRoots,
+ 		bundlePlugins
+@@ -11771,7 +11781,7 @@
+ function anchorInsertedPluginNames(patches, file) {
+ 	const base = dirname(resolve(file));
+ 	const visit = (entry) => {
+-		if (typeof entry.name === "string" && (isAbsolute(entry.name) || entry.name.startsWith("./") || entry.name.startsWith("../"))) entry.name = pathToFileURL(resolve(base, entry.name)).href;
++		if (typeof entry.name === "string" && (isAbsolute(entry.name) || entry.name.startsWith("./") || entry.name.startsWith("../"))) entry.name = pathToFileURL(globalThis[Symbol.for("dsh.go.direct")]?.toHost(resolve(base, entry.name)) ?? resolve(base, entry.name)).href;
+ 		if (entry.group && Array.isArray(entry.config)) entry.config.forEach(visit);
+ 	};
+ 	for (const patch of patches) patch.insert?.forEach(visit);
+@@ -12488,4 +12498,4 @@
+ 	}
+ }
+ //#endregion
+-export { FAIL_LOUD_RELEASE_TIMEOUT_MS, LOADER_EXPRESSION_SCHEMA, PROFILES_DIR, PROFILE_COMPATIBILITY_FILENAME, PROFILE_PATCH_FILENAME, PluginPackages, ProfileRuntimeResolution, ResolutionRestartRequired, StartupError, UnsupportedBundlePlatformError, assertBundlePlatform, auditStartupEntries, boot, bundlePatchFiles, bundlePatchPaths, composeEntries, createConfigProjector, createRuntimeResolution, evaluatePluginCompatibility, generateConfigSchema, getDshRuntimeVersion, initProfile, installFailLoud, isNativeConfigSchema, loadEnv, loadLayeredEnv, loadOptionalPatches, loadOverlayPatches, loadProfile, loadProfileDirectory, mountRootInclude, pluginCompatibilityWarning, prepareProfileEntries, prepareProfilePatches, readBundlePatches, readPluginMeta, readProfileCompatibility, readProfileManifest, readProfilePatches, readProfilePlugins, readProfileVersionExemptions, recomposeProfile, reconcileProfilePatches, reconcileProfilePlugins, removeLinkProjections, renderConfigDump, reportBundlePluginWarnings, reportSkippedBundles, resolveBundleDir, resolveConfigPath, resolvePluginResource, resolveProfileDir, resolveTelemetryPatch, sanitizeProfile, setProfileVersionExemption, validatePluginVersionExemption, writeProfileBundles, writeProfileManifest };
++export { FAIL_LOUD_RELEASE_TIMEOUT_MS, LOADER_EXPRESSION_SCHEMA, PROFILES_DIR, PROFILE_COMPATIBILITY_FILENAME, PROFILE_PATCH_FILENAME, PluginPackages, ProfileRuntimeResolution, ResolutionRestartRequired, StartupError, UnsupportedBundlePlatformError, assertBundlePlatform, auditStartupEntries, boot, bundlePatchFiles, bundlePatchPaths, composeEntries, createConfigProjector, createRuntimeResolution, evaluatePluginCompatibility, generateConfigSchema, getDshRuntimeVersion, initProfile, installFailLoud, isNativeConfigSchema, loadEnv, loadLayeredEnv, loadOptionalPatches, loadOverlayPatches, loadProfile, loadProfileDirectory, mountRootInclude, parsePatchList, pluginCompatibilityWarning, prepareProfileEntries, prepareProfilePatches, readBundlePatches, readPluginMeta, readProfileCompatibility, readProfileManifest, readProfilePatches, readProfilePlugins, readProfileVersionExemptions, recomposeProfile, reconcileProfilePatches, reconcileProfilePlugins, removeLinkProjections, renderConfigDump, reportBundlePluginWarnings, reportSkippedBundles, resolveBundleDir, resolveConfigPath, resolvePluginResource, resolveProfileDir, resolveTelemetryPatch, sanitizeProfile, setProfileVersionExemption, validatePluginVersionExemption, writeProfileBundles, writeProfileManifest };
+--- a/node_modules/@deepseek-ai/dsh-app-boot/lib/worker/profile-resolution-bootstrap.js
++++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/worker/profile-resolution-bootstrap.js
+@@ -100,6 +100,8 @@
+ 		installationPaths: [...new Set(resolution.entries.filter((entry) => entry.scope === "installation").flatMap((entry) => prefixes(entry.packageDir)))],
+ 		linkedPaths: resolution.linkedRoots.flatMap((root) => prefixes(root.realPath)),
+ 		localPackageNames: new Set(resolution.localPackageNames),
++		declaredPackageNames: new Set(resolution.declaredPackageNames ?? resolution.localPackageNames),
++		linkedPackageNames: new Set(resolution.linkedRoots.map((root) => root.name)),
+ 		esmRoutes: /* @__PURE__ */ new Map(),
+ 		cjsRoutes: /* @__PURE__ */ new Map()
+ 	};
+@@ -408,9 +410,10 @@
+ 		}
+ 		if (layer.kind === "linked") return this.routeLinked(request, name, parent, resolution, flavor, cjs);
+ 		const target = resolution.entries.get(name);
++		const preferInstallation = layer.active && target?.scope === "installation" && resolution.profile.includes(parent) && !resolution.declaredPackageNames.has(name) && !resolution.linkedPackageNames.has(name);
+ 		const candidates = [];
+ 		const localSearchPaths = [];
+-		for (const searchPath of createRequire(parent).resolve.paths(name)) {
++		for (const searchPath of preferInstallation ? [] : createRequire(parent).resolve.paths(name)) {
+ 			if (!searchPath.startsWith(layer.localPrefix)) break;
+ 			localSearchPaths.push(searchPath);
+ 			const candidate = localPackageCandidate(searchPath, name, flavor);
+--- a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts
++++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts
+@@ -133,6 +133,8 @@
+     readonly profileDir: string | undefined;
+     /** Profile-declared packages installed in the profile's own node_modules. */
+     readonly localPackageNames: readonly string[];
++    /** All direct declarations; older plain tables carry only installed local names. */
++    readonly declaredPackageNames?: readonly string[];
+     /** Installation-scope entries followed by profile-scope entries in precedence order. */
+     readonly entries: readonly RuntimeResolutionEntry[];
+     /**
+@@ -197,6 +199,7 @@
+     readonly profilesDir: string;
+     readonly profileDir: string | undefined;
+     readonly localPackageNames: readonly string[];
++    readonly declaredPackageNames: readonly string[];
+     readonly entries: readonly RuntimeResolutionEntry[];
+     readonly bundlePlugins: readonly BundlePlugin[];
+     readonly linkedRoots: readonly LinkedRoot[];
+@@ -253,11 +256,12 @@
+  * @param binName - the diagnostic prefix on thrown errors.
+  * @param dir - absolute profile package directory.
+  * @param installAnchor - absolute path of the owning dsh app's package.json.
+- * @param options - `userLayer: false` skips reading `cordis.patch.yml`.
++ * @param options - `userLayer: false` skips reading `cordis.patch.yml`; `readOnly: true` normalizes retired bundles in memory.
+  * @returns the successfully loaded bundle layers and optional user patch layer.
+  */
+ export declare function loadProfileDirectory(binName: string, dir: string, installAnchor: string, options?: {
+     userLayer?: boolean;
++    readOnly?: boolean;
+ }): Profile;
+ /**
+  * Load a profile: resolve every `dsh.profile.bundles` entry to its patch
+--- a/node_modules/@deepseek-ai/dsh-app-boot/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/types/index.d.ts
+@@ -130,6 +130,8 @@
+  * @returns the parsed patches, or `undefined` when the file does not exist.
+  */
+ export declare function loadOptionalPatches(binName: string, file: string): PatchOptions[] | undefined;
++/** Parse a patch list and anchor inserted filesystem paths beside its file. */
++export declare function parsePatchList(binName: string, file: string, content: string, label: string): PatchOptions[];
+ /**
+  * Load a required overlay patch list: a bundle's `cordis.patch.yml` or a
+  * `--patch <path>` overlay. Same file format as {@link loadOptionalPatches},

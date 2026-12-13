@@ -70,12 +70,29 @@ void main() {
     expect(() => grant.takeExchangePage(), throwsA(_code('GRANT_CONSUMED')));
   });
 
-  test('the current tun.4ba.io parent and the compatible hostc.4ba.io are both trusted', () async {
-    for (final url in ['https://tabcdefghijk.tun.4ba.io/', 'https://pabcdefghijk.hostc.4ba.io/']) {
+  test('open accepts the HTTPS root assigned by this Noise session, including custom ports', () async {
+    for (final url in [
+      'https://tabcdefghijk.tun.4ba.io/',
+      'https://pabcdefghijk.hostc.4ba.io/',
+      'https://custom.tunnels.example/',
+      'https://team.eu.tunnels.example:8443/',
+      'https://[2001:db8::1]:9443/',
+    ]) {
       rpc.handler = (_) => {..._response(), 'url': url};
-      expect((await web.open()).url.toString(), url);
+      final grant = await web.open();
+      expect(grant.url, Uri.parse(url));
+      expect(grant.exchangeBase, Uri.parse('${url}__remote/session-bootstrap'));
+      expect(grant.exchangeUrl, Uri.parse('${url}__remote/session'));
+      expect(grant.takeExchangePage(), contains("form-action 'self'"));
+      expect(grant.takeExchangePage, throwsA(_code('GRANT_CONSUMED')));
     }
-    expect(isTrustedDshWebRoot(Uri.parse('https://x.tun-test.4ba.io/')), isFalse);
+  });
+
+  test('normalizes the default HTTPS port and an empty root path', () async {
+    rpc.handler = (_) => {..._response(), 'url': 'https://custom.tunnels.example:443'};
+    final grant = await web.open();
+    expect(grant.url.toString(), 'https://custom.tunnels.example/');
+    expect(grant.exchangeBase.origin, grant.url.origin);
   });
 
   test('close checks the authoritative closed flag', () async {
@@ -99,10 +116,13 @@ void main() {
 
   for (final url in [
     'http://test-host.hostc.4ba.io/',
-    'https://hostc.4ba.io/',
-    'https://nested.test-host.hostc.4ba.io/',
-    'https://test-host.hostc.4ba.io.evil.test/',
-    'https://test-host.hostc.4ba.io:443/',
+    'https:///',
+    'https://host.example:0/',
+    'https://host.example:65536/',
+    'https://host.example:abc/',
+    'https://host.example:8443/../',
+    'https://host..example/',
+    'https://@host.example:8443/',
     'https://test-host.hostc.4ba.io:/',
     'https://user@test-host.hostc.4ba.io/',
     'https://test-host.hostc.4ba.io/?',
@@ -110,9 +130,6 @@ void main() {
     'https://test-host.hostc.4ba.io/path',
     'https://-test.hostc.4ba.io/',
     'https://test_.hostc.4ba.io/',
-    'https://test-host.hostc.4ba.io',
-    'https://127.0.0.1/',
-    'https://custom.tunnels.example/',
     'file:///etc/passwd',
   ]) {
     test('rejects an untrusted or non-root URL: $url', () async {
@@ -121,9 +138,20 @@ void main() {
     });
   }
 
-  test('custom trusted configuration is injected, never learned from a response', () async {
+  test('an explicit parent list still restricts the authenticated response', () async {
+    final official = RemoteDshWeb(session, trustedTunnelDomains: defaultDshWebTunnelDomains, now: () => _now);
+    expect((await official.open()).url.toString(), _url);
+    for (final url in [
+      'https://hostc.4ba.io/',
+      'https://nested.test-host.hostc.4ba.io/',
+      'https://test-host.hostc.4ba.io.evil.test/',
+      'https://127.0.0.1/',
+      'https://host.tunnels.example/',
+    ]) {
+      rpc.handler = (_) => {..._response(), 'url': url};
+      await expectLater(official.open(), throwsA(_code('UNTRUSTED_WEB_URL')));
+    }
     rpc.handler = (_) => {..._response(), 'url': 'https://host.tunnels.example/'};
-    await expectLater(web.open(), throwsA(_code('UNTRUSTED_WEB_URL')));
     final custom = RemoteDshWeb(session, trustedTunnelDomains: const {'tunnels.example'}, now: () => _now);
     expect((await custom.open()).url.host, 'host.tunnels.example');
   });

@@ -64,6 +64,53 @@ async function selected(dir, name = 'root') {
 }
 const opts = fetchImpl => ({ fetchImpl, outputBytes: 8192, lookupTimeoutMs: 1000 });
 
+async function profileBytesFixture(t, bytes) {
+  const dir = await mkdtemp(join(tmpdir(), 'ohos-installer-profile-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'package.json'), bytes);
+  return dir;
+}
+
+test('profile leading BOM is accepted without changing the rollback bytes', async t => {
+  const original = Buffer.from('\uFEFF' + JSON.stringify({ name: 'profile',
+    description: 'keep\uFEFFinside', dependencies: {} }, null, 2) + '\n');
+  const dir = await profileBytesFixture(t, original), path = join(dir, 'package.json');
+  const fetchImpl = packages({ root: { '1.0.0': { files: { 'index.js': 'module.exports = 1;' } } } });
+  const tx = beginTransaction(dir);
+  try {
+    const result = await runProfileOperation({ dir }, ['add', 'root@1'], opts(fetchImpl));
+    assert.equal(result.exitCode, 0, result.output);
+    const manifest = JSON.parse(await readFile(path, 'utf8'));
+    assert.equal(manifest.dependencies.root, '1.0.0');
+    assert.equal(manifest.description, 'keep\uFEFFinside');
+    assert.equal(createRequire(path)(join(await selected(dir), 'index.js')), 1);
+    assert.notDeepEqual(await readFile(path), original);
+  } finally { tx.finish(false); }
+  assert.deepEqual(await readFile(path), original);
+  await assert.rejects(readFile(join(dir, '.plugin-manager/ohos/active.json')), { code: 'ENOENT' });
+});
+
+for (const [label, text] of [
+  ['two leading BOMs', '\uFEFF\uFEFF{"name":"profile","dependencies":{}}\n'],
+  ['malformed JSON after a BOM', '\uFEFF{"name":"profile","dependencies":}\n'],
+]) test(`profile rejects ${label} before fetching and preserves its bytes`, async t => {
+  const original = Buffer.from(text), dir = await profileBytesFixture(t, original);
+  const path = join(dir, 'package.json');
+  let requests = 0;
+  const tx = beginTransaction(dir);
+  try {
+    const result = await runProfileOperation({ dir }, ['add', 'root@1'], opts(async () => {
+      requests++;
+      throw new Error('invalid profile must fail before fetching');
+    }));
+    assert.equal(result.exitCode, 1);
+    assert.match(result.output, /invalid-data/);
+    assert.equal(requests, 0);
+    assert.deepEqual(await readFile(path), original);
+  } finally { tx.finish(false); }
+  assert.deepEqual(await readFile(path), original);
+});
+
 test('installs actual archives, pins conflicts and resolves locked dependencies through Node without links', async t => {
   const dir = await fixture(t);
   const fetchImpl = packages({ root: { '1.0.0': { manifest: { dependencies: { a: '1', b: '2' } },

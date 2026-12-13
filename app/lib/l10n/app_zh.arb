@@ -431,6 +431,7 @@
   "activityStepMissing": "这一步不在已加载的记录里",
   "activityStepQuestion": "提问",
   "activityStepSuccess": "成功",
+  "activityStepIncomplete": "结果不全",
   "activityStepNeedsPermission": "需要授权",
   "activityTools": "工具",
   "activityStepDispatched": "发出",
@@ -2197,6 +2198,14 @@
   "botsMobileApiRequired": "可先在网页版中使用",
   "botsMobileApiMissing": "手机端暂不支持，可先在网页版中使用",
   "botsCreationConnectionChanged": "连接已变化，请重新打开创建页面后再操作。",
+  "botsTeamModeOff": "这个对话没开团队模式",
+  "botsTeamModeHint": "开启后，主智能体可以招募队友分工，大家共用一块任务板。",
+  "botsTeamModeKept": "之前的队友和任务都还在。",
+  "botsTeamModeOn": "开启团队模式",
+  "botsTeamModeTurnOff": "关闭团队模式",
+  "botsTeamModeOffDone": "已关闭团队模式，队友和任务都还在",
+  "botsTeamModeFailed": "没切换成，请重试",
+  "botsTeamModeUnsupported": "这条连接还切换不了团队模式",
   "brandXiaomi": "小米 / Redmi",
   "brandHuawei": "华为",
   "brandHonor": "荣耀",
@@ -2367,6 +2376,7 @@
   "chatReadOriginalImageFailed": "读取原图失败，请重试",
   "chatRegenerateFailed": "重新回答失败",
   "chatRegeneratedInNewChat": "正在重新回答",
+  "chatRegenerateQueueUnknown": "没能确认新对话里有没有带过来的排队消息，问题已放回输入框，确认后再发",
   "chatOpenedInNewChatReattach": "发送后保留为新版本，附件需重新添加",
   "chatOpenedInNewChat": "正在编辑，发送后保留为新版本",
   "chatForkQueuedLeft": "{message}（{left} 条排队消息未能带走）",
@@ -2814,6 +2824,13 @@
   "chatCommandFeedbackSubmitted": "反馈已提交",
   "chatCommandNothingToCompact": "还没有可压缩的内容",
   "chatCommandCompactionCancelled": "已取消压缩",
+  "chatCommandCompactionRunning": "正在压缩上下文…",
+  "chatCommandCompactionCancelling": "正在取消压缩，等待主机确认…",
+  "chatCommandCompactionUnconfirmed": "暂时无法确认压缩状态",
+  "chatCommandCompactionPrevious": "上次结果未确认，请先查看对话",
+  "chatCommandCompactionCheck": "查询状态",
+  "chatCommandCompactionResume": "恢复",
+  "chatCommandCompactionStorage": "无法保存压缩请求，未提交",
   "chatCommandCompactionBusy": "正在忙，稍后再压缩",
   "chatCommandCompactedSaveFailed": "已压缩，但没能保存",
   "chatCommandCompactUsage": "/compact 不带参数",
@@ -2972,6 +2989,7 @@
   "chatChanges": "改动",
   "chatContent": "内容",
   "chatNoOutput": "没有输出",
+  "chatSearchIncomplete": "部分目录读不了，结果可能不全",
   "chatToolDeclined": "已拒绝这次调用",
   "chatToolRunning": "正在执行…",
   "chatNoDetails": "暂无详情",
@@ -3116,6 +3134,266 @@
         "type": "String"
       },
       "description": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimeline": "时间线",
+  "chatTimelineSemantics": "时间线：{title}，完成 {percent}",
+  "@chatTimelineSemantics": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineTasks": "任务",
+  "chatTimelineReports": "报告",
+  "chatTimelineEmpty": "还没有任务树",
+  "chatTimelineBlockedBy": "受阻：{reason}",
+  "@chatTimelineBlockedBy": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineUncertain": "还不确定的",
+  "chatTimelineForYou": "需要你做的",
+  "chatTimelineDone": "已完成",
+  "chatTimelineActive": "进行中",
+  "chatTimelinePending": "待开始",
+  "chatTimelineBlocked": "受阻",
+  "chatTimelineReportMinutes": "{minutes} 分钟",
+  "@chatTimelineReportMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineReportHours": "{hours} 小时",
+  "@chatTimelineReportHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineNow": "正在做",
+  "chatTimelineUpdated": "{when}更新",
+  "@chatTimelineUpdated": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineShare": "占上一级 {percent}",
+  "@chatTimelineShare": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineTaskCount": "{count} 项任务",
+  "@chatTimelineTaskCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineAsk": "待你处理",
+  "chatTimelinePaused": "已暂停",
+  "chatTimelinePause": "暂停",
+  "chatTimelineResume": "继续",
+  "chatTimelinePausePlan": "暂停整个计划",
+  "chatTimelineResumePlan": "继续整个计划",
+  "chatTimelinePauseHint": "DSH 会在安全的节点停下，已做的进度都保留",
+  "chatTimelineResumeHint": "DSH 会从停下的地方接着做",
+  "chatTimelineDiscuss": "留言",
+  "chatTimelineDiscussHint": "留言存进时间线，DSH 会在安全的节点看并回复",
+  "chatTimelinePriority": "优先级",
+  "chatTimelinePriorityNone": "无",
+  "chatTimelineActions": "更多操作",
+  "chatTimelineAbout": "关于「{title}」",
+  "@chatTimelineAbout": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineNoteHint": "想让 DSH 知道什么…",
+  "chatTimelineNoteSend": "发送",
+  "chatTimelineYou": "你",
+  "chatTimelineAsked": "已告诉 DSH，它会在安全的节点处理",
+  "chatTimelineNoted": "留言已发给 DSH",
+  "chatTimelineSavedOnly": "已存进时间线，但没能告诉 DSH，稍后可以再说一次",
+  "chatTimelineUnavailable": "这台主机不能在手机上改时间线",
+  "chatTimelineEditFailed": "没改成，请重试",
+  "chatTimelineReceiptWaiting": "等 DSH 处理",
+  "chatTimelineReceiptSending": "发送中",
+  "chatTimelineReceiptUnknown": "可能没送达",
+  "chatTimelineOutcomeApplied": "已处理",
+  "chatTimelineOutcomeCompleted": "已完成",
+  "chatTimelineOutcomeAnswered": "已回复",
+  "chatTimelineOutcomeUnavailable": "没法处理",
+  "chatTimelineOutcomeSuperseded": "已被新请求替代",
+  "chatTimelineMsgControls": "工作控制",
+  "chatTimelineMsgNotes": "讨论",
+  "chatTimelineMsgTask": "任务",
+  "chatTimelineMsgPlan": "计划",
+  "chatTimelineMsgLatest": "最近进展",
+  "chatTimelineMsgDetails": "详情",
+  "chatTimelineMsgReference": "回复引用",
+  "chatTimelineMsgPause": "请在安全节点暂停此范围内进行中或待开始的任务，并记录原因。保留已保存的进度和现有阻塞状态。如果还有用户要求的其他工作，请继续处理，否则结束本轮。",
+  "chatTimelineMsgResume": "继续所选范围内的任务，保留进度。先检查阻塞依赖，再将可执行叶任务设为进行中。",
+  "chatTimelineMsgControlReply": "记录任务状态的变化，再使用回复引用通过 timeline_reply 说明结果或阻碍。",
+  "chatTimelineMsgNoteRequest": "请在安全节点处理用户留言，使用回复引用通过 timeline_reply 保存结果，然后继续当前工作。",
+  "chatTimelineMsgUserNote": "用户留言",
+  "chatTimelineChronicle": "时间脉络",
+  "chatTimelineChronicleAll": "全部",
+  "chatTimelineChronicleReports": "周期报告",
+  "chatTimelineChronicleMilestones": "任务演进",
+  "chatTimelineChronicleDiscussions": "讨论",
+  "chatTimelineChronicleEmpty": "这里还没有记录",
+  "chatTimelineCalls": "{count} 次调用",
+  "@chatTimelineCalls": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineMoved": "推进 {count} 项任务",
+  "@chatTimelineMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineHiatus": "休止 {span}",
+  "@chatTimelineHiatus": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineShowMore": "展开其余 {count} 项",
+  "@chatTimelineShowMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineShowLess": "收起",
+  "chatTimelineReadMore": "展开全文",
+  "chatTimelineChildReports": "下级汇总",
+  "chatTimelineInspectRollup": "查看下级汇总（{levels}）",
+  "@chatTimelineInspectRollup": {
+    "placeholders": {
+      "levels": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineAwaitingReply": "等 DSH 回复",
+  "chatTimelineOpenDetails": "详情",
+  "chatTimelineHistory": "演进记录",
+  "chatTimelineRelatedReports": "相关报告",
+  "chatTimelineSubtasks": "子任务",
+  "chatTimelineDescription": "说明",
+  "chatTimelineDetailsText": "详细记录",
+  "chatTimelineLatestNote": "最新备注",
+  "chatTimelineUnits": "完成量",
+  "chatTimelineWeight": "权重",
+  "chatTimelineMode": "执行方式",
+  "chatTimelineSerial": "依次进行",
+  "chatTimelineParallel": "同时进行",
+  "chatTimelineCreated": "创建于",
+  "chatTimelineLastUpdate": "更新于",
+  "chatTimelineActiveWindow": "活跃时段",
+  "chatTimelineCoverage": "覆盖时段",
+  "chatTimelineWorked": "工作时长",
+  "chatTimelineWorkedFor": "工作 {span}",
+  "@chatTimelineWorkedFor": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineToolCalls": "工具调用",
+  "chatTimelineCadence": "周期",
+  "chatTimelineProgressLines": "进展",
+  "chatTimelineWindowTasks": "这段时间推进的任务",
+  "chatTimelineAllNotes": "全部 {count} 条讨论",
+  "@chatTimelineAllNotes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineReportError": "最近一份报告没写成：{error}",
+  "@chatTimelineReportError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineGone": "这一项已不在时间线里",
+  "chatTimelineRenamed": "当时叫「{title}」",
+  "@chatTimelineRenamed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineMsgReport": "报告",
+  "chatTimelineMsgProgress": "进度",
+  "chatTimelineMsgUncertain": "待定事项",
+  "chatTimelineMsgUserActions": "你可以做的事",
+  "chatTimelineSpanDays": "{days} 天 {hours} 小时",
+  "@chatTimelineSpanDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineSpanDaysOnly": "{days} 天",
+  "@chatTimelineSpanDaysOnly": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "chatRetrying": "正在重试…",
+  "chatContinuing": "正在继续…",
+  "chatHtmlPage": "网页",
+  "chatHtmlFixMessage": "网页「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 HTML。",
+  "@chatHtmlFixMessage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "errors": {
         "type": "String"
       }
     }
@@ -7207,7 +7485,13 @@
   "iosPhoneLinkDdi": "开发者镜像",
   "iosPhoneLinkDdiHint": "部分功能需要，约 17 MB。下载自第三方 DeveloperDiskImage 镜像仓库（非 Apple 官网），经固定哈希校验后再由 Apple 为本机个性化。",
   "iosPhoneLinkDdiPrepare": "准备",
+  "iosPhoneLinkDdiMount": "挂载",
   "iosPhoneLinkDdiMounted": "已挂载",
+  "iosPhoneLinkDdiMountedHint": "已检测到本机开发者镜像，无需重复下载。",
+  "iosPhoneLinkDdiCachedHint": "镜像已缓存在本机。接通 LocalDevVPN 后点「挂载」，由 Apple 个性化并挂载。",
+  "iosPhoneLinkDdiDownloadOnly": "先下载镜像缓存",
+  "iosPhoneLinkDdiDownloadOnlyHint": "无需 LocalDevVPN；可先在能访问 GitHub 的网络下下载，再切回 LocalDevVPN 挂载",
+  "iosPhoneLinkDdiDownload": "下载",
   "iosPhoneLinkWorking": "正在处理…",
   "iosPhoneLinkDownloading": "正在下载 {done} / {total}",
   "@iosPhoneLinkDownloading": {
@@ -10528,6 +10812,50 @@
   "pluginsWorkshopKindCompanion": "伙伴",
   "pluginsWorkshopKindTheme": "主题包",
   "pluginsWorkshopInstallFailed": "没能从工坊安装",
+  "connectorsTitle": "连接器与 MCP",
+  "connectorsEntrySubtitle": "官方连接器的账号，和主机上的 MCP 服务器",
+  "connectorsHint": "官方连接器登录的账号，和主机上运行的 MCP 服务器。连接器的开关在「DSH 官方」插件里。",
+  "connectorsAccounts": "账号",
+  "connectorsServers": "MCP 服务器",
+  "connectorsEmpty": "还没有连接器或 MCP 服务器",
+  "connectorsEmptyHint": "在插件里打开飞书、钉钉、Notion 这类官方连接器，或在主机配置里加 MCP 服务器",
+  "connectorsFailed": "没成功，请重试",
+  "connectorsActions": "更多操作",
+  "connectorsProbe": "测试连接",
+  "connectorsRestart": "重启",
+  "connectorsStateConnected": "已连接",
+  "connectorsStateConnecting": "连接中",
+  "connectorsStateAuthorize": "需要授权",
+  "connectorsStateFailed": "出错了",
+  "connectorsStateStopped": "已停止",
+  "connectorsRemoved": "已从配置里删除，清理没完成",
+  "connectorsProbeOk": "连通了，用了 {ms} 毫秒",
+  "@connectorsProbeOk": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsProbeFailed": "没连通",
+  "connectorsTools": "提供 {count} 个工具",
+  "@connectorsTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsToolsTruncated": "工具太多，只列出了一部分",
+  "connectorsStateTools": "已连接 · {count} 个工具",
+  "@connectorsStateTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsStateCredentials": "缺少凭据",
   "plugslotsSurfaceComposerTools": "加号面板",
   "plugslotsSurfaceSessionActions": "对话操作",
   "plugslotsSurfaceTurnNote": "回合尾注",
@@ -12159,6 +12487,191 @@
   "remoteErrHistoryModeChanged": "主机不再支持精简历史。请切到别的主机再切回，或重启 App 重新加载",
   "remoteCompactHistoryHint": "精简历史消息里的工具详情，实时回复和审批不受影响。\n\n切换主机或重启 App 后生效；旧版主机仍传完整历史。",
   "searchKwRemoteCompactHistory": "精简 简洁 历史 工具 传输 流量 远程 compact slim lite",
+  "devicesTitle": "已登录的设备",
+  "devicesHint": "登录过这台主机的手机、电脑和浏览器。不认识的设备可以让它退出。",
+  "devicesEntryHint": "看看哪些设备连着这台主机",
+  "devicesLoadFailed": "没能读取设备列表",
+  "devicesUnavailable": "这台主机不提供设备列表",
+  "devicesThisDevice": "当前设备",
+  "devicesOnline": "在线",
+  "devicesLastSignIn": "{when}登录",
+  "@devicesLastSignIn": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesInsecure": "未加密",
+  "devicesKindPhone": "手机",
+  "devicesKindDesktop": "桌面版",
+  "devicesKindBrowser": "浏览器",
+  "devicesKindOther": "其他设备",
+  "devicesSignOut": "退出登录",
+  "devicesSignOutTitle": "让「{name}」退出登录？",
+  "@devicesSignOutTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutBody": "它要重新登录才能再连这台主机。",
+  "devicesSignedOut": "「{name}」已退出登录",
+  "@devicesSignedOut": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutUnconfirmed": "没能确认「{name}」已完全退出，部分登录可能已失效，稍后再看看",
+  "@devicesSignOutUnconfirmed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutNotFound": "找不到这台设备，它可能已经退出了",
+  "devicesSignOutInProgress": "正在退出，稍等再看",
+  "devicesSignOutUnsupported": "这台设备的登录方式不能远程退出",
+  "devicesSignOutFailed": "没能退出，请重试",
+  "dsImportTitle": "从 DeepSeek 导入对话",
+  "dsImportHint": "DeepSeek 里的历史对话会导进这个工作区，每段成为一个会话，一次最多 {max} 段。",
+  "@dsImportHint": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportUnavailable": "这台主机不支持导入 DeepSeek 对话",
+  "dsImportFromAccount": "从主机登录的 DeepSeek 账号导入",
+  "dsImportFromAccountHint": "主机会请 DeepSeek 打包导出，再下载导入，可能要等几分钟",
+  "dsImportFromArchive": "选择导出的 ZIP",
+  "dsImportFromArchiveHint": "在 DeepSeek 设置里「导出所有历史对话」得到的文件",
+  "dsImportStarting": "正在开始…",
+  "dsImportExporting": "DeepSeek 正在准备导出…",
+  "dsImportDownloading": "正在下载导出 {received} / {total} MB",
+  "@dsImportDownloading": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "dsImportProgress": "正在导入 {done} / {total}",
+  "@dsImportProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportKeepsWritten": "中途取消或断开，已导入的对话会保留",
+  "dsImportDone": "导入了 {count} 段对话",
+  "@dsImportDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportSkipped": "{count} 段没能导入",
+  "@dsImportSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportOmitted": "超过一次的上限，还有 {count} 段没导入",
+  "@dsImportOmitted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportOpen": "打开第一段",
+  "dsImportCancelled": "已取消，已导入的对话会保留",
+  "dsImportInterrupted": "连接断了，已导入的对话会保留，可以再导一次",
+  "dsImportFailed": "导入失败，请重试",
+  "dsImportBusy": "主机上已经有一个导入在进行，稍后再试",
+  "dsImportSignedOut": "主机上没有登录 DeepSeek 账号，或这个账号没有对话",
+  "dsImportExportTimeout": "DeepSeek 导出太久没完成，请稍后再试",
+  "dsImportExportFailed": "没能从 DeepSeek 拿到导出，请稍后再试",
+  "dsImportTooLarge": "文件太大，超过了主机允许的上限",
+  "dsImportNotExport": "这不是 DeepSeek 导出的 ZIP，或者文件损坏了",
+  "dsImportEmpty": "导出里没有对话",
+  "dsImportNoWorkspace": "这个工作区已经不在了",
+  "dsImportPhaseExport": "导出",
+  "dsImportPhaseDownload": "下载",
+  "dsImportPhaseWrite": "写入",
+  "dsImportWriting": "正在写入会话",
+  "devicesSignOutShort": "退出",
+  "execHostTitle": "执行在",
+  "execHostLocal": "这台主机",
+  "execHostLocalHint": "命令和文件读写都在 DSH 所在的机器上",
+  "execHostHint": "这个会话的命令和文件读写在哪台机器上进行。其他电脑通过 SSH 连接，选好电脑再选目录。",
+  "execHostPickFolder": "选一个目录",
+  "execHostFailed": "没换成，请重试",
+  "execHostListFailed": "读不了这台电脑的目录",
+  "execHostNoFolders": "这里没有子目录",
+  "execHostTruncated": "目录太多，只列出了一部分",
+  "execHostRunHere": "在「{folder}」执行",
+  "@execHostRunHere": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "execHostRunHereEmpty": "在这里执行",
+  "execHostLocalPhone": "这台手机",
+  "execHostLocalPhoneHint": "命令和文件读写都在这台手机上",
+  "execHostEmptyTitle": "还没有可以用来执行的电脑",
+  "execHostEmptyRemote": "在 DSH 所在电脑的 ~/.ssh/config 里写一个 Host，它就会出现在这里。",
+  "execHostEmptyLocal": "在「远程」里添加的电脑会出现在这里。选中之后，命令在那台电脑上跑，对话还留在手机上。",
+  "execHostAdd": "添加电脑",
+  "execHostConnecting": "正在连接 {host}…",
+  "@execHostConnecting": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "execHostPreparing": "第一次连接要在这台电脑上准备执行环境，可能要半分钟",
+  "execHostHome": "主目录",
+  "execHostEnterPath": "输入路径",
+  "execHostPathHint": "完整路径",
+  "execHostHiddenCount": "还有 {count} 个隐藏文件夹",
+  "@execHostHiddenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "execHostShowHidden": "显示",
+  "execHostErrNoFolder": "这台电脑上没有这个目录",
+  "execHostErrUnknownHost": "这台电脑已经不在可选列表里了",
+  "execHostErrRefused": "这个会话现在不能换执行的地方",
+  "execHostErrHostKey": "这台电脑的主机指纹和记下的对不上，没有连接",
+  "execHostErrAuth": "登录被拒绝，检查用户名和密钥",
+  "execHostErrNoHost": "找不到这台电脑，检查地址",
+  "execHostErrConnRefused": "这台电脑拒绝了连接，确认 SSH 服务开着",
+  "execHostErrNetwork": "连不上这台电脑，检查网络",
+  "execHostErrPrepare": "没能在这台电脑上准备好执行环境",
+  "execHostErrUnavailable": "连不上这台电脑",
   "remotePairEntry": "扫码配对电脑",
   "remotePairEntryHint": "扫电脑上 Remote 插件的二维码，免注册 Remote 账号（需先登录 DeepSeek）",
   "remotePairAddComputer": "扫码添加电脑",
@@ -12522,6 +13035,14 @@
   "backupHint": "把对话存到手机，换台主机也能恢复到已有工作区。恢复时会新建对话，不含附件、源码和关联关系。",
   "backupCancelled": "已取消，此前存好的备份照常可用。",
   "backupUnknown": "恢复结果未知，不会自动重导。请连回目标主机查询，或直接去目标端确认。",
+  "backupPartial": "目标主机已创建对话（ID：{id}），但历史可能不完整。请先核对，别重复导入。",
+  "@backupPartial": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "backupFailed": "操作失败（{code}），请检查网络和存储空间后重试。",
   "@backupFailed": {
     "placeholders": {
@@ -13317,6 +13838,69 @@
       }
     }
   },
+  "autoResumeTitle": "重启后恢复",
+  "autoResumeWaiting": "主机重启过，{count} 个会话停在了半路",
+  "@autoResumeWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeWaitingBody": "接着做的话，DSH 会从断开的地方继续",
+  "autoResumeMoving": "正在恢复 {count} 个会话",
+  "@autoResumeMoving": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeMovingBody": "恢复好了会在这里告诉你",
+  "autoResumeSettled": "重启后的恢复完成了",
+  "autoResumeSettledBody": "{resumed} 个接着做了，{failed} 个没能恢复",
+  "@autoResumeSettledBody": {
+    "placeholders": {
+      "resumed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeAll": "全部接着做",
+  "autoResumeDetails": "看看",
+  "autoResumeClear": "知道了",
+  "autoResumeFailed": "没发出去，请再试一次",
+  "autoResumeNothing": "现在没有要恢复的会话",
+  "autoResumeSheetHint": "主机重启时这些会话正在进行。选好要接着做的，一次最多 {limit} 个，没选的就放下。",
+  "@autoResumeSheetHint": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeSheetSettled": "这次重启后各个会话的恢复情况。",
+  "autoResumeGroupWaiting": "等你选",
+  "autoResumeGroupNow": "这次",
+  "autoResumeGroupEarlier": "之前",
+  "autoResumeLetGo": "都不用了",
+  "autoResumeChosen": "接着做 {count} 个",
+  "@autoResumeChosen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeQueued": "排队中",
+  "autoResumeResuming": "正在恢复",
+  "autoResumeResumed": "已接着做",
+  "autoResumeUnflushed": "已恢复，最后一点输出可能没保存下来",
+  "autoResumeFailedItem": "没能恢复",
+  "autoResumeUntitled": "未命名会话",
   "slimTitle": "精简模式",
   "slimFooter": "开着的才会出现；关掉的会从侧栏、设置和小技巧里收起。数据都留着，再打开就回来。收起伙伴小屋时，「她一直在」会一起关掉。",
   "slimInterfaceValue": "{mode} · 精简",
@@ -13622,6 +14206,7 @@
   "porchFailNoModel": "先在设置里配好模型，她才能出门",
   "porchFailRateLimited": "太频繁了，歇一会儿再来",
   "porchFailVisit": "她半路折回来了，晚点再出门试试",
+  "porchFailDraft": "这次没写成，再试一次，或者换个模型",
   "porchPairWaiting": "已经递给 {fish} 了",
   "@porchPairWaiting": {
     "placeholders": {
@@ -13665,6 +14250,8 @@
   "porchVisitStalled": "串门时有一句话没说出来",
   "porchReceiveGuests": "她自己接待客人",
   "porchReceiveGuestsHint": "邻居来串门时，她亲口回话",
+  "porchHostCap": "每天最多亲自接待",
+  "porchHostCapNote": "超出的客人照样能来，这趟由对方的伙伴在她自己那边走完，不用你的额度。",
   "porchShareMemories": "串门时可以聊起你们的事",
   "porchShareMemoriesHint": "挑一件最近的小事聊，隐去私人信息",
   "speechReadAloud": "朗读",
@@ -18792,6 +19379,807 @@
   "viewAudioBack": "后退 15 秒",
   "viewAudioForward": "前进 15 秒",
   "viewPlaybackSpeed": "播放速度",
+  "viewUiPlotRange": "范围要写成 [最小, 最大]",
+  "viewUiPlotEmpty": "没有能画的函数、点或标记",
+  "viewUiQuizAnswer": "answer 要指向一个选项：从 0 数的序号，或选项原文",
+  "viewUiSummaryPlot": "函数图：{value}",
+  "@viewUiSummaryPlot": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryQuiz": "测验：{value}",
+  "@viewUiSummaryQuiz": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiReplyForm": "提交：{value}",
+  "@viewUiReplyForm": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSubmitted": "已提交",
+  "viewUiSubmittedValue": "已提交：{value}",
+  "@viewUiSubmittedValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSubmitAfterEnd": "回复结束后可以提交",
+  "viewUiQuizCorrect": "答对了",
+  "viewUiQuizWrong": "再想想",
+  "viewUiQuizAnswerIs": "正确答案：{value}",
+  "@viewUiQuizAnswerIs": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiQuizCheck": "核对答案",
+  "viewUiQuizRetry": "再试一次",
+  "viewUiQuizPickAll": "选出所有正确的",
+  "viewChartArea": "面积图",
+  "viewAppUntitled": "小应用",
+  "viewAppStreaming": "正在编写小应用",
+  "viewAppWriting": "正在编写",
+  "viewAppLines": "{count} 行",
+  "@viewAppLines": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppIncomplete": "小应用没有写完",
+  "viewAppTooLarge": "小应用有 {size} KB，超过上限 {limit} KB，没有运行",
+  "@viewAppTooLarge": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppUnsupported": "这台设备不能运行小应用，下面是它的源码",
+  "viewAppStarting": "正在启动小应用",
+  "viewAppTapToRun": "点按运行",
+  "viewAppInFullscreen": "正在全屏运行",
+  "viewAppFullscreen": "全屏",
+  "viewAppReload": "重新运行",
+  "viewAppSource": "源码",
+  "viewAppClosed": "小应用已停止",
+  "viewAppErrors": "{count} 个错误",
+  "@viewAppErrors": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAppFix": "让 AI 修复",
+  "viewAppFixMessage": "小应用「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 dsh-app。",
+  "@viewAppFixMessage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "errors": {
+        "type": "String"
+      }
+    }
+  },
+  "viewAppOpenLink": "在浏览器打开 {host}？",
+  "@viewAppOpenLink": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "viewAppOk": "好",
+  "viewAppLeft": "小应用试图离开自己的页面，已重新载入",
+  "viewChartScatter": "散点图",
+  "viewChartBubble": "气泡图",
+  "viewChartRadar": "雷达图",
+  "viewChartGauge": "仪表盘",
+  "viewChartHeatmap": "热力图",
+  "viewChartStackedBar": "堆叠柱状图",
+  "viewChartStackedHorizontalBar": "堆叠横向柱状图",
+  "viewChartStackedArea": "堆叠面积图",
+  "viewChartCombo": "柱线组合图",
+  "viewChartUnitRight": "右轴：{value}",
+  "@viewChartUnitRight": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartAxisTitle": "{label}（{unit}）",
+  "@viewChartAxisTitle": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartX": "x",
+  "viewChartY": "y",
+  "viewChartSize": "大小",
+  "viewChartTarget": "目标 {value}",
+  "@viewChartTarget": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartNoData": "无数据",
+  "viewChartPointsSemantics": "{count} 个点，x 从 {xLow} 到 {xHigh}，y 从 {yLow} 到 {yHigh}",
+  "@viewChartPointsSemantics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "xLow": {
+        "type": "String"
+      },
+      "xHigh": {
+        "type": "String"
+      },
+      "yLow": {
+        "type": "String"
+      },
+      "yHigh": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTrendSemantics": "趋势斜率 {value}",
+  "@viewChartTrendSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartGaugeSemantics": "{value}，范围 {low} 到 {high}",
+  "@viewChartGaugeSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartHeatSemantics": "{rows} 行 × {columns} 列，最高 {high}，最低 {low}",
+  "@viewChartHeatSemantics": {
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      },
+      "high": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryPoints": "{kind}，{count} 个点",
+  "@viewChartSummaryPoints": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartSummaryHeat": "热力图 {rows}×{columns}，最高 {where}={value}",
+  "@viewChartSummaryHeat": {
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      },
+      "where": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartUnknownKind": "未知图表 {value}，按柱状图画；可用：bar, hbar, line, area, donut, scatter, radar, gauge, heatmap, gantt, funnel, waterfall, boxplot, candlestick",
+  "@viewChartUnknownKind": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartRadarAxes": "雷达图要 3–12 个轴（categories），这里有 {count} 个，按柱状图画",
+  "@viewChartRadarAxes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartStackedKinds": "只有 bar、hbar、area 能堆叠，stacked 已忽略",
+  "viewChartSkippedPoints": "应该是点的数组，每个点有 x 和 y，这组已跳过",
+  "viewChartBadPoints": "{count} 个点缺少有效的 x 或 y（都要是有限数），已跳过",
+  "@viewChartBadPoints": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartPointLimit": "{first} 个点，超过上限 {second}",
+  "@viewChartPointLimit": {
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "second": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartGaugeRange": "max 要大于 min，已改成 {low} 到 {high}",
+  "@viewChartGaugeRange": {
+    "placeholders": {
+      "low": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartBadBands": "bands 里 {count} 项缺 to 或 tone，已忽略",
+  "@viewChartBadBands": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedMatrix": "应该是二维数组：每行一组数",
+  "viewChartHeatLimit": "热力图最多 {maxRows} 行、{maxColumns} 列、共 {max} 格，只画前 {rows} 行、{columns} 列",
+  "@viewChartHeatLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      },
+      "maxRows": {
+        "type": "int"
+      },
+      "maxColumns": {
+        "type": "int"
+      },
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartFirstCells": "只画前 {rows} 行 × {columns} 列",
+  "@viewChartFirstCells": {
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "columns": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartGantt": "甘特图",
+  "viewChartFunnel": "漏斗图",
+  "viewChartWaterfall": "瀑布图",
+  "viewChartBoxplot": "箱线图",
+  "viewChartCandlestick": "K 线图",
+  "viewChartToday": "今天",
+  "viewChartMilestone": "里程碑",
+  "viewChartProgress": "进度",
+  "viewChartDayCount": "{count} 天",
+  "@viewChartDayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartHoursText": "{value} 小时",
+  "@viewChartHoursText": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartDateRange": "{from} – {to}",
+  "@viewChartDateRange": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTaskSemantics": "{name}：{from} 到 {to}",
+  "@viewChartTaskSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartProgressSemantics": "进度 {value}",
+  "@viewChartProgressSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMilestoneSemantics": "{name}：{at}，里程碑",
+  "@viewChartMilestoneSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "at": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryGantt": "甘特图，{count} 项，{from} 到 {to}",
+  "@viewChartSummaryGantt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartShareOfFirst": "占首层",
+  "viewChartConversion": "转化率",
+  "viewChartStageSemantics": "{label} {value}，转化 {rate}",
+  "@viewChartStageSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartRunningTotal": "累计",
+  "viewChartStepSemantics": "{label} {change}，累计 {total}",
+  "@viewChartStepSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTotalSemantics": "{label}：合计 {total}",
+  "@viewChartTotalSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMin": "最小",
+  "viewChartQ1": "下四分位",
+  "viewChartMedian": "中位数",
+  "viewChartQ3": "上四分位",
+  "viewChartMax": "最大",
+  "viewChartOutliers": "{count} 个异常值",
+  "@viewChartOutliers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartSampleCount": "共 {count} 个数",
+  "@viewChartSampleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxSemantics": "{label}：最小 {min}，下四分位 {q1}，中位数 {median}，上四分位 {q3}，最大 {max}",
+  "@viewChartBoxSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      },
+      "q1": {
+        "type": "String"
+      },
+      "median": {
+        "type": "String"
+      },
+      "q3": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMedianOf": "{label} 中位数 {value}",
+  "@viewChartMedianOf": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartOpen": "开盘",
+  "viewChartHigh": "最高",
+  "viewChartLow": "最低",
+  "viewChartClose": "收盘",
+  "viewChartVolume": "成交量",
+  "viewChartChange": "涨跌",
+  "viewChartCandleSemantics": "{count} 根，{from} 到 {to}：最高 {high}，最低 {low}，最后收盘 {close}，涨跌 {change}",
+  "@viewChartCandleSemantics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "close": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryCandles": "K 线 {count} 根，最后收盘 {close}（{change}）",
+  "@viewChartSummaryCandles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "close": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartExpectedTasks": "应该是任务数组，每项有 name、start，以及 end 或 days",
+  "viewChartBadTasks": "{count} 项没有能读的 start 日期（如 2026-12-01），已跳过",
+  "@viewChartBadTasks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartTaskSwapped": "{count} 项的 end 早于 start，已对调",
+  "@viewChartTaskSwapped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBadDate": "应该是日期，如 2026-12-01",
+  "viewChartItemLimit": "{count} 项，超过上限 {limit}",
+  "@viewChartItemLimit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartFirstItems": "只画前 {limit} 项",
+  "@viewChartFirstItems": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedStages": "应该是阶段数组，每项有 label 和 value",
+  "viewChartNegativeStages": "{count} 个阶段小于 0，按 0 画",
+  "@viewChartNegativeStages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedSteps": "应该是步骤数组，每项有 label 和 value，合计项写 total: true",
+  "viewChartExpectedBoxes": "应该是一组箱子，每个有 values，或 min、q1、median、q3、max",
+  "viewChartBadBoxes": "{count} 个箱子读不出数，已跳过",
+  "@viewChartBadBoxes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxOrder": "{count} 个箱子的五个数不是从小到大，已排序",
+  "@viewChartBoxOrder": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxValueLimit": "每个箱子最多读 {limit} 个数",
+  "@viewChartBoxValueLimit": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedCandles": "应该是 K 线数组，每根有 t、o、h、l、c",
+  "viewChartBadCandles": "{count} 根缺少有效的开高低收，已跳过",
+  "@viewChartBadCandles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartCandleRange": "{count} 根的最高 / 最低没包住开收盘，已放宽",
+  "@viewChartCandleRange": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartLastCandles": "只画最近 {limit} 根",
+  "@viewChartLastCandles": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartOutliersName": "异常值",
+  "viewChartCountName": "个数",
+  "viewChartQuartiles": "四分位",
+  "@viewChartQuartiles": {
+    "description": "Box plot readout: the name of the row giving Q1–Q3."
+  },
+  "viewChartWhiskers": "须线范围",
+  "@viewChartWhiskers": {
+    "description": "Box plot readout: the name of the row giving the whiskers' ends (min–max without outliers)."
+  },
+  "viewChartLongTasks": "{count} 项任务长过 {years} 年，按 {years} 年画",
+  "@viewChartLongTasks": {
+    "description": "Gantt chart diagnostic: tasks whose given duration in days is longer than the cap are drawn at the cap.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "viewFullOpen": "全屏查看",
+  "viewFullReset": "复原",
+  "viewFullPlotHint": "双指缩放 · 拖动平移 · 双击复原",
+  "viewFullChartHint": "双指缩放 · 左右滑动",
+  "viewFullChart": "图表",
+  "viewFullPlot": "函数图",
+  "viewFullTable": "表格",
+  "viewCardShareImage": "分享图片",
+  "viewCardCopyText": "复制文字",
+  "viewCardCopyData": "复制数据",
+  "viewTimerAlarmText": "{length}到了",
+  "@viewTimerAlarmText": {
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "viewTimerAlarmHours": "{count} 小时",
+  "@viewTimerAlarmHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmMinutes": "{count} 分钟",
+  "@viewTimerAlarmMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmSeconds": "{count} 秒",
+  "@viewTimerAlarmSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmChannel": "计时器",
+  "viewTimerAlarmOff": "通知没开，App 在后台时计时到点不会提醒你",
+  "viewTimerAlarmSettings": "去打开",
+  "viewUiTimerStart": "开始",
+  "viewUiTimerPause": "暂停",
+  "viewUiTimerResume": "继续",
+  "viewUiTimerReset": "重来",
+  "viewUiTimerPaused": "已暂停",
+  "viewUiTimerDone": "时间到",
+  "viewUiTimerDays": "{count, plural, other{天}}",
+  "@viewUiTimerDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiTimerLeftTitle": "倒计时",
+  "viewUiTimerSinceTitle": "已经过去",
+  "viewUiTimerLeft": "还有 {days} 天 {rest}",
+  "@viewUiTimerLeft": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerSince": "已过 {days} 天 {rest}",
+  "@viewUiTimerSince": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerUntil": "倒计时需要一个能识别的时间（如 2026-12-31T00:00:00+08:00）",
+  "viewUiTimerSeconds": "计时器的时长要在 1 秒到 1 天之间",
+  "viewUiSummaryTimer": "计时：{value}",
+  "@viewUiSummaryTimer": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiChecklistFirst": "只显示前 {limit} 项",
+  "@viewUiChecklistFirst": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistProgress": "{done}/{total}",
+  "@viewUiChecklistProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistAllDone": "全部完成",
+  "viewUiChecklistClear": "清空勾选",
+  "viewUiSummaryChecklist": "清单：{value}",
+  "@viewUiSummaryChecklist": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryApp": "[小应用] {value}",
+  "@viewUiSummaryApp": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "visitCalendarTitle": "来过的日子",
   "visitStreakLabel": "连续来了",
   "visitDaysUnit": "{count, plural, other{天}}",
@@ -18838,6 +20226,27 @@
       }
     }
   },
+  "talkHeatPastYear": "过去一年的对话",
+  "talkHeatTurnsUnit": "{count, plural, other{轮}}",
+  "@talkHeatTurnsUnit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatLess": "少",
+  "talkHeatMore": "多",
+  "talkHeatBest": "最多的一天聊了 {count} 轮",
+  "@talkHeatBest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "talkHeatEmpty": "聊一轮，今天这格就会亮起来",
+  "talkHeatFilling": "正在翻出以前的对话…",
   "voiceSettingsTitle": "语音",
   "voiceModeAuto": "自动",
   "voiceModeSystem": "系统",
@@ -18845,6 +20254,12 @@
   "voiceModeAutoHint": "有 DeepSeek 账号或 API Key 时用 DeepSeek，否则用语音模型或系统识别",
   "voiceModeSystemHint": "使用手机设置中的识别服务",
   "voiceModeEngineHint": "用引擎里的语音模型识别",
+  "voiceRemoteHint": "录音会发到当前远程主机，由主机上的模型或云端服务识别",
+  "voiceRemoteNotReady": "远程主机的语音识别尚未就绪，请检查语音设置或更换识别方式",
+  "voiceRemoteUnavailable": "这台主机不支持或尚未启用语音识别",
+  "voiceRemoteFooter": "在主机上下载模型或更改默认识别服务，不会切换上面的识别方式。",
+  "voiceRemoteCloud": "云端服务",
+  "voiceRemoteUse": "设为默认",
   "voiceFallbackStarted": "已改用语音模型，请再说一次",
   "voiceChooseSystem": "请在系统设置中选择语音识别服务",
   "voiceConfigureEngine": "请先在语音设置里下载语音模型",

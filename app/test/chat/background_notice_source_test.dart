@@ -243,6 +243,8 @@ void main() {
   testWidgets('source guard also rejects a notice incorrectly marked resendable', (tester) async {
     final h = PendingNoticeHarness();
     addTearDown(h.dispose);
+    // Lets the chat settle what it follows (its panels) before the test drives it.
+    await tester.pump(Duration.zero);
     final prompt = PendingPrompt(
       requestId: 'job',
       text: backgroundNoticeBody,

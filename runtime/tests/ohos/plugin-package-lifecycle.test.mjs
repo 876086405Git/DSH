@@ -62,6 +62,7 @@ test('failed update preserves old root, package files and enabled selection', { 
   assert.deepEqual(await readFile(oldEntry), oldBytes);
   const row = (await f.manager.listBundles()).find(row => row.name === name);
   assert.equal(row.version, '1.0.0'); assert.equal(row.enabled, true);
+  assert.equal(update.result.packageResult.kind, 'integrity', 'archive digest mismatch retains the official failure classification');
 });
 
 test('cancelInstall waits for a held tar download to stop and restores the profile', { timeout: 30000 }, async t => {

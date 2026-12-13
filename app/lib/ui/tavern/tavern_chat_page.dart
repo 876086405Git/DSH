@@ -9,7 +9,7 @@ import 'dart:convert';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/foundation.dart' show DiagnosticPropertiesBuilder, IntProperty, ValueListenable, listEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,6 +23,7 @@ import '../../state/connection_state.dart';
 import '../../state/provider_keys.dart';
 import '../../state/providers_state.dart';
 import '../../state/settings_state.dart';
+import '../../state/talk_days_state.dart';
 import '../../state/voice_model_state.dart';
 import '../../state/voice_settings.dart';
 import '../../state/voice_state.dart';
@@ -92,6 +93,7 @@ import 'tavern_reading.dart';
 import 'tavern_stage_panel.dart';
 import 'tavern_vn_view.dart';
 import 'tavern_tool_strip.dart';
+import 'tavern_transcript.dart';
 import 'tavern_widgets.dart';
 
 typedef _CanvasText = ({String source, String html, bool unmarked});
@@ -292,7 +294,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   Stream<TavernEvent> _sendAfterMvu(String text) {
     Stream<TavernEvent> send() {
       _waitingMvuDraft = null;
-      _countMessage();
+      _countMessage(said: text.trim().isNotEmpty);
       return _tavern.send(widget.chatId, text);
     }
 
@@ -468,6 +470,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _voice = VoiceInputController(
       input: _input,
       bridge: ref.read(voiceBridgeProvider),
+      allowRemote: (client) => mounted && ref.read(voiceSettingsProvider.notifier).allowsRemote(client),
       mode: () => ref.read(voiceSettingsProvider.notifier).ready(),
       cloud: (mode) => ref.read(voiceCloudProvider)(mode),
       cloudLikely: () => ref.read(voiceCloudLikelyProvider)(),
@@ -922,6 +925,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
               _thinkingTick = Timer.periodic(const Duration(seconds: 1), (_) => _thinking.value = _thinking.value! + 1);
             }
           case TavernTurnDone(:final message, :final finishReason):
+            _keepReply(message);
             _countTokens(message);
             // Cut short by the reply limit, or by the provider's filter: say
             // so over the composer, with the way on.
@@ -953,6 +957,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                 }
             }
           case TavernTurnFailed(:final kind, :final detail, :final partial, :final toolFailureCode):
+            _keepReply(partial);
             if (partial == null && draft != null && _input.text.isEmpty) _input.text = draft;
             if (kind == TavernFailure.cancelled) return _finish();
             final l10n = context.l10n;
@@ -1054,6 +1059,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
             _thinkingTick = Timer.periodic(const Duration(seconds: 1), (_) => _thinking.value = _thinking.value! + 1);
           }
         case TavernTurnDone(:final message):
+          _keepReply(message);
           _countTokens(message);
           if (_replyCost(message) case final cost? when cost > most) {
             costliest = message;
@@ -1067,8 +1073,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
           unawaited(_reload());
         case TavernToolActivity():
           _refreshTools();
+        case TavernTurnFailed(:final partial):
+          _keepReply(partial);
         default:
-        // A member's failure ends the batch: its Finished says how.
+          break;
       }
     }
 
@@ -1157,14 +1165,17 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     Feel.tick();
     final text = _input.text;
     _input.clear();
-    _countMessage();
+    _countMessage(said: text.trim().isNotEmpty);
     _runGroup(() => _tavern.sendGroup(widget.chatId, text, speakerCharacterId: characterId), draft: text);
   }
 
-  /// Anonymous usage statistics (lib/usage/usage_stats.dart): one more
-  /// message the person sent here. Not in the preview.
-  void _countMessage() {
-    if (_tavern is! TavernPreview) ref.read(usageStatsProvider.notifier).count(UsageCount.tavern);
+  /// One more message the person sent here: in the anonymous usage statistics
+  /// (lib/usage/usage_stats.dart), and in today's square of 过去一年的对话 when
+  /// they [said] something. Not in the preview.
+  void _countMessage({required bool said}) {
+    if (_tavern is TavernPreview) return;
+    ref.read(usageStatsProvider.notifier).count(UsageCount.tavern);
+    if (said) ref.read(talkDaysProvider.notifier).count();
   }
 
   /// The tokens [message]'s provider reported, when it did; never estimated.
@@ -1273,6 +1284,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _refreshTools();
   }
 
+  // The path can still hold the empty stub until the asynchronous reload.
+  // Don't collapse the reply for a frame and lose the reader's offset.
+  void _keepReply(TavernMessage? reply) {
+    final path = _messages;
+    if (reply == null || path == null || path.lastOrNull?.nodeId != reply.nodeId) return;
+    _messages = [...path.take(path.length - 1), reply];
+  }
+
   void _finish({String? error, bool calm = false, ({String label, VoidCallback onPressed})? action}) {
     _refreshTools();
     unawaited(_turn?.cancel());
@@ -1341,7 +1360,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   void _sendDraft(String text) {
     // A group: the line goes to all of them, who answer in turn.
     if (_groupChat) {
-      _countMessage();
+      _countMessage(said: text.trim().isNotEmpty);
       _runGroup(() => _tavern.sendGroup(widget.chatId, text), draft: text);
       return;
     }
@@ -1448,6 +1467,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   Future<void> _sendAside(String text, {required bool narrate}) async {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
+    // Yours with no reply still counts in 过去一年的对话, even if the page has
+    // gone by the time it is kept; narration isn't a turn.
+    final talk = narrate || _tavern is TavernPreview ? null : ref.read(talkDaysProvider.notifier);
     _input.clear();
     try {
       if (narrate) {
@@ -1461,6 +1483,8 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
       messenger.showBriefNotice(l10n.tavernSendFailed);
       return;
     }
+    talk?.count();
+    if (!mounted) return;
     _vnFollowRequest++;
     unawaited(_reload());
   }
@@ -2267,6 +2291,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                         _ => null,
                       };
                       if (metrics != null && metrics.axis == Axis.vertical) {
+                        // A layout correction can start a ballistic scroll synchronously.
+                        // Let the ensuing metrics notification update the chrome after layout.
+                        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) return false;
                         // Shaded whenever the story is longer than the screen, at either
                         // end too: the oldest message sits close under the header and an
                         // overscroll pulls the text under it.
@@ -2288,10 +2315,12 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                       behavior: HitTestBehavior.translucent,
                       onTap: () => _immersive.value = false,
                       child: TavernIslandViewport(
-                        child: ListView(
+                        child: TavernTranscript(
                           key: const ValueKey('tavern-transcript'),
                           controller: _transcript,
-                          reverse: true,
+                          tail: rows.lastOrNull is _StreamingReply
+                              ? (id: _streamNode, live: !_drafting)
+                              : (id: shown.lastOrNull?.nodeId, live: false),
                           padding: EdgeInsets.fromLTRB(16, 12, 16, topInset + 8),
                           children: [
                             // Keyed by message: a new one below keeps each row's

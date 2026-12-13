@@ -1,0 +1,17 @@
+# DSH 0.3.0 still loads brotli's 123K-element literal; decode its bundled compact dictionary instead (brotli-packed-dictionary.test.mjs).
+--- a/node_modules/brotli/dec/dictionary.js
++++ b/node_modules/brotli/dec/dictionary.js
+@@ -15,9 +15,11 @@
+    Collection of static dictionary words.
+ */
+ 
+-var data = require('./dictionary-data');
++var data = new Uint8Array(require('node:zlib').brotliDecompressSync(
++  Buffer.from(require('./dictionary.bin.js'), 'base64')
++));
+ exports.init = function() {
+-  exports.dictionary = data.init();
++  exports.dictionary = data;
+ };
+ 
+ exports.offsetsByLength = new Uint32Array([

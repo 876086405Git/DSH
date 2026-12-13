@@ -8,7 +8,8 @@ const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
 const { AgentRegistry } = await load('dsh-agent');
-const { Session } = await load('dsh-session');
+const { Session } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { createScope } = await load('dsh-scope');
 const { LocalFileSystem } = await load('dsh-fs-local');
 const { WorkingDirectoryService } = await load('dsh-working-directory');
@@ -22,17 +23,23 @@ async function fixture(t) {
   // Fixed projection and unused prompt registration are context boundaries;
   // actual WorkingDirectory, filesystem, registry and file search run below.
   ctx.provide('sessionProjections', { async register() { return { stateOf() { return root; } }; } });
-  ctx.provide('systemPrompt', { context() {}, getContextOrder() { return 1; } });
+  ctx.provide('systemPrompt', { section() {}, getSectionOrder() { return 1; } });
+  await ctx.plugin(PersistedSessionDataService).await();
+  async function createSession(id) {
+    const data = await ctx.sessionData.create(id, { cwd: root });
+    ctx.effect(() => () => data.close(), 'fileReferenceFixture.data()');
+    return Session.fromData(data, { mode: 'create' });
+  }
   await ctx.plugin(LocalFileSystem, { cwd: root }).await();
   await ctx.plugin(WorkingDirectoryService, { defaultDirectory: root }).await();
   await ctx.plugin(AgentRegistry).await();
-  const session = Session.create('file-search-owner');
+  const session = await createSession('file-search-owner');
   const agent = { id: session.id, session, ctx };
   const detach = ctx.agents.enter(agent);
   t.after(detach);
   const plugin = ctx.plugin(LocalFileReferenceService);
   await plugin.await();
-  return { ctx, agent, plugin, service: ctx.fileReferences };
+  return { ctx, agent, plugin, service: ctx.fileReferences, createSession };
 }
 
 function pauseStat(t, ctx, error) {
@@ -107,8 +114,8 @@ test('caller cancellation during real ensure keeps its original reason after ret
 });
 
 test('Agent scope disposal before announced detach does not report a prompt cleanup failure', async t => {
-  const { ctx, service } = await fixture(t);
-  const session = Session.create('file-search-scope-owner');
+  const { ctx, service, createSession } = await fixture(t);
+  const session = await createSession('file-search-scope-owner');
   const scope = createScope(ctx, {});
   const agent = { id: session.id, session, ctx: scope.ctx };
   const detach = ctx.agents.enter(agent);

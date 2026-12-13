@@ -1,0 +1,24 @@
+# Replace equal-width hunks without copying untouched rows; 0.3.0 rebuilds the full line array per hunk; fs-patch-equal-width.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-fs-patch/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-patch/lib/index.js
+@@ -260,11 +260,15 @@
+ 	}
+ 	replacements.sort((left, right) => left.start - right.start);
+ 	let lines = original;
+-	for (const replacement of replacements.reverse()) lines = [
+-		...lines.slice(0, replacement.start),
+-		...replacement.newLines,
+-		...lines.slice(replacement.start + replacement.oldLength)
+-	];
++	for (const replacement of replacements.reverse()) {
++		if (replacement.oldLength === replacement.newLines.length) {
++			for (let index = 0; index < replacement.newLines.length; index++) lines[replacement.start + index] = replacement.newLines[index];
++		} else lines = [
++			...lines.slice(0, replacement.start),
++			...replacement.newLines,
++			...lines.slice(replacement.start + replacement.oldLength)
++		];
++	}
+ 	if (lines.at(-1) !== "") lines.push("");
+ 	return {
+ 		ok: true,

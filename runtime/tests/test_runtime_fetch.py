@@ -318,9 +318,9 @@ os.replace(sys.argv[1], sys.argv[2])
             cases.append((f"ubuntu_base {arch}", name,
                           f"https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/{name}", None))
         for arch in ("arm64", "x64"):
-            name = f"node-v24.22.1-linux-{arch}.tar.xz"
+            name = f"node-v24.22.3-linux-{arch}.tar.xz"
             cases.append((f"node_dist {arch}", name,
-                          f"https://npmmirror.com/mirrors/node/v24.22.1/{name}", None))
+                          f"https://npmmirror.com/mirrors/node/v24.22.3/{name}", None))
         for arch in ("aarch64", "x86_64"):
             name = f"cpython-3.12.15+20261021-{arch}-unknown-linux-gnu-install_only_stripped.tar.gz"
             cases.append((f"python_dist {arch}", name,
@@ -335,14 +335,14 @@ os.replace(sys.argv[1], sys.argv[2])
                 before = len(self.calls())
                 entry = f'PIN["$TEST_NAME"]="$EXPECTED"\nvalue="$({call})"\nprintf "%s" "$value"'
                 result = self.run_shell(entry, dict(TEST_NAME=name, EXPECTED=self.sha,
-                    UBUNTU_VERSION="24.04.5", NODE_VERSION="24.22.1", PYTHON_VERSION="3.12.15",
+                    UBUNTU_VERSION="24.04.5", NODE_VERSION="24.22.3", PYTHON_VERSION="3.12.15",
                     PBS_RELEASE="20261021", RUNTIME_INPUT_STORE_URL=self.store))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(Path(result.stdout).read_text(), self.payload)
                 self.assertEqual(self.calls()[before:], [primary] + ([backup] if backup else []) + [cas])
 
     def test_pinned_termux_inputs_do_not_require_live_package_index(self):
-        for pkg, version, pool in (("proot", "5.1.107.104", "p"),
+        for pkg, version, pool in (("proot", "5.1.107.105", "p"),
                                    ("libtalloc", "2.5.0", "libt"),
                                    ("libandroid-shmem", "0.7", "liba")):
             for arch in ("aarch64", "x86_64"):

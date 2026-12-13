@@ -16,9 +16,15 @@ final class DshUiProfile {
     required this.depth,
     required this.children,
     this.text = DshUiLimits.text,
+    this.chat = false,
   });
 
   final String name;
+
+  /// A live model card (`"v": 2`): the model card's rules (full Markdown,
+  /// answers sent as `[dsh-ui reply]`) with the plugin view's inputs, data
+  /// and formulas, plus `plot` and `quiz`. Edits stay on the phone.
+  final bool chat;
 
   /// 插件视图：16 种组件、绑定、受限文字、点按走 invoke。
   final bool plugin;
@@ -60,6 +66,16 @@ final class DshUiProfile {
     children: DshUiLimits.children,
   );
 
+  static const liveCard = DshUiProfile._(
+    name: 'liveCard',
+    plugin: false,
+    chat: true,
+    bytes: DshUiLimits.hardBytes,
+    nodes: 80,
+    depth: 8,
+    children: 24,
+  );
+
   static const toolCard = DshUiProfile._(
     name: 'toolCard',
     plugin: true,
@@ -89,6 +105,34 @@ const _pluginTypes = [..._types, 'list', 'keyValue', 'progress', 'table', 'actio
 
 /// 插件视图里能用的组件名（能力声明 `caps.components`）。
 const dshUiPluginComponents = [..._pluginTypes, ..._pluginControlTypes];
+
+/// A live model card's catalog: no plugin buttons, pictures or empty states
+/// (they need a plugin behind them), but `plot` and `quiz`.
+const dshUiChatComponents = [
+  ..._types,
+  'list',
+  'keyValue',
+  'progress',
+  'table',
+  ...dshUiPluginInputTypes,
+  'form',
+  'tabs',
+  'collapsible',
+  'accordion',
+  'carousel',
+  'timeline',
+  'grid',
+  'badge',
+  'tag',
+  'codeBlock',
+  'divider',
+  'spacer',
+  'plot',
+  'quiz',
+  'timer',
+  'countdown',
+  'checklist',
+];
 
 // ───────────────────────── 节点 ─────────────────────────
 

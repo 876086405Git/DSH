@@ -837,6 +837,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         // Check under the same monitor that accepts starts and advances runGen.
         if (!RuntimeServiceRecovery.acceptsStop(expectedGeneration, runGen, expectedOwner, serviceRecovery.stopOwner)) return false
         if (phase == Phase.INSTALLING) return false
+        LaunchStart.cancelPending()
         serviceRecovery.clear()
         stopGen = runGen
         val p = process

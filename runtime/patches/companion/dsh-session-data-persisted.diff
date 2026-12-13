@@ -1,0 +1,23 @@
+# Recall quarantine: prevent fork/create writes and cold recovery closers from extending protected history; upstream only validates its log (companion-history-runtime, companion-recall-engine).
+--- a/node_modules/@deepseek-ai/dsh-session-data-persisted/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-data-persisted/lib/index.js
+@@ -2,2 +2,3 @@
+ import { SessionLogOffset, checkSessionLog, interruptedTurnClosers } from "@deepseek-ai/dsh-session";
++import { dshGoRecall } from "@deepseek-ai/dsh-llm";
+ import { ReadonlyArraySessionData, SESSION_DATA_CORRUPT, SessionDataService, appendInheritedSeedMarker, buildForkCreation } from "@deepseek-ai/dsh-session-data";
+@@ -70,2 +71,3 @@
+ 	async fork(childId, options) {
++		dshGoRecall.guardSession(this.service.ctx, { sessionId: this.header.id, operation: "fork" });
+ 		const { header, options: creation } = buildForkCreation(this, childId, options);
+@@ -117,2 +119,3 @@
+ 		if (persistence === void 0) return new PersistedSessionData(log, this);
++		dshGoRecall.guardSession(this.ctx, { sessionId: header.id, operation: "create", recallHistory: dshGoRecall.hasHistory(log.events) });
+ 		const handle = await persistence.create(log.header, {
+@@ -141,2 +144,3 @@
+ 	async openWrite(id, signal) {
++		dshGoRecall.guardSession(this.ctx, { sessionId: id, operation: "resume" });
+ 		const handle = await this.openHandle(id, "write", signal);
+@@ -145,2 +149,3 @@
+ 			signal?.throwIfAborted();
++			dshGoRecall.guardSession(this.ctx, { sessionId: id, operation: "resume", recallHistory: dshGoRecall.hasHistory(read.events) });
+ 			const closers = interruptedTurnClosers(read.events);

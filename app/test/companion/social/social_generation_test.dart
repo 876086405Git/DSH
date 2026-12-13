@@ -67,7 +67,7 @@ void main() {
       expect(visit.reportForGuestOwner, '我坐在窗边。');
       expect(visit.reportForHostOwner, '我听了一会叶响。');
       expect(requests, [
-        for (final limit in [384, 1800, 1000]) ...List.filled(attempts, limit),
+        for (final limit in [3000, 1800, 1000]) ...List.filled(attempts, limit),
       ]);
     });
   }

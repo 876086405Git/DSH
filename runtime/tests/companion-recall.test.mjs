@@ -154,6 +154,88 @@ test('real store recall reader keeps legacy snapshots/context unchanged and norm
   assert.equal((await f.bind()).storeId, document.storeId.toLowerCase());
 });
 
+test('warm new-turn recall prepares avoid full-store memory copies and detach selected output', async (t) => {
+  const f = await fixture(t);
+  for (let id = 1; id <= 2; id++) {
+    await f.save(item(id, { keywords: ['confirmed', `preference${id}`], pinned: true }));
+  }
+  const file = join(f.home, 'state.json');
+  const bytes = await io.readFile(file);
+  const document = JSON.parse(bytes);
+  const expected = JSON.stringify(await f.baseStore.getRecallContext());
+  await f.bind();
+  const contexts = [];
+  f.state.transform = (context) => { contexts.push(context); return context; };
+  const reads = f.state.reads;
+  const ids = new Set(document.memories.map(({ id }) => id));
+  const keys = ['id', 'kind', 'text', 'keywords', 'pinned', 'source', 'expiresAt', 'createdAt', 'updatedAt'];
+  const memory = (value) => value && ids.has(value.id) && keys.every((key) => Object.hasOwn(value, key))
+    && Array.isArray(value.keywords) && value.source !== null && typeof value.source === 'object';
+  const counts = () => ({ arrays: 0, records: 0, keywords: 0, sources: 0 });
+  const wholeStore = counts(), selectedOutput = counts();
+  function observe(input, output, total) {
+    // Candidate rows have { memory, text, id, updatedAt }; they are not record copies.
+    if (!Array.isArray(input) || !Array.isArray(output) || input.length === 0
+      || input.length !== output.length || !input.every(memory) || !output.every(memory)) return;
+    total.arrays += Number(output !== input);
+    for (let n = 0; n < input.length; n++) {
+      total.records += Number(output[n] !== input[n]);
+      total.keywords += Number(output[n].keywords !== input[n].keywords);
+      total.sources += Number(output[n].source !== input[n].source);
+    }
+  }
+  const mapDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'map');
+  const cloneDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'structuredClone');
+  const restore = () => {
+    Object.defineProperty(Array.prototype, 'map', mapDescriptor);
+    Object.defineProperty(globalThis, 'structuredClone', cloneDescriptor);
+  };
+  t.after(restore);
+  Object.defineProperty(Array.prototype, 'map', { ...mapDescriptor, value: function (...args) {
+    const result = Reflect.apply(mapDescriptor.value, this, args);
+    observe(this, result, wholeStore);
+    return result;
+  } });
+  Object.defineProperty(globalThis, 'structuredClone', { ...cloneDescriptor, value: function (...args) {
+    const result = Reflect.apply(cloneDescriptor.value, this, args);
+    observe(args[0], result, selectedOutput);
+    return result;
+  } });
+  const first = await f.coordinator.prepare(prep(f.first, 1, 1));
+  const second = await f.coordinator.prepare(prep(f.first, 2, 1));
+  const recallCopies = { ...wholeStore }, outputCopies = { ...selectedOutput };
+  // The same observer must still see the existing copies of a memory-returning read.
+  const prior = { ...wholeStore };
+  await f.baseStore.getMemories();
+  const listCopies = Object.fromEntries(Object.keys(prior).map((key) => [key, wholeStore[key] - prior[key]]));
+  restore();
+
+  assert.equal(f.state.reads - reads, 2);
+  assert.equal(contexts.length, 2);
+  assert.equal(JSON.stringify(contexts[0]), expected);
+  assert.equal(JSON.stringify(contexts[1]), expected);
+  assert.equal(first.section.text, contexts[0].text);
+  assert.equal(second.section.text, contexts[1].text);
+  assert.notEqual(contexts[0], contexts[1]);
+  assert.notEqual(contexts[0].memories, contexts[1].memories);
+  for (let n = 0; n < contexts[0].memories.length; n++) {
+    assert.notEqual(contexts[0].memories[n], contexts[1].memories[n]);
+    assert.notEqual(contexts[0].memories[n].keywords, contexts[1].memories[n].keywords);
+    assert.notEqual(contexts[0].memories[n].source, contexts[1].memories[n].source);
+  }
+  contexts[0].memories[0].text = 'Changed response';
+  contexts[0].memories[0].keywords.push('changed');
+  contexts[0].memories[0].source.kind = 'user-confirmed';
+  assert.equal(JSON.stringify(contexts[1]), expected);
+  assert.equal(JSON.stringify(await f.baseStore.getRecallContext()), expected);
+  assert.deepEqual(await io.readFile(file), bytes);
+  t.diagnostic(JSON.stringify({ newTurnPrepares: 2, memories: document.memories.length,
+    selectedMemories: contexts[1].memories.length, recallCopies, outputCopies, listCopies }));
+  assert.deepEqual(listCopies, { arrays: 1, records: 2, keywords: 2, sources: 2 });
+  assert.deepEqual(outputCopies, { arrays: 2, records: 4, keywords: 4, sources: 4 });
+  assert.deepEqual(recallCopies, { arrays: 0, records: 0, keywords: 0, sources: 0 });
+});
+
 test('explicit bind is scoped to exact Agent, host and provider; tokens cannot be forged or reused across steps', async (t) => {
   const f = await fixture(t), other = await fixture(t);
   await f.save(item(1, { text: 'ONLY_A_SYNTHETIC' }));
@@ -524,3 +606,76 @@ test('HTTP recall lifecycle uses one store, exact envelope, strict bodies and pr
   assert.equal(off.body.status, 'retired');
   assert.equal((await request('/recall')).body.supported, false);
 });
+
+test('recall presentation requires the exact engine-proven assembly, never matching diagnostic fields', async (t) => {
+  const f = await fixture(t);
+  await f.save(item(1));
+  await f.bind();
+  const signal = new AbortController().signal;
+  const value = await f.coordinator.prepare({ ...prep(f.first), signal });
+  const proofs = new WeakMap();
+  f.adapter.assemblySection = (context) => proofs.get(context);
+  const context = { agent: f.first, scope: f.first, session: f.first.session, signal };
+  proofs.set(context, { ...value.section, order: 100 });
+  assert.deepEqual(f.coordinator.sectionForAssembly(context), { ...value.section, order: 100 });
+  assert.equal(f.coordinator.sectionForAssembly({ ...context }), undefined);
+  assert.equal(f.coordinator.sectionForAssembly({ agent: f.first, scope: f.first }), undefined);
+  // rc.1 assembleContextFor omits the optional public Session field.
+  const legacy = { agent: f.first, scope: f.first, signal };
+  proofs.set(legacy, { ...value.section, order: 100 });
+  assert.deepEqual(f.coordinator.sectionForAssembly(legacy), { ...value.section, order: 100 });
+  const reads = f.state.reads;
+  f.coordinator.sectionForAssembly(context);
+  assert.equal(f.state.reads, reads, 'presentation consumes prepared memory without a new store read');
+});
+
+test('a proven recall assembly still requires its prepared identities, signal and unchanged literal section', async (t) => {
+  const f = await fixture(t);
+  await f.save(item(1));
+  await f.bind();
+  const control = new AbortController();
+  const value = await f.coordinator.prepare({ ...prep(f.first), signal: control.signal });
+  const context = { agent: f.first, scope: f.first, session: f.first.session, signal: control.signal };
+  const proofs = new WeakMap();
+  f.adapter.assemblySection = (candidate) => proofs.get(candidate);
+  proofs.set(context, { ...value.section, order: 100 });
+  assert.deepEqual(f.coordinator.sectionForAssembly(context), { ...value.section, order: 100 });
+  for (const change of [
+    { agent: f.agent('UNBOUND') }, { scope: {} }, { session: { id: f.first.id } },
+    { signal: new AbortController().signal },
+  ]) {
+    const candidate = { ...context, ...change };
+    proofs.set(candidate, { ...value.section, order: 100 });
+    assert.throws(() => f.coordinator.sectionForAssembly(candidate), code('recall-retired'));
+  }
+  for (const change of [
+    { name: 'other' }, { text: 'unprepared text' }, { interpolate: true }, { order: 99 },
+  ]) {
+    proofs.set(context, { ...value.section, order: 100, ...change });
+    assert.throws(() => f.coordinator.sectionForAssembly(context), code('recall-retired'));
+  }
+  proofs.set(context, { ...value.section, order: 100 });
+  control.abort();
+  assert.throws(() => f.coordinator.sectionForAssembly(context), code('recall-retired'));
+});
+
+for (const cause of ['revoke', 'memory', 'provider', 'dispose']) {
+  test(`prepared recall presentation cannot survive ${cause}`, async (t) => {
+    const f = await fixture(t);
+    await f.save(item(1));
+    const binding = await f.bind();
+    const signal = new AbortController().signal;
+    const value = await f.coordinator.prepare({ ...prep(f.first), signal });
+    const context = { agent: f.first, scope: f.first, session: f.first.session, signal };
+    f.adapter.assemblySection = (candidate) => candidate === context ? { ...value.section, order: 100 } : undefined;
+    assert.deepEqual(f.coordinator.sectionForAssembly(context), { ...value.section, order: 100 });
+    if (cause === 'revoke') {
+      await f.coordinator.revoke({ v: 1, operationId: randomUUID(), bindingId: binding.bindingId, reason: 'user-off' });
+    } else if (cause === 'memory') {
+      await f.coordinator.mutateMemory('clearMemories', version(await f.baseStore.getSnapshot()));
+    } else if (cause === 'provider') f.first.supported = false;
+    else f.coordinator.dispose();
+    assert.throws(() => f.coordinator.sectionForAssembly(context),
+      code(cause === 'provider' ? 'recall-adapter-unavailable' : 'recall-retired'));
+  });
+}

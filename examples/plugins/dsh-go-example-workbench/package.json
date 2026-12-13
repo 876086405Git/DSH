@@ -17,5 +17,5 @@
     "icon": "palette",
     "contributes": { "panels": [{ "id": "workbench", "title": { "zh": "工作台", "en": "Workbench" }, "icon": "palette", "placement": ["session.tab", "features", "chat.panel"] }] }
   },
-  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0" }
+  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0" }
 }

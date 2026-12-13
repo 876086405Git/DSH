@@ -1,0 +1,337 @@
+# Bound notes directories and no-follow reads retain object/version identity; upstream general FS has no fixed-task receipt (companion-notes-files-source.test.mjs).
+# Retained same-directory hardlink publication reconciles interrupted task output without overwriting; upstream moves retire their source (companion-notes-files-source.test.mjs).
+# Draft scans cap inspected entries/candidates and report partial coverage; upstream listDir is unbounded (companion-find-files-source.test.mjs).
+# Receipt/artifact bytes stay bounded and small reads allocate observed size before growth; upstream FS has no saved task binding (companion-receipt-files-source.test.mjs, companion-read-file-capacity.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
+@@ -2,12 +2,12 @@
+ import { once } from "node:events";
+ import { watch } from "chokidar";
+ import * as path from "node:path";
+-import { basename, dirname, isAbsolute, relative, resolve, sep, toNamespacedPath } from "node:path";
++import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from "node:path";
+ import { pathToFileURL } from "node:url";
+ import z from "@deepseek-ai/schemastery";
+-import { FileSystem, FsError, fsErrorFromErrno } from "@deepseek-ai/dsh-fs";
+-import { randomUUID } from "node:crypto";
+-import { createReadStream } from "node:fs";
++import { FileSystem, FsError, FsTargetKey, FsVersion, fsErrorFromErrno } from "@deepseek-ai/dsh-fs";
++import { createHash, randomUUID } from "node:crypto";
++import { constants as fsConstants, createReadStream } from "node:fs";
+ import * as fs from "node:fs/promises";
+ import { homedir } from "node:os";
+ import { fileOperation, fileOperationError, fileOperations } from "@deepseek-ai/dsh-util-file-operations";
+@@ -259,4 +259,313 @@
+ * capability-seam Agent Note); enforce
+ * containment with a stricter backend or a `tools/execute` permission plugin.
+ */
++//#region dsh-go companion notes filesystem
++// These operations are for the fixed notes task. Ordinary writeText keeps its existing semantics.
++// Linux local ext2/3/4, XFS and Btrfs magic values: linux/uapi/linux/magic.h.
++const COMPANION_LOCAL_FILESYSTEMS = new Set([0xef53n, 0x58465342n, 0x9123683en]);
++function companionVersion(info) {
++	return FsVersion(`${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`);
++}
++function companionAbort(signal, verb) {
++	if (signal?.aborted) throw new FsError(`${verb} aborted`, "FS_ABORTED");
++}
++async function companionProbe(path) {
++	try { return await fs.lstat(path, { bigint: true }); }
++	catch (error) {
++		if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") throw error;
++		return null;
++	}
++}
++function companionText(bytes, name) {
++	try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
++	catch (error) {
++		if (!(error instanceof TypeError)) throw error;
++		throw new FsError(`cannot read "${name}": invalid UTF-8 text`, "FS_NOT_TEXT");
++	}
++}
++function companionFileIdentity(info) {
++	if (info.ino === 0n) throw new FsError("notes file identity is unavailable", "FS_IO_ERROR");
++	return String(info.dev) + ":" + String(info.ino);
++}
++function companionFileInfo(info) {
++	return { type: info.isSymbolicLink() ? "symlink" : info.isFile() ? "file" : info.isDirectory() ? "directory" : "other", size: Number(info.size), modifiedAtMs: Number(info.mtimeMs),
++		identity: companionFileIdentity(info), version: companionVersion(info) };
++}
++function companionBasename(name) {
++	if (!name || name === "." || name === ".." || /[\\/\0]/u.test(name))
++		throw new FsError("notes task requires one file name", "FS_NOT_OBSERVED");
++	return name;
++}
++async function companionDirectory(provider, reference, signal) {
++	companionAbort(signal, "notes");
++	const fresh = await provider.resolve(reference.target.displayPath, { signal });
++	if (fresh.targetKey !== reference.target.targetKey) throw new FsError("notes directory target changed", "FS_STALE_VERSION");
++	const info = await fs.lstat(provider.processPath(fresh), { bigint: true });
++	if (!info.isDirectory()) throw new FsError("notes target is not a directory", "FS_NOT_DIRECTORY");
++	const identity = companionFileIdentity(info);
++	if (reference.identity !== undefined && reference.identity !== identity)
++		throw new FsError("notes directory was replaced", "FS_STALE_VERSION");
++	companionAbort(signal, "notes");
++	return { target: fresh, identity };
++}
++async function companionSyncDirectory(path) {
++	const handle = await fs.open(path, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
++	try { await handle.sync(); } finally { await handle.close(); }
++}
++async function companionReadFile(path, maxBytes, expected, signal) {
++	companionAbort(signal, "notes read");
++	const handle = await fs.open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
++	try {
++		const before = await handle.stat({ bigint: true });
++		if (!before.isFile()) throw new FsError("notes input is not a regular file", "FS_NOT_REGULAR_FILE");
++		const info = companionFileInfo(before);
++		if (expected.version !== undefined && info.version !== expected.version ||
++			expected.identity !== undefined && info.identity !== expected.identity)
++			throw new FsError("notes file changed", "FS_STALE_VERSION");
++		if (info.size > maxBytes) throw new FsError("notes file exceeds the byte limit", "FS_TOO_LARGE");
++		let bytes = Buffer.alloc(info.size + 1);
++		let used = 0;
++		while (used <= maxBytes) {
++			companionAbort(signal, "notes read");
++			const read = await handle.read(bytes, used, bytes.length - used, used);
++			if (read.bytesRead === 0) break;
++			used += read.bytesRead;
++			if (used === bytes.length && used <= maxBytes) {
++				const expanded = Buffer.alloc(maxBytes + 1);
++				bytes.copy(expanded);
++				bytes = expanded;
++			}
++		}
++		if (used > maxBytes) throw new FsError("notes file grew beyond the byte limit", "FS_TOO_LARGE");
++		if (companionVersion(await handle.stat({ bigint: true })) !== info.version ||
++			companionVersion(await fs.lstat(path, { bigint: true })) !== info.version)
++			throw new FsError("notes file changed during read", "FS_STALE_VERSION");
++		companionAbort(signal, "notes read");
++		const content = bytes.subarray(0, used);
++		const sha256 = createHash("sha256").update(content).digest("hex");
++		if (expected.sha256 !== undefined && expected.sha256 !== sha256)
++			throw new FsError("notes file content changed", "FS_STALE_VERSION");
++		return { ...info, sha256, bytes: content };
++	} finally { await handle.close(); }
++}
++async function companionWithDirectory(provider, reference, signal, operation) {
++	if (process.platform !== "linux") throw new FsError("anchored notes IO is unsupported on this platform", "FS_IO_ERROR");
++	const directory = await companionDirectory(provider, reference, signal);
++	const handle = await fs.open(provider.processPath(directory.target), fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
++	try {
++		if (companionFileIdentity(await handle.stat({ bigint: true })) !== directory.identity)
++			throw new FsError("notes directory changed before open", "FS_STALE_VERSION");
++		await companionDirectory(provider, directory, signal);
++		const result = await operation({ directory, path: "/proc/self/fd/" + handle.fd, handle });
++		await companionDirectory(provider, directory, signal);
++		return result;
++	} finally { await handle.close(); }
++}
++async function companionWithStage(provider, reference, signal, operation) {
++	const stageName = companionBasename(reference.stageName);
++	if (!/^\.dsh-companion-[0-9a-f-]{36}\.stage$/u.test(stageName))
++		throw new FsError("invalid notes staging reference", "FS_NOT_OBSERVED");
++	return companionWithDirectory(provider, reference.directory, signal, async current => {
++		const stageDirectory = join(current.path, stageName);
++		const handle = await fs.open(stageDirectory, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
++		try {
++			if (companionFileIdentity(await handle.stat({ bigint: true })) !== reference.stageDirectoryIdentity)
++				throw new FsError("notes staging directory changed", "FS_STALE_VERSION");
++			return await operation({ ...current, stageDirectory, stagePath: "/proc/self/fd/" + handle.fd + "/content",
++				targetPath: join(current.path, companionBasename(reference.outputName)) });
++		} finally { await handle.close(); }
++	});
++}
++//#endregion
++
+ var LocalFileSystem = class extends FileSystem {
++	/** Bind the explicitly selected directory without enumerating its private contents. */
++	async dshGoBindNotesDirectory(target, signal) {
++		return companionDirectory(this, { target }, signal);
++	}
++	/** Capture real metadata without following direct-child links or interpreting FsVersion. */
++	async dshGoListNotes(directory, signal) {
++		if (typeof directory?.identity !== "string" || !directory.identity)
++			throw new FsError("notes list requires the bound directory identity", "FS_NOT_OBSERVED");
++		return companionWithDirectory(this, directory, signal, async current => {
++			const entries = [];
++			for (const name of (await fs.readdir(current.path)).sort()) {
++				companionAbort(signal, "notes list");
++				const info = await companionProbe(join(current.path, name));
++				entries.push(info ? { name, ...companionFileInfo(info) } : { name, type: "missing" });
++			}
++			return { directory: current.directory, entries };
++		});
++	}
++	/** Bound find-draft enumeration: at most 200 inspected entries and 20 matching candidates. */
++	async dshGoListDrafts(directory, { startAtMs, endAtMs, extensions }, signal) {
++		if (typeof directory?.identity !== "string" || !directory.identity)
++			throw new FsError("draft list requires the bound directory identity", "FS_NOT_OBSERVED");
++		let observed;
++		try {
++			return await companionWithDirectory(this, directory, signal, async current => {
++				const entries = [], coverage = { entriesChecked: 0, supportedFilesChecked: 0,
++					matchingCandidates: 0, enumerationComplete: false,
++					entryLimitReached: false, candidateLimitReached: false, gaps: [] };
++				const stream = await fs.opendir(current.path, { bufferSize: 1 });
++				try {
++					while (true) {
++						companionAbort(signal, "draft list");
++						let entry;
++						try { entry = await stream.read(); }
++						catch (error) {
++							companionAbort(signal, "draft list");
++							coverage.gaps.push({ relativePath: null, reason: "enumeration_unavailable" });
++							break;
++						}
++						if (entry === null) { coverage.enumerationComplete = true; break; }
++						// The 201st entry is an existence sentinel; do not stat or open it.
++						if (coverage.entriesChecked === 200) { coverage.entryLimitReached = true; break; }
++						coverage.entriesChecked++;
++						const extension = /\.([^.]+)$/u.exec(entry.name)?.[1].toLowerCase();
++						if (!extensions.includes(extension)) continue;
++						let info;
++						try { info = companionFileInfo(await fs.lstat(join(current.path, entry.name), { bigint: true })); }
++						catch (error) {
++							companionAbort(signal, "draft list");
++							coverage.gaps.push({ relativePath: entry.name, reason: "metadata_unavailable" });
++							continue;
++						}
++						if (info.type !== "file") continue;
++						coverage.supportedFilesChecked++;
++						if (info.modifiedAtMs < startAtMs || info.modifiedAtMs >= endAtMs) continue;
++						coverage.matchingCandidates++;
++						// Candidate 21 proves truncation only. It never becomes a readable source.
++						if (coverage.matchingCandidates === 21) { coverage.candidateLimitReached = true; break; }
++						entries.push({ name: entry.name, ...info });
++					}
++				} finally { await stream.close(); }
++				observed = { directory: current.directory, entries, coverage };
++				return observed;
++			});
++		} catch (error) {
++			// A path replaced after this anchored scan does not erase observed coverage.
++			// Later candidate reads still use the old directory identity and will refuse the new object.
++			if (!observed) throw error;
++			companionAbort(signal, "draft list");
++			const changed = ["FS_STALE_VERSION", "FS_NOT_DIRECTORY", "FS_NOT_FOUND", "ENOENT", "ENOTDIR", "ELOOP"].includes(error?.code);
++			const unavailable = ["FS_PERMISSION_DENIED", "FS_IO_ERROR", "EACCES", "EPERM", "EIO"].includes(error?.code);
++			if (!changed && !unavailable) throw error;
++			observed.coverage.gaps.push({ relativePath: null, reason: changed ? "directory_changed" : "directory_unavailable" });
++			return observed;
++		}
++	}
++	/** Read the selected whole version through one no-follow descriptor, under the task's byte cap. */
++	async dshGoReadNote(directory, entry, maxBytes, signal) {
++		return companionWithDirectory(this, directory, signal, async current => {
++			const path = join(current.path, companionBasename(entry.name));
++			const result = await companionReadFile(path, maxBytes, { version: entry.version }, signal);
++			if (result.bytes.includes(0)) throw new FsError("notes input contains binary data", "FS_NOT_TEXT");
++			return { ...result, bytes: undefined, text: companionText(result.bytes, entry.name) };
++		});
++	}
++	/** Read one selected receipt version as complete bytes; never decode or follow another file. */
++	async dshGoReadReceipt(directory, entry, maxBytes, signal) {
++		if (typeof directory?.identity !== "string" || !directory.identity ||
++			typeof entry?.version !== "string" || !entry.version)
++			throw new FsError("receipt read requires the bound directory and file version", "FS_NOT_OBSERVED");
++		if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 4 * 1024 * 1024)
++			throw new FsError("receipt byte limit must be between 1 and 4 MiB", "FS_TOO_LARGE");
++		return companionWithDirectory(this, directory, signal, current =>
++			companionReadFile(join(current.path, companionBasename(entry.name)), maxBytes, { version: entry.version }, signal));
++	}
++	/** Query before model work; an unknown or remote filesystem is not offered retained publication. */
++	async dshGoNotesPublicationSupport(directory, signal) {
++		const current = await companionDirectory(this, directory, signal);
++		if (process.platform !== "linux") return { supported: false, reason: "local_filesystem_not_verified" };
++		const info = await (this.internals.companionStatfs ?? fs.statfs)(current.target.targetKey, { bigint: true });
++		return { supported: COMPANION_LOCAL_FILESYSTEMS.has(info.type), filesystemType: info.type.toString(16),
++			reason: COMPANION_LOCAL_FILESYSTEMS.has(info.type) ? null : "local_filesystem_not_verified" };
++	}
++	/** The caller persists the returned reference before attempting publication. No destination is created here. */
++	async dshGoStageNotesFile(directory, outputName, content, signal) {
++		companionBasename(outputName);
++		if (!(await this.dshGoNotesPublicationSupport(directory, signal)).supported)
++			throw new FsError("retained notes publication is unsupported on this filesystem", "FS_IO_ERROR");
++		return companionWithDirectory(this, directory, signal, async current => {
++			const stageName = ".dsh-companion-" + randomUUID() + ".stage";
++			const stageDirectory = join(current.path, stageName);
++			await fs.mkdir(stageDirectory, { mode: 448 });
++			const stageDirectoryIdentity = companionFileIdentity(await fs.lstat(stageDirectory, { bigint: true }));
++			const handle = await fs.open(join(stageDirectory, "content"), "wx", 384);
++			let info;
++			try {
++				await handle.writeFile(content, { encoding: "utf8", ...signal ? { signal } : {} });
++				await handle.sync();
++				info = companionFileInfo(await handle.stat({ bigint: true }));
++			} finally { await handle.close(); }
++			await companionSyncDirectory(stageDirectory);
++			await current.handle.sync();
++			return { directory: current.directory, outputName, stageName, stageDirectoryIdentity, fileIdentity: info.identity,
++				size: Buffer.byteLength(content, "utf8"), sha256: createHash("sha256").update(content, "utf8").digest("hex") };
++		});
++	}
++	/** One hard-link attempt, never replacement, rename or an exclusive-write fallback. Keep staging for recovery. */
++	async dshGoPublishNotesFile(reference, signal) {
++		const targetPath = join(reference.directory.target.targetKey, companionBasename(reference.outputName));
++		return this.withLock(targetPath, () => companionWithStage(this, reference, signal, async paths => {
++			await companionReadFile(paths.stagePath, reference.size,
++				{ identity: reference.fileIdentity, sha256: reference.sha256 }, signal);
++			await companionDirectory(this, reference.directory, signal);
++			companionAbort(signal, "notes publication");
++			await (this.internals.linkFile ?? fs.link)(paths.stagePath, paths.targetPath);
++			// Once link has been invoked, a cancellation cannot turn a real effect into "not written".
++			await paths.handle.sync();
++			return this.dshGoInspectNotesPublication(reference);
++		}));
++	}
++	/** Read-only reconciliation: matching content alone is insufficient; the retained inode must also match. */
++	async dshGoInspectNotesPublication(reference, signal) {
++		return companionWithStage(this, reference, signal, async paths => {
++			await companionReadFile(paths.stagePath, reference.size,
++				{ identity: reference.fileIdentity, sha256: reference.sha256 }, signal);
++			const info = await companionProbe(paths.targetPath);
++			if (!info) return { state: "absent" };
++			if (!info.isFile() || companionFileIdentity(info) !== reference.fileIdentity) return { state: "different_object" };
++			const result = await companionReadFile(paths.targetPath, reference.size,
++				{ identity: reference.fileIdentity, sha256: reference.sha256 }, signal);
++			return { state: "verified", target: { targetKey: FsTargetKey(join(paths.directory.target.targetKey, reference.outputName)),
++				displayPath: join(paths.directory.target.displayPath, reference.outputName) },
++				identity: result.identity, size: result.size, sha256: result.sha256, version: result.version };
++		});
++	}
++	/** After the artifact receipt is durably committed, remove only this stage, never the published file. */
++	async dshGoReleaseNotesStage(reference, signal) {
++		return companionWithStage(this, reference, signal, async paths => {
++			const info = await fs.lstat(paths.stagePath, { bigint: true });
++			if (!info.isFile() || companionFileIdentity(info) !== reference.fileIdentity)
++				throw new FsError("notes staging file changed", "FS_STALE_VERSION");
++			companionAbort(signal, "notes stage cleanup");
++			await fs.unlink(paths.stagePath);
++			await fs.rmdir(paths.stageDirectory);
++			await paths.handle.sync();
++		});
++	}
++	/** Registered artifacts only: the runner supplies its saved identity, size and digest, not a client path. */
++	async dshGoReadNotesArtifact(directory, outputName, artifact, signal) {
++		return companionWithDirectory(this, directory, signal, async current => {
++			const result = await companionReadFile(join(current.path, companionBasename(outputName)),
++				artifact.size, { identity: artifact.identity, sha256: artifact.sha256 }, signal);
++			return { ...result, bytes: undefined, text: companionText(result.bytes, outputName) };
++		});
++	}
++	/** Read only the registered task artifact object and digest, with a bounded byte response. */
++	async dshGoReadTaskArtifactBytes(directory, outputName, artifact, signal) {
++		if (typeof directory?.identity !== "string" || !directory.identity ||
++			typeof artifact?.identity !== "string" || !artifact.identity ||
++			typeof artifact.sha256 !== "string" || !artifact.sha256)
++			throw new FsError("artifact read requires the bound directory, object and digest", "FS_NOT_OBSERVED");
++		if (!Number.isInteger(artifact.size) || artifact.size < 0 || artifact.size > 256 * 1024)
++			throw new FsError("task artifact byte limit is 256 KiB", "FS_TOO_LARGE");
++		return companionWithDirectory(this, directory, signal, async current => {
++			const result = await companionReadFile(join(current.path, companionBasename(outputName)),
++				artifact.size, { identity: artifact.identity, sha256: artifact.sha256 }, signal);
++			if (result.size !== artifact.size) throw new FsError("task artifact size changed", "FS_STALE_VERSION");
++			return result;
++		});
++	}

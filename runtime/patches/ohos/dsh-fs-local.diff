@@ -1,0 +1,277 @@
+# Logical grants cannot be watched through Node paths; retain unsupported-watch fallback (workspace-directory-entry.mjs).
+# OHOS: preserve logical grant reads, opaque versions and original locked mutation ownership.
+# Use official 0.3 fileOperations for edits and patch hunks; the checked native scope supplies only IO.
+# Post-publication, partial, unknown and failed-retirement facts retain distinct public errors.
+--- a/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
+@@ -12,4 +12,77 @@
+ import { homedir } from "node:os";
+ import { fileOperation, fileOperationError, fileOperations } from "@deepseek-ai/dsh-util-file-operations";
++// Logical workspace paths never become host filesystem paths.
++const ohosWorkspacePaths = process.platform === "openharmony" ? globalThis[Symbol.for("dsh.go.ohos.workspace-paths")] : void 0;
++function ohosFileError(error, verb, displayPath, signal, directory = false) {
++	if (error instanceof FsError) return error;
++	const code = error?.code;
++	let kind = "FS_IO_ERROR", detail = directory ? "authorized workspace directory operation unavailable" : "authorized workspace read unavailable";
++	if (code === "ERR_WORKSPACE_DRAIN") detail = "workspace lease retirement was not confirmed";
++	else if (signal?.aborted || error?.name === "AbortError") return new FsError(`${verb} aborted`, "FS_ABORTED", { cause: error });
++	else if (error?.reason === "ERR_WORKSPACE_REAUTHORIZATION_REQUIRED") detail = "文件夹授权当前不可用，请在系统选择器中重新选择该文件夹。";
++	else if (directory && code === "ERR_WORKSPACE_NOT_DIRECTORY") { kind = "FS_NOT_DIRECTORY"; detail = "not a directory"; }
++	else if (code === "ENOENT" || code === "ENOTDIR") { kind = "FS_NOT_FOUND"; detail = "not found"; }
++	else if (!directory && (code === "EISDIR" || code === "ERR_WORKSPACE_NOT_REGULAR_FILE")) { kind = "FS_NOT_REGULAR_FILE"; detail = "not a regular file"; }
++	else if (code === "ERR_WORKSPACE_LIMIT") { kind = "FS_TOO_LARGE"; detail = directory ? "workspace directory exceeds the 10000 entry listing limit" : "workspace text exceeds the 64 MiB read limit"; }
++	else if (code === "EACCES" || code === "EPERM") { kind = "FS_PERMISSION_DENIED"; detail = directory ? "directory access denied" : "file access denied"; }
++	return new FsError(`cannot ${verb} "${displayPath}": ${detail}`, kind, { cause: error });
++}
++function ohosMutationError(error, verb, target, destination) {
++	const display = target.displayPath;
++	if (destination) {
++		const facts = error.workspaceMoveFacts;
++		const partial = error.workspaceMoveResult;
++		if (partial?.sourceDeleted === false && facts?.destination === "published" && facts.source === "not-deleted") return { ...partial, sourceFailure: { ...partial.sourceFailure, message: `${partial.sourceFailure.message}; resource cleanup could not be confirmed: ${error.message}` } };
++		if (facts?.destination === "published") throw new FsError(`destination "${destination.displayPath}" was written; source removal is ${facts.source}; resource/operation completion could not be confirmed: ${error.message}`, "FS_IO_ERROR", { cause: error });
++		if (facts?.destination === "partial") throw new FsError(`cannot finish creating "${destination.displayPath}": file may be incomplete; source removal was not attempted: ${error.message}`, "FS_IO_ERROR", { cause: error });
++		if (facts?.destination === "unknown" || facts?.source === "unknown") throw new FsError(`move status could not be confirmed for "${display}" to "${destination.displayPath}": ${error.message}`, "FS_IO_ERROR", { cause: error });
++		if (facts?.cleanupFailed) throw new FsError(`move was not committed; resource cleanup could not be confirmed: ${error.message}`, "FS_IO_ERROR", { cause: error });
++		error = facts ? error.cause : error;
++	} else {
++		if (error.workspaceEditState === "committed") throw new FsError(verb === "delete" ? `deleted "${display}", but resource cleanup failed: ${error.message}` : `saved "${display}", but post-save validation or resource cleanup failed: ${error.message}`, "FS_IO_ERROR", { cause: error });
++		if (error.workspaceEditState === "partial") {
++			const aborted = !error.workspaceEditCleanupFailed && (error.code === "ABORT_ERR" || error.code === "FS_ABORTED");
++			throw new FsError(`cannot finish creating "${display}": file may be incomplete; ${aborted ? "write aborted" : "operation or resource completion was not confirmed"}: ${error.message}`, aborted ? "FS_ABORTED" : "FS_IO_ERROR", { cause: error });
++		}
++		if (error.workspaceEditState === "unknown") throw new FsError(`${verb === "delete" ? "delete" : "save"} status for "${display}" could not be confirmed: ${error.message}`, "FS_IO_ERROR", { cause: error });
++		if (error.workspaceEditCleanupFailed) throw new FsError(`${verb} of "${display}" did not reach ${verb === "delete" ? "removal" : "publication"}; resource cleanup was not confirmed: ${error.message}`, "FS_IO_ERROR", { cause: error });
++	}
++	if (error instanceof FsError || error?.code === "ERR_FS_FILE_TOO_LARGE") throw error;
++	if (isAbortError(error)) throw new FsError(`${verb} aborted`, "FS_ABORTED", { cause: error });
++	if (error?.reason === "ERR_WORKSPACE_REAUTHORIZATION_REQUIRED") throw ohosFileError(error, verb, display);
++	const permission = error?.code === "EACCES" || error?.code === "EPERM";
++	throw new FsError(`cannot ${verb} "${display}": ${error?.message ?? String(error)}`, permission ? "FS_PERMISSION_DENIED" : "FS_IO_ERROR", { cause: error });
++}
++// The scope is acquired under the existing target locks and lasts through every
++// load/store operation, publication check and native resource retirement.
++async function ohosMutation(owner, target, verb, scope, action, destination) {
++	try {
++		return await scope(io => {
++			const channels = new Map([[String(target.targetKey), destination ? io.source : io]]);
++			if (destination) channels.set(String(destination.targetKey), io.destination);
++			const channel = path => {
++				const found = channels.get(String(path));
++				if (!found) throw new FsError("workspace operation escaped its checked targets", "FS_PERMISSION_DENIED");
++				return found;
++			};
++			const workspace = {
++				async probe(path) {
++					const info = await channel(path).probe();
++					return info === null ? null : { ...info, mode: BigInt(info.mode), isFile: () => info.type === "file" };
++				},
++				read: path => channel(path).read(),
++				openDiffInput: path => channel(path).openDiffInput(),
++				publish: (path, content, mode, options) => verb === "write" ? channel(path).writeWhole(content, mode, options) : channel(path).write(content, mode, options),
++				remove: path => channel(path).remove(),
++				beginCommit: () => io.beginCommit?.()
++			};
++			const files = fileOperations((request, signal) => localFileOperation(request, signal, { ...owner.internals, ohosWorkspace: workspace }), {
++				keyOf: real => real, pathOf: item => item.targetKey, cwd: owner.config.cwd,
++				expandPath: expandHomePrefix, basisMaxBytes: owner.config.diffBasisMaxBytes
++			});
++			return action(files);
++		});
++	} catch (error) { return ohosMutationError(error, verb, target, destination); }
++}
+ //#region lib/types/win32.js
+ /**
+@@ -210,10 +283,13 @@
+ */
+ async function* streamWholeText(target, signal) {
+-	await statRegularFile(target, signal);
+-	const stream = createReadStream(target.targetKey, signal ? { signal } : {});
++	const logical = ohosWorkspacePaths?.handles(String(target.targetKey));
++	throwIfAborted(signal, "read");
++	if (!logical) await statRegularFile(target, signal);
++	const stream = logical ? ohosWorkspacePaths.readChunks(String(target.targetKey), signal) : createReadStream(target.targetKey, signal ? { signal } : {});
+ 	let tail = new Uint8Array(0);
+ 	let offset = 0;
+ 	try {
+ 		for await (const chunk of stream) {
++			if (logical) throwIfAborted(signal, "read");
+ 			const step = await localFileOperation({
+ 				op: "text",
+@@ -228,4 +304,5 @@
+ 			yield step.text;
+ 		}
++		if (logical) throwIfAborted(signal, "read");
+ 		yield (await localFileOperation({
+ 			op: "text",
+@@ -237,4 +314,5 @@
+ 		})).text;
+ 	} catch (error) {
++		if (logical) throw ohosFileError(error, "read", target.displayPath, signal);
+ 		/* v8 ignore next -- a mid-stream abort needs cancellation racing an active read; pre-abort is caught by throwIfAborted. */
+ 		if (isAbortError(error)) throw new FsError("read aborted", "FS_ABORTED");
+@@ -641,5 +719,14 @@
+ 		return acquire(0);
+ 	}
+-	resolve(path, opts) {
++	async resolve(path, opts) {
++		throwIfAborted(opts?.signal, "resolve");
++		const cwd = opts?.cwd ?? this.config.cwd;
++		if (ohosWorkspacePaths?.handles(path) || ohosWorkspacePaths?.handles(cwd)) {
++			try {
++				const logical = await ohosWorkspacePaths.resolveFile(path, cwd, opts?.signal);
++				throwIfAborted(opts?.signal, "resolve");
++				return { targetKey: FsTargetKey(logical), displayPath: logical };
++			} catch (error) { throw ohosFileError(error, "resolve", path, opts?.signal); }
++		}
+ 		return this.files.resolve(path, opts);
+ 	}
+@@ -657,11 +744,39 @@
+ 		return path === "" || path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+ 	}
+-	stat(target, signal) {
++	async stat(target, signal) {
++		if (ohosWorkspacePaths?.handles(String(target.targetKey))) {
++			try {
++				throwIfAborted(signal, "stat");
++				const info = await ohosWorkspacePaths.statFile(String(target.targetKey), signal);
++				return info === undefined ? undefined : { ...info, version: FsVersion(info.version) };
++			} catch (error) { throw ohosFileError(error, "stat", target.displayPath, signal); }
++		}
+ 		return this.files.stat(target, signal);
+ 	}
+-	lstat(path, opts, signal) {
++	async lstat(path, opts, signal) {
++		throwIfAborted(signal, "lstat");
++		if (path.trim().length === 0) throw new FsError("file_path must be a non-empty string", "FS_NOT_FOUND");
++		const cwd = opts?.cwd ?? this.config.cwd;
++		if (ohosWorkspacePaths?.handles(path) || ohosWorkspacePaths?.handles(cwd)) {
++			try {
++				const logical = await ohosWorkspacePaths.resolveFile(path, cwd, signal);
++				const info = await ohosWorkspacePaths.lstatFile(logical, signal);
++				throwIfAborted(signal, "lstat");
++				return info === undefined ? undefined : { ...info, version: FsVersion(info.version) };
++			} catch (error) { throw ohosFileError(error, "lstat", path, signal, true); }
++		}
+ 		return this.files.lstat(path, opts, signal);
+ 	}
+-	readText(target, signal) {
++	async readText(target, signal) {
++		if (ohosWorkspacePaths?.handles(String(target.targetKey))) {
++			try {
++				throwIfAborted(signal, "read");
++				const raw = await ohosWorkspacePaths.readBuffer(String(target.targetKey), signal);
++				throwIfAborted(signal, "read");
++				if (raw.subarray(0, 8192).includes(0)) throw new FsError(`cannot read "${target.displayPath}": binary file`, "FS_NOT_TEXT");
++				try { return new TextDecoder("utf-8", { fatal: true }).decode(raw); }
++				catch (error) { throw new FsError(`cannot read "${target.displayPath}": invalid UTF-8 text`, "FS_NOT_TEXT", { cause: error }); }
++			} catch (error) { throw ohosFileError(error, "read", target.displayPath, signal); }
++		}
+ 		return this.files.readText(target, signal);
+ 	}
+@@ -672,8 +787,27 @@
+ 		}, signal));
+ 	}
+-	readBytes(target, signal, maxBytes) {
++	async readBytes(target, signal, maxBytes) {
++		if (ohosWorkspacePaths?.handles(String(target.targetKey))) {
++			try {
++				throwIfAborted(signal, "read");
++				const logical = String(target.targetKey);
++				const info = await ohosWorkspacePaths.statFile(logical, signal);
++				if (info === undefined) throw new FsError(`cannot read "${target.displayPath}": not found`, "FS_NOT_FOUND");
++				if (info.type !== "file") throw new FsError(`cannot read "${target.displayPath}": not a regular file`, "FS_NOT_REGULAR_FILE");
++				if (info.size > maxBytes) throw new FsError(`cannot read "${target.displayPath}": ${info.size} bytes exceeds the ${maxBytes}-byte limit`, "FS_TOO_LARGE");
++				await this.internals.inspectReadBytesAfterStat?.({ displayPath: target.displayPath, targetKey: target.targetKey });
++				const raw = await ohosWorkspacePaths.readWindow(logical, { offset: 0, length: maxBytes + 1 }, signal);
++				throwIfAborted(signal, "read");
++				if (raw.length > maxBytes) throw new FsError(`cannot read "${target.displayPath}": content exceeds the ${maxBytes}-byte limit`, "FS_TOO_LARGE");
++				return raw;
++			} catch (error) { throw ohosFileError(error, "read", target.displayPath, signal); }
++		}
+ 		return this.files.readBytes(target, signal, maxBytes);
+ 	}
+ 	async readByteRange(target, range, signal) {
++		if (ohosWorkspacePaths?.handles(String(target.targetKey))) {
++			try { return await ohosWorkspacePaths.readWindow(String(target.targetKey), range, signal); }
++			catch (error) { throw ohosFileError(error, "read", target.displayPath, signal); }
++		}
+ 		return readByteWindow({
+ 			displayPath: target.displayPath,
+@@ -681,25 +815,48 @@
+ 		}, range, signal);
+ 	}
+-	listDir(target, signal) {
++	async listDir(target, signal) {
++		if (ohosWorkspacePaths?.handles(String(target.targetKey))) {
++			try {
++				throwIfAborted(signal, "list");
++				const entries = await ohosWorkspacePaths.listDirectory(String(target.targetKey), signal);
++				throwIfAborted(signal, "list");
++				return entries.map(entry => ({ name: entry.name, type: entry.type,
++					target: { targetKey: FsTargetKey(entry.logicalPath), displayPath: entry.logicalPath },
++					...entry.version !== undefined ? { version: FsVersion(entry.version) } : {},
++					...entry.size !== undefined ? { size: entry.size } : {} }));
++			} catch (error) { throw ohosFileError(error, "list", target.displayPath, signal, true); }
++		}
+ 		return this.files.listDir(target, signal);
+ 	}
+-	writeText(target, content, expected, signal) {
+-		return this.withLock(target.targetKey, () => this.files.writeText(target, content, expected, signal));
+-	}
+-	writeBytes(target, data, expected, signal) {
+-		return this.withLock(target.targetKey, () => this.files.writeBytes(target, data, expected, signal));
+-	}
+-	editText(target, edit, expected, signal) {
+-		return this.withLock(target.targetKey, () => this.files.editText(target, edit, expected, signal));
+-	}
+-	patchText(target, hunks, expected, signal) {
+-		return this.withLock(target.targetKey, () => this.files.patchText(target, hunks, expected, signal));
+-	}
+-	deleteFile(target, expected, signal) {
+-		return this.withLock(target.targetKey, () => this.files.deleteFile(target, expected, signal));
+-	}
+-	async moveFile(source, destination, options, signal) {
++	writeText(target, content, expected, signal, withWorkspace) {
++		return this.withLock(target.targetKey, () => withWorkspace
++			? ohosMutation(this, target, "write", withWorkspace, files => files.writeText(target, content, expected, signal))
++			: this.files.writeText(target, content, expected, signal));
++	}
++	writeBytes(target, data, expected, signal, withWorkspace) {
++		return this.withLock(target.targetKey, () => withWorkspace
++			? ohosMutation(this, target, "write", withWorkspace, files => files.writeBytes(target, data, expected, signal))
++			: this.files.writeBytes(target, data, expected, signal));
++	}
++	editText(target, edit, expected, signal, withWorkspace) {
++		return this.withLock(target.targetKey, () => withWorkspace
++			? ohosMutation(this, target, "edit", withWorkspace, files => files.editText(target, edit, expected, signal))
++			: this.files.editText(target, edit, expected, signal));
++	}
++	patchText(target, hunks, expected, signal, withWorkspace) {
++		return this.withLock(target.targetKey, () => withWorkspace
++			? ohosMutation(this, target, "patch", withWorkspace, files => files.patchText(target, hunks, expected, signal))
++			: this.files.patchText(target, hunks, expected, signal));
++	}
++	deleteFile(target, expected, signal, withWorkspace) {
++		return this.withLock(target.targetKey, () => withWorkspace
++			? ohosMutation(this, target, "delete", withWorkspace, files => files.deleteFile(target, expected, signal))
++			: this.files.deleteFile(target, expected, signal));
++	}
++	async moveFile(source, destination, options, signal, withWorkspace) {
+ 		if (source.targetKey === destination.targetKey) throw new FsError(`cannot move "${source.displayPath}" to itself`, "FS_SAME_TARGET");
+-		return this.withLocks([source.targetKey, destination.targetKey], () => this.files.moveFile(source, destination, options, signal));
++		return this.withLocks([source.targetKey, destination.targetKey], () => withWorkspace
++			? ohosMutation(this, source, "move", withWorkspace, files => files.moveFile(source, destination, options, signal), destination)
++			: this.files.moveFile(source, destination, options, signal));
+ 	}
+ };
+--- a/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js
+@@ -647,6 +647,7 @@
+ 	}
+ 	async watch(target, changed, signal) {
+ 		signal.throwIfAborted();
++		if (ohosWorkspacePaths?.handles(String(target.targetKey))) return super.watch(target, changed, signal);
+ 		const path = resolve(this.processPath(target));
+ 		const directory = (await this.stat(target, signal))?.type === "directory";
+ 		signal.throwIfAborted();

@@ -1,0 +1,160 @@
+# Recover interrupted OH package transactions before profile manifests are read; upstream has no mobile package store; plugin-profile-recovery.test.mjs.
+# Resolve linkless managed package generations in the main realm and inherited Worker resolver; upstream only follows node_modules links; plugin-linkless-resolution.test.mjs and plugin-linkless-worker.test.mjs.
+# Keep active OH generations visible during HMR instead of excluding their profile-owned path; plugin-hmr-update.test.mjs.
+# Accept one leading UTF-8 BOM in npm manifests and locale JSON, matching Node JSON loading; upstream JSON.parse rejects it; plugin-locale-bom.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
+@@ -8723,4 +8723,6 @@
+ 	}
+ 	packageDir(specifier, parentURL) {
++		const managed = ohosPluginResolution()?.packageDirectory(parentURL, specifier);
++		if (managed !== void 0) return managed;
+ 		const name = barePackageName(specifier);
+ 		if (name === void 0) return void 0;
+@@ -8874,4 +8876,5 @@
+ 		};
+ 		return (request, parent, attributes) => {
++			if (ohosPluginResolution()?.request(request, parent) !== void 0) return native(request, parent, attributes);
+ 			const result = adapted(request, parent, attributes);
+ 			/* v8 ignore next -- the current loader resolves synchronously; the private interface also permits Promise results */
+@@ -9002,4 +9005,6 @@
+ 	};
+ 	const relocatedFilename = (request, parent, main, options) => {
++		const managed = ohosPluginResolution()?.resolveCjs(request, parent, main, options, cjsConditions, originalFilename);
++		if (managed !== void 0) return managed;
+ 		const filename = wrappedFilename(request, parent, main, options);
+ 		return isAbsolute(filename) ? router.relocate(filename, parent?.filename ?? void 0) : filename;
+@@ -9179,8 +9184,12 @@
+ * Missing targets and files are not linked roots; invalid link chains retain Node's diagnostic.
+ */
++function ohosPluginResolution() {
++	return process.platform === "openharmony" ? globalThis[Symbol.for("dsh.go.ohos.plugin-resolution")] : void 0;
++}
+ function linkedProfileRoots(profile, profilesDir) {
+ 	const modules = join(profile.dir, "node_modules");
+ 	const links = symlinksUnder(modules);
+-	if (links.length === 0) return [];
++	const managed = ohosPluginResolution()?.roots(profile.dir) ?? [];
++	if (links.length === 0) return managed;
+ 	let tree;
+ 	try {
+@@ -9191,5 +9200,5 @@
+ 	}
+ 	const excludedTrees = [tree, realModuleDirectory(profile.dir) + sep];
+-	const roots = [];
++	const roots = [...managed];
+ 	for (const linkPath of links) {
+ 		let realPath;
+@@ -9200,5 +9209,6 @@
+ 			continue;
+ 		}
+-		if (excludedTrees.some((prefix) => realPath + sep === prefix || realPath.startsWith(prefix)) || !statSync(realPath).isDirectory()) continue;
++		const ownedOhosGeneration = process.platform === "openharmony" && realPath.startsWith(join(realModuleDirectory(profile.dir), ".plugin-manager", "ohos", "generations") + sep);
++		if ((!ownedOhosGeneration && excludedTrees.some((prefix) => realPath + sep === prefix || realPath.startsWith(prefix))) || !statSync(realPath).isDirectory()) continue;
+ 		roots.push({
+ 			name: relative(modules, linkPath).split(sep).join("/"),
+@@ -9224,5 +9234,5 @@
+ /** Read one package manifest while traversing a dependency graph. */
+ function readPackageManifest(anchor) {
+-	return JSON.parse(readFileSync(anchor, "utf8"));
++	return JSON.parse(readFileSync(anchor, "utf8").replace(/^\uFEFF/, ""));
+ }
+ /** Return dependency names that may be imported by a loader-visible plugin. */
+@@ -9448,5 +9458,5 @@
+ function installedProfilePackageNames(profile, manifest) {
+ 	if (manifest === void 0) return [];
+-	return profileDependencyNames(manifest).filter((name) => existsSync(join(profile.dir, "node_modules", name, "package.json")));
++	return profileDependencyNames(manifest).filter((name) => (ohosPluginResolution()?.packageDirectory(join(profile.dir, "package.json"), name) !== void 0 || existsSync(join(profile.dir, "node_modules", name, "package.json"))));
+ }
+ /** Collect the first resolvable package directory for each dependency name. */
+@@ -9509,5 +9519,5 @@
+ 		throw new Error(`${binName}: failed to read profile manifest ${path}: ${String(error)}`);
+ 	}
+-	const parsed = JSON.parse(raw);
++	const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+ 	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${binName}: profile manifest ${path} must hold a JSON object`);
+ 	return parsed;
+@@ -9573,4 +9583,6 @@
+ */
+ function packageDirFromAnchor(anchor, packageName, parent = {}) {
++	const managed = ohosPluginResolution()?.packageDirectory(anchor, packageName);
++	if (managed !== void 0) return managed;
+ 	const resolvePaths = parent.resolvePaths ??= createRequire(anchor).resolve.paths;
+ 	/* v8 ignore next */
+@@ -9614,4 +9626,5 @@
+ */
+ function loadProfileDirectory(binName, dir, installAnchor, options = {}) {
++	if (process.platform === "openharmony") globalThis[Symbol.for("dsh.go.ohos.plugins")]?.recoverProfile(dir);
+ 	const manifest = readProfileManifest(binName, dir);
+ 	const bundles = options.readOnly === true ? (manifest.dsh?.profile?.bundles ?? []).filter((bundle) => !RETIRED_BUNDLES.has(bundle)) : dropRetiredBundles(dir, manifest).dsh?.profile?.bundles ?? [];
+@@ -9667,4 +9680,5 @@
+ function loadProfile(binName, name, installAnchor, home = resolveDshHome(), options = {}) {
+ 	const dir = resolveProfileDir(name, home);
++	if (process.platform === "openharmony") globalThis[Symbol.for("dsh.go.ohos.plugins")]?.recoverProfile(dir);
+ 	if (!existsSync(join(dir, "package.json"))) {
+ 		const template = PROFILE_TEMPLATES[name];
+@@ -9772,5 +9786,5 @@
+ 		manifest,
+ 		dependencies: Object.entries(manifest.dependencies ?? {}).map(([name, spec]) => {
+-			const installed = optionalManifest(location.binName, join(location.profileDir, "node_modules", name));
++			const installed = optionalManifest(location.binName, ohosPluginResolution()?.packageDirectory(join(location.profileDir, "package.json"), name) ?? join(location.profileDir, "node_modules", name));
+ 			return {
+ 				name,
+@@ -9951,5 +9965,5 @@
+ 	let contents;
+ 	try {
+-		contents = JSON.parse(readFileSync(file, "utf8"));
++		contents = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+ 	} catch (error) {
+ 		throw new Error(`${file}: ${String(error)}`);
+@@ -10062,5 +10076,5 @@
+ /** Compatibility checks at the composition entry points DSH owns; no Loader instrumentation. */
+ function readManifest(filename) {
+-	return JSON.parse(readFileSync(filename, "utf8"));
++	return JSON.parse(readFileSync(filename, "utf8").replace(/^\uFEFF/, ""));
+ }
+ /** Render the patch wording an Include would report, through the profile's logger. */
+@@ -11276,5 +11290,5 @@
+ 	const manifestPath = join(dir, "package.json");
+ 	if (!existsSync(manifestPath)) return void 0;
+-	const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
++	const manifest = JSON.parse(readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, ""));
+ 	const name = manifest.name;
+ 	const version = manifest.version;
+@@ -11363,4 +11377,6 @@
+ };
+ function packageDirFromParent(name, parentURL) {
++	const managed = ohosPluginResolution()?.packageDirectory(parentURL, name);
++	if (managed !== void 0) return managed;
+ 	for (const searchPath of createRequire(parentURL).resolve.paths(name)) {
+ 		const candidate = join(searchPath, name);
+--- a/node_modules/@deepseek-ai/dsh-app-boot/lib/worker/profile-resolution-bootstrap.js
++++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/worker/profile-resolution-bootstrap.js
+@@ -45,4 +45,7 @@
+ /** In-memory profile package routing for Node's default ESM and CommonJS loaders. */
+ const EMPTY_ATTRIBUTES = Object.freeze({});
++function ohosPluginResolution() {
++	return process.platform === "openharmony" ? globalThis[Symbol.for("dsh.go.ohos.plugin-resolution")] : void 0;
++}
+ /** A successor resolution the running process cannot adopt, such as a retained mapping in another directory; it waits for a restart. */
+ var ResolutionRestartRequired = class extends Error {
+@@ -571,4 +574,6 @@
+ 	}
+ 	packageDir(specifier, parentURL) {
++		const managed = ohosPluginResolution()?.packageDirectory(parentURL, specifier);
++		if (managed !== void 0) return managed;
+ 		const name = barePackageName(specifier);
+ 		if (name === void 0) return void 0;
+@@ -722,4 +727,5 @@
+ 		};
+ 		return (request, parent, attributes) => {
++			if (ohosPluginResolution()?.request(request, parent) !== void 0) return native(request, parent, attributes);
+ 			const result = adapted(request, parent, attributes);
+ 			/* v8 ignore next -- the current loader resolves synchronously; the private interface also permits Promise results */
+@@ -850,4 +856,6 @@
+ 	};
+ 	const relocatedFilename = (request, parent, main, options) => {
++		const managed = ohosPluginResolution()?.resolveCjs(request, parent, main, options, cjsConditions, originalFilename);
++		if (managed !== void 0) return managed;
+ 		const filename = wrappedFilename(request, parent, main, options);
+ 		return isAbsolute(filename) ? router.relocate(filename, parent?.filename ?? void 0) : filename;

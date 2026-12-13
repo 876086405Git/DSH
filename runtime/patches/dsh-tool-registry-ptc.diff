@@ -1,0 +1,21 @@
+# Inherit host phone attribution through nested program calls while preserving ToolStep and parent target; upstream drops it; phone-caller-context.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-tool-registry-ptc/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-registry-ptc/lib/index.js
+@@ -653,6 +653,7 @@
+ 						schema,
+ 						arguments: normalized.dispatched,
+ 						...exec.agent ? { agent: exec.agent } : {},
++						...exec.phoneCaller !== void 0 ? { phoneCaller: exec.phoneCaller } : {},
+ 						...exec.toolStep !== void 0 ? { toolStep: exec.toolStep } : {},
+ 						parent: {
+ 							token: exec.token,
+--- a/node_modules/@deepseek-ai/dsh-tool-registry-ptc/lib/types/ptc.js
++++ b/node_modules/@deepseek-ai/dsh-tool-registry-ptc/lib/types/ptc.js
+@@ -462,6 +462,7 @@
+                         schema,
+                         arguments: normalized.dispatched,
+                         ...exec.agent ? { agent: exec.agent } : {},
++                        ...exec.phoneCaller !== undefined ? { phoneCaller: exec.phoneCaller } : {},
+                         ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
+                         // The token keeps correlation; the target travels with it so the child inherits the parent's host and directory.
+                         parent: { token: exec.token, host: exec.host },

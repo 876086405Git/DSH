@@ -288,6 +288,59 @@ test('ifUnowned adopts unowned legacy sessions idempotently but never reverses a
   assert.deepEqual(restarted.rebindPhone(freshAgent, { ...phoneB, ifUnowned: true }), phoneB);
 });
 
+test('ifOwned carries a phone its own room forward but never takes back another phone transfer', async t => {
+  const session = makeSession('kept-room', {
+    events: [
+      { type: 'user/message', time: Date.UTC(2026, 11, 6, 8), data: { source: { kind: 'user' } } },
+    ],
+  });
+  const ownership = makeOwnershipStore();
+  const f = await httpFixture(t, { sessions: { 'kept-room': session }, ownership });
+  const phoneA = { sessionId: 'kept-room', archiveId: 'phone-a', controlRevision: 2, historyAfterSeq: 5 };
+  const phoneB = { sessionId: 'kept-room', archiveId: 'phone-b', controlRevision: 1, historyAfterSeq: 2 };
+
+  assert.equal((await f.request('phone-memory/bind', { body: { ...phoneA, ifOwned: true } })).status, 400);
+  assert.equal((await f.request('phone-memory/rebind', { body: { ...phoneA, ifOwned: 'yes' } })).status, 400);
+  assert.equal((await f.request('phone-memory/rebind', { body: { ...phoneA, ifOwned: true, ifUnowned: true } })).status, 400);
+  // An unowned room is not "her own": that is ifUnowned's legacy adoption.
+  assert.equal((await f.request('phone-memory/rebind', { body: { ...phoneA, ifOwned: true } })).status, 409);
+  assert.equal(ownership.read(session), undefined);
+
+  assert.equal((await f.request('phone-memory/rebind', { body: phoneA })).status, 200);
+  // Her diary moved the control revision on; the history cutoff did not.
+  const forward = await f.request('phone-memory/rebind', { body: { ...phoneA, controlRevision: 6, ifOwned: true } });
+  assert.equal(forward.status, 200);
+  assert.deepEqual(ownership.read(session), { archiveId: 'phone-a', controlRevision: 6, historyAfterSeq: 5 });
+  // A moved cutoff (a forget) is not carried this way.
+  const forgot = await f.request('phone-memory/rebind', { body: { ...phoneA, controlRevision: 7, historyAfterSeq: 8, ifOwned: true } });
+  assert.equal(forgot.status, 409);
+  assert.equal(forgot.body.error.code, 'companion/memory-context-stale');
+  assert.deepEqual(ownership.read(session), { archiveId: 'phone-a', controlRevision: 6, historyAfterSeq: 5 });
+
+  // Phone B explicitly takes the room through the picker.
+  assert.equal((await f.request('phone-memory/rebind', { body: phoneB })).status, 200);
+  const takeBack = await f.request('phone-memory/rebind', { body: { ...phoneA, controlRevision: 9, ifOwned: true } });
+  assert.equal(takeBack.status, 409);
+  assert.equal(takeBack.body.error.code, 'companion/memory-context-stale');
+  assert.deepEqual(ownership.read(session), { archiveId: 'phone-b', controlRevision: 1, historyAfterSeq: 2 });
+
+  // The same after a bridge restart that restores B's persisted ownership.
+  const restarted = createCompanionPromptContext({
+    now: () => Date.UTC(2026, 11, 7, 13, 0),
+    instanceId: 'boot-after-transfer',
+    phoneOwnership: ownership,
+  });
+  const freshAgent = { id: 'kept-room', session, ctx: f.agents.get('kept-room').ctx };
+  assert.throws(
+    () => restarted.rebindPhone(freshAgent, { ...phoneA, controlRevision: 9, ifOwned: true }),
+    error => error?.status === 409 && error?.code === 'companion/memory-context-stale',
+  );
+  assert.deepEqual(
+    restarted.rebindPhone(freshAgent, { ...phoneB, controlRevision: 3, ifOwned: true }),
+    { ...phoneB, controlRevision: 3 },
+  );
+});
+
 test('rebindPhone requires persisted ownership support and rejects a revision superseded during flush', async t => {
   const session = makeSession('durable-room', {
     events: [

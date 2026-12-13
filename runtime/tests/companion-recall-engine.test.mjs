@@ -120,6 +120,23 @@ integration('actual LlmRuntime image-to-text clone retains the main request orig
   assert(requestSystemText(f.requests[0]).includes('Confirmed preference:'));
 });
 
+integration('actual loop refuses a complete prompt that erased prepared recall before model admission', async (t) => {
+  const f = await fixture(t);
+  const { agent } = await boundAgent(f, 'complete-prompt');
+  agent.ctx.systemPrompt.section({ name: 'fixture:complete', order: 0,
+    text: 'COMPLETE_OVERRIDE', interpolate: false, complete: true });
+  const message = f.input('Keep this input if recall presentation is erased.');
+  agent.followup(message);
+  await agent.whenIdle();
+  assert.equal(f.requests.length, 0);
+  assert.equal(agent.inbox.nextTurn[0]?.id, message.id);
+  assert(!eventsOf(f, agent.session).some(event => event.type === 'user/message' && event.data.id === message.id));
+  const ordinary = await f.createAgent('complete-ordinary', { preset: 'ordinary' });
+  await f.send(ordinary.agent, 'An unrelated scope can still run.');
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].sessionId, ordinary.agent.id);
+});
+
 integration('actual ReactLoop retry and next tool step each obtain fresh admission', async (t) => {
   let bodies = 0;
   const f = await fixture(t, { transport: (_request, count) => count === 1
@@ -212,19 +229,22 @@ integration('actual patched input recovery keeps an unadmitted claimed input and
   const { agent } = await boundAgent(f, 'recover-input');
   const reached = deferred(), release = deferred();
   t.after(() => release.resolve());
+  let claimed;
   f.ctx.on('agent/pre-step', async (event, next) => {
-    if (event.agent === agent) { reached.resolve(); await release.promise; }
+    if (event.agent === agent) { claimed = event.messages; reached.resolve(); await release.promise; }
     return next();
   });
   const message = f.input('Preserve this unadmitted input.');
   agent.followup(message);
   await reached.promise;
-  assert.equal(agent.inbox.claimed.length, 1);
-  await f.saveMemory('A memory change retires the generation.');
-  release.resolve();
+  try {
+    assert.equal(claimed.length, 1);
+    assert.equal(claimed[0].id, message.id);
+    assert.equal(agent.inbox.nextTurn.length, 0);
+    await f.saveMemory('A memory change retires the generation.');
+  } finally { release.resolve(); }
   await agent.whenIdle();
   assert.equal(f.requests.length, 0);
-  assert.equal(agent.inbox.claimed.length, 0);
   assert.equal(agent.inbox.nextTurn.length, 1);
   assert.equal(agent.inbox.nextTurn[0].id, message.id);
   assert(!eventsOf(f, agent.session).some((event) => event.type === 'user/message' && event.data.id === message.id));
@@ -268,7 +288,7 @@ integration('initializeAgent recall refusal closes an already acquired writer th
     track: () => () => { untrackCalls++; }, isActive: () => true } };
   await assert.rejects(engine.loop.AgentLoop.prototype.initializeAgent.call(loop, ctx, {
     session: { id: 'writer-cleanup', dshGoRecallHistory: true }, agentOptions: {}, source: 'resume',
-    stored: { handle: { async close() { closeCalls++; } } },
+    data: { async close() { closeCalls++; } },
   }), { code: 'COMPANION_RECALL_RETIRED' });
   assert.equal(closeCalls, 1);
   assert.equal(untrackCalls, 1);
@@ -308,27 +328,32 @@ integration('actual fork provider and copied marker seeds are quarantined; plain
   const f = await fixture(t);
   const { agent } = await boundAgent(f, 'fork-source');
   await f.send(agent, 'Remembered parent conversation.');
-  let fork, spawn;
   const forkModule = await f.engine.load('dsh-subagent-fork-in-process');
   const spawnModule = await f.engine.load('dsh-subagent-spawn-in-process');
-  forkModule.apply({ subagents: { registerProvider(value) { fork = value; } } }, { providerName: 'fork' });
-  spawnModule.apply({ subagents: { registerProvider(value) { spawn = value; } } }, { providerName: 'spawn' });
-  assert.equal(fork.inheritsParentContext, true);
-  assert.throws(() => fork.prepareContinuable({ parent: agent }), /recall|continue/i);
+  await f.ctx.plugin((await f.engine.load('dsh-fs-local')).default);
+  await f.ctx.plugin((await f.engine.load('dsh-working-directory')).default, { defaultDirectory: f.home });
+  await f.ctx.plugin((await f.engine.load('dsh-subagent')).default);
+  await f.ctx.plugin(forkModule, { providerName: 'fork' });
+  await f.ctx.plugin(spawnModule, { providerName: 'spawn' });
+  const spec = { parent: agent, cwd: f.home, label: 'synthetic child', delivery: 'caller',
+    signal: new AbortController().signal, prompt: [{ type: 'text', text: 'Only the explicit child input.' }] };
+  await assert.rejects(f.ctx.subagents.startActivation({ ...spec, provider: 'fork' }),
+    { code: 'companion/recall-retired' });
   const seed = eventsOf(f, agent.session);
   assert(seed.some((event) => event.type === f.engine.llm.dshGoRecall.historyType && event.data.sessionId === agent.id));
   await assert.rejects(f.createAgent('copied-new-identity', { seed }), /recall|continue/i);
   assert.equal(f.ctx.agents.get('copied-new-identity'), undefined);
-  const detached = f.engine.session.Session.create('passive-copy', seed);
+  const detached = f.detachedSession('passive-copy', seed);
   assert.equal(detached.dshGoRecallHistory, true);
   assert(detached.deriveMessages().length > 0); // passive history remains viewable
-  assert.equal(spawn.inheritsParentContext, false);
-  const spawnOptions = await spawn.prepareContinuable({ parent: agent });
-  assert.deepEqual(spawnOptions, {});
-  const child = await f.createAgent('plain-spawn-child', spawnOptions);
-  await f.send(child.agent, 'Only the explicit child input.');
+  const child = await f.ctx.subagents.startActivation({ ...spec, provider: 'spawn', agentPreset: 'ordinary' });
+  assert(child.messageId);
+  await child.result;
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests.at(-1).sessionId, child.childId);
   assert(!requestSystemText(f.requests.at(-1)).includes('Confirmed preference:'));
-  assert.equal(child.agent.session.dshGoRecallHistory, false);
+  assert(!JSON.stringify(f.requests.at(-1).body.messages).includes('Remembered parent conversation.'));
+  assert(JSON.stringify(f.requests.at(-1).body.messages).includes('Only the explicit child input.'));
 });
 
 integration('generic LlmRuntime auxiliary calls keep canonical-history provenance without an initiator', async (t) => {
@@ -346,18 +371,26 @@ integration('generic LlmRuntime auxiliary calls keep canonical-history provenanc
 integration('absent coordinator fallback blocks sidecar before open and history-only cold resume closes its writer', async (t) => {
   const f = await fixture(t);
   const { agent } = await boundAgent(f, 'cold-fallback');
-  const ctx = { get() {} }, ownerCtx = { effect: () => async () => {}, fiber: { assertActive() {} } };
+  const ctx = new f.engine.cordis.Context();
+  t.after(() => ctx.fiber.dispose());
+  await ctx.plugin((await f.engine.load('dsh-session-data-persisted')).default);
+  await ctx.plugin((await f.engine.load('dsh-session-store')).default);
+  const ownerCtx = { effect: () => async () => {}, fiber: { assertActive() {} } };
   let opens = 0, closes = 0, appends = 0;
   const loop = { runtime: { ctx }, ownership: { signal: new AbortController().signal,
     trackWrapper() {}, isActive: () => true } };
-  const persistence = { async open() { opens++; return { async read() { return { events: eventsOf(f, agent.session) }; },
-    async append() { appends++; }, async close() { closes++; } }; } };
-  assert.throws(() => f.engine.loop.AgentLoop.prototype.resumeWith.call(loop, ownerCtx, persistence,
+  const copied = f.detachedSession('different-copied-cold-id', eventsOf(f, agent.session));
+  copied.append('turn/start', { turn: 1 });
+  ctx.provide('sessionPersistence', { async open() { opens++; return {
+    header: copied.header, inheritedEventCount: copied.inheritedEventCount,
+    async read() { return { events: eventsOf(f, copied), eventState: 'shared-frozen' }; },
+    async append() { appends++; }, async close() { closes++; } }; } });
+  assert.throws(() => f.engine.loop.AgentLoop.prototype.resumeWith.call(loop, ownerCtx,
     { resumeSessionId: agent.id }), { code: 'COMPANION_RECALL_RETIRED' });
   assert.equal(opens, 0);
   // Different copied ID has no sidecar. The actual read discovers the log marker
   // before interrupted-turn closers or Session publication and still closes.
-  await assert.rejects(f.engine.loop.AgentLoop.prototype.resumeWith.call(loop, ownerCtx, persistence,
+  await assert.rejects(f.engine.loop.AgentLoop.prototype.resumeWith.call(loop, ownerCtx,
     { resumeSessionId: 'different-copied-cold-id' }), { code: 'COMPANION_RECALL_RETIRED' });
   assert.equal(opens, 1);
   assert.equal(closes, 1);
@@ -368,11 +401,12 @@ integration('real JSONL cold resume refuses recalled history, releases its write
   const f = await fixture(t);
   const { apply } = await f.engine.load('dsh-session-persistence-jsonl');
   await apply(f.ctx, { root: join(f.home, 'jsonl'), compression: 'none', listConcurrency: 1 });
-  const recalled = f.engine.session.Session.create('jsonl-recalled-cold');
+  const recalled = f.detachedSession('jsonl-recalled-cold');
   f.engine.session.appendPluginRecord(recalled, f.engine.llm.dshGoRecall.historyType,
     { v: 1, sessionId: 'older-origin-id', storeId: randomUUID() });
-  const ordinary = f.engine.session.Session.create('jsonl-ordinary-cold');
+  const ordinary = f.detachedSession('jsonl-ordinary-cold');
   for (const session of [recalled, ordinary]) {
+    session.append('turn/start', { turn: 1 });
     const writer = await f.ctx.sessionPersistence.create(session.header);
     try { await writer.append(eventsOf(f, session)); await writer.flush(); }
     finally { await writer.close(); }
@@ -387,12 +421,68 @@ integration('real JSONL cold resume refuses recalled history, releases its write
   try { restored = await reader.read(); }
   finally { await reader.close(); }
   assert.equal(restored.events.filter((event) => event.type === f.engine.llm.dshGoRecall.historyType).length, 1);
+  assert.deepEqual(restored.events, eventsOf(f, recalled), 'refusal must precede persistent interrupted-turn closers');
   // This is a real POSIX writer lock, not the controlled close counter case.
   const writerAgain = await f.ctx.sessionPersistence.open(recalled.id, 'write');
   await writerAgain.close();
   assert.equal(f.requests.length, 0);
   const handle = await resume(ordinary.id);
+  assert(eventsOf(f, handle.agent.session).some(event => event.type === 'turn/end' && event.data.turn === 1),
+    'ordinary cold resume still repairs its interrupted turn');
   await f.send(handle.agent, 'An ordinary restored session may continue.');
   assert.equal(f.requests.length, 1);
   assert(!requestSystemText(f.requests[0]).includes('Confirmed preference:'));
+});
+
+integration('actual SessionData create and transferred data refuse protected writes while passive history remains readable', async (t) => {
+  const f = await fixture(t);
+  const { agent } = await boundAgent(f, 'data-sidecar');
+  const source = f.detachedSession('data-history-source');
+  f.engine.session.appendPluginRecord(source, f.engine.llm.dshGoRecall.historyType,
+    { v: 1, sessionId: 'older-origin-id', storeId: randomUUID() });
+  source.append('turn/start', { turn: 1 });
+  const seed = eventsOf(f, source);
+  await (await f.engine.load('dsh-session-persistence-jsonl')).apply(f.ctx,
+    { root: join(f.home, 'data-jsonl'), compression: 'none', listConcurrency: 1 });
+  const backend = f.ctx.sessionPersistence;
+  // Even before a log exists, a direct writable-data caller must respect the
+  // durable sidecar before reaching JSONL open and its migration machinery.
+  await assert.rejects(f.ctx.sessionData.open(agent.id, { mode: 'write' }), { code: 'companion/recall-retired' });
+  for (const [id, options] of [[agent.id, {}], ['data-protected-copy', { seed }]]) {
+    assert.equal(await backend.stat(id), undefined);
+    await assert.rejects(f.ctx.sessionData.create(id, {}, options), { code: 'companion/recall-retired' });
+    assert.equal(await backend.stat(id), undefined, 'rejection must precede file creation');
+  }
+  // A caller can hand the real factory already acquired writable data. The
+  // unflushed prefix must be refused before the restore marker is persisted.
+  const id = 'data-transferred';
+  const data = await f.ctx.sessionData.create(id, {});
+  data.append(seed);
+  await assert.rejects(f.ctx.agents.createFromData(data, { mode: 'restore', agentOptions: f.route }),
+    { code: 'companion/recall-retired' });
+  assert.equal(f.ctx.agents.get(id), undefined);
+  assert.equal(f.ctx.sessions.get(id), undefined);
+  assert.equal(await backend.stat(id), undefined, 'the refused transfer never publishes its buffered prefix');
+  const writer = await backend.create(data.header);
+  await writer.close();
+
+  // Simulate a pre-existing protected log through the real low-level backend.
+  // Read-only opens may synthesize closers in memory, but never append them.
+  const stored = await backend.create(source.header);
+  try { await stored.append(seed); await stored.flush(); }
+  finally { await stored.close(); }
+  const view = await f.ctx.sessionData.open(source.id, { mode: 'read' });
+  const passive = await view.readEvents();
+  assert.equal(f.engine.llm.dshGoRecall.hasHistory(passive), true);
+  assert(passive.some(event => event.type === 'turn/end'));
+  const storedAgain = await backend.open(source.id, 'read');
+  try { assert.deepEqual((await storedAgain.read()).events, seed); }
+  finally { await storedAgain.close(); }
+  const ordinary = await f.ctx.sessionData.create('data-ordinary', {});
+  const ordinarySource = f.detachedSession('data-ordinary');
+  ordinarySource.append('user/message', f.input('An ordinary persisted data prefix.'), { surfaceOp: 'append' });
+  ordinary.append(eventsOf(f, ordinarySource));
+  await ordinary.flush(); await ordinary.close();
+  assert.equal((await backend.stat('data-ordinary')).header.id, 'data-ordinary');
+  assert.equal(f.requests.length, 0);
 });

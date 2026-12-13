@@ -1,0 +1,32 @@
+# Use the installed Smithy SHA256 export: the locked optional hash-node peer is absent; composition-import-seams.test.mjs.
+--- a/node_modules/openai/providers/bedrock/aws.mjs
++++ b/node_modules/openai/providers/bedrock/aws.mjs
+@@ -1,4 +1,4 @@
+ import { defaultProvider } from '@aws-sdk/credential-provider-node';
+-import { Hash } from '@smithy/hash-node';
++import { Sha256 } from '@smithy/core/checksum';
+ import { SignatureV4 } from '@smithy/signature-v4';
+ import * as Errors from "../../error.mjs";
+@@ -94,5 +94,5 @@
+             region: this.options.region,
+             service: this.options.endpoint === 'runtime' ? 'bedrock' : 'bedrock-mantle',
+-            sha256: Hash.bind(null, 'sha256'),
++            sha256: Sha256,
+         })));
+     }
+--- a/node_modules/openai/providers/bedrock/aws.js
++++ b/node_modules/openai/providers/bedrock/aws.js
+@@ -4,5 +4,5 @@
+ const tslib_1 = require("../../internal/tslib.js");
+ const credential_provider_node_1 = require("@aws-sdk/credential-provider-node");
+-const hash_node_1 = require("@smithy/hash-node");
++const hash_node_1 = require("@smithy/core/checksum");
+ const signature_v4_1 = require("@smithy/signature-v4");
+ const Errors = tslib_1.__importStar(require("../../error.js"));
+@@ -98,5 +98,5 @@
+             region: this.options.region,
+             service: this.options.endpoint === 'runtime' ? 'bedrock' : 'bedrock-mantle',
+-            sha256: hash_node_1.Hash.bind(null, 'sha256'),
++            sha256: hash_node_1.Sha256,
+         })));
+     }

@@ -25,6 +25,11 @@ void checkSocialVisitContent(String kind, Map<String, Object?> body) {
       if (gift == 'none' && body['guestGift'] != '') throw const FormatException('Unexpected guest gift');
       if (body['note'] != null) _text(body['note'], 40, empty: true);
       return;
+    case 'visit_decline':
+      if (body.length != 2 || body['turn'] is! int || body['turn'] != 1) {
+        throw const FormatException('Invalid visit decline');
+      }
+      return;
     case 'visit_reply':
       final turn = body['turn'];
       if (body.length != 4 || !body.containsKey('giftName') || turn is! int || turn < 1 || turn > 3) {

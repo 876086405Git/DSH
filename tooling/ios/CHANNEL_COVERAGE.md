@@ -29,3 +29,9 @@ Flutter 的 `MethodChannel` 即使 iOS 未注册同名通道也能编译通过�
 同名通道的**方法**也需核对：`dsh/media` 的 `saveVideoFile` 已补成 iOS 相册写入（编译和静态契约已验证，实际相册写入尚未做）；`dsh/voice` 的 `streamingPcm` 仍缺少 iOS 原生实时 PCM 帧（调用方捕获失败后回退到原来的识别方式）；`dsh/pet_overlay` 的 `configureCompanion` 和 `reloadPack` 在 iOS 宠物画中画中尚无对应处理，因此 iOS 设置不再提供网页伙伴悬浮渲染选择，控制器也不会启动该路线。App 内伙伴页面不受此限制。`dsh/notify/actions` 在 iOS 注册为空事件流，不属于缺失通道。
 
 这个清单只证明通道注册与静态调用关系，不证明真实设备上的麦克风、播放、后台或 WebKit 行为。新增共享 UI 功能若调用原生通道，应核对 iOS 注册、每个方法的返回类型和真机路径。
+
+## 内核特化与 guest 的验证范围
+
+共享内核升级时，`specialize-runtime.py` 对图片、HOME、诊断文案、活动时钟和 guest 输入的每处精确替换都须重新匹配。`guest-runtime-fixture.py` 从组合配置读取版本，并要求独立前缀的 `target-report.json` 来自实际补丁流程。`guest-tests/runtime.test.mjs` 使用当前内核的工具注册表、SessionData 和 SessionStore，执行原有审批、单次票据、暂停恢复、Node Worker 与文件系统行为断言；Linux 通道由记录边界替代，因此通过并不证明 iSH 已执行命令。
+
+`guest-tests/attachment-home.test.mjs` 使用真实特化后的附件存储和真实磁盘 I/O，覆盖新建与已有默认 HOME、同步失败重试，以及自定义、失配和非规范 HOME 的既有边界。它不执行 ImageIO 或原生发布 owner。图片编解码、iSH、容器授权和进程恢复仍需 `ios-guest.yml` 中的 Apple 构建与模拟器路径，并在真机核实。

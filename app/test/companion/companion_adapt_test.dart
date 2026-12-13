@@ -226,6 +226,26 @@ void main() {
     );
   });
 
+  test('display notes keep valid Unicode and their existing length and empty rules', () {
+    final prefix = '鱼' * 59;
+    final cases = <(Object?, String?)>[
+      ('  对齐 🐋 e\u0301 \u200b  ', '对齐 🐋 e\u0301 \u200b'),
+      ('$prefix🐋尾', '$prefix🐋'),
+      ('$prefix\ud800尾', '$prefix\uFFFD'),
+      ('', null),
+      ('   ', null),
+      (null, null),
+      (42, null),
+    ];
+    for (final (notes, expected) in cases) {
+      final answer = companionAdaptJson(jsonEncode({'notes': notes}))!;
+      final checked = companionAdapterCheck(answer, probe());
+      expect(checked.adapter['notes'], expected);
+      expect(checked.dropped, isEmpty);
+      expect(companionAdapterEmpty(checked.adapter), isTrue);
+    }
+  });
+
   group('asking her AI', () {
     const current = {
       'adapter': 1,
@@ -290,6 +310,25 @@ void main() {
       expect(receipts.single.outputTokens, 25);
       expect(receipts.single.complete, isTrue);
       expect(receipts.single.terminal, 'complete');
+    });
+
+    test('a checked reply repairs lone surrogates in its display note', () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        const answer =
+            r'{"params":{"ParamEyeLOpen":{"id":"EyeOpenL"}},'
+            r'"notes":"  对齐 \ud800 和 \udc00，保留 \ud83d\udc0b。  "}';
+        return http.Response.bytes(utf8.encode(sse(answer)), 200);
+      });
+      addTearDown(client.close);
+      final adapter = await companionAdaptAsk(client: client, apiKey: 'local', probe: probe());
+      expect(calls, 1);
+      expect(adapter['params'], {
+        'ParamEyeLOpen': {'id': 'EyeOpenL'},
+      });
+      expect(adapter['notes'], '对齐 \uFFFD 和 \uFFFD，保留 🐋。');
+      expect(companionAdapterEmpty(adapter), isFalse);
     });
 
     test('an answer with nothing usable in it', () async {

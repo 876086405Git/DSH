@@ -1,0 +1,276 @@
+# Transient screen images: upstream durable attachment conversion has no one-request JPEG path (companion-auxiliary-integration.test.mjs).
+# Physical receipts: upstream omits companion POST, HTTP, raw usage and terminal observers at the actual provider boundary (companion-auxiliary-source.test.mjs, companion-chat-usage-integration.test.mjs).
+# Final recall admission: upstream dispatch does not recheck the accepted companion request owner after asynchronous preparation (companion-recall-engine.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -3,3 +3,3 @@
+ import { assertNever, deepEqualJson } from "@deepseek-ai/dsh-util-values";
+-import { APP_IDENTITY, LlmAdapter, LlmError, RetryPolicySchema, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
++import { dshGoRecall, APP_IDENTITY, LlmAdapter, LlmError, RetryPolicySchema, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
+ import { MAX_TIMER_DELAY_MS, deadline, idleWatchdog, timeoutOf } from "@deepseek-ai/dsh-timeout";
+@@ -1583,2 +1583,47 @@
+ }
++/** One request-owned JPEG; no attachment store, Files API or durable reference. */
++function prepareCompanionScreenImage(history, connection, modelId, image) {
++	const invalid = () => { throw new LlmError("Invalid transient screen image", "UNSUPPORTED_CONTENT"); };
++	if (image === null || typeof image !== "object" || Array.isArray(image) ||
++		Object.keys(image).some((key) => !["mediaType", "width", "height", "data"].includes(key)) ||
++		image.mediaType !== "image/jpeg" || !Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height) ||
++		image.width < 1 || image.width > 512 || image.height < 1 || image.height > 512 ||
++		typeof image.data !== "string" || image.data.length > 1398104 ||
++		!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image.data)) invalid();
++	const data = Buffer.from(image.data, "base64");
++	if (data.length < 4 || data.length > 1048576 || data.toString("base64") !== image.data ||
++		data[0] !== 255 || data[1] !== 216) invalid();
++	// Read the encoded SOF dimensions, not just the caller's metadata.
++	let dimensions;
++	for (let offset = 2; offset < data.length;) {
++		if (data[offset++] !== 255) invalid();
++		while (data[offset] === 255) offset++;
++		const marker = data[offset++];
++		if (marker === 218 || marker === 217 || offset + 2 > data.length) break;
++		const length = data.readUInt16BE(offset);
++		if (length < 2 || offset + length > data.length) invalid();
++		if (marker === 192 || marker === 194) {
++			if (length < 8) invalid();
++			dimensions = { height: data.readUInt16BE(offset + 3), width: data.readUInt16BE(offset + 5) };
++			break;
++		}
++		offset += length;
++	}
++	const model = connection.models.find((entry) => entry.id === modelId);
++	if (dimensions?.width !== image.width || dimensions?.height !== image.height ||
++		model?.inputModalities?.includes("image") !== true ||
++		history.length !== 1 || history[0].role !== "user" ||
++		history[0].content.some((block) => block.type !== "text")) invalid();
++	// This private path does not re-encode an image to a smaller model target.
++	// Refuse before fetch instead of bypassing its configured request limits.
++	const pixels = model.imagePixelBudget === "low" ? 512 * 512 : model.imagePixelBudget;
++	if ((pixels !== void 0 && image.width * image.height > pixels) ||
++		data.length > resolveRequestImageTargetBytes(model)) invalid();
++	const ref = Object.freeze({ attachmentId: "sha256:" + createHash("sha256").update(data).digest("hex"),
++		name: "Transient screen observation", mediaType: image.mediaType, width: image.width, height: image.height, bytes: data.length });
++	const versions = new Map([[ref.attachmentId, { ...ref, data }]]);
++	const messages = [{ ...history[0], content: [...history[0].content, { type: "image", attachment: ref }] }];
++	assertImagesFit(messages, versions, connection, "base64");
++	return { messages, versions };
++}
+ /** Normalize retained image references before converting Messages content.
+@@ -1911,3 +1956,4 @@
+ */
+-async function* parseSse(body, activity) {
++async function* parseSse(body, activity, auxiliary) {
++	let onlyHeartbeats = true;
+ 	const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ onComment: activity }));
+@@ -1922,1 +1968,8 @@
+ 		const event = object(raw);
++		const namedError = event.type === "error" && (frame.event === void 0 || frame.event === "error");
++		const unnamedError = frame.event === void 0 && event.type === void 0 && typeof event.error?.message === "string";
++		const kind = event.error?.type;
++		if (onlyHeartbeats && (namedError || unnamedError) && (kind === "rate_limit_error" || kind === "overloaded_error")) {
++			auxiliary?.observer.observe({ type: "initial_provider_rejection", kind });
++		}
++		if (event.type !== "ping") onlyHeartbeats = false;
+@@ -2072,3 +2125,3 @@
+ */
+-async function* translate(events, model) {
++async function* translate(events, model, auxiliary, chat) {
+ 	const blocks = /* @__PURE__ */ new Map();
+@@ -2084,1 +2137,3 @@
+ 			if (started) return malformed("duplicate message_start");
++			companionAuxiliaryUsage(auxiliary, "message_start", object(event.message).usage);
++			companionChatUsage(chat, "message_start", object(event.message).usage);
+@@ -2136,3 +2191,9 @@
+ 			const delta = object(event.delta);
++			if (delta.stop_reason != null) {
++				auxiliary?.observer.observe({ type: "stop", stopReason: delta.stop_reason });
++				dshGoRecall.chatObserve(chat, "observe", { type: "stop", stopReason: delta.stop_reason });
++			}
+ 			if (delta.stop_reason === "refusal") refused = refusal(delta.stop_details);
+ 			else if (delta.stop_reason != null) reason = stopReason(delta.stop_reason);
++			companionAuxiliaryUsage(auxiliary, "message_delta", event.usage);
++			companionChatUsage(chat, "message_delta", event.usage);
+@@ -2142,1 +2203,2 @@
+ 			if (refused !== void 0) {
++				if ([...blocks.values()].every((block) => block.closed)) companionComplete(auxiliary, chat, { kind: "error", failure: refused.failure });
+@@ -2149,2 +2211,3 @@
+ 			if (reason === void 0 || [...blocks.values()].some((block) => !block.closed)) return malformed("message_stop without settled blocks and stop reason");
++			companionComplete(auxiliary, chat, reason);
+ 			if (blocks.size === 0 && reason.kind === "stop") throw new LlmError("DeepSeek Messages returned no content", "EMPTY_RESPONSE");
+@@ -2228,4 +2291,46 @@
+ });
++/** A dispatch is fetch invocation, never a claim of remote delivery or billing. */
++function companionAuxiliaryFetch(auxiliary, url, init) {
++	if (auxiliary === void 0) return fetch(url, init);
++	if (auxiliary.observer.checkRequest?.(init.body, "provider-request") === false) throw new LlmError("Lookup answer input exceeds its request budget", "COMPANION_LOOKUP_INPUT_LIMIT");
++	auxiliary.observer.guard();
++	init.signal?.throwIfAborted();
++	if (auxiliary.dispatched) throw new LlmError("Auxiliary transport cannot make a second physical request", "COMPANION_AUXILIARY_RETRY_DENIED");
++	auxiliary.dispatched = true;
++	const atMs = Date.now();
++	// All local preparation has completed. The finally also records a
++	// synchronous fetch throw as an invocation with unknown remote delivery.
++	try {
++		return fetch(url, init);
++	} finally {
++		auxiliary.observer.observe({ type: "dispatch", atMs, boundary: "fetch-invoked" });
++	}
++}
++function companionAuxiliaryUsage(auxiliary, event, raw) {
++	if (auxiliary !== void 0 && raw !== void 0) auxiliary.observer.observe({
++		type: "usage", event, semantics: "cumulative", raw: structuredClone(raw)
++	});
++}
++// Ordinary chat uses an independent read-only observer. It must not inherit
++// the auxiliary path's one-POST guard, extension bypass or retry restriction.
++function companionChatFetch(chat, physical, auxiliary, url, init) {
++	if (chat === void 0) return companionAuxiliaryFetch(auxiliary, url, init);
++	const atMs = Date.now();
++	try { return companionAuxiliaryFetch(auxiliary, url, init); }
++	finally { physical.observer = dshGoRecall.chatObserve(chat, "beginPhysical", atMs); }
++}
++function companionChatUsage(chat, event, raw) {
++	if (raw !== void 0) dshGoRecall.chatObserve(chat, "observe", { type: "usage", event, raw });
++}
++// A settled message_stop proves transport completion even for empty/refused content.
++function companionComplete(auxiliary, chat, reason) {
++	auxiliary?.observer.observe({ type: "complete" });
++	dshGoRecall.chatObserve(chat, "observe", { type: "complete" });
++	dshGoRecall.chatObserve(chat, "observe", { type: "terminal", reason });
++}
+ /** DeepSeek provider using Messages content and native thinking replay. */
+ var DeepSeekAdapter = class extends LlmAdapter {
++	dshGoCompanionAuxiliary = true;
++	dshGoCompanionScreenImage = true;
++	dshGoCompanionChatUsage = true;
+ 	dependencies;
+@@ -2272,2 +2377,15 @@
+ 	}
++	/** Bound connection and private observer for one POST; optional screen pixels stay request-local. */
++	async prepareCompanionAuxiliaryCall(provider, model, signal, observer) {
++		const connection = await this.connection(signal);
++		this.dependencies.admit?.(connection, model);
++		const auxiliary = { observer, dispatched: false };
++		return {
++			model: modelInfo(connection, provider, model),
++			stream: (options, screenImage) => {
++				auxiliary.screenImage = screenImage;
++				return this.generate(options, connection, auxiliary);
++			}
++		};
++	}
+ 	stream(options) {
+@@ -2283,3 +2401,3 @@
+ 	}
+-	async *generate(options, connection) {
++	async *generate(options, connection, auxiliary) {
+ 		const env_1 = {
+@@ -2294,3 +2412,3 @@
+ 				watchdog.pulse();
+-			});
++			}, auxiliary);
+ 			try {
+@@ -2318,5 +2436,10 @@
+ 	}
+-	async *request(options, connection, signal, activity) {
++	async *request(options, connection, signal, activity, auxiliary) {
++		const chat = auxiliary === void 0 ? dshGoRecall.chatUsage(options) : void 0;
+ 		signal.throwIfAborted();
+-		const { messages, versions } = await prepareImages(options.messages, connection, options.model, this.dependencies.resolveAttachments?.(), this.imageAccess, signal);
++		const transientImage = auxiliary?.screenImage;
++		const { messages, versions } = transientImage === void 0
++			? await prepareImages(options.messages, connection, options.model, this.dependencies.resolveAttachments?.(), this.imageAccess, signal)
++			: prepareCompanionScreenImage(options.messages, connection, options.model, transientImage);
++		const imageAccess = transientImage === void 0 ? this.imageAccess : () => void 0;
+ 		const auth = await this.dependencies.resolveAuth(connection, connection.baseURL);
+@@ -2330,3 +2453,3 @@
+ 			}, connection.filePolicy, live, activity);
+-			let inline = false;
++			let inline = transientImage !== void 0;
+ 			while (true) {
+@@ -2342,3 +2465,3 @@
+ 				}
+-				const body = serialize(options, connection, inline ? inlineImages(messages, versions, connection) : messages, versions, this.imageAccess, (reason) => {
++				const body = serialize(options, connection, inline ? inlineImages(messages, versions, connection) : messages, versions, imageAccess, (reason) => {
+ 					this.dependencies.onReplayDegrade?.({
+@@ -2355,3 +2478,3 @@
+ 				};
+-				const extensions = await prepareRequestExtensions(body, {
++				const extensions = auxiliary === void 0 ? await prepareRequestExtensions(body, {
+ 					...requestIdentity,
+@@ -2371,6 +2494,6 @@
+ 					});
+-				});
++				}) : { payload: JSON.stringify(body), accept: async () => {} };
+ 				live.throwIfAborted();
+ 				const betas = [...fileIds !== void 0 && fileIds.size > 0 ? [MESSAGES_FILES_BETA] : [], ...body.messages.some((message) => message.content.some((block) => block.type === "tool_addition" || block.type === "tool_removal")) ? [MESSAGES_TOOL_CHANGES_BETA] : []];
+-				const response = await fetch(messagesURL, {
++				const init = {
+ 					method: "POST",
+@@ -2387,3 +2510,3 @@
+ 						...options.sessionId === void 0 ? {} : { "x-deepseek-harness-session-id": String(options.sessionId) },
+-						...this.dependencies.resolveHeaders?.(requestIdentity),
++						...auxiliary === void 0 ? this.dependencies.resolveHeaders?.(requestIdentity) : {},
+ 						...auth.headers,
+@@ -2391,22 +2514,42 @@
+ 					}
+-				});
+-				if (!response.ok) {
+-					const text = await response.text();
+-					let raw;
+-					try {
+-						raw = JSON.parse(text);
+-					} catch (_nonJsonGatewayError) {}
+-					const detail = providerErrorDetail$1(raw);
+-					if (await files.retry(detail)) continue;
+-					const failure = providerError(raw, response.status, response.headers);
+-					const message = files.errorMessage(response.status, failure.message, detail);
+-					throw LlmError.fromFailure({
+-						...failure.failure,
+-						message
+-					}, { cause: new Error(text) });
++				};
++				// Headers and extensions may invoke plugins. Finish them before the final
++				// admission, including on every stale-file retry, then send without await.
++				await dshGoRecall.beforeFetch(options);
++				live.throwIfAborted();
++				dshGoRecall.guardFetch(options);
++				const physical = { observer: void 0 };
++				let observationError;
++				try {
++					const response = await companionChatFetch(chat, physical, auxiliary, messagesURL, init);
++					auxiliary?.observer.observe({ type: "http", status: response.status });
++					dshGoRecall.chatObserve(physical.observer, "observe", { type: "http", status: response.status });
++					if (!response.ok) {
++						const text = await response.text();
++						let raw;
++						try {
++							raw = JSON.parse(text);
++						} catch (_nonJsonGatewayError) {}
++						const detail = providerErrorDetail$1(raw);
++						if (auxiliary === void 0 && await files.retry(detail)) continue;
++						const failure = providerError(raw, response.status, response.headers);
++						const message = files.errorMessage(response.status, failure.message, detail);
++						throw LlmError.fromFailure({
++							...failure.failure,
++							message
++						}, { cause: new Error(text) });
++					}
++					await extensions.accept();
++					if (response.body === null) throw new LlmError("DeepSeek Messages returned no response body", "EMPTY_RESPONSE");
++					yield* translate(parseSse(response.body, activity, auxiliary), options.model, auxiliary, physical.observer);
++					return;
++				} catch (error) {
++					observationError = error;
++					throw error;
++				} finally {
++					const timedOut = timeoutOf(signal, "MESSAGES_IDLE") !== void 0;
++					const observedError = timedOut ? { code: "TIMEOUT" } : observationError instanceof LlmError
++						? observationError : observationError === void 0 ? void 0 : { code: "TRANSPORT" };
++					dshGoRecall.chatObserve(physical.observer, "close", void 0, observedError, live.aborted && !timedOut);
+ 				}
+-				await extensions.accept();
+-				if (response.body === null) throw new LlmError("DeepSeek Messages returned no response body", "EMPTY_RESPONSE");
+-				yield* translate(parseSse(response.body, activity), options.model);
+-				return;
+ 			}

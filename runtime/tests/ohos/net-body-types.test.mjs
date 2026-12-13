@@ -37,3 +37,27 @@ test('native fetch wraps Uint8Array before the same real DSH transport',async t=
  const response=await fetch(`http://127.0.0.1:${server.address().port}`,{method:'POST',body:new Uint8Array(bytes).subarray(2,6)});
  assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(bytes.subarray(2,6)));
 });
+
+test('real DSH policy preserves Blob bytes and caller content type through Undici request',async t=>{
+ const observed=[];
+ const server=http.createServer(async(req,res)=>{
+  const chunks=[];
+  for await(const chunk of req)chunks.push(chunk);
+  observed.push({bytes:Buffer.concat(chunks),type:req.headers['content-type'],length:req.headers['content-length']});
+  res.end('stored');
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const dispose=await installProxyFromEnvironment(new Map(),()=>{});t.after(dispose);
+ for(const type of [undefined,'application/x-dsh-upload']){
+  const body=new Blob([bytes],{type:'application/octet-stream'});
+  const response=await undici.request(`http://127.0.0.1:${server.address().port}`,{
+   method:'POST',body,headers:type===undefined?undefined:{'content-type':type},
+  });
+  assert.equal(response.statusCode,200);assert.equal(await response.body.text(),'stored');
+ }
+ assert.deepEqual(observed,[
+  {bytes:Buffer.from(bytes),type:'application/octet-stream',length:String(bytes.length)},
+  {bytes:Buffer.from(bytes),type:'application/x-dsh-upload',length:String(bytes.length)},
+ ]);
+});

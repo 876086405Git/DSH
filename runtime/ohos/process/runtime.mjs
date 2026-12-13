@@ -106,7 +106,14 @@ export class VirtualSubprocessRuntime {
     return { platform: 'posix', defaultShell: '/dsh-go/ohos/bin/bash' };
   }
 
-  async spawnTerminal() {
+  async spawnTerminal(spec) {
+    // No process will consume the ticket after this PTY request is refused.
+    const argv = spec?.argv;
+    const prepared = argv?.[0] === confinedProgram && argv.length === 2 ? this.prepared.get(argv[1]) : undefined;
+    if (prepared) {
+      this.prepared.delete(argv[1]);
+      prepared.signal?.removeEventListener('abort', prepared.cancel);
+    }
     throw Object.assign(new Error('鸿蒙本机没有 PTY，可以连接电脑执行'), { code: 'ERR_OHOS_PTY_UNAVAILABLE' });
   }
 
@@ -116,7 +123,9 @@ export class VirtualSubprocessRuntime {
     if (spec.signal?.aborted) {
       let reason = 'aborted';
       try { reason = String(spec.signal.reason ?? reason); } catch {}
-      throw new Error(`aborted before spawn: ${reason}`);
+      const error = new Error(`aborted before spawn: ${reason}`);
+      error.name = 'AbortError';
+      throw error;
     }
     validateArgv(spec.argv);
     let argv = [...spec.argv];

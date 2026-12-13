@@ -1,4 +1,4 @@
-// Actual rc4 ConfigEditor.canWrite and app-boot composition, private temporary files.
+// Actual 0.3 ConfigEditor.canWrite and app-boot composition, private temporary files.
 // Calls the pure method directly; this is not the separate HTTP Host measurement.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -14,7 +14,9 @@ function fixture(t,{profileRows,homeRows,overlays=[],bundles=[]}={}){
  const manifest=join(dir,'package.json'),patchPath=join(dir,'cordis.patch.yml');writeFileSync(manifest,JSON.stringify({name:'own-profile',dsh:{profile:{bundles}}}));
  writeFileSync(patchPath,JSON.stringify(profileRows??[{insert:[{id:'fixture',name:'own-plugin',config:{count:1}}]}]));
  if(homeRows!==undefined)writeFileSync(join(home,'cordis.patch.yml'),typeof homeRows==='string'?homeRows:JSON.stringify(homeRows));
- const profile={dir,home,installAnchor:join(base,'dsh/package.json'),patchPath,overlays,telemetryDisabledEnv:'1'};
+ const overlayPaths=[];
+ if(overlays.length){const path=join(root,'overlay.patch.yml');writeFileSync(path,JSON.stringify(overlays));overlayPaths.push(path);}
+ const profile={dir,home,installAnchor:join(base,'dsh/package.json'),patchPath,overlayPaths,telemetryDisabledEnv:'1'};
  const entry={options:{id:'fixture',name:'own-plugin',config:{count:1}}},editor=Object.create(ConfigEditor.prototype);Object.assign(editor,{ownerContext:{profileContext:profile},entries:()=>[entry]});
  return {root,manifest,patchPath,profile,editor,entry,read:()=>readFileSync(manifest,'utf8'),writable:()=>editor.canWrite(entry)};
 }
@@ -23,7 +25,7 @@ for(const source of ['home','cli'])for(const value of [1,2])test(`${source} comp
 for(const source of ['home','cli'])test(`${source} later insert cannot be edited by earlier profile patch`,t=>{const rows=[{insert:[{id:'fixture',name:'own-plugin',config:{count:1}}]}],f=fixture(t,{profileRows:[],...(source==='home'?{homeRows:rows}:{overlays:rows})});assert.equal(f.writable(),false);});
 test('higher disabled flag and unrelated config do not claim this config',t=>{const f=fixture(t,{homeRows:[{id:'fixture',disabled:false},{id:'different',config:{count:2}}]});assert.equal(f.writable(),true);});
 test('malformed higher layer is conservatively read-only',t=>{assert.equal(fixture(t,{homeRows:'[invalid yaml'}).writable(),false);});
-test('unreadable/skipped bundle is conservatively read-only',t=>{assert.equal(fixture(t,{bundles:['own-missing-bundle']}).writable(),false);});
+test('an unrelated missing bundle does not block the profile-owned row',t=>{const f=fixture(t,{bundles:['own-missing-bundle']}),before=f.read();assert.equal(f.writable(),true);assert.equal(f.read(),before);});
 test('readOnly normalizes retired bundles in memory; default loader retains legacy cleanup',t=>{
  const f=fixture(t,{bundles:['@deepseek-ai/dsh-experimental-schedule-bundle']}),before=f.read();
  assert.equal(f.writable(),true);assert.equal(f.read(),before);f.editor.configuration();assert.equal(f.read(),before);
@@ -50,4 +52,27 @@ test('配置行按需克隆显式空对象，缺省的两列各自独立', t => 
   assert.equal(new Set(columns).size, 6);
   columns[0].changed = true;
   for (const other of columns.slice(1)) assert.deepEqual(other, {});
+});
+
+test('an override before the entry declaration does not make that entry writable', t => {
+ const f=fixture(t,{profileRows:[
+  {id:'fixture',name:'own-plugin',config:{count:8}},
+  {insert:[{id:'fixture',name:'own-plugin',config:{count:1}}]},
+ ]});
+ assert.equal(f.writable(),false);
+});
+test('a missing bundle cannot supply a writable row', t => {
+ const f=fixture(t,{profileRows:[],bundles:['own-missing-bundle']});
+ assert.equal(f.writable(),false);
+});
+test('a second declaration with the same id is not writable', t => {
+ const f=fixture(t,{profileRows:[{insert:[
+  {id:'fixture',name:'own-plugin',config:{count:1}},
+  {id:'fixture',name:'own-plugin',config:{count:2}},
+ ]}]});
+ assert.equal(f.writable(),false);
+});
+test('a higher override for a different plugin name does not own this config', t => {
+ const f=fixture(t,{homeRows:[{id:'fixture',name:'different-plugin',config:{count:3}}]});
+ assert.equal(f.writable(),true);
 });

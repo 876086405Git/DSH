@@ -10,7 +10,7 @@ const load = name => import(pathToFileURL(resolve(prefix,
 const model = 'empty-name-replay-fixture';
 const baseURL = 'https://strict-replay.example.invalid/v1';
 
-async function adapterFor(protocol) {
+async function adapterFor(protocol, t) {
   if (protocol === 'deepseek-messages') {
     const { DeepSeekAdapter, resolveAdapterOptions } = await load('dsh-llm-deepseek');
     const connection = resolveAdapterOptions({
@@ -24,24 +24,19 @@ async function adapterFor(protocol) {
       prepareExtensions: async () => ({ fields: {}, accept: async () => {} }),
     });
   }
-  const { Config, apply } = await load('dsh-llm-pi-ai');
-  let adapter;
-  apply({
-    fiber: { entry: { options: { id: 'llm-pi-ai' } } }, inject() {}, on() {},
-    get: name => name === 'credentials' ? {
-      resolve: async () => ({ value: 'synthetic-not-a-real-key' }), readRecord: async () => undefined,
-    } : undefined,
-    waterfall: (_name, _request, headers) => headers,
-    llm: {
-      registerAdapter(_routes, value) { adapter = value; return { replace() {} }; },
-      registerConfigurableProviders: () => ({ replace() {} }), registerModelDiscovery() {},
-    },
-    logger: { warn() {}, error() {} },
-  }, Config({ providers: { 'custom-replay': {
-    apiKeyEnv: 'SYNTHETIC_TEST_API_KEY', api: 'openai-completions', baseURL,
+  const { mountPiAi } = await import('../tools/llm-protocol-fixture.mjs');
+  const { Context } = await load('cordis');
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  const credential = 'DSH_TOOL_NAME_REPLAY_FIXTURE', previous = process.env[credential];
+  process.env[credential] = 'synthetic-not-a-real-key';
+  t.after(() => { if (previous === undefined) delete process.env[credential]; else process.env[credential] = previous; });
+  await mountPiAi(ctx, { 'custom-replay': {
+    apiKeyEnv: credential, api: 'openai-completions', baseURL,
     models: [{ id: model, input: ['text'], contextWindow: 8192, maxTokens: 64,
       reasoningEfforts: false, compat: { requiresToolResultName: true } }],
-  } } }));
+  } });
+  const adapter = ctx.llm.adapters.get('custom-replay')?.adapter;
   assert(adapter);
   return adapter;
 }
@@ -111,7 +106,7 @@ for (const protocol of ['openai-completions', 'deepseek-messages']) {
       }), { status: 400, headers: { 'content-type': 'application/json' } });
       return new Response(successResponse(protocol), { headers: { 'content-type': 'text/event-stream' } });
     });
-    const adapter = await adapterFor(protocol);
+    const adapter = await adapterFor(protocol, t);
     const chunks = await Array.fromAsync(adapter.stream({
       provider: 'custom-replay', model, messages: history, maxTokens: 64,
       tools: [{ name: 'known_tool', description: 'Synthetic existing tool.',

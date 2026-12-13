@@ -116,10 +116,20 @@ final class DshUiInput extends DshUiNode {
     this.onChange,
     this.minDate,
     this.maxDate,
+    this.inForm = false,
+    this.prefix,
+    this.unit,
     super.truncation,
   });
   final String kind;
   final String label;
+
+  /// Inside a `form`: a live card locks it once the form can no longer be sent.
+  final bool inForm;
+
+  /// Written around a number's value (`¥` 5,000 / 20 `%`); live cards only.
+  final String? prefix;
+  final String? unit;
   final String? bind;
   final Object? value;
   final bool readOnly;
@@ -649,7 +659,8 @@ DshUiNode _pluginInput(String kind, Map<String, Object?> raw, String path, _Ctx 
     label: _clip(label, 200)!,
     bind: bind,
     value: value,
-    readOnly: raw['readOnly'] == true || bind == null || ctx.p != DshUiProfile.panel,
+    readOnly:
+        raw['readOnly'] == true || bind == null || (ctx.p != DshUiProfile.panel && ctx.p != DshUiProfile.liveCard),
     placeholder: _optionalText(raw['placeholder'], 200),
     maxLength: maxLength,
     minLength: minLength,
@@ -662,9 +673,13 @@ DshUiNode _pluginInput(String kind, Map<String, Object?> raw, String path, _Ctx 
     range: range,
     options: List.unmodifiable(choices),
     pattern: rawPattern as String?,
-    onChange: _pluginAction(raw['onChange'], '$path.onChange', ctx),
+    // A live card has nobody to tell: its edits stay on the phone.
+    onChange: ctx.p.chat ? null : _pluginAction(raw['onChange'], '$path.onChange', ctx),
     minDate: minDate,
     maxDate: maxDate,
+    inForm: ctx.inForm,
+    prefix: ctx.p.chat ? _clip(_string(raw['prefix']), 8) : null,
+    unit: ctx.p.chat ? _clip(_string(raw['unit']), 8) : null,
   );
 }
 
@@ -722,7 +737,12 @@ DshUiNode _pluginControlContainer(String kind, Map<String, Object?> raw, String 
     sections.add(DshUiControlSection('', children(raw['children'], '$path.children', depth + 1)));
   }
   ctx.inForm = wasInForm;
-  final submit = kind == 'form' ? _pluginAction(raw['submit'], '$path.submit', ctx) : null;
+  // A live card's form always answers in the chat; its `submit` is optional.
+  final submit = kind != 'form'
+      ? null
+      : ctx.p.chat
+      ? const DshUiAction('reply')
+      : _pluginAction(raw['submit'], '$path.submit', ctx);
   if (kind == 'form' && submit == null) {
     return ctx.broken('$path.submit', appL10n.plugInputSubmitMissing, type: kind);
   }
@@ -741,4 +761,14 @@ DshUiNode _pluginControlContainer(String kind, Map<String, Object?> raw, String 
     expanded: raw['expanded'] == true,
     truncation: truncation,
   );
+}
+
+final _unitWord = RegExp(r'^[A-Za-z\u4e00-\u9fff]');
+
+/// A number input's value as the card writes it: `¥5,000`, `20%`, `14 m`.
+/// A word unit gets a space; a sign (`%`, `°`) sits against the number.
+String dshUiInputShown(DshUiInput input, String number) {
+  final unit = input.unit;
+  final suffix = unit == null || unit.isEmpty ? '' : (_unitWord.hasMatch(unit) ? ' $unit' : unit);
+  return '${input.prefix ?? ''}$number$suffix';
 }

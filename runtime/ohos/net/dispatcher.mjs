@@ -2,7 +2,9 @@
 // node:http(s) owns the parser, so this path never instantiates llhttp's WASM.
 import http from 'node:http';
 import https from 'node:https';
+import { Blob } from 'node:buffer';
 import { BlockList, isIP } from 'node:net';
+import { stringify } from 'node:querystring';
 import { Readable, Transform, pipeline } from 'node:stream';
 
 const transportError = (code, message) => Object.assign(new Error(message), { code });
@@ -170,6 +172,9 @@ export function createHttpDispatcher({
       function timer(ms, code, message) {
         return ms > 0 ? setTimeout(() => fail(transportError(code, message)), ms).unref() : undefined;
       }
+      function refreshHeadersTimer() {
+        if (!done && !response) headersTimer?.refresh();
+      }
       function armBodyTimer() {
         clearTimeout(bodyTimer);
         bodyTimer = timer(options.bodyTimeout ?? bodyTimeout, 'UND_ERR_BODY_TIMEOUT', 'HTTP response body timed out');
@@ -187,20 +192,41 @@ export function createHttpDispatcher({
         const protocol = origin.protocol;
         if (protocol !== 'http:' && protocol !== 'https:') throw new TypeError('HTTP transport requires http or https');
         const headers = requestHeaders(options.headers);
+        const body = options.body;
+        if (body instanceof Blob) {
+          if (headers['content-length'] === undefined) headers['content-length'] = body.size;
+          if (body.type && headers['content-type'] === undefined) headers['content-type'] = body.type;
+        }
         const declaredLength = requestContentLength(headers);
         if (options.upgrade) {
           headers.connection = 'Upgrade';
           headers.upgrade = options.upgrade;
         }
+        let path = options.path;
+        if (options.query) {
+          if (path.includes('?') || path.includes('#')) {
+            throw new Error('Query params cannot be passed when url already contains "?" or "#".');
+          }
+          const query = stringify(options.query);
+          if (query) path += '?' + query;
+        }
         request = (protocol === 'https:' ? https : http).request(origin, {
-          path: options.path,
+          path,
           method: options.method,
           headers,
           agent: agentFor(origin),
         });
         request.once('error', fail);
         connectTimer = timer(connectTimeout, 'UND_ERR_CONNECT_TIMEOUT', 'HTTP connection timed out');
-        headersTimer = timer(options.headersTimeout ?? headersTimeout, 'UND_ERR_HEADERS_TIMEOUT', 'HTTP response headers timed out');
+        const headerDelay = options.headersTimeout ?? headersTimeout;
+        headersTimer = headerDelay > 0 ? setTimeout(() => {
+          // Producing a request body is not waiting for response headers.
+          // A blocked socket write still needs the upstream inactivity bound.
+          if (request.writableFinished || request.writableNeedDrain || request.socket?.writableNeedDrain) {
+            fail(transportError('UND_ERR_HEADERS_TIMEOUT', 'HTTP response headers timed out'));
+          }
+        }, headerDelay).unref() : undefined;
+        request.once('finish', refreshHeadersTimer);
         request.once('socket', (socket) => {
           const connected = () => clearTimeout(connectTimer);
           if (!socket.connecting) connected();
@@ -255,9 +281,8 @@ export function createHttpDispatcher({
           } catch (error) { socket.destroy(); fail(error); }
         });
         let written = 0;
-        const body = options.body;
         // Match Undici's byte view normalization, including offset and length.
-        const source = ArrayBuffer.isView(body)
+        const source = body instanceof Blob ? body.stream() : ArrayBuffer.isView(body)
           ? Buffer.from(body.buffer, body.byteOffset, body.byteLength)
           : body instanceof ArrayBuffer ? Buffer.from(body) : body;
         upload = Readable.from(source ?? [], { objectMode: false });
@@ -267,7 +292,10 @@ export function createHttpDispatcher({
             if (declaredLength !== null && written > declaredLength) {
               next(transportError('UND_ERR_REQ_CONTENT_LENGTH_MISMATCH', 'Request body exceeds Content-Length'));
             } else {
-              try { handler.onBodySent?.(chunk); next(null, chunk); }
+              try {
+                handler.onBodySent?.(chunk); next(null, chunk);
+                if (request.writableNeedDrain || request.socket?.writableNeedDrain) refreshHeadersTimer();
+              }
               catch (error) { next(error); }
             }
           },

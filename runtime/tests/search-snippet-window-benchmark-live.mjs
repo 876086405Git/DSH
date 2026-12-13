@@ -6,7 +6,9 @@ if (!configuredPrefix) throw new Error('Set DSH_TEST_PREFIX or DSH_PREFIX to a p
 const prefix = resolve(configuredPrefix);
 const load = name => import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { SessionStore } = await load('dsh-session');
+const { SessionStore } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
+const { SessionProjectionRegistry } = await load('dsh-session-projection');
 const { SqliteSessionQueryEngine } = await load('dsh-session-query-sqlite');
 const { createUserMessage } = await load('dsh-llm');
 const unit = 'ordinary text 中文🙂 \t\n';
@@ -25,8 +27,13 @@ for (const bytes of [64, 1048576, 8388608]) {
     const ctx = new Context();
     try {
       await ctx.plugin(SessionStore);
+      await ctx.plugin(PersistedSessionDataService).await();
+      await ctx.plugin(SessionProjectionRegistry).await();
       await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'first-search', snippetChars: 240 });
-      const session = ctx.sessions.create('snippet', { meta: { cwd: '/own-workspace', createdAt: 1 } });
+      const data = await ctx.sessionData.create('snippet', { cwd: '/own-workspace', createdAt: 1 });
+      const session = ctx.sessions.prepare(data, { mode: 'create' });
+      ctx.sessions.enter(session);
+      ctx.sessions.announce(session);
       const text = document(bytes, position);
       assert.equal(Buffer.byteLength(text), bytes);
       session.append('user/message', createUserMessage({

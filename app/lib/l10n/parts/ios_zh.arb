@@ -66,7 +66,13 @@
   "iosPhoneLinkDdi": "开发者镜像",
   "iosPhoneLinkDdiHint": "部分功能需要，约 17 MB。下载自第三方 DeveloperDiskImage 镜像仓库（非 Apple 官网），经固定哈希校验后再由 Apple 为本机个性化。",
   "iosPhoneLinkDdiPrepare": "准备",
+  "iosPhoneLinkDdiMount": "挂载",
   "iosPhoneLinkDdiMounted": "已挂载",
+  "iosPhoneLinkDdiMountedHint": "已检测到本机开发者镜像，无需重复下载。",
+  "iosPhoneLinkDdiCachedHint": "镜像已缓存在本机。接通 LocalDevVPN 后点「挂载」，由 Apple 个性化并挂载。",
+  "iosPhoneLinkDdiDownloadOnly": "先下载镜像缓存",
+  "iosPhoneLinkDdiDownloadOnlyHint": "无需 LocalDevVPN；可先在能访问 GitHub 的网络下下载，再切回 LocalDevVPN 挂载",
+  "iosPhoneLinkDdiDownload": "下载",
   "iosPhoneLinkWorking": "正在处理…",
   "iosPhoneLinkDownloading": "正在下载 {done} / {total}",
   "@iosPhoneLinkDownloading": {

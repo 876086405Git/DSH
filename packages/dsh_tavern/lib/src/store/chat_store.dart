@@ -1133,6 +1133,20 @@ class ChatStore {
     ];
   }
 
+  /// When the person's own messages were sent, in [from, to). A message older
+  /// than its chat came in with an imported chat, so it was sent elsewhere.
+  List<DateTime> sentTimes(DateTime from, DateTime to) {
+    _ensureOpen();
+    return [
+      for (final row in _db.select(
+        '''SELECT n.at FROM nodes n JOIN chats c ON c.id = n.chat_id
+          WHERE n.role = 'user' AND n.deleted_by IS NULL AND n.at >= c.created_at AND n.at >= ? AND n.at < ?''',
+        [from.millisecondsSinceEpoch, to.millisecondsSinceEpoch],
+      ))
+        _date(row['at']),
+    ];
+  }
+
   /// Counts and recency for the character picker without loading message text.
   Map<String, ({int count, DateTime lastAt})> characterChatStats() {
     _ensureOpen();

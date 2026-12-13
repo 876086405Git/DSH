@@ -1,0 +1,264 @@
+# Use the HAP codec with 0.3 hard/soft image budgets and the upstream resize loop; image-attachment-entry and cache proof gates.
+# Keep verified native output/retirement and owner-scoped scalar cache proofs; upstream Sharp cannot load on OH.
+# Publish immutable attachments through the existing preload owner without hard links; publication-lock gate.
+# The former Sharp-unavailable guard is unreachable after these image branches; the original lazy Sharp loader remains.
+# Keep common Direct boundaries and link fallbacks on non-OH; OH owner failures never fall through to rename.
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -8,4 +8,65 @@
+ import { brandString } from "@deepseek-ai/dsh-brand";
+ import { createLazyRequire } from "@deepseek-ai/dsh-lazy-require";
++
++// The preload owner provides cross-thread no-replace publication.
++async function publishOhosExclusive(source, target, fs = { link, open }) {
++	const service = globalThis[Symbol.for("dsh.go.ohos.publication")];
++	if (service?.protocolVersion !== 1 || typeof service.publish !== "function") {
++		throw Object.assign(new Error("OpenHarmony publication preload is required"), { code: "ERR_OHOS_PUBLICATION_PRELOAD_MISSING" });
++	}
++	return service.publish(source, target, { fs });
++}
++
++const useOhosImageCodec = process.platform === "openharmony";
++// OpenHarmony image operations use the fixed HAP binding captured by preload.
++// The non-OH Sharp implementation and its descriptor remain unchanged.
++const ohosEncodedImages = new WeakSet();
++const ohosRequestImage = Symbol("ohosRequestImage");
++// One completed publication proof per module, containing no image storage.
++let ohosCacheProof;
++function requireOhosImageCodec() {
++	const codec = globalThis[Symbol.for("dsh.go.ohos.image-codec")];
++	if (codec?.protocolVersion !== 1 || typeof codec.identity !== "function" || typeof codec.probe !== "function" || typeof codec.detect !== "function" || typeof codec.encode !== "function") throw new AttachmentError("鸿蒙图像组件尚未就绪；普通文件仍可上传或保存。", "OHOS_IMAGE_CODEC_UNAVAILABLE");
++	return codec;
++}
++function ohosImageError(error, fallback, message) {
++	if (error instanceof AttachmentError) return error;
++	const known = ["OHOS_IMAGE_CODEC_UNAVAILABLE", "INVALID_IMAGE", "IMAGE_TOO_MANY_PIXELS", "IMAGE_DIMENSION_TOO_LARGE", "ATTACHMENT_WRITE_FAILED"];
++	const code = known.includes(error?.code) ? error.code : error?.code === "OHOS_IMAGE_CLEANUP_UNCONFIRMED" ? "ATTACHMENT_WRITE_FAILED" : fallback;
++	const mapped = new AttachmentError(code === "OHOS_IMAGE_CODEC_UNAVAILABLE" ? "鸿蒙图像组件或必要能力尚未就绪。" : message, code, { cause: error });
++	if (typeof error?.code === "string") mapped.nativeCode = error.code;
++	if (typeof error?.stage === "string") mapped.nativeStage = error.stage;
++	if (typeof error?.nativeStatus === "number") mapped.nativeStatus = error.nativeStatus;
++	if (typeof error?.encodingCapBytes === "number") mapped.encodingCapBytes = error.encodingCapBytes;
++	if (typeof error?.resourcesRetired === "boolean") mapped.resourcesRetired = error.resourcesRetired;
++	if (error?.retirement !== void 0) mapped.retirement = error.retirement;
++	return mapped;
++}
++async function callOhosImage(method, args, fallback, message) {
++	try {
++		return await requireOhosImageCodec()[method](...args);
++	} catch (error) {
++		throw ohosImageError(error, fallback, message);
++	}
++}
++function ohosImageIdentity() {
++	try {
++		return requireOhosImageCodec().identity();
++	} catch (error) {
++		throw ohosImageError(error, "OHOS_IMAGE_CODEC_UNAVAILABLE", "The packaged image codec is unavailable.");
++	}
++}
++async function encodeOhosImage(data, target) {
++	const image = await callOhosImage("encode", [data, target], "ATTACHMENT_WRITE_FAILED", "Unable to convert image to the verified normalized form.");
++	// Only a successful native encode plus output verification and awaited close
++	// reaches this point. Do not replace that proof with converted source facts.
++	ohosEncodedImages.add(image);
++	return image;
++}
++function imageFileBytes(buffer) {
++	if (useOhosImageCodec && buffer.byteLength === buffer.buffer.byteLength) return new Uint8Array(buffer.buffer);
++	return new Uint8Array(buffer);
++}
++
+ //#region lib/types/compression-limiter.js
+ /** Instance-owned concurrency bound for native image transformations. */
+@@ -167,4 +228,5 @@
+ */
+ async function probeImage(data) {
++	if (useOhosImageCodec) return callOhosImage("probe", [data], "INVALID_IMAGE", "Unsupported or malformed image data.");
+ 	const sharp = requireSharp();
+ 	try {
+@@ -185,4 +247,5 @@
+ */
+ async function detectImage(data, limits) {
++	if (useOhosImageCodec) return callOhosImage("detect", [data, limits], "INVALID_IMAGE", "Unsupported or malformed image data.");
+ 	const sharp = requireSharp();
+ 	try {
+@@ -255,4 +318,9 @@
+ */
+ async function normalizeImage(data, detected, policy) {
++	if (useOhosImageCodec) {
++		const { width, height } = initialDimensions(detected, policy);
++		const image = await encodeOhosImage(data, { width, height, maxBytes: policy.maxBytes });
++		return { data: image.data, mediaType: image.mediaType, width: image.width, height: image.height };
++	}
+ 	if (canPassThroughNormalization(detected, data.byteLength, policy)) return {
+ 		data,
+@@ -413,5 +481,7 @@
+ 		const directRoot = globalThis[Symbol.for("dsh.go.direct")]?.root;
+ 		const boundary = typeof directRoot === "string" && (home === directRoot || home.startsWith(directRoot + "/")) ? directRoot : parse(home).root;
+-		await ensureDurableDirectory(home, boundary);
++		const ohosBoundary = process.platform === "openharmony"
++			? globalThis[Symbol.for("dsh.go.ohos.publication")]?.attachmentHomeBoundary?.(home) : void 0;
++		await ensureDurableDirectory(home, ohosBoundary ?? boundary);
+ 		durableHomes.add(home);
+ 	}
+@@ -488,6 +558,9 @@
+ 		await ensureDurableDirectory(parent, await ensureDurableHome(dirname(dirname(resolve(root)))));
+ 		try {
+-			await link(source, target);
++			if (process.platform === "openharmony") await publishOhosExclusive(source, target);
++			else await link(source, target);
+ 		} catch (error) {
++			// Owner failures must not enter the unowned hard-link fallback.
++			if (process.platform === "openharmony" && error?.code !== "EEXIST") throw error;
+ 			if (error?.code === "EACCES" || error?.code === "EPERM") {
+ 				const staged = await stageImmutableObject(root, (async function* () {
+@@ -562,6 +635,9 @@
+ 		await ensureDurableDirectory(parent, staged.boundary);
+ 		try {
+-			await link(staged.path, target);
++			if (process.platform === "openharmony") await publishOhosExclusive(staged.path, target);
++			else await link(staged.path, target);
+ 		} catch (error) {
++			// Owner failures must not enter the unowned hard-link fallback.
++			if (process.platform === "openharmony" && error?.code !== "EEXIST") throw error;
+ 			if (!(error instanceof Error && ["EEXIST", "EACCES", "EPERM"].includes(error.code))) throw error;
+ 			try {
+@@ -625,5 +701,5 @@
+ 	let data;
+ 	try {
+-		data = new Uint8Array(await readFile(normalizedImagePath(root, ref), { signal }));
++		data = imageFileBytes(await readFile(normalizedImagePath(root, ref), { signal }));
+ 	} catch (error) {
+ 		signal?.throwIfAborted();
+@@ -793,5 +869,5 @@
+ function descriptor(attachment, target, policy) {
+ 	return JSON.stringify({
+-		transformVersion: REQUEST_IMAGE_TRANSFORM_VERSION,
++		transformVersion: useOhosImageCodec ? `${REQUEST_IMAGE_TRANSFORM_VERSION}-ohos-ndk26-v1` : REQUEST_IMAGE_TRANSFORM_VERSION,
+ 		attachmentId: attachment.attachmentId,
+ 		targetWidth: target.width,
+@@ -803,5 +879,5 @@
+ 			byteHeadroom: policy.byteHeadroom
+ 		},
+-		encoding: {
++		encoding: useOhosImageCodec ? ohosImageIdentity() : {
+ 			webpQualities: IMAGE_ENCODING_QUALITIES,
+ 			webpEffort: 0,
+@@ -837,5 +913,5 @@
+ }
+ async function createRequestImage(attachment, target, hasAlpha, policy, signal) {
+-	if (target.width >= attachment.ref.width && target.height >= attachment.ref.height && attachment.data.byteLength <= target.imageTargetBytes) return {
++	if (!useOhosImageCodec && target.width >= attachment.ref.width && target.height >= attachment.ref.height && attachment.data.byteLength <= target.imageTargetBytes) return {
+ 		data: attachment.data,
+ 		mediaType: attachment.ref.mediaType,
+@@ -848,5 +924,7 @@
+ 	for (;;) {
+ 		signal?.throwIfAborted();
+-		const encoded = await encodeFirstWithinLimit(encodingLadder(pipeline(attachment, dimensions), hasAlpha), target.imageTargetBytes);
++		const encoded = useOhosImageCodec
++			? await encodeOhosImage(attachment.data, { width: dimensions.width, height: dimensions.height, maxBytes: target.imageTargetBytes })
++			: await encodeFirstWithinLimit(encodingLadder(pipeline(attachment, dimensions), hasAlpha), target.imageTargetBytes);
+ 		signal?.throwIfAborted();
+ 		const candidate = isExhaustedEncoding(encoded) ? encoded.smallest : encoded;
+@@ -862,10 +940,14 @@
+ 	return join(root, "request-images", hash.slice(0, 2), hash);
+ }
+-async function readCached(path, target, expectedAlpha, signal) {
+-	try {
+-		const data = new Uint8Array(await readFile(path, { signal }));
++async function readCached(path, target, expectedAlpha, signal, variantId, owner) {
++	try {
++		const data = imageFileBytes(await readFile(path, { signal }));
+ 		if (data.byteLength > target.maxImageBytes) return void 0;
+ 		const detected = await probeImage(data);
+-		if (detected.depth !== "uchar" || detected.space !== "srgb" || detected.width > target.width || detected.height > target.height || !encodedAlphaIsCompatible(expectedAlpha, detected)) return void 0;
++		const proof = owner?.active && ohosCacheProof?.owner === owner ? ohosCacheProof : void 0;
++		const verified = proof?.variantId === variantId && proof.sha256 === digest(data) &&
++			proof.width === detected.width && proof.height === detected.height &&
++			proof.mediaType === detected.mediaType && proof.hasAlpha === detected.hasAlpha;
++		if (detected.depth !== "uchar" || detected.space !== "srgb" && !(detected.space === void 0 && verified) || detected.width > target.width || detected.height > target.height || !encodedAlphaIsCompatible(expectedAlpha, detected)) return void 0;
+ 		return {
+ 			data,
+@@ -877,4 +959,5 @@
+ 	} catch (error) {
+ 		if (error?.code === "ENOENT") return void 0;
++		if (useOhosImageCodec && (error?.nativeCode === "OHOS_IMAGE_CLEANUP_UNCONFIRMED" || error?.retirement?.confirmed === false)) throw error;
+ 		signal?.throwIfAborted();
+ 		return;
+@@ -882,4 +965,8 @@
+ }
+ async function verifyRequestImage(image, expectedAlpha) {
++	if (useOhosImageCodec) {
++		if (!ohosEncodedImages.has(image)) throw new AttachmentError("Image output has no completed native verification.", "ATTACHMENT_WRITE_FAILED");
++		return image;
++	}
+ 	const detected = await detectImage(image.data);
+ 	if (detected.depth !== "uchar" || detected.space !== "srgb" || detected.width !== image.width || detected.height !== image.height || detected.mediaType !== image.mediaType || !encodedAlphaIsCompatible(expectedAlpha, detected)) throw new AttachmentError("Encoded model-request image does not match its verified 8-bit sRGB metadata.", "ATTACHMENT_WRITE_FAILED");
+@@ -915,4 +1002,7 @@
+ */
+ async function readRequestImageFile(root, attachment, target, policy, signal) {
++	return readRequestImage(root, attachment, target, policy, signal);
++}
++async function readRequestImage(root, attachment, target, policy, signal, owner) {
+ 	signal?.throwIfAborted();
+ 	validateTarget(target);
+@@ -920,5 +1010,6 @@
+ 	const variantId = requestImageVariantId(attachment.ref, target, policy);
+ 	const path = cachePath(root, String(variantId).slice(7));
+-	const cached = await readCached(path, target, source.hasAlpha, signal);
++	const cached = await readCached(path, target, source.hasAlpha, signal, variantId, owner);
++	if (useOhosImageCodec) signal?.throwIfAborted();
+ 	const created = cached ?? await createRequestImage(attachment, target, source.hasAlpha, policy, signal);
+ 	const version = cached ?? (created.data === attachment.data ? {
+@@ -927,5 +1018,14 @@
+ 	} : await verifyRequestImage(created, source.hasAlpha));
+ 	signal?.throwIfAborted();
+-	if (cached === void 0 && version.data !== attachment.data) await writeCached(path, version.data);
++	if (cached === void 0 && version.data !== attachment.data) {
++		// Only scalar facts survive publication; callers can mutate returned bytes.
++		const proof = owner?.active ? Object.freeze({ owner, variantId, sha256: digest(version.data),
++			mediaType: version.mediaType, width: version.width, height: version.height, hasAlpha: version.hasAlpha }) : void 0;
++		await writeCached(path, version.data);
++		if (owner) {
++			signal?.throwIfAborted();
++			if (owner.active) ohosCacheProof = proof;
++		}
++	}
+ 	return {
+ 		variantId,
+@@ -1086,4 +1186,12 @@
+ 		this.imageCompressionConcurrency = compressionConcurrency;
+ 		this.compression = new CompressionLimiter(compressionConcurrency);
++		if (useOhosImageCodec) {
++			const owner = { active: true };
++			this[ohosRequestImage] = (attachment, target, signal) => readRequestImage(this.cacheRoot, attachment, target, this.requestImageResizePolicy, signal, owner);
++			ctx.effect(() => () => {
++				owner.active = false;
++				if (ohosCacheProof?.owner === owner) ohosCacheProof = void 0;
++			});
++		}
+ 	}
+ 	async validateImage(input) {
+@@ -1124,6 +1232,10 @@
+ 	requestVersion(ref, target, stored, signal) {
+ 		signal?.throwIfAborted();
+-		const variantId = requestImageVariantId(ref, target, this.requestImageResizePolicy);
+-		const key = String(variantId);
++		// Join callers before source I/O; persistent identity is computed only after its verified read.
++		const key = useOhosImageCodec ? JSON.stringify({
++			attachmentId: ref.attachmentId, targetWidth: target.width, targetHeight: target.height,
++			maxImageBytes: target.maxImageBytes, imageTargetBytes: target.imageTargetBytes,
++			resize: this.requestImageResizePolicy
++		}) : String(requestImageVariantId(ref, target, this.requestImageResizePolicy));
+ 		let operation = this.requestInflight.get(key);
+ 		if (operation?.controller.signal.aborted) {
+@@ -1133,5 +1245,7 @@
+ 		if (operation === void 0) {
+ 			const shared = new SharedRequest((sharedSignal) => this.compression.run(async () => {
+-				return await readRequestImageFile(this.cacheRoot, stored ?? await this.readImage(ref, sharedSignal), target, this.requestImageResizePolicy, sharedSignal);
++				const attachment = stored ?? await this.readImage(ref, sharedSignal);
++				return useOhosImageCodec ? this[ohosRequestImage](attachment, target, sharedSignal)
++					: readRequestImageFile(this.cacheRoot, attachment, target, this.requestImageResizePolicy, sharedSignal);
+ 			}));
+ 			operation = shared;

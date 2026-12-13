@@ -13,12 +13,15 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import signal
 import stat
 import subprocess
 import sys
 import time
+
+image_patch_inputs = runpy.run_path(str(Path(__file__).with_name('image_payload_inputs.py')))['image_patch_inputs']
 
 
 TESTS = Path('runtime/tests/ohos')
@@ -92,12 +95,14 @@ def selected_inputs(args):
     catalog = json.loads(catalog_path.read_text())
     require(catalog.get('schema') == 1 and catalog.get('bridgeFixtureMacro') is False,
             'Unexpected attachment fixture catalog')
+    selection = image_patch_inputs(source, payload)
+    config = selection['config']
     cc, cxx, node = executable(args.cc), executable(args.cxx), executable(args.node)
     headers = args.node_headers.resolve()
     version = (headers / 'node_version.h').read_text()
-    for key, value in (('MAJOR', 24), ('MINOR', 22), ('PATCH', 1)):
+    for key, value in zip(('MAJOR', 'MINOR', 'PATCH'), config['nodeVersion'].split('.')):
         require(re.search(r'^#define NODE_' + key + r'_VERSION\s+' + str(value) + r'\s*$', version, re.M),
-                'Actual Node 24.22.1 headers are required')
+                'Actual Node ' + config['nodeVersion'] + ' headers are required')
     publication = args.publication_fixture.resolve()
     inputs = [record(path) for path in (Path(__file__).resolve(), catalog_path, cc, cxx,
                                         node, Path(sys.executable), publication)]
@@ -115,19 +120,13 @@ def selected_inputs(args):
     require([row['name'] for row in oracle['cases']] == ['opaque-jpeg', 'transparent-png'],
             'The JPEG and transparent PNG cases are required')
 
-    pins_path = source / 'runtime/patches/pins.json'
-    pins = json.loads(pins_path.read_text())
-    inputs.append(record(pins_path))
-    require(pins.get('schema') == 2 and 'ohos-image-codec.diff' in pins['targetSets']['ohos'],
-            'Current OH image patch is not selected')
-    version_path = inside(payload, 'node_modules/@deepseek-ai/dsh/package.json')
-    dsh_version = json.loads(version_path.read_text())['version']
-    require(dsh_version == catalog['dshVersion'], 'Unexpected DSH version')
-    final_pins = {}
-    for patch in pins['targetSets']['ohos']:
-        for name, value in pins['patches'][patch][dsh_version].items():
-            relative_path(name)
-            final_pins[name] = {'sha256': value['after'], 'patch': patch}
+    inputs += [record(path) for path in selection['sources']]
+    pins, names, final_pins = selection['pins'], selection['names'], selection['final']
+    dsh_version = selection['version']
+    require(all(dsh_version in pins['patches'][patch] for patch in names),
+            'Current OH patch selection lacks version pins')
+    for name in final_pins:
+        relative_path(name)
 
     selected, added, source_mappings = {}, [], []
     def add_payload(name):
@@ -171,7 +170,7 @@ def selected_inputs(args):
         target_path = args.target_report.resolve()
         target = json.loads(target_path.read_text())
         require(target.get('schema') == 1 and target.get('target') == 'ohos' and
-                target.get('dshVersion') == dsh_version and target['selected'] == pins['targetSets']['ohos'],
+                target.get('dshVersion') == dsh_version and target['selected'] == names,
                 'The target report is not for the current OH patch selection')
         for entry in target['inputs']['patches']:
             path = source / 'runtime/patches' / entry['name']
@@ -187,7 +186,7 @@ def selected_inputs(args):
         require(payload.name == 'files' and manifest_path == payload.parent / 'manifest.json',
                 'Use the manifest adjacent to the actual expanded dsh-runtime/files payload')
         manifest = json.loads(manifest_path.read_text())
-        require(manifest.get('schema') == 1 and manifest.get('nodeVersion') == catalog['nodeVersion'] and
+        require(manifest.get('schema') == 1 and manifest.get('nodeVersion') == config['nodeVersion'] and
                 manifest.get('dshVersion') == dsh_version and manifest.get('runtimeVersion', '').startswith('ohos-'),
                 'Composer manifest identity differs')
         recorded = {row['path']: row for row in manifest['files']}

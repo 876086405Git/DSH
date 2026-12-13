@@ -1,0 +1,186 @@
+# Preserve the shared publication and text-format fixes in the standalone env.files worker; 0.3.0 bundles an older copy; exec-host-files.test.mjs.
+# Keep equal-width hunk replacement consistent with dsh-fs-patch; the original daemon copies unchanged rows per hunk; exec-host-files.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-exec-host/lib/daemon.js
++++ b/node_modules/@deepseek-ai/dsh-exec-host/lib/daemon.js
+@@ -8323,11 +8323,15 @@
+ 	}
+ 	replacements.sort((left, right) => left.start - right.start);
+ 	let lines = original;
+-	for (const replacement of replacements.reverse()) lines = [
+-		...lines.slice(0, replacement.start),
+-		...replacement.newLines,
+-		...lines.slice(replacement.start + replacement.oldLength)
+-	];
++	for (const replacement of replacements.reverse()) {
++		if (replacement.oldLength === replacement.newLines.length) {
++			for (let index = 0; index < replacement.newLines.length; index++) lines[replacement.start + index] = replacement.newLines[index];
++		} else lines = [
++			...lines.slice(0, replacement.start),
++			...replacement.newLines,
++			...lines.slice(replacement.start + replacement.oldLength)
++		];
++	}
+ 	if (lines.at(-1) !== "") lines.push("");
+ 	return {
+ 		ok: true,
+@@ -8414,10 +8418,14 @@
+ 	const normalize = (text) => text.replaceAll("\r\n", "\n");
+ 	const crlfOf = (raw) => {
+ 		const sample = raw.slice(0, 4096);
++		if (!sample.includes("\n")) {
++			const firstNewline = raw.indexOf("\n", sample.length);
++			return firstNewline > 0 && raw[firstNewline - 1] === "\r";
++		}
+ 		const crlf = sample.split("\r\n").length - 1;
+ 		return crlf > sample.split("\n").length - 1 - crlf;
+ 	};
+-	const restore = (content, crlf) => crlf ? normalize(content).split("\n").join("\r\n") : content;
++	const restore = (content, crlf, bom) => (bom ? "\uFEFF" : "") + (crlf ? normalize(content).split("\n").join("\r\n") : content);
+ 	/** A NUL byte makes content binary rather than text. */
+ 	const assertBytes = (bytes, verb, display) => {
+ 		if (bytes.includes(0)) throw fail("FS_NOT_TEXT", `cannot ${verb} "${display}": binary file`);
+@@ -8472,10 +8480,12 @@
+ 		return decode(await readFile(path, display, "read"), "read", display);
+ 	};
+ 	const readForEdit = async (path, display) => {
+-		const raw = decode(await readFile(path, display, "edit"), "edit", display);
++		const bytes = await readFile(path, display, "edit");
++		const raw = decode(bytes, "edit", display);
+ 		return {
+ 			content: normalize(raw),
+-			crlf: crlfOf(raw)
++			crlf: crlfOf(raw),
++			bom: bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191
+ 		};
+ 	};
+ 	const statRegular = async (path, display) => {
+@@ -8533,11 +8543,12 @@
+ 	const literalEdit = (content, edit, display) => {
+ 		const oldString = normalize(edit.oldString);
+ 		if (oldString.length === 0) throw fail("FS_EDIT_NOT_FOUND", "old_string must be a non-empty string");
+-		let matches = 0;
+-		for (let index = content.indexOf(oldString); index !== -1; index = content.indexOf(oldString, index + oldString.length)) matches++;
++		const parts = edit.replaceAll ? content.split(oldString) : void 0;
++		let matches = parts === void 0 ? 0 : parts.length - 1;
++		if (parts === void 0) for (let index = content.indexOf(oldString); index !== -1; index = content.indexOf(oldString, index + oldString.length)) matches++;
+ 		if (matches === 0) throw fail("FS_EDIT_NOT_FOUND", `old_string was not found in "${display}"`);
+ 		if (!edit.replaceAll && matches > 1) throw fail("FS_AMBIGUOUS_EDIT", `old_string matched ${matches} times in "${display}"; provide a more specific old_string or set replace_all to true`);
+-		return content.split(oldString).join(normalize(edit.newString));
++		return (parts ?? content.split(oldString)).join(normalize(edit.newString));
+ 	};
+ 	const writeFailure = (display, error) => {
+ 		if (coded(error)) return error;
+@@ -8550,6 +8561,8 @@
+ 		return error;
+ 	};
+ 	const guardedCreateFailure = async (error, path, display) => {
++		const denied = sandboxDenied(error);
++		if (denied !== void 0) throw denied;
+ 		let existing;
+ 		try {
+ 			existing = await (hooks.inspectPublicationTarget ?? ((target) => fs.lstat(target, { bigint: true })))(path);
+@@ -8579,8 +8592,8 @@
+ 			throw writeFailure(display, error);
+ 		}
+ 		check();
+-		const stagingDir = P.join(directory, hooks.tempDirName?.(path) ?? `.${P.basename(path)}.${Date.now().toString(36)}${Math.random().toString(36).slice(2)}.tmpdir`);
+-		const tempPath = P.join(stagingDir, hooks.tempName?.(path) ?? `${P.basename(path)}.tmp`);
++		const stagingDir = P.join(directory, hooks.tempDirName?.(path) ?? `.${Date.now().toString(36)}${Math.random().toString(36).slice(2)}.tmpdir`);
++		const tempPath = P.join(stagingDir, hooks.tempName?.(path) ?? "file.tmp");
+ 		const removeStagingDir = hooks.removeStagingDir ?? ((dir) => fs.rm(dir, {
+ 			recursive: true,
+ 			force: true
+@@ -8610,7 +8623,24 @@
+ 			if (options.createIfAbsent === true) try {
+ 				await (hooks.linkFile ?? fs.link)(tempPath, path);
+ 			} catch (error) {
+-				await guardedCreateFailure(error, path, display);
++				if (!["EACCES", "EPERM", "EXDEV", "ENOTSUP", "EMLINK"].includes(codeOf(error))) await guardedCreateFailure(error, path, display);
++				check();
++				handle = await (hooks.openPublicationFile ?? fs.open)(path, "wx", 384)
++					.catch((openError) => guardedCreateFailure(openError, path, display));
++				try {
++					await handle.chmod(384);
++					await handle.writeFile(content, {
++						...typeof content === "string" ? { encoding: "utf8" } : {},
++						...cancellable && env.signal !== void 0 ? { signal: env.signal } : {}
++					});
++					await handle.sync();
++					if (mode !== void 0) await handle.chmod(mode);
++					await handle.close();
++					handle = void 0;
++				} catch (writeError) {
++					// Another writer may have replaced this path; keep partial files instead of unlinking by name.
++					throw fail(abortError(writeError) ? "FS_ABORTED" : "FS_IO_ERROR", `cannot finish creating "${display}": ${messageOf(writeError)}; file may be incomplete`, writeError);
++				}
+ 			}
+ 			else if (platform === "win32" && existingDestination && hooks.replaceFile !== void 0) try {
+ 				await hooks.replaceFile(path, tempPath);
+@@ -8628,7 +8658,7 @@
+ 			if (handle !== void 0) try {
+ 				await handle.close();
+ 			} catch (closeError) {
+-				failure = fail("FS_NOT_FOUND", `write failed (${messageOf(failure)}) and temp close failed (${messageOf(closeError)})`, failure);
++				failure = fail("FS_NOT_FOUND", `write failed (${messageOf(failure)}) and file close failed (${messageOf(closeError)})`, failure);
+ 			}
+ 			if (!stagingCreated) throw failure;
+ 			try {
+@@ -8858,10 +8888,10 @@
+ 			const { path, display, edit, expected } = request;
+ 			const existing = await requireFile(path, display, "edit", expected);
+ 			if (!fits(Number(existing.size))) throw tooLarge("edit", display);
+-			const { content: before, crlf } = await readForEdit(path, display);
++			const { content: before, crlf, bom } = await readForEdit(path, display);
+ 			const after = literalEdit(before, edit, display);
+ 			if (!fits(before.length + after.length)) throw tooLarge("edit", display);
+-			await publish(path, display, restore(after, crlf), Number(existing.mode & 511n));
++			await publish(path, display, restore(after, crlf, bom), Number(existing.mode & 511n));
+ 			return result("edit", {
+ 				version: await versionAfter(path),
+ 				before,
+@@ -8879,9 +8909,9 @@
+ 			});
+ 		}
+ 		case "store": {
+-			const { path, display, verb, content, crlf, version } = request;
++			const { path, display, verb, content, crlf, bom, version } = request;
+ 			const existing = await requireFile(path, display, verb, version);
+-			await publish(path, display, restore(content, crlf), Number(existing.mode & 511n));
++			await publish(path, display, restore(content, crlf, bom), Number(existing.mode & 511n));
+ 			return result("store", { version: await versionAfter(path) });
+ 		}
+ 		case "delete": {
+@@ -8895,13 +8925,14 @@
+ 			return result("delete", { before });
+ 		}
+ 		case "move": {
+-			const { source, sourceDisplay, sourceVersion, destination, destinationDisplay, content, crlf, expected, basisMaxBytes } = request;
++			const { source, sourceDisplay, sourceVersion, destination, destinationDisplay, content, crlf, bom, expected, basisMaxBytes } = request;
+ 			if (source === destination) throw fail("FS_SAME_TARGET", `cannot move "${sourceDisplay}" to itself`);
+ 			const sourceInfo = await requireFile(source, sourceDisplay, "move", sourceVersion);
+ 			if (env.sandbox !== void 0 && !await env.sandbox.canWrite(source)) throw fail("FS_SANDBOX_DENIED", `cannot move "${sourceDisplay}": file access denied under ${env.sandbox.mode} mode`);
+ 			const existing = await writeTarget(destination, destinationDisplay, expected);
+-			const stored = restore(content, crlf);
+-			const before = existing !== null && Buffer.byteLength(stored, "utf8") < basisMaxBytes ? await basis(destination, basisMaxBytes) : null;
++			const stored = restore(content, crlf, bom);
++			// The logical diff budget excludes the stored format marker.
++			const before = existing !== null && Buffer.byteLength(stored, "utf8") - (bom ? 3 : 0) < basisMaxBytes ? await basis(destination, basisMaxBytes) : null;
+ 			await hooks.inspectBeforeMutation?.(source);
+ 			checkAborted("move");
+ 			await publish(destination, destinationDisplay, stored, Number(sourceInfo.mode & 511n), {
+@@ -9112,6 +9143,7 @@
+ 					verb: "patch",
+ 					content: after,
+ 					crlf: loaded.crlf,
++					bom: loaded.bom,
+ 					version: loaded.version
+ 				}, signal)).version),
+ 				before: loaded.content,
+@@ -9149,6 +9181,7 @@
+ 				destinationDisplay: destination.displayPath,
+ 				content: after,
+ 				crlf: loaded.crlf,
++				bom: loaded.bom,
+ 				expected: moveOptions.expectedDestination,
+ 				basisMaxBytes
+ 			}, signal);

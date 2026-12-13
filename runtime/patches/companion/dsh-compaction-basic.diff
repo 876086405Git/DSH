@@ -1,0 +1,20 @@
+# Recall isolation: upstream has no actual-source admission after answered-route resolution and before auxiliary model preparation (companion-auxiliary-gates-runtime.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js
+@@ -1,7 +1,7 @@
+ import { Service } from "@deepseek-ai/cordis";
+ import z from "@deepseek-ai/schemastery";
+ import { CompactionEngine, ManualCompactionError, compactCheckpointSource, toolPairingBalancedAfter, toolPairingBalancedBefore } from "@deepseek-ai/dsh-compaction";
+-import { BlockAssembler, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, contentHasImage, createUserMessage, errorChain } from "@deepseek-ai/dsh-llm";
++import { dshGoRecall, BlockAssembler, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, contentHasImage, createUserMessage, errorChain } from "@deepseek-ai/dsh-llm";
+ import { assertNever, deepFreeze } from "@deepseek-ai/dsh-util-values";
+ import { z as z$1 } from "zod";
+ import { randomUUID } from "node:crypto";
+@@ -301,6 +301,7 @@
+ * @returns safe text-only summary blocks and the exact call envelope and output.
+ */
+ async function summarizeWithLlm(ctx, config, input, agent, conversation, signal) {
++	dshGoRecall.denyAuxiliary(ctx, agent.session);
+ 	const target = (config.summarizationProvider.length === 0 ? void 0 : {
+ 		provider: config.summarizationProvider,
+ 		model: config.summarizationModel

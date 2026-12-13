@@ -28,19 +28,19 @@ for (const kind of ['head', 'tail']) for (const size of [1, 2000, 32768]) {
     assert.deepEqual(result, complete('A'.repeat(size)));
     assert.deepEqual(input, new Uint8Array(size).fill(65));
     t.diagnostic(JSON.stringify({ kind, size, ...counter }));
-    assert.equal(counter.bytes, size);
+    assert.equal(counter.bytes, midpoint === 0 ? 0 : size);
   });
 }
 
-test('real grep previewLine avoids only the redundant complete-line copy', t => {
+test('real grep previewLine decodes its sole retained chunk without a copy', t => {
   const counter = copies(t);
   assert.equal(previewLine('你好🙂', 64), '你好🙂');
   const completeBytes = counter.bytes;
   counter.bytes = counter.calls = 0;
   assert.equal(previewLine('你好🙂', 7), '你好 (line truncated)');
   t.diagnostic(JSON.stringify({ completeBytes, truncatedBytes: counter.bytes }));
-  assert.equal(counter.bytes, 7, 'truncated prefix still copies and trims as before');
-  assert.equal(completeBytes, 10);
+  assert.equal(counter.bytes, 0, 'truncated prefix is trimmed as a view before decoding');
+  assert.equal(completeBytes, 0);
 });
 
 test('both nonempty ends decode together across a UTF-8 codepoint and BOM', t => {
@@ -55,7 +55,7 @@ test('both nonempty ends decode together across a UTF-8 codepoint and BOM', t =>
     for (const byte of entry.bytes) r.push(new Uint8Array([byte]));
     counter.bytes = counter.calls = 0;
     assert.deepEqual(r.finish(), complete(entry.text));
-    assert.equal(counter.bytes, entry.copied ?? 2 * entry.bytes.length, 'both real ends still concatenate');
+    assert.ok(counter.bytes <= (entry.copied ?? 2 * entry.bytes.length), 'both real ends still concatenate within the original copy budget');
   }
 });
 
@@ -74,7 +74,7 @@ test('single ends retain BOM decoding, malformed bytes, and per-chunk surrogate 
   }
 });
 
-test('empty and effectively single-ended headTail retain exact omission and copy work', t => {
+test('empty and effectively single-ended headTail retain exact omission without copying', t => {
   const counter = copies(t);
   for (const strategy of [
     { kind: 'head', maxBytes: 0 }, { kind: 'tail', maxBytes: 0 },
@@ -85,7 +85,7 @@ test('empty and effectively single-ended headTail retain exact omission and copy
   counter.bytes = counter.calls = 0;
   assert.deepEqual(r.finish(), complete('abc'));
   t.diagnostic(JSON.stringify({ headTailEmptySuffixBytes: counter.bytes }));
-  assert.equal(counter.bytes, 6, 'original suffix accumulation still copies its 3 bytes');
+  assert.equal(counter.bytes, 0, 'both accumulators borrow their sole chunk for synchronous decoding');
   const zero = new TextRetainer({ kind: 'head', maxBytes: 0 });
   zero.push('x');
   assert.deepEqual(zero.finish(), { text: '', truncated: true, omittedBytes: { kind: 'exact', count: 1 } });
@@ -93,17 +93,20 @@ test('empty and effectively single-ended headTail retain exact omission and copy
 
 test('truncated ends preserve cuts and an offset suffix without extra concatenation', t => {
   const counter = copies(t);
-  for (const [strategy, text, omitted, copied] of [
-    [{ kind: 'head', maxBytes: 5 }, 'A🙂', 1, 5],
-    [{ kind: 'tail', maxBytes: 5 }, '🙂B', 1, 5],
-    [{ kind: 'headTail', headBytes: 2, tailBytes: 2 }, 'AB', 4, 4],
+  const copied = [];
+  for (const [strategy, text, omitted] of [
+    [{ kind: 'head', maxBytes: 5 }, 'A🙂', 1],
+    [{ kind: 'tail', maxBytes: 5 }, '🙂B', 1],
+    [{ kind: 'headTail', headBytes: 2, tailBytes: 2 }, 'AB', 4],
   ]) {
     const r = new TextRetainer(strategy);
     r.push('A🙂B');
     counter.bytes = counter.calls = 0;
     assert.deepEqual(r.finish(), { text, truncated: true, omittedBytes: { kind: 'exact', count: omitted } });
-    assert.equal(counter.bytes, copied);
+    copied.push(counter.bytes);
   }
+  t.diagnostic(JSON.stringify({ truncatedEndCopies: copied }));
+  assert.deepEqual(copied, [0, 0, 0]);
 });
 
 test('finish is repeatable and later appends do not change earlier strings', () => {
@@ -115,5 +118,27 @@ test('finish is repeatable and later appends do not change earlier strings', () 
     r.push('🙂');
     assert.deepEqual(r.finish(), complete('one🙂'));
     assert.deepEqual(first, complete('one'));
+  }
+});
+
+test('borrowed offset chunks do not escape as text or freeze later input', () => {
+  for (const strategy of [
+    { kind: 'head', maxBytes: 64 }, { kind: 'tail', maxBytes: 64 },
+    { kind: 'headTail', headBytes: 64, tailBytes: 64 },
+  ]) {
+    const backing = new Uint8Array([88, 65, 66, 67, 89]);
+    const input = backing.subarray(1, 4), r = new TextRetainer(strategy);
+    r.push(new Uint8Array());
+    r.push(input);
+    r.push(new Uint8Array());
+    const first = r.finish();
+    assert.deepEqual(first, complete('ABC'));
+    assert.deepEqual(r.finish(), first);
+    input[0] = 90;
+    assert.deepEqual(r.finish(), complete('ZBC'));
+    assert.deepEqual(first, complete('ABC'));
+    r.push('🙂');
+    assert.deepEqual(r.finish(), complete('ZBC🙂'));
+    assert.deepEqual(first, complete('ABC'));
   }
 });

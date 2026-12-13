@@ -1,0 +1,47 @@
+# Publishes runtime/media/dsh-media to npm from main, at the version in its
+# package.json, with provenance pointing at the commit. It signs in with the
+# NPM_TOKEN repository secret, a granular npm token allowed to publish without
+# a second factor:
+#
+#   gh workflow run publish-dsh-media.yml --ref main
+#
+# Pull requests that touch the package manifest or this file list what the
+# package would contain instead.
+name: Publish dsh-media
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-dsh-media.yml'
+      - 'runtime/media/dsh-media/package.json'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+          registry-url: https://registry.npmjs.org
+      # npm publish --dry-run also refuses a version that is already out, so pull
+      # requests only pack.
+      - name: List the package contents
+        if: github.event_name == 'pull_request'
+        working-directory: runtime/media/dsh-media
+        run: npm pack --dry-run
+      - name: Publish
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: runtime/media/dsh-media
+        run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

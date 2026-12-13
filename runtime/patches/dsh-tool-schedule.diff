@@ -1,0 +1,32 @@
+# Expose the schedule authorization-required outcome to the tool; upstream has no mapping for this host decision (schedule-authorization.test.mjs).
+# Distinguish unavailable and rejected schedule approval; upstream lacks these host outcome mappings (schedule-authorization.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js
+@@ -330,6 +330,7 @@
+ const CALLER_ERRORS = ["subagent_session", "internal_error"];
+ /** Errors of a new title, prompt, or recurrence. */
+ const CREATE_ERRORS = [
++	"authorization_required",
+ 	"invalid_prompt",
+ 	"invalid_rule",
+ 	"invalid_time_zone",
+@@ -458,6 +459,7 @@
+ 	try {
+ 		return await operation(agent);
+ 	} catch (error) {
++		if (error?.code === "schedule-authorization-required") return { code: "authorization_required", message: error.message };
+ 		if (error instanceof ScheduleInputError) {
+ 			const code = codes.find((code) => code === error.code);
+ 			if (code !== void 0) return {
+--- a/node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-schedule/lib/index.js
+@@ -333,1 +333,3 @@
+-	"authorization_required",
++	"authorization_required",
++	"authorization_unavailable",
++	"authorization_rejected",
+@@ -462,1 +464,3 @@
+-		if (error?.code === "schedule-authorization-required") return { code: "authorization_required", message: error.message };
++		if (error?.code === "schedule-authorization-required") return { code: "authorization_required", message: error.message };
++		if (error?.code === "schedule-authorization-unavailable") return { code: "authorization_unavailable", message: error.message };
++		if (error?.code === "schedule-authorization-rejected") return { code: "authorization_rejected", message: error.message };

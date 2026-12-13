@@ -40,7 +40,7 @@ export function apply() {}
     { id: 'fixture', name: module, config: inherited },
   ] }, { id: 'fixture', config: override }];
   await writeFile(patchPath, JSON.stringify(rows));
-  const profile = { dir, home, installAnchor: join(base, 'dsh/package.json'), patchPath, overlays: [], startedBundles: [], telemetryDisabledEnv: '1' };
+  const profile = { dir, home, installAnchor: join(base, 'dsh/package.json'), patchPath, overlayPaths: [], startedBundles: [], telemetryDisabledEnv: '1' };
   ctx = await boot('dsh', main, rows, async c => { c.provide('profileContext', profile); });
   assert.ok(ctx.settings instanceof SettingsForms);
   assert.ok(ctx.configEditor instanceof ConfigEditor);

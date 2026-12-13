@@ -8,13 +8,14 @@ import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import OhSubprocessRuntime from '../../ohos/process/index.mjs';
 import { ActiveBudgetClock } from '../../ohos/lifecycle/budget.mjs';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 
 const require = createRequire(join(resolve(process.env.DSH_LIFECYCLE_TEST_PREFIX), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
-const [{ Context }, { SystemPrompt }, { ToolRuntime }, { LocalBashExecutor }, { Session }, { SessionProjectionRegistry },
-  { LocalFileSystem }, { WorkingDirectoryService }, timeoutPolicy, search, nativeExecutor] = await Promise.all([
-  'cordis', 'dsh-system-prompt', 'dsh-tools', 'dsh-bash-local', 'dsh-session', 'dsh-session-projection',
-  'dsh-fs-local', 'dsh-working-directory', 'dsh-tool-call-timeout-policy', 'dsh-tool-fs-search', 'dsh-tool-executor-native',
+const [{ Context }, { SystemPrompt }, { ToolRuntime }, { LocalBashExecutor }, { SessionProjectionRegistry },
+  { LocalFileSystem }, { WorkingDirectoryService }, timeoutPolicy, search, nativeRegistry] = await Promise.all([
+  'cordis', 'dsh-system-prompt', 'dsh-tools', 'dsh-bash-local', 'dsh-session-projection',
+  'dsh-fs-local', 'dsh-working-directory', 'dsh-tool-call-timeout-policy', 'dsh-tool-fs-search', 'dsh-tool-registry-native',
 ].map(load));
 const key = Symbol.for('dsh.go.ohos.lifecycle');
 async function fixture(t, enabled) {
@@ -26,14 +27,15 @@ async function fixture(t, enabled) {
   clock.pause();
   if (enabled) { assert.equal(globalThis[key], undefined); globalThis[key] = { clock }; }
   await ctx.plugin(SystemPrompt, {}); await ctx.plugin(ToolRuntime, {});
-  await ctx.plugin(nativeExecutor);
+  await ctx.plugin(nativeRegistry);
+  await installMemorySessions(ctx, load);
   await ctx.plugin(SessionProjectionRegistry);
   await ctx.plugin(LocalFileSystem, { cwd: work }); await ctx.plugin(WorkingDirectoryService, { defaultDirectory: work });
   await ctx.plugin(OhSubprocessRuntime, { workspaceRoots: [work], temporaryRoot: temp });
   await ctx.plugin(LocalBashExecutor, { cwd: work, timeoutMs: 80, maxTimeoutMs: 30000, maxOutputBytes: 65536, maxSpillBytes: 1048576, graceMs: 100 });
   await ctx.plugin(timeoutPolicy);
   await ctx.plugin(search, { sampleOverCapGlobResults: false, timeoutMs: 80 });
-  const session = Session.create('tool-budget-session', undefined, { version: 4, id: 'tool-budget-session', createdAt: Date.now(), isSeeded: false, cwd: work });
+  const session = await createSession(ctx, 'tool-budget-session', { cwd: work });
   session.append('turn/start', { turn: 1 });
   const agent = { id: session.id, session, ctx, inject() {} };
   t.after(async () => { await ctx.fiber.dispose(); clock.dispose(); if (enabled) delete globalThis[key]; await fs.rm(root, { recursive: true, force: true }); });

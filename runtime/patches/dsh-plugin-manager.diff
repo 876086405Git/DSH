@@ -1,0 +1,910 @@
+# Scope display metadata caching to one inventory: 0.3 retains disk edits and undefined reads across requests; plugin-manager-metadata-inventory.test.mjs covers refresh, retries and resolution bases.
+# Index live plugins after inventory awaits: 0.3 rescans the Loader and profile per row; plugin-manager-list-index.test.mjs covers count, edits, duplicates and late removal.
+# Index bundle membership: 0.3 scans dependency and selection arrays for every candidate; plugin-bundle-membership.test.mjs covers ordering, JSON shapes and comparison counts.
+# Load execa only when a command runs: 0.3 eagerly loads 144 subprocess dependency files during manager import; plugin-manager-execa-lazy.test.mjs and install-log-utf8.test.mjs cover import and execution.
+# Decode each output stream incrementally: 0.3 corrupts split UTF-8 and loses incomplete error tails; install-log-utf8 and plugin-operations-utf8(-error)-live cover actual child output.
+# Complete every diagnostic write: 0.3 ignores short FileHandle.write results; plugin-log-short.test.mjs uses real RLIMIT_FSIZE on both service and public operations.
+# Remove URL userinfo from diagnostic argv only: 0.3 exposes installation credentials in events; install-log-redaction.test.mjs verifies child argv and emitted logs separately.
+# Cancel profile-lock waits with the manager lifetime: 0.3 leaves retry timers after disposal; plugin-manager-lock-lifetime.test.mjs covers native waits and normal contention.
+# Confirm owned process groups are gone before rollback: 0.3 settles on the direct child and may leave writers alive; plugin-manager-cancel-tree and cancel-restore cover stop and restore failures.
+# Reject another mutation while its recorded package process remains alive: 0.3 checks after selection, removal and update approvals; plugin-manager-active-run-guard and plugin-update-approval-active-run cover retained records and recovery.
+# Preserve live bundle selection across registry checks and HMR replacement: 0.3 reuses a stale enabled value; plugin-update-selection and plugin-update-hmr-selection exercise both directions and rollback.
+# Recheck the installed version under the profile lock before approval or replacement: 0.3 validates only the requested target; plugin-update-precondition and plugin-update-hmr-precondition cover concurrent install, remove and external writes.
+# Keep update state off the wire: 0.3 SRC derives Remote arguments from method signatures; plugin-manager-remote-signature.test.mjs covers generated and SRC dispatch.
+--- a/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js
+@@ -1,4 +1,5 @@
+ import { randomUUID } from "node:crypto";
++import { StringDecoder } from "node:string_decoder";
+ import { existsSync, globSync, readFileSync, realpathSync, statSync } from "node:fs";
+ import { mkdir, mkdtemp, open, readFile, rm } from "node:fs/promises";
+ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+@@ -13,7 +14,9 @@
+ import { pluginEntryId, readPluginInventory } from "@deepseek-ai/dsh-host-plugin-inventory";
+ import { OFFICIAL_ON_DEMAND_CATALOG, OPTIONAL_BUNDLES, PROTECTED_PLUGINS } from "@deepseek-ai/dsh-official-bundles";
+ import { once } from "node:events";
+-import { execa } from "execa";
++import { createRequire } from "node:module";
++const require = createRequire(import.meta.url);
++const execa = (...args) => require("execa").execa(...args);
+ import { scrubbedParentEnv } from "@deepseek-ai/dsh-subprocess";
+ import { homedir } from "node:os";
+ import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit } from "yaml";
+@@ -303,8 +306,9 @@
+ 	});
+ 	try {
+ 		return alive(targetOf(pid, tree.grouped, platform));
+-	} catch {
+-		return false;
++	} catch (error) {
++		if (error?.code === "ESRCH") return false;
++		throw error;
+ 	}
+ }
+ /**
+@@ -320,6 +324,92 @@
+ 		if (Date.now() >= deadline) return;
+ 		await new Promise((resolve) => setTimeout(resolve, TREE_POLL_MS));
+ 	}
++}
++/** Private service guard. A settled parent does not establish that its group stopped. */
++function ownedRunGuard(dir, tree, signal, internals = {}) {
++	if (tree.grouped !== true || (internals.platform ?? process.platform) === "win32" || tree.pid !== void 0 && (!Number.isSafeInteger(tree.pid) || tree.pid <= 0)) throw new Error("Invalid owned package process group");
++	const state = { tree, confirmedGone: false, failure: void 0 };
++	let rejectFailure;
++	const failed = new Promise((_, reject) => { rejectFailure = reject; });
++	failed.catch(() => {});
++	let stopping;
++	let releasing;
++	let released = false;
++	let recorded = false;
++	const alive = () => {
++		if (state.confirmedGone) return false;
++		if (treeAlive(tree, internals)) return true;
++		state.confirmedGone = true;
++		return false;
++	};
++	const wait = async () => {
++		const now = internals.now ?? (() => performance.now());
++		const deadline = now() + (internals.waitMs ?? TREE_WAIT_MS);
++		while (alive()) {
++			if (now() >= deadline) return false;
++			await new Promise((resolve) => setTimeout(resolve, TREE_POLL_MS));
++		}
++		return true;
++	};
++	const send = (name) => {
++		if (!alive()) return;
++		try {
++			(internals.kill ?? process.kill)(-tree.pid, name);
++		} catch (error) {
++			if (error?.code !== "ESRCH") throw error;
++			state.confirmedGone = true;
++		}
++	};
++	const stop = () => {
++		if (stopping !== void 0) return stopping;
++		stopping = (async () => {
++			try {
++				if (state.confirmedGone) return;
++				if (released) throw new Error("Owned run was already released");
++				if (!alive()) return;
++				send("SIGTERM");
++				if (await wait()) return;
++				send("SIGKILL");
++				if (await wait()) return;
++				throw new Error("Owned package group remains present");
++			} catch (error) {
++				state.failure ??= new Error("dsh: cannot confirm that the package process tree stopped; further profile recovery was not attempted");
++				rejectFailure(state.failure);
++				throw state.failure;
++			}
++		})();
++		stopping.catch(() => {});
++		return stopping;
++	};
++	const onAbort = () => { void stop(); };
++	const detach = () => signal?.removeEventListener("abort", onAbort);
++	const release = () => {
++		if (releasing !== void 0) return releasing;
++		detach();
++		releasing = (async () => {
++			if (stopping !== void 0) await stopping;
++			if (state.failure !== void 0) throw state.failure;
++			released = true;
++			// A primary guard must never erase the record of its repair successor.
++			if (recorded && optionalFile(runRecordPath(dir)) === `${JSON.stringify(tree)}\n`) await rm(runRecordPath(dir), { force: true });
++		})();
++		return releasing;
++	};
++	Object.assign(state, { failed, stop, detach, release, observe: () => !alive(), async record() {
++		await recordRun(dir, tree);
++		recorded = tree.pid !== void 0;
++	} });
++	signal?.addEventListener("abort", onAbort, { once: true });
++	if (signal?.aborted) onAbort();
++	return state;
++}
++function ownedStopFailure(runs) {
++	return runs.find((run) => run.failure !== void 0)?.failure;
++}
++async function stopOwnedRuns(runs) {
++	const results = await Promise.allSettled(runs.map((run) => run.stop()));
++	const failure = ownedStopFailure(runs) ?? results.find((result) => result.status === "rejected")?.reason;
++	if (failure !== void 0) throw failure;
+ }
+ //#endregion
+ //#region lib/types/failure.js
+@@ -675,7 +765,7 @@
+ 		const logPath = join(await mkdtemp(join(logRoot, "operation-")), "pnpm.log");
+ 		const log = __addDisposableResource(env_1, await open(logPath, "wx", 384), true);
+ 		if (active !== void 0) {
+-			await log.write(active);
++			await log.writeFile(active);
+ 			await log.close();
+ 			options.onOutput?.(active, "stderr");
+ 			const bytes = Buffer.from(active);
+@@ -722,7 +812,7 @@
+ 		};
+ 		const rejected = async (warnings, restoration) => {
+ 			const diagnostic = `\ndsh: installation rejected: ${warnings.join("\n")}\ndsh: ${restoration}.\n`;
+-			await log.write(diagnostic);
++			await log.writeFile(diagnostic);
+ 			options.onOutput?.(diagnostic, "stderr");
+ 			append(Buffer.from(diagnostic));
+ 			await log.close();
+@@ -751,6 +841,18 @@
+ 		if (preflight.length > 0) return await rejected(preflight, "nothing was installed");
+ 		const cancellation = new AbortController();
+ 		const grouped = leadsOwnGroup(options.execution);
++		const combinedSignal = options.signal === void 0 ? cancellation.signal : AbortSignal.any([cancellation.signal, options.signal]);
++		const ownedRuns = [];
++		const ownedChildren = [];
++		const track = (child) => {
++			if (!grouped) return void 0;
++			const guard = ownedRunGuard(dir, { pid: child.pid, grouped }, combinedSignal);
++			ownedRuns.push(guard);
++			ownedChildren.push(child);
++			Promise.resolve(child).catch(() => {});
++			options.onRunGuard?.(guard);
++			return guard;
++		};
+ 		const child = execa(options.command ?? "pnpm", [...options.args ?? [], ...args.map((arg) => anchorPathSpec(arg, context.cwd))], {
+ 			cwd: dir,
+ 			env: environment,
+@@ -761,9 +863,11 @@
+ 			killDescendants: options.execution === "service",
+ 			buffer: false,
+ 			stdin: options.execution === "cli" ? "inherit" : "ignore",
+-			cancelSignal: options.signal === void 0 ? cancellation.signal : AbortSignal.any([cancellation.signal, options.signal])
++			cancelSignal: combinedSignal
+ 		});
++		const primary = track(child);
+ 		const exited = once(child.nodeChildProcess, "exit").catch(() => void 0);
++		const settled = Promise.allSettled([child]);
+ 		let writes = Promise.resolve();
+ 		/** `settled` records that the process outcome is known; `stalled` that the silence bound stopped the run. */
+ 		const control = {
+@@ -781,21 +885,34 @@
+ 			clearTimeout(idleTimer);
+ 			idleTimer = setTimeout(() => {
+ 				control.stalled = true;
++				if (primary !== void 0) void primary.stop();
+ 				child.kill();
+ 			}, options.idleTimeoutMs);
+ 		};
+ 		const collect = async (stream, kind) => {
++			const decoder = new StringDecoder("utf8");
+ 			try {
+-				for await (const chunk of stream) {
+-					armIdle();
+-					const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+-					writes = writes.then(async () => {
+-						await log.write(bytes);
+-					});
+-					await writes;
+-					options.onOutput?.(bytes.toString("utf8"), kind);
+-					append(bytes);
++				try {
++					for await (const chunk of stream) {
++						armIdle();
++						const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
++						writes = writes.then(async () => {
++							await log.writeFile(bytes);
++						});
++						await writes;
++						options.onOutput?.(decoder.write(bytes), kind);
++						append(bytes);
++					}
++				} catch (error) {
++					// Flush the consumed prefix without replacing the failure that ended it.
++					try {
++						const remaining = decoder.end();
++						if (remaining) options.onOutput?.(remaining, kind);
++					} catch {}
++					throw error;
+ 				}
++				const remaining = decoder.end();
++				if (remaining) options.onOutput?.(remaining, kind);
+ 			} catch (error) {
+ 				if (!cut) {
+ 					failure ??= error instanceof Error ? error : new Error(String(error));
+@@ -808,16 +925,19 @@
+ 		for (const collector of collectors) collector.catch(() => {});
+ 		if (collectors.length > 0) armIdle();
+ 		let exitCode;
++		let completed = false;
+ 		try {
+-			await recordRun(dir, {
++			if (primary !== void 0) await primary.record();
++			else await recordRun(dir, {
+ 				pid: child.pid,
+ 				grouped
+ 			});
+-			const settled = Promise.allSettled([child]);
+-			await Promise.race([exited, settled]);
++			await Promise.race([exited, settled, ...primary === void 0 ? [] : [primary.failed]]);
++			primary?.observe();
+ 			control.settled = true;
+ 			clearTimeout(idleTimer);
+-			if (control.stalled) await awaitTreeGone({
++			if (primary !== void 0 && (combinedSignal.aborted || control.stalled)) await primary.stop();
++			else if (control.stalled) await awaitTreeGone({
+ 				pid: child.pid,
+ 				grouped
+ 			});
+@@ -828,24 +948,25 @@
+ 				child.stdout?.destroy();
+ 				child.stderr?.destroy();
+ 				const notice = "dsh: pnpm output was cut short after its process exited\n";
+-				await log.write(notice);
++				await log.writeFile(notice);
+ 				if (failure !== void 0) throw failure;
+ 				options.onOutput?.(notice, "stderr");
+ 				append(Buffer.from(notice));
+ 			}
+-			const [completion] = await settled;
++			const [completion] = await Promise.race([settled, ...primary === void 0 ? [] : [primary.failed]]);
++			primary?.observe();
+ 			if (completion.status === "rejected") throw completion.reason;
+ 			const result = completion.value;
+ 			exitCode = result.exitCode ?? (result.code === "ENOENT" ? 127 : 1);
+ 			if (control.stalled) {
+ 				const notice = `dsh: pnpm printed nothing for ${String(options.idleTimeoutMs)}ms and was terminated\n`;
+-				await log.write(notice);
++				await log.writeFile(notice);
+ 				options.onOutput?.(notice, "stderr");
+ 				append(Buffer.from(notice));
+ 			}
+ 			if (result.failed && output.length === 0) {
+ 				const diagnostic = result.shortMessage ?? "pnpm failed";
+-				await log.write(diagnostic);
++				await log.writeFile(diagnostic);
+ 				options.onOutput?.(diagnostic, "stderr");
+ 				truncated = Buffer.byteLength(diagnostic) > options.outputBytes;
+ 				output = Buffer.from(diagnostic).subarray(0, options.outputBytes);
+@@ -887,13 +1008,16 @@
+ 						incompatible.push(...issues);
+ 					} else {
+ 						const notice = `\ndsh: warning: ${found.join("\n")}\ndsh: it stays installed but profile startup denies it until you grant an exemption for those exact versions.\n`;
+-						await log.write(notice);
++						await log.writeFile(notice);
+ 						options.onOutput?.(notice, "stderr");
+ 					}
+ 				}
+ 				if (expected !== void 0 && !seen) fail("unexpected-package", `${expected.name}@${expected.version} is not installed`);
+ 				if (warnings.length > 0) {
++					// Recovery writes the same files as outer rollback.
++					await stopOwnedRuns(ownedRuns);
+ 					await restore();
++					if (combinedSignal.aborted) throw new InstallCancelledError();
+ 					const repair = ["install", savedFiles.some((file) => file.path.endsWith("pnpm-lock.yaml") && file.text !== void 0) ? "--frozen-lockfile" : "--config.lockfile=false"];
+ 					const repairing = execa(options.command ?? "pnpm", [...options.args ?? [], ...repair], {
+ 						cwd: dir,
+@@ -901,17 +1025,26 @@
+ 						extendEnv: false,
+ 						reject: false,
+ 						stdin: "ignore",
++						...grouped ? { killDescendants: true, cancelSignal: combinedSignal } : {},
+ 						...options.idleTimeoutMs === void 0 ? {} : { timeout: options.idleTimeoutMs }
+ 					});
+-					await recordRun(dir, {
+-						pid: repairing.pid,
+-						grouped: false
+-					});
+-					const repaired = await repairing;
++					const repairGuard = track(repairing);
++					// Repair's existing bound is an absolute timeout, not the output idle timer.
++					const repairTimer = repairGuard !== void 0 && options.idleTimeoutMs !== void 0
++						? setTimeout(() => { void repairGuard.stop(); }, options.idleTimeoutMs) : void 0;
++					let repaired;
++					try {
++						if (repairGuard !== void 0) await repairGuard.record();
++						else await recordRun(dir, { pid: repairing.pid, grouped: false });
++						repaired = await Promise.race([repairing, ...repairGuard === void 0 ? [] : [repairGuard.failed]]);
++						repairGuard?.observe();
++					} finally {
++						clearTimeout(repairTimer);
++					}
+ 					exitCode = 1;
+ 					const restoration = repaired.exitCode === 0 ? "restored package.json, pnpm-lock.yaml, and node_modules" : "restored package.json and pnpm-lock.yaml, but node_modules could not be reinstalled; run 'dsh plugin install'";
+ 					const diagnostic = `\ndsh: installation rejected: ${warnings.join("\n")}\ndsh: ${restoration}.\n`;
+-					await log.write(diagnostic);
++					await log.writeFile(diagnostic);
+ 					options.onOutput?.(diagnostic, "stderr");
+ 					append(Buffer.from(diagnostic));
+ 				} else if (options.activateNewBundles !== false) {
+@@ -919,17 +1052,44 @@
+ 					if (unsupported.length > 0) {
+ 						exitCode = 1;
+ 						const diagnostic = `\ndsh: bundle activation rejected: ${unsupported.join("\n")}\ndsh: installed dependencies remain; bundle selection is unchanged. Use a supported Host or remove the unwanted dependencies with 'dsh plugin remove <package>'.\n`;
+-						await log.write(diagnostic);
++						await log.writeFile(diagnostic);
+ 						options.onOutput?.(diagnostic, "stderr");
+ 						append(Buffer.from(diagnostic));
+ 					}
+ 				}
+ 			}
++			completed = true;
+ 		} finally {
+ 			control.settled = true;
+ 			clearTimeout(idleTimer);
+-			await rm(runRecordPath(dir), { force: true });
+-			await log.close();
++			if (grouped) {
++				const mustStop = !completed || exitCode !== 0 || control.stalled || combinedSignal.aborted;
++				try {
++					if (mustStop) await stopOwnedRuns(ownedRuns);
++				} catch (error) {
++					// A stop failure must not rejoin a parent/collector that can remain alive.
++					cut = true;
++					for (const current of ownedChildren) {
++						current.stdout?.destroy();
++						current.stderr?.destroy();
++					}
++					throw error;
++				} finally {
++					try {
++						if (ownedStopFailure(ownedRuns) !== void 0) {
++							for (const run of ownedRuns) run.detach();
++						} else if (mustStop || options.onRunGuard === void 0) {
++							// Install retains a normal successful primary until its applying boundary.
++							for (const run of ownedRuns) await run.release();
++						}
++					} finally {
++						await log.close();
++					}
++				}
++			} else {
++				await rm(runRecordPath(dir), { force: true });
++				await log.close();
++			}
+ 		}
+ 		return {
+ 			exitCode,
+@@ -1637,8 +1797,8 @@
+ 			killSignal: "SIGKILL"
+ 		});
+ 		if (!result.failed) return void 0;
+-		if (result.timedOut) await log.write(`dsh: connection to ${spec.host} timed out after ${String(options.timeoutMs)}ms\n`);
+-		if ((await log.stat()).size === 0) await log.write(result.shortMessage ?? "Git connection check failed");
++		if (result.timedOut) await log.writeFile(`dsh: connection to ${spec.host} timed out after ${String(options.timeoutMs)}ms\n`);
++		if ((await log.stat()).size === 0) await log.writeFile(result.shortMessage ?? "Git connection check failed");
+ 		const { size } = await log.stat();
+ 		const bytes = Buffer.alloc(Math.min(size, options.outputBytes));
+ 		await log.read(bytes, 0, bytes.length, size - bytes.length);
+@@ -2299,13 +2459,6 @@
+ 		/** Installations by request id, from their call until it settles. */
+ 		installs = /* @__PURE__ */ new Map();
+ 		detail;
+-		/**
+-		* Display metadata by module specifier and resolution base, for the runtime resolution in {@link metasResolution}.
+-		* Every change and every newly published resolution clears it, so a reinstall that keeps the version is reread; a
+-		* diagnostic is never kept.
+-		*/
+-		metas = /* @__PURE__ */ new Map();
+-		metasResolution;
+ 		constructor(ctx, config) {
+ 			super(ctx, "pluginManager");
+ 			this.ownerEntryId = ctx.fiber.entry?.id;
+@@ -2340,7 +2493,7 @@
+ 			}, "plugin-manager: package cancellation");
+ 			ctx.effect(() => installPluginReference(ctx, {
+ 				listBundles: (names) => this.listBundles({ names }),
+-				readInventory: () => readPluginInventory(ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL)),
++				readInventory: () => readPluginInventory(ctx, this.metadataReader()),
+ 				bundleDir: (name) => resolveBundleDir("dsh", name, this.profile.installAnchor, this.profile.dir),
+ 				profile: this.profile
+ 			}), "plugin-manager: plugin references");
+@@ -2430,15 +2583,26 @@
+ 		*/
+ 		async listPlugins() {
+ 			const rows = readProfileState(() => flatten(composeEntries([readProfilePatches("dsh", this.profile)])));
+-			return (await readPluginInventory(this.ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL))).entries.map((entry) => {
+-				const actual = [...this.ctx.loader.entries()].find((row) => row.id === entry.entryId);
+-				const candidates = rows.filter((row) => row.id === actual?.options.id);
+-				const candidate = candidates[0];
++			const inventory = await readPluginInventory(this.ctx, this.metadataReader());
++			if (inventory.entries.length === 0) return [];
++			// Read live entries after inventory's possible preset-composition await.
++			const actualById = new Map();
++			for (const row of this.ctx.loader.entries()) if (!actualById.has(row.id)) actualById.set(row.id, row);
++			const candidatesById = new Map();
++			for (const row of rows) {
++				const candidates = candidatesById.get(row.id);
++				if (candidates === void 0) candidatesById.set(row.id, { first: row, count: 1 });
++				else candidates.count++;
++			}
++			return inventory.entries.map((entry) => {
++				const actual = actualById.get(entry.entryId);
++				const candidates = candidatesById.get(actual?.options.id);
++				const candidate = candidates?.first;
+ 				if (PROTECTED_PLUGINS.has(entry.moduleName) || entry.entryId === this.ownerEntryId) return {
+ 					...entry,
+ 					readOnlyReason: "management-required"
+ 				};
+-				if (candidate === void 0 || candidates.length > 1 || candidate.name !== entry.moduleName || actual?.parent.tree.ctx.fiber.entry?.id !== "include") return {
++				if (candidate === void 0 || candidates.count > 1 || candidate.name !== entry.moduleName || actual?.parent.tree.ctx.fiber.entry?.id !== "include") return {
+ 					...entry,
+ 					readOnlyReason: "unaddressable"
+ 				};
+@@ -2469,34 +2633,27 @@
+ 				};
+ 			});
+ 		}
+-		/**
+-		* Read display metadata through {@link metas}.
+-		* @param specifier - configured plugin module or bundle package name.
+-		* @param parentURL - resolution base of the Loader tree or bundle that names it.
+-		* @returns the display metadata or its diagnostic; undefined without `ctx.pluginPackages`, for a request that names
+-		*   no package, or when the package declares none.
+-		*/
+-		metaOf(specifier, parentURL) {
+-			const packages = this.ctx.get("pluginPackages");
+-			if (packages === void 0) return void 0;
+-			if (packages.resolution !== this.metasResolution) {
+-				this.metas.clear();
+-				this.metasResolution = packages.resolution;
+-			}
+-			const key = JSON.stringify([specifier, parentURL]);
+-			if (this.metas.has(key)) return this.metas.get(key);
+-			const meta = packages.metaOf(specifier, parentURL);
+-			if (meta?.error === void 0) this.metas.set(key, meta);
+-			return meta;
++		/** Cache successful display reads only within one inventory, so disk edits and repaired failures remain visible. */
++		metadataReader() {
++			const metadata = new Map();
++			return (specifier, parentURL) => {
++				const key = JSON.stringify([specifier, parentURL]);
++				if (metadata.has(key)) return metadata.get(key);
++				const meta = this.ctx.get("pluginPackages")?.metaOf(specifier, parentURL);
++				if (meta !== void 0 && meta.error === void 0) metadata.set(key, meta);
++				return meta;
++			};
+ 		}
+ 		/** The bundle inventory before update eligibility; each name is read independently of the others. */
+ 		readBundles(only) {
++			const readMeta = this.metadataReader();
+ 			const { manifest, exemptions, installation } = readProfileState(() => ({
+ 				manifest: readProfileManifest("dsh", this.profile.dir),
+ 				exemptions: readProfileVersionExemptions(this.profile.dir),
+ 				installation: JSON.parse(readFileSync(this.profile.installAnchor, "utf8"))
+ 			}));
+ 			const selected = bundleSelection(manifest);
++			const selectedNames = Array.isArray(selected) && selected.length > 1 ? new Set(selected) : void 0;
+ 			const recorded = manifest.dependencies ?? {};
+ 			const dependencies = Object.keys(recorded);
+ 			const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map((entry) => [entry.packageName, entry]));
+@@ -2509,9 +2666,9 @@
+ 			const bundles = [];
+ 			const runtimeVersion = getDshRuntimeVersion();
+ 			for (const name of names) {
+-				const installed = dependencies.includes(name);
++				const installed = typeof name === "string" && Object.prototype.propertyIsEnumerable.call(recorded, name);
+ 				const optional = OPTIONAL_BUNDLES.includes(name);
+-				const enabled = selected.includes(name);
++				const enabled = selectedNames?.has(name) ?? selected.includes(name);
+ 				const shipped = Object.hasOwn(installation.dependencies ?? {}, name);
+ 				const offered = catalog.get(name);
+ 				const official = optional || offered !== void 0;
+@@ -2585,7 +2742,7 @@
+ 					if (compatibility !== void 0 && !compatibility.exempted) throw new ManagementFailure("incompatible-version", [incompatiblePlugin(compatibility)]);
+ 					const dir = resolveBundleDir("dsh", name, this.profile.installAnchor, this.profile.dir);
+ 					const [metaName, metaBase] = [info.name ?? name, pathToFileURL(join(dir, "package.json")).href];
+-					const read = offered?.meta ?? (this.ctx.get("pluginPackages") === void 0 ? readPluginMeta(metaName, metaBase) : this.metaOf(metaName, metaBase));
++					const read = offered?.meta ?? (this.ctx.get("pluginPackages") === void 0 ? readPluginMeta(metaName, metaBase) : readMeta(metaName, metaBase));
+ 					const meta = listingDiagnostic === void 0 ? read : {
+ 						...read,
+ 						error: read?.error === void 0 ? listingDiagnostic : `${read.error}; ${listingDiagnostic}`
+@@ -2613,7 +2770,7 @@
+ 						optional,
+ 						removable: removable && readOnlyReason === void 0,
+ 						...readOnlyReason === void 0 ? {} : { readOnlyReason },
+-						...this.declaredRows(name, info),
++						...this.declaredRows(name, info, readMeta),
+ 						...error === void 0 ? {} : { error }
+ 					});
+ 				} catch (error) {
+@@ -2879,15 +3036,19 @@
+ 			const planned = target.kind === "git" ? this.planGitUpdate(name, target.origin, options) : await this.checkRegistryUpdate(name, version, options);
+ 			if ("code" in planned) return refusedBefore(planned);
+ 			const { spec, registry, saveExact } = planned;
+-			const { enabled } = bundle;
++			let { enabled } = bundle;
+ 			const approved = options?.approvedBuilds;
+ 			const approve = async () => {
+ 				if (approved === void 0) return void 0;
+ 				try {
+ 					await withFileLock(join(this.profile.dir, "package.json"), async () => {
+ 						this.abort.signal.throwIfAborted();
++						const active = await activeRecordedRun(this.profile.dir);
++						this.abort.signal.throwIfAborted();
++						if (active !== void 0) throw new Error(active);
++						this.assertInstalledVersion(name, from);
+ 						await approveBuilds(this.profile.dir, approved);
+-					}, { waitMs: this.lockWaitMs });
++					}, { waitMs: this.lockWaitMs, signal: this.abort.signal });
+ 				} catch (error) {
+ 					return managementError(error);
+ 				}
+@@ -2899,17 +3060,18 @@
+ 				target,
+ 				error: managementError(error)
+ 			}));
+-			const installTarget = async () => {
+-				const result = await settled("install", spec, this.installBundle(spec, {
++			const installTarget = async (preserveSelection = false) => {
++				const result = await settled("install", spec, this.installBundleWithPrecondition(spec, {
+ 					saveExact,
+ 					enabled,
++					...preserveSelection ? { preserveSelection: true } : {},
+ 					expected: {
+ 						name,
+ 						version
+ 					},
+ 					...registry === void 0 ? {} : { registry },
+ 					...requestId === void 0 ? {} : { requestId }
+-				}));
++				}, preserveSelection ? { name, version: from } : void 0));
+ 				return approved === void 0 ? result : {
+ 					...result,
+ 					approvedBuilds: approved
+@@ -2923,7 +3085,7 @@
+ 					from,
+ 					to: version,
+ 					step: "install",
+-					result: await installTarget()
++					result: await installTarget(true)
+ 				};
+ 			}
+ 			const unreachable = target.kind === "git" ? await this.gitHostUnreachable(spec) : void 0;
+@@ -2948,7 +3110,9 @@
+ 			if (refusal !== void 0) return refusedBefore(refusal);
+ 			const previousRegistry = this.installedFrom.get(name);
+ 			announce("removing");
+-			const removal = await settled("remove", name, this.removeBundle(name));
++			const selection = { enabled, expectedFrom: from };
++			const removal = await settled("remove", name, this.removeBundleWithSelection(name, selection));
++			enabled = selection.enabled;
+ 			if (removal.application === "failed" || removal.application === "cancelled") return {
+ 				from,
+ 				to: version,
+@@ -3207,10 +3371,16 @@
+ 		* @returns Package-manager diagnostics, the registries asked, and the observed activation outcome.
+ 		*/
+ 		installBundle(spec, options) {
++			return this.installBundleWithPrecondition(spec, options);
++		}
++		// Keep update preconditions out of the SRC Remote signature.
++		installBundleWithPrecondition(spec, options, expectedInstalled) {
+ 			const requestId = options?.requestId;
+ 			const control = {
+ 				abort: new AbortController(),
+ 				phase: "installing",
++				runs: [],
++				restoreFailure: void 0,
+ 				result: Promise.resolve(null)
+ 			};
+ 			const stopped = () => control.abort.signal.aborted || this.abort.signal.aborted;
+@@ -3226,6 +3396,7 @@
+ 				if (spec.trim() === "" || spec.startsWith("-")) throw new ManagementFailure("invalid-spec");
+ 				if (stopped()) throw new InstallCancelledError();
+ 				const before = readProfileManifest("dsh", this.profile.dir).dependencies ?? {};
++				if (expectedInstalled !== void 0) this.assertInstalledVersion(expectedInstalled.name, expectedInstalled.version);
+ 				const known = specPackageName(spec, before, this.profile.dir);
+ 				if (this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known)) throw new ManagementFailure("already-installed");
+ 				if (options?.approvedBuilds !== void 0) {
+@@ -3286,7 +3457,10 @@
+ 					let run;
+ 					let used = null;
+ 					for (const [index, registry] of plan.entries()) {
+-						if (index > 0) await this.restoreFiles(files);
++						if (index > 0) {
++							await stopOwnedRuns(control.runs);
++							await this.restoreFiles(files);
++						}
+ 						if (stopped()) throw new InstallCancelledError();
+ 						result.registries.push(registry);
+ 						used = registry;
+@@ -3300,7 +3474,7 @@
+ 							installSpec,
+ 							...options?.saveExact === true ? ["--save-exact"] : [],
+ 							...registryArguments(registry)
+-						], control.abort.signal, requestId, options?.expected);
++						], control.abort.signal, requestId, options?.expected, control.runs);
+ 						result.packageResult = run;
+ 						if (stopped()) throw new InstallCancelledError();
+ 						if (run.incompatible !== void 0) throw new ManagementFailure("incompatible-version", run.incompatible);
+@@ -3343,18 +3517,33 @@
+ 					for (const file of bundlePatchPaths(dir, manifest.dsh.bundle)) loadOverlayPatches("dsh", file);
+ 					version = manifest.version;
+ 					this.installedFrom.set(name, used);
++					if (stopped()) throw new InstallCancelledError();
+ 				} catch (error) {
+-					await this.restoreFiles(files);
++					// Private stop and restore facts survive unrelated finalizer failures and result folding.
++					await stopOwnedRuns(control.runs);
++					try {
++						await this.restoreFiles(files);
++					} catch (restoreError) {
++						control.restoreFailure = restoreError;
++						throw restoreError;
++					} finally {
++						for (const run of control.runs) await run.release();
++					}
+ 					throw error;
+ 				}
+ 				control.phase = "applying";
+ 				announce("applying");
++				for (const run of control.runs) await run.release();
+ 				result.bundle = name;
+ 				if (version !== void 0) result.version = version;
+ 				result.target = name;
+ 				result.stage = "enable";
+ 				return this.configure(async () => {
+-					if (options?.enabled !== false) await this.selectBundle(name, true);
++					// Registry checks may outlive a user selection change.
++					const activate = options?.preserveSelection
++						? bundleSelection(readProfileManifest("dsh", this.profile.dir)).includes(name)
++						: options?.enabled !== false;
++					if (activate) await this.selectBundle(name, true);
+ 					if (Object.hasOwn(before, name) && this.ownerContext.get("hmr") === void 0) return;
+ 					const selected = bundleSelection(readProfileManifest("dsh", this.profile.dir)).includes(name);
+ 					Object.assign(result, await this.publishAndReload(selected ? this.bundleRows(name).map((row) => row.id) : []));
+@@ -3363,7 +3552,7 @@
+ 				stage: "install",
+ 				target: spec,
+ 				enabled: options?.enabled !== false
+-			}, "install");
++			}, "install", void 0, stopped);
+ 			control.result = result;
+ 			return result.finally(() => {
+ 				if (requestId !== void 0) this.installs.delete(requestId);
+@@ -3393,6 +3582,9 @@
+ 			control.abort.abort();
+ 			/* v8 ignore next -- change() folds every failure into its result; only a lock or disposal error rejects */
+ 			await control.result.then(() => void 0, () => void 0);
++			const stopFailure = ownedStopFailure(control.runs);
++			if (stopFailure !== void 0) throw stopFailure;
++			if (control.restoreFailure !== void 0) throw control.restoreFailure;
+ 			return { status: "cancelled" };
+ 		}
+ 		/** Unload and remove a profile-owned bundle dependency through dsh plugin's pnpm path; a selected name no
+@@ -3401,12 +3593,18 @@
+ 		* @returns Removal diagnostics and the remaining profile state.
+ 		*/
+ 		removeBundle(name) {
++			return this.removeBundleWithSelection(name);
++		}
++		// The update owns this snapshot; it is not a Remote argument.
++		removeBundleWithSelection(name, selection) {
+ 			return this.change(async (result) => {
+ 				if (!await this.configure(async () => {
+ 					const bundle = this.listing(new Set([name])).find((item) => item.name === name);
+ 					if (bundle === void 0 || !bundle.removable) throw new ManagementFailure("not-removable");
++					if (selection?.expectedFrom !== void 0) this.assertInstalledVersion(name, selection.expectedFrom);
+ 					if (this.ownerContext.get("hmr") === void 0 && (this.profile.startedBundles.includes(name) || bundle.error === void 0 && this.bundleRows(name).some((row) => [...this.ctx.loader.entries()].some((entry) => entry.options.id === row.id && entry.fiber !== void 0)))) throw new ManagementFailure("stop-profile");
+ 					const contributions = bundle.error === void 0 ? this.bundleRows(name) : [];
++					if (selection !== void 0) selection.enabled = bundle.enabled;
+ 					if (bundle.enabled) {
+ 						await this.selectBundle(name, false);
+ 						Object.assign(result, await this.reload());
+@@ -3428,8 +3626,15 @@
+ 				target: name
+ 			}, "remove");
+ 		}
++		// Called under the profile lock before an update writes approvals or package state.
++		assertInstalledVersion(name, version) {
++			const dependencies = readProfileManifest("dsh", this.profile.dir).dependencies ?? {};
++			if (!Object.hasOwn(dependencies, name) || bundleManifest(name, this.profile.dir, this.profile.installAnchor)?.version !== version) {
++				throw new Error(`Bundle ${name} changed while checking the update from ${version}. Check its current version before updating again.`);
++			}
++		}
+ 		/** The rows a bundle's patch inserts and the existing rows it changes; an unreadable patch throws. */
+-		declaredRows(name, info) {
++		declaredRows(name, info, readMeta) {
+ 			const bundle = info.dsh?.bundle;
+ 			/* v8 ignore next -- bundleManifest answers only manifests that declare a patch */
+ 			if (bundle === void 0) return {
+@@ -3451,7 +3656,7 @@
+ 				const active = live.get(row.id);
+ 				const entryId = active?.entryId;
+ 				const base = active?.baseUrl ?? pathToFileURL(join(dir, "package.json")).href;
+-				const meta = this.metaOf(row.name, base);
++				const meta = readMeta === void 0 ? this.ctx.get("pluginPackages")?.metaOf(row.name, base) : readMeta(row.name, base);
+ 				rows.push({
+ 					rowId: row.id,
+ 					moduleName: row.name,
+@@ -3466,9 +3671,10 @@
+ 			};
+ 		}
+ 		/** Run one pnpm command in the profile, streaming its output as install-log chunks; `expected` is the package an `add` must install. */
+-		async runPnpm(args, signal, requestId, expected) {
++		async runPnpm(args, signal, requestId, expected, ownedRuns) {
+ 			const jobId = randomUUID();
+-			const argv = ["pnpm", ...args];
++			// Userinfo belongs to execution, never to the diagnostic argv.
++			const argv = ["pnpm", ...args.map((arg) => arg.replace(/((?:git\+)?https?:\/\/)[^/?#\s]*@/gi, "$1"))];
+ 			const cwd = this.profile.dir;
+ 			const identity = requestId === void 0 ? {} : { requestId };
+ 			const task = runProfilePnpm({
+@@ -3483,6 +3689,7 @@
+ 				idleTimeoutMs: this.idleTimeoutMs,
+ 				lookupTimeoutMs: this.inspectTimeoutMs,
+ 				...expected === void 0 ? {} : { expected },
++				...ownedRuns === void 0 ? {} : { onRunGuard: (guard) => ownedRuns.push(guard) },
+ 				onOutput: (text, stream) => {
+ 					this.ownerContext.emit("plugin-manager/install-log", {
+ 						...identity,
+@@ -3637,7 +3844,7 @@
+ 				restartReason: restart
+ 			};
+ 		}
+-		async change(operation, request, reason, identity) {
++		async change(operation, request, reason, identity, isCancelled) {
+ 			const id = randomUUID();
+ 			const target = identity === void 0 ? this.operationTarget(reason, request.target) : identity.target;
+ 			const version = identity === void 0 ? this.operationVersion(reason, reason === "plugin" ? request.target : target) : identity.version;
+@@ -3668,6 +3875,12 @@
+ 						}
+ 					};
+ 					try {
++						if (isCancelled?.()) throw new InstallCancelledError();
++						// An earlier package tree may outlive its Host and the profile lock.
++						const active = await activeRecordedRun(this.profile.dir);
++						if (isCancelled?.()) throw new InstallCancelledError();
++						this.abort.signal.throwIfAborted();
++						if (active !== void 0) throw new Error(active);
+ 						const outcome = await operation(result);
+ 						if (outcome !== void 0) result.application = outcome;
+ 						else if (result.application === "applied" && result.restartReason !== void 0) result.application = "restart-required";
+@@ -3680,10 +3893,9 @@
+ 					}
+ 					if (result.application !== "restart-required") delete result.restartReason;
+ 					result.changed = before !== this.diskState();
+-					this.metas.clear();
+ 					this.ownerContext.emit("plugin-manager/changed", { reason });
+ 					return result;
+-				}, { waitMs: this.lockWaitMs });
++				}, { waitMs: this.lockWaitMs, signal: this.abort.signal });
+ 			} catch (error) {
+ 				this.reportOperation({
+ 					...facts,
+--- a/node_modules/@deepseek-ai/dsh-plugin-manager/lib/types/operations.js
++++ b/node_modules/@deepseek-ai/dsh-plugin-manager/lib/types/operations.js
+@@ -52,6 +52,7 @@
+ });
+ /** Shared profile package operations used by dsh plugin and the running manager. */
+ import { once } from 'node:events';
++import { StringDecoder } from 'node:string_decoder';
+ import { existsSync, readFileSync } from 'node:fs';
+ import { mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+ import { join, resolve } from 'node:path';
+@@ -327,7 +328,7 @@
+         const logPath = join(logDir, 'pnpm.log');
+         const log = __addDisposableResource(env_1, await open(logPath, 'wx', 0o600), true);
+         if (active !== undefined) {
+-            await log.write(active);
++            await log.writeFile(active);
+             await log.close();
+             options.onOutput?.(active, 'stderr');
+             const bytes = Buffer.from(active);
+@@ -368,7 +369,7 @@
+         };
+         const rejected = async (warnings, restoration) => {
+             const diagnostic = `\ndsh: installation rejected: ${warnings.join('\n')}\ndsh: ${restoration}.\n`;
+-            await log.write(diagnostic);
++            await log.writeFile(diagnostic);
+             options.onOutput?.(diagnostic, 'stderr');
+             append(Buffer.from(diagnostic));
+             await log.close();
+@@ -435,15 +436,29 @@
+             }, options.idleTimeoutMs);
+         };
+         const collect = async (stream, kind) => {
++            const decoder = new StringDecoder('utf8');
+             try {
+-                for await (const chunk of stream) {
+-                    armIdle();
+-                    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+-                    writes = writes.then(async () => { await log.write(bytes); });
+-                    await writes;
+-                    options.onOutput?.(bytes.toString('utf8'), kind);
+-                    append(bytes);
+-                }
++                try {
++                    for await (const chunk of stream) {
++                        armIdle();
++                        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
++                        writes = writes.then(async () => { await log.writeFile(bytes); });
++                        await writes;
++                        options.onOutput?.(decoder.write(bytes), kind);
++                        append(bytes);
++                    }
++                }
++                catch (error) {
++                    // Flush the consumed prefix without replacing the failure that ended it.
++                    try {
++                        const remaining = decoder.end();
++                        if (remaining) options.onOutput?.(remaining, kind);
++                    }
++                    catch { }
++                    throw error;
++                }
++                const remaining = decoder.end();
++                if (remaining) options.onOutput?.(remaining, kind);
+             }
+             catch (error) {
+                 // A reading this call cut short is not a failure the run hit, and the run has
+@@ -497,7 +512,7 @@
+                 child.stdout?.destroy();
+                 child.stderr?.destroy();
+                 const notice = 'dsh: pnpm output was cut short after its process exited\n';
+-                await log.write(notice);
++                await log.writeFile(notice);
+                 // A failure from before the cut is the run's own and replaces the notice a
+                 // caller would otherwise read; a rejection the cut itself causes is its end.
+                 if (failure !== undefined)
+@@ -512,13 +527,13 @@
+             exitCode = result.exitCode ?? (result.code === 'ENOENT' ? 127 : 1);
+             if (control.stalled) {
+                 const notice = `dsh: pnpm printed nothing for ${String(options.idleTimeoutMs)}ms and was terminated\n`;
+-                await log.write(notice);
++                await log.writeFile(notice);
+                 options.onOutput?.(notice, 'stderr');
+                 append(Buffer.from(notice));
+             }
+             if (result.failed && output.length === 0) {
+                 const diagnostic = result.shortMessage ?? 'pnpm failed';
+-                await log.write(diagnostic);
++                await log.writeFile(diagnostic);
+                 // The run printed nothing, so this diagnostic is the whole of its captured output; stream it as such.
+                 options.onOutput?.(diagnostic, 'stderr');
+                 truncated = Buffer.byteLength(diagnostic) > options.outputBytes;
+@@ -576,7 +591,7 @@
+                     }
+                     else {
+                         const notice = `\ndsh: warning: ${found.join('\n')}\ndsh: it stays installed but profile startup denies it until you grant an exemption for those exact versions.\n`;
+-                        await log.write(notice);
++                        await log.writeFile(notice);
+                         options.onOutput?.(notice, 'stderr');
+                     }
+                 }
+@@ -601,7 +616,7 @@
+                         ? 'restored package.json, pnpm-lock.yaml, and node_modules'
+                         : "restored package.json and pnpm-lock.yaml, but node_modules could not be reinstalled; run 'dsh plugin install'";
+                     const diagnostic = `\ndsh: installation rejected: ${warnings.join('\n')}\ndsh: ${restoration}.\n`;
+-                    await log.write(diagnostic);
++                    await log.writeFile(diagnostic);
+                     options.onOutput?.(diagnostic, 'stderr');
+                     append(Buffer.from(diagnostic));
+                 }
+@@ -610,7 +625,7 @@
+                     if (unsupported.length > 0) {
+                         exitCode = 1;
+                         const diagnostic = `\ndsh: bundle activation rejected: ${unsupported.join('\n')}\ndsh: installed dependencies remain; bundle selection is unchanged. Use a supported Host or remove the unwanted dependencies with 'dsh plugin remove <package>'.\n`;
+-                        await log.write(diagnostic);
++                        await log.writeFile(diagnostic);
+                         options.onOutput?.(diagnostic, 'stderr');
+                         append(Buffer.from(diagnostic));
+                     }

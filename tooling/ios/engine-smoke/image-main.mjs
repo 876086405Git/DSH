@@ -2,7 +2,7 @@
 // image goes in the way a screenshot or an attached photo would, and comes back out the way a
 // model request would read it.
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
@@ -21,6 +21,7 @@ const policy = {
   maxDimension: store.DEFAULT_NORMALIZED_IMAGE_MAX_DIMENSION,
   maxBytes: store.DEFAULT_NORMALIZED_IMAGE_MAX_BYTES,
 };
+const requestPolicy = { minShrinkFactor: 1.1, byteHeadroom: 0.95 };
 
 const chunk = (type, body) => {
   const name = Buffer.from(type, 'latin1');
@@ -66,7 +67,7 @@ const exifSegment = orientation => {
 };
 
 // In the app the attachments live under DSH_HOME, on the same volume as the publisher's ledger.
-const root = mkdtempSync(join(process.env.DSH_HOME, 'attachments-'));
+const root = join(process.env.DSH_HOME, 'attachments', 'v1');
 let failures = 0;
 
 async function flow(name, data, mediaType, expect) {
@@ -75,9 +76,12 @@ async function flow(name, data, mediaType, expect) {
     const prepared = await store.prepareImageFile({ data: new Uint8Array(data), mediaType, name: 'x' }, limits, policy);
     await store.commitPreparedImageFile(root, prepared);
     const read = await store.readImageFile(root, prepared.ref);
-    const request = await store.readRequestImageFile(join(root, 'cache'), read, { width: 64, height: 64, maxBytes: 200000 });
-    const cached = await store.readRequestImageFile(join(root, 'cache'), read, { width: 64, height: 64, maxBytes: 200000 });
-    assert.equal(cached.bytes, request.bytes);
+    const target = { width: 64, height: 64, maxImageBytes: 200000, imageTargetBytes: 200000 };
+    const request = await store.readRequestImageFile(join(root, 'cache'), read, target, requestPolicy);
+    const cached = await store.readRequestImageFile(join(root, 'cache'), read, target, requestPolicy);
+    assert.equal(cached.variantId, request.variantId);
+    assert.deepEqual(Buffer.from(cached.data), Buffer.from(request.data));
+    assert.ok(request.bytes <= target.maxImageBytes, 'request byte limit');
     assert.ok(Math.max(request.width, request.height) <= 64, 'request size');
     const stored = inspect(Buffer.from(prepared.data));
     for (const key of ['exif', 'icc', 'xmp', 'iptc', 'comments', 'orientation']) assert.equal(stored[key], undefined, key);

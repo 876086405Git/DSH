@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/remote/session_backup/backup_store.dart';
-import 'package:dsh_remote/dsh_remote.dart' show SessionImportResult, SessionTransferData;
+import 'package:dsh_remote/dsh_remote.dart' show RemoteRpcException, SessionImportResult, SessionTransferData;
 import 'package:flutter_test/flutter_test.dart';
 
 const _keyName = 'session_backup.v1.key';
@@ -125,7 +125,10 @@ void main() {
 
   test('encrypts gzip content, catalog metadata and pending identifiers on disk', () async {
     await store.add(backup, data);
-    final pending = _pending(backup);
+    const failure = RemoteRpcException('SESSION_TRANSFER_WRITE_FAILED', 'failed', details: {
+      'sessionId': 'private-partial-session-id',
+    });
+    final pending = _pending(backup).partialFailure(failure)!;
     await store.saveRestore(pending);
 
     final payload = await blob(backup).readAsBytes();
@@ -149,6 +152,7 @@ void main() {
         pending.workspaceId,
         pending.batchId,
         pending.requestId,
+        pending.partialSessionId!,
         key,
       ]) {
         expect(text, isNot(contains(marker)));
@@ -267,8 +271,10 @@ void main() {
     expect(saved.target.hostIdentity, anotherDevice.hostIdentity);
     expect(saved.target.identity, isNot(anotherDevice.identity));
     expect(saved.target.deviceId, _target.deviceId);
+    expect(pending.toJson(), isNot(contains('partialSessionId')));
     expect(saved.pending, isTrue);
     expect(saved.sessionId, isNull);
+    expect(saved.partialSessionId, isNull);
     expect(saved.workspaceAttached, isNull);
     expect((await reopened.read(reopened.backups.single)).gzipBytes, orderedEquals(data.gzipBytes));
   });

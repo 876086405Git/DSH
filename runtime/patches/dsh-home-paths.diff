@@ -1,0 +1,13 @@
+# Map configured Direct homes before profile loading; 0.3 resolves guest paths as host paths before a bridge can load; test: direct-runtime-boundaries.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-home-paths/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-home-paths/lib/index.js
+@@ -82,7 +82,8 @@
+ */
+ function resolveRoot(configured, env, envName, fallback) {
+ 	const fromEnv = env[envName];
+-	return resolve(expandHomePath(configured ?? (fromEnv !== void 0 && fromEnv.trim().length > 0 ? fromEnv : fallback())));
++	const path = resolve(expandHomePath(configured ?? (fromEnv !== void 0 && fromEnv.trim().length > 0 ? fromEnv : fallback())));
++	return globalThis[Symbol.for("dsh.go.direct")]?.toHost(path) ?? path;
+ }
+ /**
+ * Label one resolved user-data root symbolically for user-facing display.

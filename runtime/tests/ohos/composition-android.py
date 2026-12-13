@@ -154,13 +154,14 @@ def main():
     commands = []
     targets = {}
     for name, tree in [('before', baseline), ('after', ROOT)]:
-        pins, names, selected[name], identity, legacy = adapter.android_inputs(tree)
-        if name == 'after': assert not legacy
+        pins, names, selected[name], identity = adapter.android_inputs(tree)
+        version = adapter.composition(tree)['dshVersion']
         for patch in pins['patches'].values():
-            paths.update(patch['0.2.2-rc.1'])
-        targets[name] = {'tree': tree, 'identity': identity, 'legacy': legacy, 'names': names}
+            paths.update(patch[version])
+        targets[name] = {'tree': tree, 'identity': identity, 'names': names}
     assert selected['before'] == selected['after'], 'Android target inputs changed'
-    assert sha((prefix / 'package-lock.json').read_bytes()) == sha((ROOT / 'runtime/locks/dsh-0.2.2-rc.1/package-lock.json').read_bytes())
+    version = adapter.composition(ROOT)['dshVersion']
+    assert sha((prefix / 'package-lock.json').read_bytes()) == sha((ROOT / 'runtime/locks' / ('dsh-' + version) / 'package-lock.json').read_bytes())
     original = inventory(prefix)
     save(out / 'original-full-tree.json', original)
     logical_trees = {}
@@ -171,8 +172,8 @@ def main():
             file = sparse / relative
             file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(prefix / relative, file)
-        argv, legacy = adapter.patch_argv(target['tree'], sparse, 'android',
-                                          out / (name + '-patches.json'), out / (name + '-target.json'))
+        argv = adapter.patch_argv(target['tree'], sparse, 'android',
+                                  out / (name + '-patches.json'), out / (name + '-target.json'))
         result = subprocess.run(argv, capture_output=True, text=True)
         (out / (name + '.stdout.log')).write_text(result.stdout)
         (out / (name + '.stderr.log')).write_text(result.stderr)
@@ -183,8 +184,7 @@ def main():
         logical_trees[name] = {**original, **changed}
         save(out / (name + '-actual-patched-files.json'), changed)
         assert json.loads((out / (name + '-patches.json')).read_text()) == target['names']
-        if not legacy:
-            assert json.loads((out / (name + '-target.json')).read_text())['inputSha256'] == target['identity']
+        assert json.loads((out / (name + '-target.json')).read_text())['inputSha256'] == target['identity']
     assert logical_trees['before'] == logical_trees['after'], 'Android target logical trees differ'
     save(out / 'logical-target-tree.json', logical_trees['after'])
 
@@ -195,10 +195,10 @@ def main():
         (fixtures / name).write_text('identical external fixture ' + name + '\n')
     cases = []
     for abi in ('x86_64', 'arm64-v8a'):
-        before = recipe.run_recipe(baseline / 'runtime', fixtures, abi, stream=True)
-        after = recipe.run_recipe(ROOT / 'runtime', fixtures, abi, stream=True)
-        old_suffix = recipe.run_recipe(baseline / 'runtime', fixtures, abi)
-        new_suffix = recipe.run_recipe(ROOT / 'runtime', fixtures, abi)
+        before = recipe.run_recipe(baseline / 'runtime', fixtures, abi, stream=True, engine=adapter.composition(baseline))
+        after = recipe.run_recipe(ROOT / 'runtime', fixtures, abi, stream=True, engine=adapter.composition(ROOT))
+        old_suffix = recipe.run_recipe(baseline / 'runtime', fixtures, abi, engine=adapter.composition(baseline))
+        new_suffix = recipe.run_recipe(ROOT / 'runtime', fixtures, abi, engine=adapter.composition(ROOT))
         assert all(value.returncode == 0 for value in [before, after, old_suffix, new_suffix])
         assert before.stdout == after.stdout and old_suffix.stdout == new_suffix.stdout
         assert new_suffix.stdout.decode().strip() == sha(after.stdout)[:12]
@@ -207,7 +207,7 @@ def main():
                       'versionSuffix': new_suffix.stdout.decode().strip()})
     assert inventory(prefix) == original, 'Read-only pristine source changed'
     save(out / 'report.json', {'scope': __doc__, 'passed': True, 'protectedSourceUnchangedExceptReviewed': True,
-        'approvedSourceDifferences': sorted(observed_differences), 'baselineLegacySchema1': targets['before']['legacy'],
+        'approvedSourceDifferences': sorted(observed_differences), 'dshVersion': version,
         'androidTargetInputSha256': targets['after']['identity'], 'actualVendorInputFiles': len(paths),
         'logicalTargetTreeEntries': len(logical_trees['after']),
         'logicalTargetTreeSha256': sha((out / 'logical-target-tree.json').read_bytes()),

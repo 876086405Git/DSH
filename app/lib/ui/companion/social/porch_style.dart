@@ -249,6 +249,7 @@ String socialFailureText(L10n l10n, SocialFailure failure) => switch (failure) {
   SocialFailure.noModel => l10n.porchFailNoModel,
   SocialFailure.rateLimited => l10n.porchFailRateLimited,
   SocialFailure.visitFailed => l10n.porchFailVisit,
+  SocialFailure.draftFailed => l10n.porchFailDraft,
 };
 
 /// Why a friend's companion turned a pairing request down.

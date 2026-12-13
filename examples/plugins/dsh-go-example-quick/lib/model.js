@@ -3,8 +3,8 @@
 // result: the tap answers at once, the translation lands up to 60 s later.
 //
 // Services (both from DSH, looked up per call so a model change applies at once):
-//   ctx.agentDefaultModel.currentSelection() → { provider, model }
-//   ctx.llm.prepareCall({ provider, model, maxTokens }, signal) → { config, stream(options) }
+//   ctx.agentDefaultModel.currentSelection() → { provider, model, reasoningEffort? }
+//   ctx.llm.prepareCall({ provider, model, reasoningEffort?, maxTokens }, signal) → { config, stream(options) }
 
 /** The model route, or undefined when this host has no LLM service. */
 export function defaultModel(ctx) {
@@ -13,7 +13,7 @@ export function defaultModel(ctx) {
     const llm = ctx.get('llm')
     if (typeof selection?.provider !== 'string' || typeof selection?.model !== 'string') return undefined
     if (typeof llm?.prepareCall !== 'function') return undefined
-    return { llm, provider: selection.provider, model: selection.model }
+    return { llm, provider: selection.provider, model: selection.model, reasoningEffort: selection.reasoningEffort }
   } catch {
     return undefined
   }
@@ -25,7 +25,10 @@ export function defaultModel(ctx) {
  * aborts (the bridge aborts it when the person cancels or time runs out).
  */
 export async function complete(route, system, text, signal) {
-  const prepared = await route.llm.prepareCall({ provider: route.provider, model: route.model, maxTokens: 2048 }, signal)
+  const prepared = await route.llm.prepareCall({
+    provider: route.provider, model: route.model, maxTokens: 2048,
+    ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
+  }, signal)
   const options = { ...prepared.config, system, messages: [{ role: 'user', content: [{ type: 'text', text }] }], signal }
   let reply = ''
   let finish

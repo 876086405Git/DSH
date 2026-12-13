@@ -40,11 +40,15 @@ async function proveNoRead(t, parent) {
     return true;
   }
 }
-async function uncertain(operation, publishedPath) {
+async function publishedRecord(path, layout) {
+  const document = JSON.parse(await readFile(path, 'utf8'));
+  return layout === 'single' ? document.tables.rows.a : document.record;
+}
+async function uncertain(operation, publishedPath, layout) {
   const result = await operation.then(() => ({ ok: true }), error => ({ error }));
   assert.equal(result.ok, undefined, 'publication completion must reject');
   // Establish actual rename effects before the expected baseline failure on classification.
-  assert.match(await readFile(publishedPath, 'utf8'), /"n": 2/);
+  assert.deepEqual(await publishedRecord(publishedPath, layout), { n: 2 });
   assert.equal(result.error?.code, 'unknown-state', 'published bytes confirmed; failure must quarantine the handle');
   assert.equal(result.error.cause?.code, 'EACCES');
   return result.error;
@@ -60,8 +64,8 @@ for (const layout of ['single', 'per-record']) {
     await unit.putRecord('rows', 'a', { n: 1 });
     assert.deepEqual((await unit.loadAll()).tables.rows.a, { n: 1 });
     if (!await proveNoRead(t, parent)) return;
-    const error = await uncertain(unit.putRecord('rows', 'a', { n: 2 }), fileFor(root, layout));
-    assert.match(await readFile(fileFor(root, layout), 'utf8'), /"n": 2/);
+    const error = await uncertain(unit.putRecord('rows', 'a', { n: 2 }), fileFor(root, layout), layout);
+    assert.deepEqual(await publishedRecord(fileFor(root, layout), layout), { n: 2 });
     await assert.rejects(unit.loadAll(), candidate => candidate === error);
     await assert.rejects(unit.putRecord('rows', 'b', { n: 3 }), candidate => candidate === error);
     await chmod(parent, 0o700);
@@ -87,10 +91,10 @@ for (const layout of ['single', 'per-record']) {
     const first = value.table('rows').put('a', { n: 2 });
     const queued = value.table('rows').put('b', { n: 3 });
     const queuedResult = queued.then(() => ({ ok: true }), error => ({ error }));
-    const error = await uncertain(first, fileFor(root, layout));
+    const error = await uncertain(first, fileFor(root, layout), layout);
     assert.equal((await queuedResult).error, error);
     assert.throws(() => value.table('rows').get('a'), candidate => candidate === error);
-    assert.match(await readFile(fileFor(root, layout), 'utf8'), /"n": 2/);
+    assert.deepEqual(await publishedRecord(fileFor(root, layout), layout), { n: 2 });
     await chmod(parent, 0o700);
     await value.close();
     const recovered = await ctx.storageDomain.open(spec);

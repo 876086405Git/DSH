@@ -44,7 +44,7 @@ def main():
     report['nodeVersion'] = version
     report['preload'] = {'path': str(args.sim_preload.resolve()), 'sha256': sha(args.sim_preload.read_bytes())}
     report['regexSHA256'] = sha(args.regex_artifact.read_bytes())
-    assert report['regexSHA256'] == '80eaea2a9e50a2851e332fa4fccffeb01550584ad3c448a2eadd88b43373d5f1'
+    assert report['regexSHA256'] == '2e057267e3a1895e67ec5dd1564f8766ef018560937d79973365b38eaf7af8b5'
     before = {}
     for package in manifest['packages']:
         source = args.process_prefix / package['path']

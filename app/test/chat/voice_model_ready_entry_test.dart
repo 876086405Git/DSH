@@ -3,7 +3,9 @@
 import 'dart:async';
 
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/hosts_state.dart' show HostKind;
 import 'package:dsh_app/state/voice_model_state.dart';
+import 'package:dsh_app/state/voice_settings.dart';
 import 'package:dsh_app/state/voice_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
@@ -63,7 +65,7 @@ class _Rig {
     : model = _Model(status),
       bridge = FakeVoiceBridge(caps: VoiceCapabilities(recognizer: system, recorder: true)) {
     client = DshClient.withCarrier(carrier);
-    host = _Host(HostConnection(client: client, isLocal: local));
+    host = _Host(HostConnection(client: client, isLocal: local, kind: local ? HostKind.local : HostKind.relay));
     if (status == VoiceModelStatus.ready) carrier.phase = 'standby';
   }
 
@@ -150,6 +152,31 @@ void main() {
 
     expect(_mic, findsOneWidget);
     expect(rig.carrier.probes, before);
+  });
+
+  testWidgets('choosing the ready remote model refreshes the mic for this client only', (tester) async {
+    final rig = _Rig(local: false);
+    await rig.pump(tester);
+    expect(_mic, findsNothing);
+    expect(rig.carrier.probes, 1);
+
+    rig.carrier.phase = 'standby';
+    final scope = ProviderScope.containerOf(tester.element(find.byType(ChatScreen)));
+    final settings = scope.read(voiceSettingsProvider.notifier);
+    await settings.setMode(VoiceMode.engine, remote: rig.client);
+    await pumpFrames(tester);
+    expect(_mic, findsOneWidget);
+    rig.host.use(HostConnection(client: rig.client, isLocal: false, kind: HostKind.relay));
+    await pumpFrames(tester);
+    expect(settings.allowsRemote(rig.client), isTrue);
+
+    final other = DshClient.withCarrier(_Carrier());
+    addTearDown(other.close);
+    rig.host.use(HostConnection(client: other, isLocal: false, kind: HostKind.relay));
+    await pumpFrames(tester);
+    expect(settings.allowsRemote(other), isFalse);
+    expect(settings.allowsRemote(rig.client), isFalse);
+    expect(scope.read(voiceSettingsProvider), VoiceMode.auto);
   });
 
   testWidgets('download progress without a ready change does not repeat the capability probe', (tester) async {

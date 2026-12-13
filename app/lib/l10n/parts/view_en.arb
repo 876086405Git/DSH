@@ -411,5 +411,21 @@
   "viewZipEncrypted": "Encrypted",
   "viewAudioBack": "Back 15 seconds",
   "viewAudioForward": "Forward 15 seconds",
-  "viewPlaybackSpeed": "Playback speed"
+  "viewPlaybackSpeed": "Playback speed",
+  "viewUiPlotRange": "Write the range as [min, max]",
+  "viewUiPlotEmpty": "Nothing to draw: no function, point or mark",
+  "viewUiQuizAnswer": "answer must name an option: its index from 0, or its text",
+  "viewUiSummaryPlot": "Plot: {value}",
+  "viewUiSummaryQuiz": "Quiz: {value}",
+  "viewUiReplyForm": "Submit: {value}",
+  "viewUiSubmitted": "Submitted",
+  "viewUiSubmittedValue": "Submitted: {value}",
+  "viewUiSubmitAfterEnd": "Submit when the reply is complete",
+  "viewUiQuizCorrect": "Correct",
+  "viewUiQuizWrong": "Not quite",
+  "viewUiQuizAnswerIs": "Answer: {value}",
+  "viewUiQuizCheck": "Check",
+  "viewUiQuizRetry": "Try again",
+  "viewUiQuizPickAll": "Pick all that apply",
+  "viewChartArea": "Area chart"
 }

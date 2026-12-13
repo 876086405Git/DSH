@@ -6,6 +6,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHttpDispatcher } from '../../ohos/net/dispatcher.mjs';
@@ -49,6 +50,32 @@ test('locked Undici 8 and native Undici 7 share the public global dispatcher', a
   assert.equal(await (await nativeFetch(url)).text(), 'ok');
   assert.equal(await (await undici.fetch(url)).text(), 'ok');
   assert.equal(await (await fetch(url)).text(), 'ok');
+});
+
+test('locked Undici completes a slow request body before the response headers deadline', async (t) => {
+  const expected = Buffer.from('upload-first\nupload-last\n');
+  const chunks = [];
+  const { url } = await serve(t, (q, r) => {
+    q.on('data', chunk => chunks.push(chunk));
+    q.on('error', () => {});
+    q.on('end', () => r.end('accepted'));
+  });
+  await transportPolicy(t, { headersTimeout: 100, bodyTimeout: 1000 });
+  const bodyDone = Promise.withResolvers();
+  async function* body() {
+    try {
+      yield Buffer.from('upload-first\n');
+      await delay(600);
+      yield Buffer.from('upload-last\n');
+    } finally { bodyDone.resolve(); }
+  }
+  t.after(() => bodyDone.promise);
+  const response = await undici.request(url, {
+    method: 'POST', body: body(), signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(await response.body.text(), 'accepted');
+  assert.deepEqual(Buffer.concat(chunks), expected);
 });
 
 test('locked Undici 8 RetryAgent retries a transport error instead of classifying it as explicit abort', async (t) => {
@@ -255,3 +282,40 @@ test('HTTPS origins keep TLS verification across an HTTP CONNECT proxy', async (
 });
 
 test.after(async () => { await network.dispatcher.destroy(); });
+
+test('locked Undici query options reach the server through the installed platform dispatcher', async (t) => {
+  const { url } = await serve(t, (q, r) => r.end(q.url));
+  await policy(t);
+  const query = { q: 'a b&中', tag: ['one', 'two'], empty: '', n: 2, enabled: false };
+  const response = await undici.request(url, { path: '/search', query });
+  assert.equal(await response.body.text(), '/search?q=a%20b%26%E4%B8%AD&tag=one&tag=two&empty=&n=2&enabled=false');
+  assert.deepEqual(query, { q: 'a b&中', tag: ['one', 'two'], empty: '', n: 2, enabled: false });
+});
+
+test('locked Undici query conflicts reject before sending and leave the dispatcher usable', async (t) => {
+  let requests = 0;
+  const { url } = await serve(t, (q, r) => { requests++; r.end(q.url); });
+  const dispatcher = createHttpDispatcher();
+  t.after(() => dispatcher.close());
+  for (const query of [{ q: 'needle' }, {}]) {
+    await assert.rejects(undici.request(url, { path: '/search?fixed=1', query, dispatcher }),
+      /Query params cannot be passed/);
+  }
+  assert.equal(requests, 0);
+  const response = await undici.request(url, { path: '/search', query: { q: 'needle' }, dispatcher });
+  assert.equal(await response.body.text(), '/search?q=needle');
+  assert.equal(requests, 1);
+});
+
+test('locked Undici query omission and empty query preserve existing request targets', async (t) => {
+  const { url } = await serve(t, (q, r) => r.end(q.url));
+  const dispatcher = createHttpDispatcher();
+  t.after(() => dispatcher.close());
+  for (const options of [
+    { path: '/search?fixed=a%20b' }, { path: '/search?fixed=a%20b', query: null },
+    { path: '/search', query: {} },
+  ]) {
+    const response = await undici.request(url, { ...options, dispatcher });
+    assert.equal(await response.body.text(), options.path);
+  }
+});

@@ -16,11 +16,15 @@ on:
       - 'tooling/ios/build-guest-addon.sh'
       - 'tooling/ios/engine-smoke/**'
       - 'tooling/ios/guest-specialization.py'
+      - 'tooling/ios/specialize-runtime.py'
       - 'tooling/ios/guest-tests/**'
       - 'tooling/ios/tests/guest-*'
       - 'runtime/tests/ios-guest-policy.test.mjs'
       - 'runtime/tests/fixtures/ios-guest-runtime.mjs'
       - 'runtime/tests/fixtures/ios-root-grants-channel.mjs'
+      - 'runtime/ohos/package/composition.json'
+      - 'runtime/locks/**'
+      - 'runtime/patches/**'
       - 'tooling/ios/guest-preload.js.txt'
       - 'app/ios/Runner/Guest*'
       - 'app/ios/Runner/EngineChannel.swift'
@@ -43,9 +47,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read embedded runtime versions
+        id: runtime-version
+        run: |
+          python3 - <<'PY'
+          import json, os
+          config = json.load(open('runtime/ohos/package/composition.json'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f"node={config['nodeVersion']}", file=output)
+              print(f"dsh={config['dshVersion']}", file=output)
+          PY
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.1'
+          node-version: ${{ steps.runtime-version.outputs.node }}
       - name: Check native owner identity and suspension on Linux
         run: |
           node_headers="$(node -p 'require("node:path").resolve(require("node:path").dirname(process.execPath), "../include/node")')"
@@ -59,16 +73,18 @@ jobs:
           python3 runtime/ohos/process/build-just-bash.py
           node runtime/ohos/process/build-rg-regex.mjs
       - name: Prepare isolated locked DSH test inputs
+        env:
+          DSH_GUEST_ENGINE_VERSION: ${{ steps.runtime-version.outputs.dsh }}
         run: |
           prefix="$RUNNER_TEMP/ios-guest-test-dsh"
           mkdir "$prefix"
-          cp runtime/locks/dsh-0.2.2-rc.1/package*.json "$prefix/"
+          cp "runtime/locks/dsh-$DSH_GUEST_ENGINE_VERSION/"package*.json "$prefix/"
           npm ci --ignore-scripts --no-audit --no-fund --prefix "$prefix"
-          python3 -I -B runtime/lib/rtbuild.py patch-dsh --prefix "$prefix" --dsh-version 0.2.2-rc.1 --target ohos --out "$prefix/patch-results.json" --target-report "$prefix/target-report.json"
+          python3 -I -B runtime/lib/rtbuild.py patch-dsh --prefix "$prefix" --dsh-version "$DSH_GUEST_ENGINE_VERSION" --target ohos --out "$prefix/patch-results.json" --target-report "$prefix/target-report.json"
           echo "IOS_GUEST_TEST_PREFIX=$prefix" >> "$GITHUB_ENV"
       - name: Check routing, approval tickets and descriptor admission without Apple code
         run: |
-          node --test tooling/ios/guest-tests/route.test.mjs tooling/ios/guest-tests/runtime.test.mjs tooling/ios/guest-tests/root-grants.test.mjs runtime/tests/ios-guest-policy.test.mjs tooling/ios/engine-smoke/guest-harness.test.mjs
+          node --test tooling/ios/guest-tests/route.test.mjs tooling/ios/guest-tests/runtime.test.mjs tooling/ios/guest-tests/root-grants.test.mjs tooling/ios/guest-tests/attachment-home.test.mjs runtime/tests/ios-guest-policy.test.mjs tooling/ios/engine-smoke/guest-harness.test.mjs
           python3 tooling/ios/tests/guest-admission.test.py -v
 
   guest:

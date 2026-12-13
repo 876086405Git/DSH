@@ -102,7 +102,7 @@ Return only ${jsonEncode({'text': '…', if (chooseGift) 'giftName': '…'})}.''
           'possibleReturnGiftNames': visitGiftIdeas(gift, english: english),
       }),
       quoted: prompt.quoted,
-      maxTokens: 512,
+      maxTokens: 3000,
       cancel: cancel,
       parse: (fields) => VisitReply(
         line: VisitLine(selfRole, visitText(fields['text'], 120)),
@@ -165,7 +165,7 @@ Return only ${jsonEncode(shape)}.''',
           'possibleReturnGiftNames': visitGiftIdeas(gift, english: english),
       }),
       quoted: prompt.quoted,
-      maxTokens: 1800,
+      maxTokens: 3000,
       cancel: cancel,
       parse: (fields) {
         final lines = fields['lines'];
@@ -230,7 +230,7 @@ Return indices only for the quotes; do not rewrite them or invent a date, identi
 Return only ${jsonEncode(shape)}.''',
       scene: _data(prompt.scene),
       quoted: prompt.quoted,
-      maxTokens: 1000,
+      maxTokens: 3000,
       cancel: cancel,
       parse: (fields) => VisitSummary(
         reportForOwner: _report(fields['reportForOwner'], 4, english),

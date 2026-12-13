@@ -144,6 +144,7 @@
   "porchFailNoModel": "Set up a model in Settings first, so she can go out",
   "porchFailRateLimited": "Too many tries — rest a bit",
   "porchFailVisit": "She turned back halfway; try again a little later",
+  "porchFailDraft": "She couldn't finish it this time. Try again, or pick another model",
   "porchPairWaiting": "Sent to {fish}",
   "@porchPairWaiting": {"placeholders": {"fish": {"type": "String"}}},
   "porchPairWaitingBody": "They'll answer next time they open DSH Go, then show up under Neighbors",
@@ -160,6 +161,8 @@
   "porchVisitStalled": "A line didn't come out during a visit",
   "porchReceiveGuests": "She hosts visitors herself",
   "porchReceiveGuestsHint": "When a neighbor visits, she answers in her own words",
+  "porchHostCap": "Hosts in person, per day",
+  "porchHostCapNote": "Guests past the limit still come by; their own companion finishes the visit on their side, on their quota.",
   "porchShareMemories": "She may talk about your days together",
   "porchShareMemoriesHint": "She shares one recent moment, minus private details"
 }

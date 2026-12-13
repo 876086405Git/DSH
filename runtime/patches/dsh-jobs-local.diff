@@ -1,0 +1,32 @@
+# Compact bulk-evicted ring chunks once without changing offsets or UTF-8 tails; 0.3 shifts each discarded chunk during settled reads; test: job-ring-trim.test.mjs (real registry, retained bytes and copy counts).
+# Release producer cancellation hooks after actual producer settlement; 0.3 retains the bound producer for the lifetime of queryable job metadata; test: job-release-producer-cancel.test.mjs (real Node producer, GC, result and kill semantics).
+--- a/node_modules/@deepseek-ai/dsh-jobs-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-jobs-local/lib/index.js
+@@ -224,11 +224,14 @@
+ 	* @param cap - retention cap in UTF-8 bytes.
+ 	*/
+ 	trim(cap) {
+-		while (this.retainedBytes > cap && this.chunks.length > 1) {
+-			const dropped = this.chunks.shift();
+-			/* v8 ignore next -- the length guard proves shift() returns a chunk; the check only satisfies noUncheckedIndexedAccess. */
+-			if (dropped === void 0) break;
+-			this.retainedBytes -= dropped.bytes;
++		let dropped = 0;
++		while (this.retainedBytes > cap && this.chunks.length - dropped > 1) {
++			this.retainedBytes -= this.chunks[dropped++].bytes;
++		}
++		if (dropped === 1) this.chunks.shift();
++		else if (dropped > 1) {
++			this.chunks.copyWithin(0, dropped);
++			this.chunks.length -= dropped;
+ 		}
+ 		const single = this.chunks.length === 1 ? this.chunks[0] : void 0;
+ 		if (single !== void 0 && single.bytes > cap) {
+@@ -505,6 +508,7 @@
+ 		producerDone.then(async ({ outcome, producerReported }) => {
+ 			if (job.pump !== void 0) await job.pump.done;
+ 			this.settle(job, outcome, job.settleCause ?? "producer", producerReported);
++			job.cancel = void 0;
+ 		});
+ 		return id;
+ 	}

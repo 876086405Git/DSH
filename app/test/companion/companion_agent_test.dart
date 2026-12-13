@@ -10,6 +10,7 @@ import 'package:dsh_app/companion/companion_light.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart' show CompanionMemoryWork;
+import 'package:dsh_app/companion/companion_reply.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -898,6 +899,75 @@ void main() {
     expect(p0Memory.store.requests().singleWhere((row) => row['id'] == posts.last['requestId'])['terminal'], 'not_sent');
     expect(hostMemory.store.requests(), originalHostCosts);
 
+  });
+
+  test('Light JSON deltas show complete characters at each reply notification', () async {
+    final memory = _memory();
+    final release = Completer<void>();
+    final heard = Completer<void>();
+    const firstRaw = '甲\uD83D';
+    Stream<List<int>> response() async* {
+      yield utf8.encode(
+        'event: content_block_delta\n'
+        r'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\u7532\ud83d"}}'
+        '\n\n',
+      );
+      await release.future;
+      yield utf8.encode(
+        _sse([
+          _words('\uDE42尾'),
+          {
+            'type': 'message_delta',
+            'delta': {'stop_reason': 'end_turn'},
+          },
+          {'type': 'message_stop'},
+        ]),
+      );
+    }
+
+    var posts = 0;
+    final agent = CompanionAgent(
+      apiKey: () => 'synthetic',
+      client: () => MockClient.streaming((request, body) async {
+        await body.drain<void>();
+        posts++;
+        return http.StreamedResponse(response(), 200);
+      }),
+    );
+    final reader = CompanionReplyStream();
+    final frames = <CompanionReply>[];
+    agent.addListener(() {
+      if (agent.text.isEmpty) return;
+      frames.add(reader.read(agent.text, streaming: agent.running));
+      if (agent.text == firstRaw && !heard.isCompleted) heard.complete();
+    });
+    final turn = agent.say(
+      memory: memory,
+      source: _source(memory),
+      system: 'Synthetic test persona.',
+      tools: const [],
+      isCurrent: () => true,
+    );
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete();
+      agent.stop();
+      await turn;
+      agent.dispose();
+      memory.dispose();
+    });
+
+    await heard.future;
+    final first = frames.last;
+    expect(first.words, '甲');
+    expect(first.wordRangesFrom(1, 2), isEmpty);
+    release.complete();
+    await turn;
+    expect(agent.error, isNull);
+    expect(posts, 1);
+    expect(agent.text, '$firstRaw\uDE42尾');
+    expect(frames.last.words, '甲🙂尾');
+    expect(frames.every((frame) => !RegExp(r'\p{Cs}', unicode: true).hasMatch(frame.words)), isTrue);
+    expect(first.wordRangesFrom(1, 2), isEmpty);
   });
 
   test('keeps the memory owner open until the first stream cancellation drains', () async {

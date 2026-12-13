@@ -1074,5 +1074,190 @@
   "remoteCompactHistory": "精简历史",
   "remoteErrHistoryModeChanged": "主机不再支持精简历史。请切到别的主机再切回，或重启 App 重新加载",
   "remoteCompactHistoryHint": "精简历史消息里的工具详情，实时回复和审批不受影响。\n\n切换主机或重启 App 后生效；旧版主机仍传完整历史。",
-  "searchKwRemoteCompactHistory": "精简 简洁 历史 工具 传输 流量 远程 compact slim lite"
+  "searchKwRemoteCompactHistory": "精简 简洁 历史 工具 传输 流量 远程 compact slim lite",
+  "devicesTitle": "已登录的设备",
+  "devicesHint": "登录过这台主机的手机、电脑和浏览器。不认识的设备可以让它退出。",
+  "devicesEntryHint": "看看哪些设备连着这台主机",
+  "devicesLoadFailed": "没能读取设备列表",
+  "devicesUnavailable": "这台主机不提供设备列表",
+  "devicesThisDevice": "当前设备",
+  "devicesOnline": "在线",
+  "devicesLastSignIn": "{when}登录",
+  "@devicesLastSignIn": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesInsecure": "未加密",
+  "devicesKindPhone": "手机",
+  "devicesKindDesktop": "桌面版",
+  "devicesKindBrowser": "浏览器",
+  "devicesKindOther": "其他设备",
+  "devicesSignOut": "退出登录",
+  "devicesSignOutTitle": "让「{name}」退出登录？",
+  "@devicesSignOutTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutBody": "它要重新登录才能再连这台主机。",
+  "devicesSignedOut": "「{name}」已退出登录",
+  "@devicesSignedOut": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutUnconfirmed": "没能确认「{name}」已完全退出，部分登录可能已失效，稍后再看看",
+  "@devicesSignOutUnconfirmed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutNotFound": "找不到这台设备，它可能已经退出了",
+  "devicesSignOutInProgress": "正在退出，稍等再看",
+  "devicesSignOutUnsupported": "这台设备的登录方式不能远程退出",
+  "devicesSignOutFailed": "没能退出，请重试",
+  "dsImportTitle": "从 DeepSeek 导入对话",
+  "dsImportHint": "DeepSeek 里的历史对话会导进这个工作区，每段成为一个会话，一次最多 {max} 段。",
+  "@dsImportHint": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportUnavailable": "这台主机不支持导入 DeepSeek 对话",
+  "dsImportFromAccount": "从主机登录的 DeepSeek 账号导入",
+  "dsImportFromAccountHint": "主机会请 DeepSeek 打包导出，再下载导入，可能要等几分钟",
+  "dsImportFromArchive": "选择导出的 ZIP",
+  "dsImportFromArchiveHint": "在 DeepSeek 设置里「导出所有历史对话」得到的文件",
+  "dsImportStarting": "正在开始…",
+  "dsImportExporting": "DeepSeek 正在准备导出…",
+  "dsImportDownloading": "正在下载导出 {received} / {total} MB",
+  "@dsImportDownloading": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "dsImportProgress": "正在导入 {done} / {total}",
+  "@dsImportProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportKeepsWritten": "中途取消或断开，已导入的对话会保留",
+  "dsImportDone": "导入了 {count} 段对话",
+  "@dsImportDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportSkipped": "{count} 段没能导入",
+  "@dsImportSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportOmitted": "超过一次的上限，还有 {count} 段没导入",
+  "@dsImportOmitted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportOpen": "打开第一段",
+  "dsImportCancelled": "已取消，已导入的对话会保留",
+  "dsImportInterrupted": "连接断了，已导入的对话会保留，可以再导一次",
+  "dsImportFailed": "导入失败，请重试",
+  "dsImportBusy": "主机上已经有一个导入在进行，稍后再试",
+  "dsImportSignedOut": "主机上没有登录 DeepSeek 账号，或这个账号没有对话",
+  "dsImportExportTimeout": "DeepSeek 导出太久没完成，请稍后再试",
+  "dsImportExportFailed": "没能从 DeepSeek 拿到导出，请稍后再试",
+  "dsImportTooLarge": "文件太大，超过了主机允许的上限",
+  "dsImportNotExport": "这不是 DeepSeek 导出的 ZIP，或者文件损坏了",
+  "dsImportEmpty": "导出里没有对话",
+  "dsImportNoWorkspace": "这个工作区已经不在了",
+  "dsImportPhaseExport": "导出",
+  "dsImportPhaseDownload": "下载",
+  "dsImportPhaseWrite": "写入",
+  "dsImportWriting": "正在写入会话",
+  "devicesSignOutShort": "退出",
+  "execHostTitle": "执行在",
+  "execHostLocal": "这台主机",
+  "execHostLocalHint": "命令和文件读写都在 DSH 所在的机器上",
+  "execHostHint": "这个会话的命令和文件读写在哪台机器上进行。其他电脑通过 SSH 连接，选好电脑再选目录。",
+  "execHostPickFolder": "选一个目录",
+  "execHostFailed": "没换成，请重试",
+  "execHostListFailed": "读不了这台电脑的目录",
+  "execHostNoFolders": "这里没有子目录",
+  "execHostTruncated": "目录太多，只列出了一部分",
+  "execHostRunHere": "在「{folder}」执行",
+  "execHostRunHereEmpty": "在这里执行",
+  "execHostLocalPhone": "这台手机",
+  "execHostLocalPhoneHint": "命令和文件读写都在这台手机上",
+  "execHostEmptyTitle": "还没有可以用来执行的电脑",
+  "execHostEmptyRemote": "在 DSH 所在电脑的 ~/.ssh/config 里写一个 Host，它就会出现在这里。",
+  "execHostEmptyLocal": "在「远程」里添加的电脑会出现在这里。选中之后，命令在那台电脑上跑，对话还留在手机上。",
+  "execHostAdd": "添加电脑",
+  "execHostConnecting": "正在连接 {host}…",
+  "execHostPreparing": "第一次连接要在这台电脑上准备执行环境，可能要半分钟",
+  "execHostHome": "主目录",
+  "execHostEnterPath": "输入路径",
+  "execHostPathHint": "完整路径",
+  "execHostHiddenCount": "还有 {count} 个隐藏文件夹",
+  "execHostShowHidden": "显示",
+  "execHostErrNoFolder": "这台电脑上没有这个目录",
+  "execHostErrUnknownHost": "这台电脑已经不在可选列表里了",
+  "execHostErrRefused": "这个会话现在不能换执行的地方",
+  "execHostErrHostKey": "这台电脑的主机指纹和记下的对不上，没有连接",
+  "execHostErrAuth": "登录被拒绝，检查用户名和密钥",
+  "execHostErrNoHost": "找不到这台电脑，检查地址",
+  "execHostErrConnRefused": "这台电脑拒绝了连接，确认 SSH 服务开着",
+  "execHostErrNetwork": "连不上这台电脑，检查网络",
+  "execHostErrPrepare": "没能在这台电脑上准备好执行环境",
+  "execHostErrUnavailable": "连不上这台电脑",
+  "@execHostConnecting": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "@execHostHiddenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@execHostRunHere": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  }
 }

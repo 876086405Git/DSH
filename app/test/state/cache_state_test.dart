@@ -92,9 +92,11 @@ void main() {
   late ProviderContainer container;
   late _Client a;
   late _Client b;
-  setUp(() {
+  setUp(() async {
     a = _Client(FakePluginCarrier());
     b = _Client(FakePluginCarrier());
+    // As the App's connection does when it is made: the panels follow the link.
+    await Future.wait([a.mux.ready(), b.mux.ready()]);
     container = ProviderContainer(
       overrides: [
         activeHostProvider.overrideWith(_Active.new),

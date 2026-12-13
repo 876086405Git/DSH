@@ -95,32 +95,24 @@ test('does not silently reinterpret an off request as adaptive thinking', option
   assert(!Object.hasOwn(outgoing, 'output_config'));
 });
 
-async function adapterFor(models) {
-  const { Config, apply } = await import(pathToFileURL(resolve(prefix,
-    'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')));
-  let adapter;
-  apply({
-    fiber: { entry: { options: { id: 'llm-pi-ai' } } }, inject() {}, on() {},
-    get: name => name === 'credentials' ? {
-      resolve: async () => ({ value: 'synthetic-not-a-real-key' }), readRecord: async () => undefined,
-    } : undefined,
-    waterfall: (_name, _request, headers) => headers,
-    llm: {
-      registerAdapter(_routes, value) { adapter = value; return { replace() {} }; },
-      registerConfigurableProviders: () => ({ replace() {} }), registerModelDiscovery() {},
-    },
-    logger: { warn() {}, error() {} },
-  }, Config({ providers: { 'custom-synthetic': {
-    apiKeyEnv: 'SYNTHETIC_TEST_API_KEY', api: 'anthropic-messages', baseURL: 'https://api.anthropic.com',
-    models,
-  } } }));
-  assert(adapter);
-  return adapter;
+async function adapterFor(t, models) {
+  const { mountPiAi, loadLlmPackage } = await import('../tools/llm-protocol-fixture.mjs');
+  const { Context } = await loadLlmPackage('@deepseek-ai/cordis');
+  const credential = 'DSH_MINIMUM_REASONING_FIXTURE';
+  const previous = process.env[credential];
+  process.env[credential] = 'synthetic-not-a-real-key';
+  t.after(() => { if (previous === undefined) delete process.env[credential]; else process.env[credential] = previous; });
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  await mountPiAi(ctx, { 'custom-synthetic': {
+    apiKeyEnv: credential, api: 'anthropic-messages', baseURL: 'https://api.anthropic.com', models,
+  } });
+  return ctx;
 }
 
 for (const effort of ['low', 'medium', 'high']) {
-  test(`native form effort shape reaches adaptive ${effort} through the public adapter`, options, async () => {
-    const adapter = await adapterFor([{ id: 'claude-opus-5-5', reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }]);
+  test(`native form effort shape reaches adaptive ${effort} through the public adapter`, options, async t => {
+    const ctx = await adapterFor(t, [{ id: 'claude-opus-5-5', reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }]);
     const captures = [], original = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const request = new Request(input, init);
@@ -131,7 +123,7 @@ for (const effort of ['low', 'medium', 'high']) {
       } }), { status: 400, headers: { 'content-type': 'application/json' } });
     };
     try {
-      const chunks = await Array.fromAsync(adapter.stream({
+      const chunks = await Array.fromAsync(ctx.llm.stream({
         provider: 'custom-synthetic', model: 'claude-opus-5-5', reasoningEffort: effort,
         tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'Synthetic hello.' }] }],
       }));
@@ -145,24 +137,75 @@ for (const effort of ['low', 'medium', 'high']) {
   });
 }
 
-test('catalog carries the minimum Messages encoding only when thinking is required', options, async () => {
-  const adapter = await adapterFor([
+test('settings catalog and Remote codecs retain exact minimum encoding through LlmRuntime', options, async t => {
+  const ctx = await adapterFor(t, [
     { id: 'claude-opus-5-5', maxTokens: 4096, reasoningEfforts: { low: 'low', high: 'high' } },
     { id: 'synthetic-budget', maxTokens: 1824, reasoningEfforts: { minimal: 'minimal' } },
     { id: 'offers-off', reasoningEfforts: { off: null, low: 'low' } },
     { id: 'undeclared' },
   ]);
   const provider = 'custom-synthetic';
-  const { buildModelCatalog } = await import(pathToFileURL(resolve(prefix,
-    'node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/catalog.js')));
-  const catalog = await buildModelCatalog({ llm: {
-    listProviders: () => [{ id: provider, name: provider }],
-    listModels: id => adapter.listModels(id),
-    resolveModelInfo: (route, id) => adapter.resolveModel(route, id),
-  } }, { provider, model: 'claude-opus-5-5' });
-  const [adaptive, budget, optional, missing] = catalog.groups[0].models;
-  assert.deepEqual(adaptive.reasoning.minimum, { effort: 'low', maxTokens: 4096, adaptive: true });
-  assert.deepEqual(budget.reasoning.minimum, { effort: 'minimal', maxTokens: 1824, adaptive: false });
-  assert.equal(optional.reasoning.minimum, undefined);
-  assert.equal(missing.reasoning, undefined);
+  const { ModelController } = await import(pathToFileURL(resolve(prefix,
+    'node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js')));
+  // Execute the published controller, real LlmRuntime and real provider adapter.
+  // Only the unrelated persisted default-model selection is supplied by this fixture.
+  const catalog = await ModelController.prototype.catalog.call({ ctx: {
+    llm: ctx.llm, agentDefaultModel: { currentSelection: () => ({ provider, model: 'claude-opus-5-5' }) },
+  } });
+  assert.deepEqual(catalog.failures, []);
+  const models = catalog.groups.find(group => group.id === provider).models;
+  const check = value => {
+    const [adaptive, budget, optional, missing] = value;
+    assert.deepEqual(adaptive.reasoning.minimum, { effort: 'low', maxTokens: 4096, adaptive: true });
+    assert.deepEqual(budget.reasoning.minimum, { effort: 'minimal', maxTokens: 1824, adaptive: false });
+    assert.equal(optional.reasoning.minimum, undefined);
+    assert.equal(missing.reasoning, undefined);
+  };
+  check(models);
+  for (const filename of ['typert.host.js', 'typert.remote-client.js']) {
+    const info = await import(pathToFileURL(resolve(prefix,
+      `node_modules/@deepseek-ai/dsh-api-settings-controller/lib/${filename}`)));
+    const method = filename === 'typert.host.js'
+      ? info.TYPERT.invocations.find(item => item.method === 'catalog')
+      : info.TYPERT_REMOTE.methods['models/catalog'];
+    const decoded = method.result.create().parse(catalog);
+    check(decoded.groups.find(group => group.id === provider).models);
+  }
+  const { readFileSync } = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const require = createRequire(resolve(prefix, 'node_modules/@deepseek-ai/dsh-api-remotes/package.json'));
+  let browser;
+  runInNewContext(readFileSync(resolve(prefix, 'node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js'), 'utf8'), {
+    window: { __ModuleLoader__: { load(entry) { browser = entry.factory(require); } } },
+  });
+  const contributions = [];
+  const dispose = await browser.apply({ remote: { async $mount(info) { contributions.push(info); return () => {}; } } });
+  t.after(dispose);
+  const method = contributions.map(info => info.methods['models/catalog']).find(Boolean);
+  assert(method);
+  check(method.result.create().parse(catalog).groups.find(group => group.id === provider).models);
+});
+
+test('LlmRuntime validates and detaches adapter minimum reasoning metadata', options, async t => {
+  const { loadLlmPackage } = await import('../tools/llm-protocol-fixture.mjs');
+  const { LlmRuntime } = await loadLlmPackage('@deepseek-ai/dsh-llm');
+  const receiver = Object.create(LlmRuntime.prototype);
+  const provider = 'minimum-fixture', id = 'minimum-model';
+  const registration = { provider: { id: provider } };
+  const minimum = { effort: 'mapped-low', maxTokens: 1234, adaptive: true };
+  const model = { provider, id, name: id,
+    reasoning: { efforts: [{ id: 'low', name: 'Low' }], minimum } };
+  const normalized = receiver.normalizeModelInfo(registration, id, model);
+  assert.deepEqual(normalized.reasoning.minimum, minimum);
+  assert.notEqual(normalized.reasoning.minimum, minimum);
+  minimum.maxTokens = 9999;
+  assert.equal(normalized.reasoning.minimum.maxTokens, 1234);
+  for (const invalid of [null, {}, { effort: '', maxTokens: 1 }, { effort: 'low', maxTokens: 0 },
+    { effort: 'low', maxTokens: 1.5 }, { effort: 'low', maxTokens: Infinity },
+    { effort: 'low', maxTokens: 1, adaptive: 'yes' }]) {
+    assert.throws(() => receiver.normalizeModelInfo(registration, id, {
+      ...model, reasoning: { ...model.reasoning, minimum: invalid },
+    }), error => error.code === 'INVALID_MODEL_REASONING');
+  }
 });

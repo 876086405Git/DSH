@@ -24,6 +24,8 @@ check('lists actual last-modified metadata without reading or following child li
   const entry = actual.entries.find(x => x.name === '一.md');
   assert.equal(entry.modifiedAtMs, instant.getTime());
   assert.equal(entry.size, Buffer.byteLength('line1\n- 周五配镜\n'));
+  assert.equal(entry.version, (await f.fs.lstat(join(f.root, 'notes', '一.md'))).version,
+    'saved task versions must match the ordinary filesystem provider');
   assert.equal(actual.entries.find(x => x.name === 'link.md').type, 'symlink');
   const read = await f.fs.dshGoReadNote(actual.directory, entry, 65536);
   assert.equal(read.text, 'line1\n- 周五配镜\n');

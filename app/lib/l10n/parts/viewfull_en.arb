@@ -1,0 +1,9 @@
+{
+  "viewFullOpen": "View full screen",
+  "viewFullReset": "Reset view",
+  "viewFullPlotHint": "Pinch to zoom · drag to pan · double-tap to reset",
+  "viewFullChartHint": "Pinch to zoom · swipe sideways",
+  "viewFullChart": "Chart",
+  "viewFullPlot": "Plot",
+  "viewFullTable": "Table"
+}

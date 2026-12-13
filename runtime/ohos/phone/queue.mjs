@@ -181,7 +181,7 @@ export class PhoneQueue {
     }
     const row = this.#pending.get(requestId);
     if (!row || !row.nonce || row.nonce !== executionNonce) throw fail('stale', '手机回执身份已失效。', 410);
-    const expected = result.effect === 'reminder_scheduled' && row.request.tool === 'mcp__phone__intent' &&
+    const expected = result?.effect === 'reminder_scheduled' && row.request.tool === 'mcp__phone__intent' &&
       ['alarm', 'timer'].includes(row.request.args.kind) ? ['reminder_scheduled', 'unknown'] : success[row.request.tool];
     if (validateJsonSchemaValue(phoneResultSchema, result).length || !/^[a-z][a-z0-9_]{0,63}$/.test(result.code) ||
         Buffer.byteLength(result.message) > 8192 ||

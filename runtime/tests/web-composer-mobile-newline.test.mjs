@@ -1,10 +1,12 @@
 // Execute the shipped Lexical core, plain-text plugin and composer keymap in Node.
-// Only the mobile classifier and view callbacks are injected; editor text, selection,
-// command priorities and line-break insertion are real. This is not a browser/IME test.
+// Mobile classification, view callbacks and unused preload UI peers are adapters;
+// editor text, selection, command priorities and line-break insertion are real.
+// Zod is the installed dependency. This is not a browser/IME test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {createRequire} from 'node:module';
 import vm from 'node:vm';
 
 const prefix = process.env.DSH_TEST_PREFIX ?? process.env.DSH_PREFIX;
@@ -12,23 +14,31 @@ const modulePath = process.env.DSH_UI_CONVERSATION_MODULE
   ?? (prefix && join(prefix, 'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js'));
 if (!modulePath) throw Error('Set DSH_TEST_PREFIX or DSH_UI_CONVERSATION_MODULE to the installed client bundle');
 const source = readFileSync(modulePath, 'utf8');
-function region(marker) {
-  const start = source.indexOf(marker);
-  const end = source.indexOf('//#endregion', start);
-  assert(start >= 0 && end > start, `Missing shipped region: ${marker}`);
-  return source.slice(start, end);
-}
-const program = [
-  region('//#region ../../../node_modules/.pnpm/lexical@0.49.0_'),
-  region('//#region ../../../node_modules/.pnpm/@lexical+plain-text@0.49.0_'),
-  region('//#region lib/types/client/input/editor/keymap.js'),
-  '({createEditor:ys, root:nl, plain:O$1, keymap:registerComposerKeymap, enter:cn$1})',
-].join('\n');
+const zod = createRequire(modulePath)('zod');
+assert.equal(source.split('return module.exports}').length, 2, 'unique browser factory return');
+// Expose existing Lexical and keymap bindings after loading the entire shipped
+// factory; do not replace command handlers or copy their implementations.
+const program = new vm.Script(source.replace('return module.exports}',
+  'return {createEditor:ys, root:nl, plain:O$1, keymap:registerComposerKeymap, enter:cn$1}}'),
+  {filename: modulePath});
 
 function fixture(t, {mobile = true, text = 'hello', arbitrate = 'pass', canSubmit = true} = {}) {
-  const api = new vm.Script(program, {filename: modulePath}).runInNewContext({
+  let api;
+  const react = { memo: component => component, forwardRef: component => component,
+    createContext: value => ({ value }), createElement: (type, props) => ({ type, props }) };
+  const peers = {
+    react, 'react-dom': {}, 'react/jsx-runtime': {}, zod,
+    '@deepseek-ai/cordis': { Service: class {} },
+    '@deepseek-ai/dsh-client-store': {},
+    '@deepseek-ai/dsh-client-ui-slots/client': {},
+    '@deepseek-ai/dsh-client-ui-primitives/client': { isMobileDevice: () => mobile },
+  };
+  program.runInNewContext({
     URL, URLSearchParams, console, setTimeout, clearTimeout, queueMicrotask,
-    _deepseek_ai_dsh_client_ui_primitives: {isMobileDevice: () => mobile},
+    window: { __ModuleLoader__: { load(entry) {
+      assert.equal(entry.id, '@deepseek-ai/dsh-client-ui-conversation');
+      api = entry.factory(name => { assert(name in peers, 'unexpected peer '+name); return peers[name]; });
+    } } },
   });
   const editor = api.createEditor({namespace: 'synthetic-newline', onError(error) { throw error; }});
   const state = {root: {children: [{

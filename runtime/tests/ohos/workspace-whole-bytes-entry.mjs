@@ -1,5 +1,6 @@
 // Four ordinary owned-file cases. Real API/Session/registry/FS, no range or codec.
 import { isMainThread } from 'node:worker_threads';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 if (isMainThread) {
   const assert = (await import('node:assert/strict')).default;
   const fs = await import('node:fs/promises');
@@ -73,10 +74,10 @@ if (isMainThread) {
     assert.equal(globalThis[Symbol.for('dsh.go.direct')], undefined);
     report.noSeparateDirectMapping = true;
     assert.equal(typeof globalThis[Symbol.for('dsh.go.ohos.workspace-paths')]?.statFile, 'function');
-    const [{ Context }, { Session, SessionStore }, { SystemPrompt }, { SessionProjectionRegistry },
+    const [{ Context }, { Session }, { SystemPrompt }, { SessionProjectionRegistry },
       { SandboxPolicyService }, { SandboxedFileSystem }, { LocalFileSystem },
       { TypertRegistry }, { WorkspaceFiles }, { FsError }, { remoteErrorOf }] = await Promise.all([
-      'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection', 'dsh-sandbox-policy',
+      'cordis', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection', 'dsh-sandbox-policy',
       'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-typert-registry', 'dsh-api-workspace-files', 'dsh-fs', 'dsh-typert-protocol',
     ].map(load));
     const { processWorkspaceGrant } = await import(pathToFileURL(join(config.payload, 'runtime/ohos/process/files/process-authority.mjs')));
@@ -91,9 +92,10 @@ if (isMainThread) {
       try {
         ctx = new Context();
         await ctx.plugin(SystemPrompt, {});
+        await installMemorySessions(ctx, load);
         await ctx.plugin(SessionProjectionRegistry);
         await ctx.plugin(TypertRegistry);
-        await ctx.plugin(SessionStore);
+
         await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: directory });
         await ctx.plugin(SandboxedFileSystem, { cwd: directory });
         await ctx.plugin(WorkspaceFiles, { maxFileBytes: limit });
@@ -104,7 +106,7 @@ if (isMainThread) {
           sessions: 'SessionStore', typert: 'TypertRegistry', workspaceFiles: 'WorkspaceFiles', mode: 'read-only' });
         assert.equal(ctx.workspaceFiles.config.maxFileBytes, limit);
         const id = '321-' + entry.name;
-        const session = ctx.sessions.create(id, { meta: { cwd: directory } });
+        const session = await createSession(ctx, id, { cwd: directory });
         assert(session instanceof Session); assert.equal(ctx.sessions.get(id), session); assert.equal(session.header.cwd, directory);
         entry.session = { id, type: session.constructor.name, headerCwd: session.header.cwd,
           store: 'actual in-memory SessionStore', persistence: false };

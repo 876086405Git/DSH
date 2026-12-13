@@ -293,6 +293,60 @@ void main() {
     );
   });
 
+  test('host daily caps use local admission days and keep cancelled admissions charged', () {
+    store.setPace(const SocialPace(perNeighborDailyCap: null));
+    store.setHostDailyCap(1);
+    final midnight = DateTime(_at.year, _at.month, _at.day + 1);
+    final before = midnight.subtract(const Duration(milliseconds: 1));
+    final first = _visit(store, 'first', role: VisitSpeaker.host, admittedAt: before, startedAt: DateTime(2000));
+    expect(store.startVisit(first), isTrue);
+    expect(store.startVisit(first), isFalse);
+    store.cancelVisit(first.localKey);
+    reopen();
+    expect(store.hostDailyCapReached(before), isTrue);
+    expect(store.hostDailyCapReached(midnight), isFalse);
+    expect(store.startVisit(_visit(store, 'next-day', role: VisitSpeaker.host, admittedAt: midnight)), isTrue);
+    // A host admission never spends this phone's allowance for going out.
+    expect(store.startVisit(_visit(store, 'outgoing', admittedAt: midnight)), isTrue);
+    store.setHostDailyCap(null);
+    reopen();
+    for (var i = 0; i < 6; i++) {
+      expect(store.startVisit(_visit(store, 'unlimited-$i', role: VisitSpeaker.host, admittedAt: midnight)), isTrue);
+    }
+    expect(store.hostDailyCapReached(midnight), isFalse);
+  });
+
+  test('existing version-five journals gain a default host cap without resetting saved choices', () {
+    store.savePublished(_guest, _wire);
+    store.close();
+    final old = sqlite3.open('${root.path}/social.sqlite');
+    expect(old.userVersion, 5);
+    old.execute('''
+      DROP TRIGGER changed_host_daily_cap;
+      ALTER TABLE settings DROP COLUMN host_daily_cap;
+    ''');
+    old.close();
+    store = SocialStore.open(root.path);
+    expect(store.hostDailyCap, 5);
+    expect(store.snapshot(_at).hostDailyCap, 5);
+    expect(store.snapshot(_at).card!.fishId, _guest.fishId);
+    expect(store.snapshot(_at).neighbors, hasLength(2));
+    final revision = store.revision;
+    store.setHostDailyCap(1);
+    expect(store.revision, revision + 1);
+    store.setHostDailyCap(1);
+    expect(store.revision, revision + 1);
+    reopen();
+    expect(store.snapshot(_at).hostDailyCap, 1);
+    store.setHostDailyCap(null);
+    reopen();
+    expect(store.hostDailyCap, isNull);
+    expect(store.snapshot(_at).hostDailyCap, isNull);
+    final reopened = sqlite3.open('${root.path}/social.sqlite');
+    expect(reopened.userVersion, 5);
+    reopened.close();
+  });
+
   test('a delayed return charges its departure day but schedules from its finish', () {
     final departure = _at.subtract(const Duration(days: 1));
     var value = _visit(store, 'trip', admittedAt: departure, startedAt: departure);

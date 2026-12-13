@@ -15,6 +15,12 @@ The author kit for dsh-go native plugins. Zero runtime dependencies, Node 22.19+
 | Checker | `bin/check.mjs`; `@dsh-go/plugin-kit/check` | Manifest (the bridge's parser) + views (a line-by-line twin of the app's parser, the app's words) + `--load` for the host half |
 | Schemas | `schema/*.schema.json` | Machine-readable protocol and view definitions; `lib/json-schema.js` validates against them |
 
+## Host 0.3 and the native protocol
+
+This kit defines the app's `dshGo` manifests, views and bridge messages; it does not duplicate engine Agent / Session types. Use the target engine packages' public types for 0.3.0-rc.1 `ctx.agents` and `SessionData`. The native protocol remains v1, with view v1 / v2 support, so this migration does not change wire schemas or generated types. Web settings contributions use `settings.section` after removal of `settings.plugins.tab`. See [Compatibility and versions](../../docs/plugins/en/versions.md).
+
+The template retains its old 0.2.x range and adds 0.3. `createTestHost()` simulates the native plugin seam, not a complete AgentRegistry or SessionData; plugins using those services also need real host validation. The 0.3 host requires Node `^24.22.3 || >=26.13.1`; the kit's own lower bound is not the host's lower bound.
+
 ## check
 
 ```sh

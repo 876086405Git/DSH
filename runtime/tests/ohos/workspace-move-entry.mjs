@@ -1,6 +1,7 @@
 // Exactly two ordinary own-file read -> optional apply_patch Update File + Move to cases. No product implementation.
 // Actual in-memory SessionStore/Session; Agent carrier and SDK chooser are explicit fixtures.
 import { isMainThread } from 'node:worker_threads';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 
 if (isMainThread) {
   const assert = (await import('node:assert/strict')).default;
@@ -17,7 +18,7 @@ if (isMainThread) {
   const BASELINE_FS_LOCAL = '58b45c8775b85de1e9e37386e6f67afa04cc696704472dfd6e89feb39e07ffc9';
   const report = {
     schema: 1,
-    scope: 'Actual DSH bin/sole product preload; actual registered read and explicitly enabled apply_patch Update File + Move to, ToolRuntime, NativeToolExecutor, in-memory SessionStore/Session, WorkingDirectory and SandboxedFileSystem under workspace-write. Explicit Agent carrier and SDK chooser/Preferences fixtures. No full preset activation, chat, persistence, Host, RPC, UI or device.',
+    scope: 'Actual DSH bin/sole product preload; actual registered read and explicitly enabled apply_patch Update File + Move to, ToolRuntime, NativeToolRegistry, in-memory SessionStore/Session, WorkingDirectory and SandboxedFileSystem under workspace-write. Explicit Agent carrier and SDK chooser/Preferences fixtures. No full preset activation, chat, persistence, Host, RPC, UI or device.',
     started: new Date().toISOString(),
     node: { version: process.version, architecture: process.arch, simulatedPlatform: process.platform },
     fixedOracle: { sourceBefore: BEFORE, destinationBefore: null, destinationAfter: AFTER, sourceAfter: null, beforeBytes: 6, destinationAfterBytes: 7, sourceAfterExists: false, mode: 0o644, newDestination: true, sameRoot: true, partialFailureExercised: false },
@@ -111,12 +112,12 @@ if (isMainThread) {
     assert.equal(typeof globalThis[Symbol.for('dsh.go.ohos.workspace-paths')]?.directory, 'function');
     assert.equal(typeof globalThis[Symbol.for('dsh.go.ohos.workspace-edit')]?.workspaceEditScope, 'function');
     report.ownerSymbolRegistered = true;
-    const [{ Context }, { Session, SessionStore }, { SystemPrompt }, { SessionProjectionRegistry },
+    const [{ Context }, { Session }, { SystemPrompt }, { SessionProjectionRegistry },
       { SandboxPolicyService }, { SandboxedFileSystem }, { LocalFileSystem },
       { WorkingDirectoryService }, { ToolRuntime }, native, fsTools] = await Promise.all([
-        'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+        'cordis', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
         'dsh-sandbox-policy', 'dsh-fs-sandbox', 'dsh-fs-local',
-        'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs',
+        'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs',
       ].map(load));
     const grantModule = join(config.payload, 'runtime/ohos/process/files/process-authority.mjs');
     const { processWorkspaceGrant } = await import(pathToFileURL(grantModule));
@@ -138,8 +139,9 @@ if (isMainThread) {
       try {
         ctx = new Context();
         await ctx.plugin(SystemPrompt, {});
+        await installMemorySessions(ctx, load);
         await ctx.plugin(SessionProjectionRegistry);
-        await ctx.plugin(SessionStore);
+
         await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: directory });
         await ctx.plugin(SandboxedFileSystem, { cwd: directory });
         await ctx.plugin(WorkingDirectoryService, { defaultDirectory: directory });
@@ -147,14 +149,14 @@ if (isMainThread) {
         await ctx.plugin(native);
         await ctx.plugin(fsTools, entry.toolConfig);
         entry.services = { fs: ctx.fs.constructor.name, policy: ctx.sandboxPolicy.constructor.name,
-          executor: ctx.tools.selectExecutor().constructor.name, tools: ctx.tools.constructor.name,
+          registry: ctx.tools.selectRoot().constructor.name, tools: ctx.tools.constructor.name,
           directory: ctx.workingDirectory.constructor.name, sessions: ctx.sessions.constructor.name,
           projections: ctx.sessionProjections.constructor.name, mode: ctx.fs.sandboxMode };
         assert.equal(entry.services.fs, 'SandboxedFileSystem');
-        assert.equal(entry.services.executor, 'NativeToolExecutor');
+        assert.equal(entry.services.registry, 'NativeToolRegistry');
         assert.equal(entry.services.sessions, 'SessionStore');
         assert.equal(entry.services.mode, 'workspace-write');
-        entry.registeredTools = ctx.tools.definitions().map(tool => tool.name);
+        entry.registeredTools = ctx.tools.getAll().map(tool => tool.name);
         assert(entry.registeredTools.includes('read'));
         assert(entry.registeredTools.includes('apply_patch'));
         ctx.on('fs/observed', (target, observed, execution) => report.observations.push({
@@ -162,7 +164,7 @@ if (isMainThread) {
           observed, callId: execution.callId,
         }));
         const id = '294-' + entry.name;
-        session = ctx.sessions.create(id, { meta: { cwd: directory } });
+        session = await createSession(ctx, id, { cwd: directory });
         assert(session instanceof Session);
         assert.equal(ctx.sessions.get(id), session);
         assert.equal(session.header.cwd, directory);

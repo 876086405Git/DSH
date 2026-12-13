@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { load, createCorpus, filtersFor, countIncludes } from '../tools/session-id-fixture.mjs';
 const api = await load(process.env.DSH_PREFIX);
 const idsOf = rows => rows.map(row => row.header.id);
-const f = createCorpus(api, 128);
+const f = await createCorpus(api, 128);
 const all = await f.query.listSessions();
 function expected(filters) {
   return all.filter(row => filters[0].values.includes(row.header.id) && row.header.cwd === '/workspace');

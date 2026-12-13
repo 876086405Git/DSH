@@ -1,0 +1,34 @@
+# Keep local owner publication out of the subprocess/IPC path and return its stable unavailable state; liveshare-owner-unavailable.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-experimental-liveshare/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-experimental-liveshare/lib/index.js
+@@ -3259,4 +3259,7 @@
+ */
+ function createTunnelSupervision(deps) {
++	const ownerGatewayUnavailable = process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true
++		? "OpenHarmony local owner gateway IPC is unavailable; connect to a computer host to publish a LiveShare."
++		: void 0;
+ 	const fetchRelay = deps.relayFetch ?? relayFetch;
+ 	const pending = /* @__PURE__ */ new Map();
+@@ -3357,4 +3360,12 @@
+ 	const send = (command) => {
+ 		if (command.type === "remove-share") deps.relay.invalidateRelayAccess(command.shareId);
++		if (ownerGatewayUnavailable !== void 0) {
++			if (command.type === "add-share") settle({
++				type: "share-error",
++				shareId: command.share.shareId,
++				message: ownerGatewayUnavailable
++			});
++			return;
++		}
+ 		ensureWorker().send(command);
+ 		if (command.type === "add-share") {
+@@ -3835,4 +3846,9 @@
+ 	*/
+ 	const probeRelayPublish = async (relay, share) => {
++		if (ownerGatewayUnavailable !== void 0) return {
++			ok: false,
++			blocking: true,
++			error: ownerGatewayUnavailable
++		};
+ 		let answer;
+ 		try {

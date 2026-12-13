@@ -20,7 +20,7 @@ function nativeEsm(specifier, context) { return nativeResolver().defaultResolve(
 function packageName(request) {
   if (typeof request !== 'string' || isBuiltin(request) || /^[.#/]|^[A-Za-z][A-Za-z+.-]*:/.test(request)) return;
   const name = request.startsWith('@') ? request.split('/').slice(0, 2).join('/') : request.split('/')[0];
-  if (/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)) return name;
+  if (/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/.test(name)) return name;
 }
 
 function filename(anchor) {

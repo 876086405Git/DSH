@@ -16,7 +16,8 @@ import io.flutter.plugin.common.PluginRegistry
 
 /**
  * Flutter bridge for chat notifications: MethodChannel `dsh/notify` (status / show / cancel /
- * openSettings / actionResult, and the live activity's live / liveStatus / openLiveSettings),
+ * openSettings / actionResult, the live activity's live / liveStatus / openLiveSettings, and a
+ * live card countdown's scheduleTimer / cancelTimer in [TimerAlarm]),
  * EventChannel `dsh/notify/taps` (a notification was tapped) and `dsh/notify/actions` (an
  * approval button was tapped).
  *
@@ -162,6 +163,15 @@ class NotifyPlugin :
                 }.start()
             }
             "openLiveSettings" -> result.success(openLiveSettings())
+            "scheduleTimer" -> {
+                runCatching { TimerAlarm.schedule(appContext, call) }
+                    .onSuccess { result.success(null) }
+                    .onFailure { result.error("timer_alarm", it.message, null) }
+            }
+            "cancelTimer" -> {
+                call.argument<String>("id")?.takeIf { it.isNotEmpty() }?.let { TimerAlarm.cancel(appContext, it) }
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }

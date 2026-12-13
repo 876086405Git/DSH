@@ -349,25 +349,22 @@ def required_entries(repo: Path):
     return sorted(set(entries))
 
 
-def check_patches(repo: Path, prefix: Path, target_report: Path):
+def check_patches(repo: Path, prefix: Path, target_report: Path, dsh_version: str):
     spec = importlib.util.spec_from_file_location('ohos_rtbuild', repo / 'runtime/lib/rtbuild.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     pins = json.loads((repo / 'runtime/patches/pins.json').read_text())
     names, _ = module.select_dsh_patches(pins, str(repo / 'runtime/patches'), 'ohos')
-    _, identity = module.dsh_patch_inputs(pins, str(repo / 'runtime/patches'), names, 'ohos', '0.2.2-rc.1')
+    _, identity = module.dsh_patch_inputs(pins, str(repo / 'runtime/patches'), names, 'ohos', dsh_version)
     report = json.loads(target_report.read_text())
-    if report.get('target') != 'ohos' or report.get('dshVersion') != '0.2.2-rc.1' or report.get('inputSha256') != identity:
+    if report.get('target') != 'ohos' or report.get('dshVersion') != dsh_version or report.get('inputSha256') != identity:
         raise ValueError('Requires the current actual --target ohos patch report')
     final = {}
     for name in names:
-        final.update(pins['patches'][name]['0.2.2-rc.1'])
+        final.update(pins['patches'][name][dsh_version])
     for relative, pin in final.items():
         if digest((prefix / relative).read_bytes()) != pin['after']:
             raise ValueError(f'Patched input is not the final selected OHOS state: {relative}')
-    for name in ('ohos-hap-native-libraries.diff', 'zzzzzzzzzzzz-ohos-composition.diff'):
-        if name not in names:
-            raise ValueError(f'Required OHOS seam is absent: {name}')
     return identity
 
 
@@ -376,12 +373,12 @@ def deletion_variants(repo: Path, prefix: Path, output: Path):
     rows = [
         ('runtime/session-deletion/core.mjs',
          'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/dsh-go-deletion.mjs', 'core.mjs',
-         '25a4da7393ed29ec1427862796ea310c55e32368e616b6ab43e36a3a56976430',
-         'db7fd228ef4190023ac37850f47a61b0a0f0e9111428fe61bec956017e295bf6'),
+         'ec16ee9056f6f0cfedd548081a7a1b9c19a25c82eed296198fc2fb3a2a8f294e',
+         '8e90566125c80feafc17342b2bc060f7d1f60199339284fe1b15dd9dd7a7db44'),
         ('runtime/bridge/dsh-go-bridge/lib/session-deletion.js',
          'runtime/bridge/dsh-go-bridge/lib/session-deletion.js', 'session-deletion.js',
-         '8483c8265cfad03d9f4f1b5a483f0f4a300bb97eb0027d8d60016c9f09706837',
-         'c5b70e171c0da6876e0eae4e29ddacaec06ee306d7a56fed0f8533ccb2c77945'),
+         '7966b06969266a2afefb09e3d630f82a6e436722f55a16bc296ef11682abe637',
+         '576710b6826b07a97d6c5e32621c54ffc8481e1fc3a167a245cf019a74e312a1'),
     ]
     patch = repo / 'runtime/ohos/package/session-deletion-ohos.diff'
     spec = importlib.util.spec_from_file_location('deletion_rtbuild', repo / 'runtime/lib/rtbuild.py')
@@ -416,6 +413,19 @@ def deletion_variants(repo: Path, prefix: Path, output: Path):
     return report
 
 
+def local_web_variant(repo: Path, output: Path):
+    """Reuse local profile preparation with the packaged OH dependency layout."""
+    source = (repo / 'runtime/boot/local-web.mjs').read_text()
+    cache = "import './boot-cache.mjs';\n"
+    packages = '../dsh/node_modules/'
+    if source.count(cache) != 1 or source.count(packages) != 4:
+        raise ValueError('Local profile preparation imports differ from the shared input')
+    output.mkdir(parents=True)
+    target = output / 'local-web.mjs'
+    target.write_text(source.replace(cache, '').replace(packages, '../../node_modules/'))
+    return target
+
+
 def assemble(args):
     repo = Path(__file__).resolve().parents[3]
     required = required_entries(repo)
@@ -440,7 +450,7 @@ def assemble(args):
     input_module = importlib.util.module_from_spec(input_spec)
     input_spec.loader.exec_module(input_module)
     receipt_identity = input_module.verify_inputs(args.prepared_inputs, config, dsh, process)
-    patch_identity = check_patches(repo, dsh, args.target_report)
+    patch_identity = check_patches(repo, dsh, args.target_report, config['dshVersion'])
     regex = args.regex_artifact.resolve(strict=True)
     if digest(regex.read_bytes()) != config['regexSha256']:
         raise ValueError('Private RE2 artifact differs from the locked output')
@@ -468,8 +478,10 @@ def assemble(args):
         if args.python_bundle:
             compose_python(composer, args.python_bundle, source_runtime, repo)
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
-        for name in ('preload.mjs', 'node-version.json'):
+        for name in ('preload.mjs', 'local-web-preload.mjs', 'node-version.json'):
             composer.add(source_runtime / name, repo, 'repository', 'runtime/ohos/' + name)
+        local_web = local_web_variant(repo, staging / 'generated/ohos-local-web')
+        composer.add(local_web, local_web.parent, 'generated-ohos-local-web', 'runtime/ohos/local-web.mjs')
         composer.add(source_runtime / 'linux/native/THIRD-PARTY-NOTICES.txt', repo, 'repository',
                      'runtime/ohos/licenses/tinyemu-2019-12-21-NOTICES.txt')
         helper = source_runtime / 'native/hap-loader'

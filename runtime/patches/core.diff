@@ -1,0 +1,6 @@
+# Use the stable attributes entry directly; upstream aggregate imports load unrelated convention modules (otel-stable-attributes-imports.test.mjs).
+--- a/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
++++ b/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
+@@ -9 +9 @@
+-const semantic_conventions_1 = require("@opentelemetry/semantic-conventions");
++const semantic_conventions_1 = require("@opentelemetry/semantic-conventions/stable-attributes");

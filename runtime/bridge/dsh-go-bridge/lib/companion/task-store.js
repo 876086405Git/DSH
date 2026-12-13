@@ -84,7 +84,7 @@ export class CompanionTaskStore {
     if (this.stopping || typeof this.runner?.foreground !== 'function')
       throw taskError(503, 'unavailable', 'Notes foreground execution is unavailable');
     signal.throwIfAborted();
-    const record = this.read(id); this.current(record, body.taskRev, false);
+    const record = this.stored(id); this.current(record, body.taskRev, false);
     if (record.kind !== TASK_KIND || record.agreement.afterExit !== 'pause' ||
         record.hostExecutionId !== body.hostExecutionId || record.origin.sourceSessionId !== body.sourceSessionId ||
         terminal.has(record.state) || record.agreement.deadlineAtMs !== null && this.now() >= record.agreement.deadlineAtMs)
@@ -636,7 +636,7 @@ export class CompanionTaskStore {
     }, true);
   }
   async artifact(id, artifactId, signal) {
-    const record = this.read(id), artifact = record.artifacts.find(value => value.artifactId === artifactId);
+    const record = this.stored(id), artifact = clone(record.artifacts.find(value => value.artifactId === artifactId));
     if (!artifact) throw taskError(404, 'artifact-not-found', 'Artifact is not recorded for this task');
     if (artifact.mediaType === XLSX_TYPE)
       throw taskError(400, 'invalid-request', 'Use the original task workbook content route');
@@ -652,12 +652,13 @@ export class CompanionTaskStore {
     }
   }
   async artifactBytes(id, artifactId, hostExecutionId, signal) {
-    const record = this.read(id);
+    const record = this.stored(id);
     if (hostExecutionId !== record.hostExecutionId)
       throw taskError(409, 'execution-mismatch', 'This workbook belongs to another task execution');
-    const artifact = record.kind === RECEIPT_KIND && record.artifacts.find(value => value.artifactId === artifactId &&
+    const selected = record.kind === RECEIPT_KIND && record.artifacts.find(value => value.artifactId === artifactId &&
       value.stepKey === 'writeSheet' && value.mediaType === XLSX_TYPE);
-    if (!artifact) throw taskError(404, 'artifact-not-found', 'Workbook is not registered for this task');
+    if (!selected) throw taskError(404, 'artifact-not-found', 'Workbook is not registered for this task');
+    const artifact = clone(selected);
     try {
       const actual = await this.fs.dshGoReadTaskArtifactBytes(artifact.reference.directory, artifact.relativePath, artifact, signal);
       return {mediaType: XLSX_TYPE, bytes: actual.bytes};
@@ -670,12 +671,13 @@ export class CompanionTaskStore {
     }
   }
   async source(id, sourceRef, hostExecutionId, signal) {
-    const record = this.read(id);
+    const record = this.stored(id);
     if (hostExecutionId !== record.hostExecutionId)
       throw taskError(409, 'execution-mismatch', 'This source belongs to another task execution');
-    const source = record.kind === FIND_KIND ? Object.values(record.notes).flatMap(value => value.sources ?? [])
+    const selected = record.kind === FIND_KIND ? Object.values(record.notes).flatMap(value => value.sources ?? [])
       .find(value => value.sourceRef === sourceRef) : null;
-    if (!source) throw taskError(404, 'source-not-found', 'The source is not registered for this find task');
+    if (!selected) throw taskError(404, 'source-not-found', 'The source is not registered for this find task');
+    const source = clone(selected);
     const envelope = {v:1, hostStoreId:this.hostStoreId, taskId:id, hostExecutionId:record.hostExecutionId,
       sourceRef, taskRev:source.taskRev, stepKey:'readInputs', relativePath:source.entry.name, version:source.entry.version,
       mediaType:source.entry.name.toLowerCase().endsWith('.md')?'text/markdown':'text/plain', content:null, reason:null};

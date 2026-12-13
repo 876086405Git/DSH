@@ -6,8 +6,10 @@ dsh-go connects to three kinds of host: the on-device engine, SSH hosts and rela
 |---|---|---|---|
 | On-device engine (Android) | ✅ | ✅ the bridge ships with the app's runtime | ✅ |
 | On-device engine (HarmonyOS) | ✅ | ✅ bridge ships bundled; **on-device install/update/remove of third-party plugins is unsupported** (toggle bundled plugins or connect to a desktop host) | ✅ |
-| SSH host | ✅ | Phase 2 (the bridge cannot be installed on SSH hosts yet) | ✅ |
+| SSH host | ✅ | Requires a compatible bridge on the host and bridge HTTP routes reachable through the SSH tunnel; live streams also need the WebSocket route | ✅ |
 | Relay host | ✅ (with the log) | ❌ the relay does not pass `/dsh-go/*` | ❌ |
+
+0.3.0-rc.1 requires Node `^24.22.3 || >=26.13.1`. Existing remote hosts keep their own engine versions; choose a manifest range that supports the intended hosts. See [Compatibility and versions](versions.md) for migration differences.
 
 ## Installing a local plugin
 
@@ -22,12 +24,12 @@ dsh plugin --profile web add /absolute/path/to/my-plugin
 | On-device engine | The app's Terminal (a shell in the on-device environment) | `web` (the app starts the engine with it) |
 | Remote host | The host's own shell | The profile that host's `dsh` uses, usually `web` |
 
-- Takes effect at once, no restart (measured on DSH 0.2.2-rc.1 / 0.2.1-rc.2: `add` while `dsh web` runs, the app has the new manifest within seconds).
+- Hot installation was measured on DSH 0.2.2-rc.1 / 0.2.1-rc.2: `add` while `dsh web` runs, and the app receives the new manifest within seconds. Validate installation and hot reload on the actual 0.3 profile; the earlier measurements do not establish the new behavior.
 - What gets installed is **a link to the directory**: keep the directory.
 - Changed the `dshGo` manifest: the bridge re-reads `package.json` by modification time.
 - Changed code under `lib/`: restart the engine (on-device: the app's Engine page; dev machine: restart `dsh web`). Removing and re-adding does not reload code already loaded.
 - Uninstall: `dsh plugin --profile web remove <package name>`.
-- Declare the DSH versions you support in `engines.dsh` (e.g. `>=0.2.1-rc.2 <0.3.0-0`); DSH refuses incompatible installs and says why.
+- Declare the DSH versions you support in `engines.dsh` (e.g. `>=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`); DSH refuses incompatible installs and says why.
 
 ### Getting the folder into the on-device environment
 
@@ -43,7 +45,7 @@ The on-device engine runs in the app's own Linux environment (`/root` is home). 
 
 | Case | The app shows |
 |---|---|
-| No bridge on the host (SSH, relay) | Tool cards only; the rest is treated as a web plugin (web island or "Open in web") |
+| No compatible bridge, or its HTTP routes are unreachable | Tool cards still travel with the conversation log; hosts with an HTTP channel can fall back to web plugins (web island or "Open in web"). Relay hosts do not open web islands |
 | `minApp` newer than the app | No native part; a hint to update the app |
 | Unsupported `v` | Same |
 | One wrong entry | Only that entry is dropped; plugin details shows "Native UI · N issues" |

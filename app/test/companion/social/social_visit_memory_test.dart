@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+final class _MemoryRetry extends ProviderObserver {
+  _MemoryRetry(this.provider);
+
+  final Object provider;
+  final failed = Completer<SqliteException>();
+  final invalidated = Completer<void>();
+
+  @override
+  void didUpdateProvider(ProviderObserverContext context, Object? previousValue, Object? newValue) {
+    if (context.provider != provider || newValue is! AsyncValue<CompanionMemoryOwner>) return;
+    final error = newValue.error;
+    if (error is SqliteException && !failed.isCompleted) failed.complete(error);
+  }
+
+  @override
+  void didDisposeProvider(ProviderObserverContext context) {
+    if (context.provider == provider && failed.isCompleted && !invalidated.isCompleted) invalidated.complete();
+  }
+}
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -158,6 +179,30 @@ void main() {
     }
     expect(await remember(scope), isTrue);
     expect((await owner()).store.cards(), hasLength(1));
+  });
+
+  test('cold capture resumes default retries without a room listener', () async {
+    await capture();
+    container.dispose();
+    final retry = _MemoryRetry(companionMemoryOwnerProvider(memoryRoot()));
+    container = ProviderContainer(observers: [retry]);
+    final writer = sqlite3.open('${memoryRoot()}/memory.sqlite');
+    writer.execute('BEGIN IMMEDIATE');
+    try {
+      final pending = capture();
+      expect((await retry.failed.future).resultCode, 5);
+      // This observer does not read, watch or invalidate the owner. Wait for
+      // its real default retry before releasing the independent SQLite writer.
+      await retry.invalidated.future;
+      writer.execute('ROLLBACK');
+      final scope = await pending;
+      expect(port().isCurrent(scope), isTrue);
+      expect(await remember(scope), isTrue);
+      expect((await owner()).store.cards(), hasLength(1));
+    } finally {
+      if (!writer.autocommit) writer.execute('ROLLBACK');
+      writer.close();
+    }
   });
 
   test('optional context uses eligible role candidates, not a never topic or a past visit', () async {

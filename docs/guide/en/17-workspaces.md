@@ -7,12 +7,15 @@ A workspace is a folder on the host where conversations read and write files —
 
 Pinned workspaces appear first, followed by groups and then the rest, each showing its folder path and conversation count.
 
+To switch workspaces, tap **All chats** or the current workspace name in the chat drawer. With five or more workspaces, you can search by name, folder path or group. The selection only changes when you tap a result.
+
 ## Managing workspaces
 
 Tap a workspace to open its actions:
 
 - **Rename workspace**: changes the display name without moving or renaming the folder.
 - Pin or unpin it, assign it to a group, or start a new conversation in that folder.
+- **Import DeepSeek chats**: on supporting hosts, import historical DeepSeek chats into this workspace (each conversation becomes a chat), either directly **From the host’s DeepSeek account** or via **Choose an export ZIP** from DeepSeek settings. If cancelled or disconnected mid-way, chats already written are kept.
 - **Remove workspace**: removes it from the list only; the folder and its conversations stay intact.
 
 Tap **Add workspace** to pick a folder on the host and make it the active workspace.

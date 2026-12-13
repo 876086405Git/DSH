@@ -30,7 +30,7 @@ class _Client extends DshClient {
   }
 }
 
-ProviderContainer _start(_Client client) {
+Future<ProviderContainer> _start(WidgetTester tester, _Client client) async {
   final container = ProviderContainer(
     overrides: [
       activeConnectionProvider.overrideWithValue(
@@ -46,6 +46,8 @@ ProviderContainer _start(_Client client) {
     }
     await client.close();
   });
+  // Lets the chat settle what it follows (its panels) before the test drives it.
+  await tester.pump(Duration.zero);
   return container;
 }
 
@@ -55,7 +57,7 @@ List<AppErrorRecord> _sessionErrors() =>
 void main() {
   testWidgets('host session failure survives the diagnostics ZIP with credentials redacted', (tester) async {
     final client = _Client();
-    final container = _start(client);
+    final container = await _start(tester, client);
     client.watches.single.add(
       const SessionErrorEvent(
         'S',
@@ -90,7 +92,7 @@ void main() {
 
   testWidgets('terminal follow failure records the actual remote code and stack', (tester) async {
     final client = _Client();
-    final container = _start(client);
+    final container = await _start(tester, client);
     client.watches.single.addError(
       const DshRemoteException('gateway/internal', 'synthetic follow failure token=fixture-follow-secret'),
       StackTrace.fromString('synthetic-follow.dart:41'),
@@ -110,7 +112,7 @@ void main() {
 
   testWidgets('a deleted session is ordinary navigation, not a captured failure', (tester) async {
     final client = _Client();
-    _start(client);
+    await _start(tester, client);
     final before = _sessionErrors();
     client.watches.single.addError(const DshRemoteException('session/not-found', 'synthetic deleted session'));
     await tester.pump();
@@ -119,7 +121,7 @@ void main() {
 
   testWidgets('unsupported history is readable in the UI and retains its diagnostic', (tester) async {
     final client = _Client();
-    final container = _start(client);
+    final container = await _start(tester, client);
     client.watches.single.addError(
       const DshRemoteException(
         'session/format-unsupported',
@@ -139,7 +141,7 @@ void main() {
 
   testWidgets('a retired follow cannot add errors after the controller was invalidated', (tester) async {
     final client = _Client();
-    final container = _start(client);
+    final container = await _start(tester, client);
     final old = client.watches.single;
     final before = _sessionErrors();
     old.add(const SessionErrorEvent('S', 'synthetic stale host failure'));

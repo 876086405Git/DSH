@@ -32,11 +32,15 @@ test("host and browser entries register the overlay and three common page slots"
   });
   assert.equal(plugin.name, "dsh-go-example-overlay");
 
+  // Only declared owners activate injections; 0.3 removed settings.plugins.tab.
+  const declared = new Set([
+    "shell.overlay", "sidebar.footer.action", "settings.section", "plugins.detail.section",
+  ]);
   const registered = [];
   plugin.apply({
     slots: {
       inject(slot, fn) {
-        fn();
+        if (declared.has(slot)) fn();
       },
       register(options, component) {
         registered.push({ options, component });
@@ -48,7 +52,7 @@ test("host and browser entries register the overlay and three common page slots"
     [
       ["shell.overlay", "dsh-go-example-overlay:overlay", "Overlay sample"],
       ["sidebar.footer.action", "dsh-go-example-overlay:footer", "Overlay sample sidebar"],
-      ["settings.plugins.tab", "dsh-go-example-overlay:settings", "Overlay sample settings"],
+      ["settings.section", "dsh-go-example-overlay:settings", "Overlay sample settings"],
       ["plugins.detail.section", "dsh-go-example-overlay:detail", "Overlay sample detail"],
     ],
   );

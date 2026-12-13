@@ -1,4 +1,4 @@
-// Real rc4 backend and temporary files; only the filesystem error boundary is controlled.
+// Real released backend and temporary files; only the filesystem error boundary is controlled.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { Session } = await load('dsh-session');
+const { buildSessionHeader } = await load('dsh-session');
 const { apply } = await load('dsh-session-persistence-jsonl');
 
 async function fixture(t, compression = 'none') {
@@ -40,7 +40,7 @@ for (const compression of ['none', 'zstd']) {
     const { root, backend } = await fixture(t, compression);
     const error = ioFailure('SYNTHETIC_INITIAL_SCAN');
     rootReads(t, root, count => { if (count === 1) throw error; });
-    const header = Session.create('root-scan').header;
+    const header = buildSessionHeader('root-scan');
     await assert.rejects(backend.create(header), actual => actual === error);
     assert.deepEqual(await fs.readdir(root), [], 'failed scan must not materialize a session');
     const handle = await backend.create(header);
@@ -57,7 +57,7 @@ test('each failed explicit operation propagates its own current I/O error', asyn
   const { root, backend } = await fixture(t);
   const errors = [ioFailure('SYNTHETIC_FIRST'), ioFailure('SYNTHETIC_SECOND')];
   const count = rootReads(t, root, n => { throw errors[Math.min(n - 1, 1)]; });
-  const id = Session.create('failed-stat').id;
+  const id = buildSessionHeader('failed-stat').id;
   await assert.rejects(backend.stat(id), error => error === errors[0]);
   await assert.rejects(backend.stat(id), error => error === errors[1]);
   assert.equal(count(), 2);
@@ -66,7 +66,7 @@ test('each failed explicit operation propagates its own current I/O error', asyn
 test('successful root validation remains memoized for pending-session stat', async t => {
   const { root, backend } = await fixture(t);
   const count = rootReads(t, root, () => {});
-  const header = Session.create('pending-stat').header;
+  const header = buildSessionHeader('pending-stat');
   const handle = await backend.create(header);
   const before = count();
   for (let i = 0; i < 5; i++) assert.equal((await backend.stat(header.id)).header.id, header.id);
@@ -81,22 +81,22 @@ test('concurrent callers share the failed scan and a later caller can retry', as
   const gate = new Promise(resolve => { release = resolve; });
   const error = ioFailure('SYNTHETIC_SHARED_SCAN');
   const count = rootReads(t, root, async n => { if (n === 1) { entered(); await gate; throw error; } });
-  const first = backend.stat(Session.create('first-stat').id);
-  const second = backend.stat(Session.create('second-stat').id);
+  const first = backend.stat(buildSessionHeader('first-stat').id);
+  const second = backend.stat(buildSessionHeader('second-stat').id);
   const observed = Promise.allSettled([first, second]);
   await started;
   assert.equal(count(), 1);
   release();
   for (const result of await observed) { assert.equal(result.status, 'rejected'); assert.equal(result.reason, error); }
   assert.equal(count(), 1, 'no automatic retry for either failed operation');
-  assert.equal(await backend.stat(Session.create('later-stat').id), undefined);
+  assert.equal(await backend.stat(buildSessionHeader('later-stat').id), undefined);
   assert.ok(count() > 1, 'later explicit request really retries filesystem checks');
 });
 
 
 test('persistent opposite-encoding artifacts still reject every explicit check', async t => {
   const { root, backend: writer, ctx: writerCtx } = await fixture(t, 'zstd');
-  const header = Session.create('opposite-encoding').header;
+  const header = buildSessionHeader('opposite-encoding');
   const handle = await writer.create(header);
   await handle.flush(); await handle.close(); await writerCtx.fiber.dispose();
   const ctx = new Context();

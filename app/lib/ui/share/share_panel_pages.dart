@@ -15,7 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../share_code/conversation_share.dart' show DecodedConversation, maxConversationFileBytes;
+import '../../share_code/conversation_share.dart' show DecodedConversation;
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/list_page_row.dart';
@@ -512,7 +512,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
       );
     }
     final String? error =
-        model.error ?? (tooLarge ? l10n.viewShareTooLarge(maxConversationFileBytes ~/ (1024 * 1024)) : null);
+        model.error ?? (tooLarge ? l10n.viewShareTooLarge(built!.sizeLimit ~/ (1024 * 1024)) : null);
     return SharePageLayout(
       title: l10n.viewShareLink,
       top: top,
@@ -612,7 +612,7 @@ class _ShareFilePageState extends State<ShareFilePage> {
     final progress = model.progress;
     final String? error =
         model.error ??
-        (model.fileTooLarge ? l10n.viewShareTooLarge(maxConversationFileBytes ~/ (1024 * 1024)) : null);
+        (model.fileTooLarge ? l10n.viewShareTooLarge(built!.sizeLimit ~/ (1024 * 1024)) : null);
     return SharePageLayout(
       title: l10n.viewShareAsFile,
       top: top,

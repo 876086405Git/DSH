@@ -10,7 +10,10 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
+
+image_patch_inputs = runpy.run_path(str(Path(__file__).with_name('image_payload_inputs.py')))['image_patch_inputs']
 
 CASES = ('warm', 'alpha-warm', 'caller-alias', 'same-header-tamper', 'corrupt-cache',
          'variant-eviction', 'owner-isolation', 'disposed-reference', 'public-helper',
@@ -43,10 +46,10 @@ def main():
     actor = source / 'runtime/tests/ohos/attachment-cache-proof-native.mjs'
     oracle = source / 'runtime/tests/ohos/image-attachment-oracle.json'
     module = prefix / 'node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js'
-    pins = source / 'runtime/patches/pins.json'
-    expected = json.loads(pins.read_text())['patches']['ohos-image-codec.diff']['0.2.2-rc.1']
-    assert record(module)['sha256'] == expected['node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js']['after']
-    inputs = [Path(__file__).resolve(), actor, oracle, pins, module, node, publication,
+    selection = image_patch_inputs(source, prefix)
+    expected = selection['final']['node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js']
+    assert record(module)['sha256'] == expected['sha256']
+    inputs = [Path(__file__).resolve(), actor, oracle, *selection['sources'], module, node, publication,
               native / 'libdsh_image_codec.so', prefix / 'runtime/ohos/image/preload.mjs',
               prefix / 'runtime/ohos/publication/preload.mjs']
     before = [record(path) for path in inputs]

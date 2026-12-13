@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createToolResultMessage } from '@deepseek-ai/dsh-llm';
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session';
 import { ActiveBudgetClock } from './budget.mjs';
+import { recoverySessionData } from './recovery-format.mjs';
 import { readNativeHost, validateHostSnapshot, nativeAllows } from './native-host.mjs';
 import { snapshot } from './journal.mjs';
 import { setImmediate as nextIoTurn } from 'node:timers/promises';
@@ -18,6 +20,30 @@ const resultFor = (identity, result) => ({
   ...(result.meta !== undefined ? { meta: result.meta } : {}),
 });
 const unknownResult = event => event?.data?.error?.code === 'TOOL_OUTCOME_UNKNOWN';
+
+function validAbandonObservation(value) {
+  return value && Object.keys(value).length === 4 && value.v === 1
+    && Number.isSafeInteger(value.sessionFormatVersion) && value.sessionFormatVersion > 0
+    && Number.isSafeInteger(value.eventCount) && value.eventCount > 0
+    && /^[a-f0-9]{64}$/.test(value.prefixHash);
+}
+
+// One pass over the already validated Session read, shared by every row/count.
+// This proves an unchanged observation; it never maps an old call to a new one.
+function observedPrefixHashes(sessionId, events, counts) {
+  const requested = new Set(), hashes = new Map();
+  let limit = 0;
+  for (const count of counts) if (count <= events.length) {
+    requested.add(count); limit = Math.max(limit, count);
+  }
+  if (!limit) return hashes;
+  const state = createHash('sha256').update(JSON.stringify([sessionId, SESSION_FORMAT_VERSION]) + '\n');
+  for (let index = 0; index < limit; index++) {
+    state.update(JSON.stringify(events[index]) + '\n');
+    if (requested.has(index + 1)) hashes.set(index + 1, state.copy().digest('hex'));
+  }
+  return hashes;
+}
 
 function validateIdentity(identity) {
   if (!identity || !['sessionId', 'callId', 'name', 'originBootId'].every(key => knownString(identity[key]))
@@ -116,7 +142,10 @@ export class BoundaryCoordinator {
       row.phase = 'committed'; row.sessionResultSeq = body.sessionResultSeq; row.sessionResultHash = body.sessionResultHash;
     } else if (body.kind === 'reconciled') {
       if (typeof body.blocking !== 'boolean' || !knownString(body.basis)) throw fail('ERR_OHOS_LIFECYCLE_IDENTITY', 'Invalid reconciliation decision');
-      row.reconciliation = { basis: body.basis, blocking: body.blocking, bootId: body.bootId };
+      if (body.observation !== undefined && (body.basis !== 'explicit-abandon-unknown-without-replay'
+          || body.blocking || !validAbandonObservation(body.observation))) throw fail('ERR_OHOS_LIFECYCLE_IDENTITY', 'Invalid abandoned Session observation');
+      row.reconciliation = { basis: body.basis, blocking: body.blocking, bootId: body.bootId,
+        ...(body.observation === undefined ? {} : { observation: snapshot(body.observation) }) };
     } else {
       throw fail('ERR_OHOS_LIFECYCLE_SEQUENCE', 'Unknown lifecycle record kind');
     }
@@ -271,7 +300,8 @@ export class BoundaryCoordinator {
     // once, then give the original scheduler the same bytes to append.
     const sessionData = snapshot(resultFor(row.identity, result));
     await this.#record({ kind: 'outcome', bootId: this.bootId, identity: row.identity },
-      { v: 1, finalResult: result, sessionData, resources: [...this.#resources.get(keyOf(row.identity)) ?? []] });
+      { v: 1, sessionFormatVersion: SESSION_FORMAT_VERSION, finalResult: result, sessionData,
+        resources: [...this.#resources.get(keyOf(row.identity)) ?? []] });
     return sessionData;
   }
   async committed(meta) {
@@ -327,26 +357,49 @@ export class BoundaryCoordinator {
         originBootId: 'unrecorded', callHash: hash(call) } });
     }
     const sessionRows = [...this.#rows.values()].filter(row => row.identity.sessionId === sessionId);
+    const observedHashes = observedPrefixHashes(sessionId, persisted,
+      sessionRows.flatMap(row => row.reconciliation?.observation ? [row.reconciliation.observation.eventCount] : []));
     for (const row of sessionRows) {
       const identity = row.identity, call = eventsBySeq.get(identity.callSeq);
       const matches = resultsByCall.get(identity.callSeq) ?? [];
-      let basis, blocking = false, expected;
+      const abandoned = row.reconciliation?.basis === 'explicit-abandon-unknown-without-replay' && row.reconciliation.blocking === false;
+      const priorObservation = abandoned ? row.reconciliation.observation : undefined;
+      const sameObservation = priorObservation?.sessionFormatVersion === SESSION_FORMAT_VERSION
+        && observedHashes.get(priorObservation.eventCount) === priorObservation.prefixHash;
+      let basis, blocking = false, expected, observation;
       if (!call || call.type !== 'tool/call' || hash(call) !== identity.callHash || matches.length > 1) {
-        basis = 'session-identity-mismatch'; blocking = true;
-      } else if (row.reconciliation?.basis === 'explicit-abandon-unknown-without-replay' && row.reconciliation.blocking === false) {
-        basis = 'explicit-abandon-unknown-without-replay';
+        if (sameObservation) {
+          basis = 'explicit-abandon-unknown-without-replay'; observation = priorObservation;
+        } else { basis = 'session-identity-mismatch'; blocking = true; }
+      } else if (abandoned) {
+        if (priorObservation && !sameObservation) { basis = 'abandoned-session-prefix-changed'; blocking = true; }
+        else { basis = 'explicit-abandon-unknown-without-replay'; observation = priorObservation; }
       } else if (matches.length === 1) {
         basis = unknownResult(matches[0]) ? 'existing-unknown-placeholder' : 'durable-session-result';
         blocking = unknownResult(matches[0]);
         if (!blocking && row.phase === 'committed' && (row.sessionResultSeq !== matches[0].seq || row.sessionResultHash !== hash(matches[0].data))) {
           basis = 'committed-session-result-changed'; blocking = true;
-        } else if (!blocking && row.phase === 'outcome') {
-          try {
+          // A format projection is not permission to replace a committed hash.
+          // First prove the retained old bytes are the bytes we committed.
+          if (row.sessionResultSeq === matches[0].seq) try {
             const saved = await this.#journal.readResult(row.outcome);
-            if (saved.v !== 1 || hash(saved.sessionData) !== hash(matches[0].data)) {
+            if (hash(saved.sessionData) === row.sessionResultHash) {
+              const data = await recoverySessionData(saved, identity, call);
+              if (hash(data) === hash(matches[0].data)) {
+                basis = 'migrated-durable-session-result'; blocking = false; expected = data;
+              }
+            }
+          } catch {}
+        } else if (!blocking && row.phase === 'outcome') {
+          let saved;
+          try { saved = await this.#journal.readResult(row.outcome); }
+          catch { basis = 'durable-session-result-with-missing-private-copy'; }
+          if (saved !== undefined) try {
+            const data = await recoverySessionData(saved, identity, call);
+            if (hash(data) !== hash(matches[0].data)) {
               basis = 'session-final-outcome-mismatch'; blocking = true;
-            } else expected = saved.sessionData;
-          } catch { basis = 'durable-session-result-with-missing-private-copy'; }
+            } else expected = data;
+          } catch { basis = 'session-final-outcome-mismatch'; blocking = true; }
         }
       } else {
         const closer = replacements.find(event => event.type === 'tool/result' && event.sourceEventSeqs?.length === 1 && event.sourceEventSeqs[0] === identity.callSeq);
@@ -367,7 +420,7 @@ export class BoundaryCoordinator {
             // Keep the original unknown closer when the final JSON depends on
             // resources/context we cannot reconstitute. Otherwise a second cold
             // restart would mistake our own partial restoration for a commit.
-            if (!blocking) closer.data = expected = saved.sessionData;
+            if (!blocking) closer.data = expected = await recoverySessionData(saved, identity, call);
           } catch { basis = 'result-file-unavailable'; blocking = true; }
         } else if (row.phase === 'prepared') {
           closer.data = resultFor(identity, { content: [{ type: 'text', text: 'Tool was not dispatched before the prior engine stopped.' }],
@@ -377,7 +430,7 @@ export class BoundaryCoordinator {
           basis = row.returned ? 'returned-awaiting-ordered-finalization' : 'dispatch-without-outcome'; blocking = true;
         }
       }
-      decisions.push({ row, basis, blocking, expected });
+      decisions.push({ row, basis, blocking, expected, observation });
     }
     this.#recoveries.set(sessionId, decisions);
     return replacements;
@@ -396,7 +449,8 @@ export class BoundaryCoordinator {
           identity: row.identity, sessionResultSeq: matches[0].seq, sessionResultHash: hash(matches[0].data) });
       }
       await this.#record({ kind: 'reconciled', bootId: this.bootId, identity: row.identity,
-        basis: decision.basis, blocking: decision.blocking });
+        basis: decision.basis, blocking: decision.blocking,
+        ...(decision.observation === undefined ? {} : { observation: decision.observation }) });
       if (decision.blocking) this.#blocked.set(sessionId, decision.basis);
     }
     if (!decisions.some(decision => decision.blocking)) this.#blocked.delete(sessionId);
@@ -486,8 +540,27 @@ export class BoundaryCoordinator {
       if (this.#cancelling.has(sessionId) || [...this.#pending.keys()].some(key => JSON.parse(key)[0] === sessionId)) throw fail('ERR_OHOS_LIFECYCLE_STILL_RUNNING', 'Live calls and cancellation must settle before acknowledging an old unknown');
     };
     checkIdle();
-    for (const row of this.#unresolved(sessionId)) await this.#record({ kind: 'reconciled', bootId: this.bootId,
-      identity: row.identity, basis: 'explicit-abandon-unknown-without-replay', blocking: false });
+    const rows = this.#unresolved(sessionId);
+    const mismatched = new Set(rows.filter(row => row.reconciliation?.basis === 'session-identity-mismatch'));
+    let observation;
+    if (mismatched.size) {
+      // The existing adapter opens the real SessionHandle and reads its whole
+      // validated current log. Missing/corrupt reads propagate without an ack.
+      const events = await this.readEvents(sessionId);
+      checkIdle();
+      if (!Array.isArray(events) || !events.length || [...mismatched].some(row => row.identity.callSeq >= events.length)) {
+        throw fail('ERR_OHOS_LIFECYCLE_IDENTITY', 'Abandonment requires the observed Session prefix');
+      }
+      observation = { v: 1, sessionFormatVersion: SESSION_FORMAT_VERSION, eventCount: events.length,
+        prefixHash: observedPrefixHashes(sessionId, events, [events.length]).get(events.length) };
+    }
+    for (const row of rows) {
+      checkIdle();
+      await this.#record({ kind: 'reconciled', bootId: this.bootId, identity: row.identity,
+        basis: 'explicit-abandon-unknown-without-replay', blocking: false,
+        ...(mismatched.has(row) ? { observation } : {}) });
+      checkIdle();
+    }
     // A cancel may start during one of the durable reconciliation writes.
     checkIdle();
     this.#blocked.delete(sessionId); this.#cancelled.delete(sessionId);
@@ -523,10 +596,26 @@ export class BoundaryCoordinator {
   async result(sessionId, callSeq) {
     const row = this.#rows.get(keyOf({ sessionId, callSeq }));
     if (!row || !(row.outcome || row.returned)) throw fail('ERR_OHOS_LIFECYCLE_RESULT_ABSENT', 'No stored result for this call');
-    const saved = await this.#journal.readResult(row.outcome ?? row.returned);
-    return { identity: snapshot(row.identity), final: !!row.outcome,
-      result: row.outcome ? saved.finalResult : saved,
-      ...(row.outcome ? { sessionData: saved.sessionData, resources: saved.resources ?? [] } : {}) };
+    const identity = snapshot(row.identity), outcome = row.outcome;
+    const saved = await this.#journal.readResult(outcome ?? row.returned);
+    const response = { identity, final: !!outcome, result: outcome ? saved.finalResult : saved,
+      ...(outcome ? { sessionData: saved.sessionData, resources: saved.resources ?? [] } : {}) };
+    const message = saved.sessionData?.message;
+    if (!outcome || saved.v !== 1 || saved.sessionFormatVersion !== undefined || message?.role !== 'user'
+        || message.content?.length !== 1 || message.content[0]?.type !== 'tool-result') return response;
+    let call;
+    try { [call] = await this.readEvents(sessionId, identity.callSeq, 1); }
+    catch (cause) { throw fail('ERR_OHOS_LIFECYCLE_RESULT_CONTEXT', 'Stored result call cannot be read', cause); }
+    if (!call) throw fail('ERR_OHOS_LIFECYCLE_RESULT_CONTEXT', 'Stored result call is missing');
+    if (call.type !== 'tool/call' || call.seq !== identity.callSeq || hash(call) !== identity.callHash
+        || call.data.callId !== identity.callId || call.data.name !== identity.name
+        || call.data.turn !== identity.turn || call.data.step !== identity.step) {
+      throw fail('ERR_OHOS_LIFECYCLE_IDENTITY', 'Stored result does not match its persisted call');
+    }
+    // The result route exposes current Session data without rewriting the old
+    // audit copy or running the cold-recovery state machine on a GET.
+    const { recoverySessionData } = await import('./recovery-format.mjs');
+    return { ...response, sessionData: await recoverySessionData(saved, identity, call) };
   }
   async close() {
     clearTimeout(this.#nativeTimer);

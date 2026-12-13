@@ -6,6 +6,7 @@ import 'carrier.dart';
 import 'client_inventory_api.dart';
 import 'models.dart';
 import 'mux.dart';
+import 'plugins_api.dart' show compareSemver;
 import 'session_api.dart';
 
 final _releaseChecks = Expando<_ActivationGeneration>('activationRelease');
@@ -24,13 +25,13 @@ class _EpochActivation {
 
 /// Opt-in interaction activation without replacing a conversation's data stream.
 extension SessionActivationApi on DshClient {
-  /// Ask the audited Host to activate the Session observed by [epoch].
+  /// Ask a Host supporting background activation to activate the Session observed by [epoch].
   ///
   /// The primary follow stays open. Only a short auxiliary follow asks for
   /// activation; its snapshot is consumed here and never forwarded to callers.
   /// True means the Host accepted the opening, not that background promotion
-  /// has finished. Unknown releases are passive. One successful request is
-  /// remembered per primary epoch; concurrent requests share the same opening.
+  /// has finished. Missing or invalid release versions stay passive. One successful
+  /// request is remembered per primary epoch; concurrent requests share the same opening.
   /// A failed opening may be retried by a later explicit interaction.
   Future<bool> activateSessionForInteraction(
     String sessionId, {
@@ -107,7 +108,8 @@ extension SessionActivationApi on DshClient {
       }
       return identical(mux.generation, generation) &&
           mux.state == DshConnectionState.connected &&
-          (version == '0.2.2-alpha.2' || version == '0.2.2-rc.1');
+          version != null &&
+          compareSemver(version, '0.2.2-alpha.2') >= 0;
     } on Object {
       // Negative and unknown results are cached only for this generation.
       return false;

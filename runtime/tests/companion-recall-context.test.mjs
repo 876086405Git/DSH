@@ -49,3 +49,67 @@ test('the existing full context still mounts without an available recall service
   assert.equal(contexts.length, 1);
   assert.equal(contexts[0].name, 'app:web-surface');
 });
+
+// These tests exercise the production full-context listener with controlled
+// public waterfall/recall boundaries; the prefix suite loads actual SystemPrompt.
+function assemblyMount(recall, nativeVersion) {
+  const state = { recall, listener: undefined };
+  applyFullContext({
+    get: (name) => name === 'dshGoCompanionRecall' ? state.recall : undefined,
+    on: (name, listener) => { if (name === 'system-prompt/assemble') state.listener = listener; },
+    systemPrompt: {
+      dshGoRecallVersion: nativeVersion,
+      section() {}, context() {}, getSectionOrder: () => 100, getContextOrder: () => 100,
+    },
+  });
+  assert.equal(typeof state.listener, 'function');
+  return state;
+}
+
+const recalledSection = { name: 'dsh-go:confirmed-memory', text: 'Literal {{memory}}', interpolate: false, order: 100 };
+const presentation = (sections = []) => ({ sections, contexts: [], variables: {} });
+
+test('full context adds authorized recall to the downstream presentation through the public waterfall', async () => {
+  const context = {}, result = presentation();
+  const f = assemblyMount({ sectionForAssembly: (value) => value === context ? recalledSection : undefined });
+  const assembled = await f.listener(presentation([{ name: 'discarded', text: '' }]), context, async () => result);
+  assert.deepEqual(assembled.sections, [recalledSection]);
+  assert.deepEqual(result.sections, [], 'the downstream value is not mutated in place');
+  assert.equal(await f.listener(result, { ...context }, async () => result), result);
+  f.recall = undefined;
+  assert.equal(await f.listener(result, context, async () => result), result);
+});
+
+test('only an already patched Host may supply the identical native recall section', async () => {
+  const agent = {}, retired = [];
+  const recall = { sectionForAssembly: () => recalledSection,
+    retireAgent: (...args) => retired.push(args) };
+  const old = assemblyMount(recall, 1), current = assemblyMount(recall);
+  const identical = presentation([{ ...recalledSection }]);
+  assert.equal(await old.listener(identical, { agent }, async () => identical), identical);
+  await assert.rejects(current.listener(identical, { agent }, async () => identical), /already registered/);
+  for (const sections of [
+    [{ ...recalledSection, text: 'other memory' }],
+    [{ ...recalledSection, interpolate: true }],
+    [{ ...recalledSection, complete: true }],
+    [{ ...recalledSection, retire: true }],
+    [{ ...recalledSection }, { ...recalledSection }],
+  ]) {
+    const value = presentation(sections);
+    await assert.rejects(old.listener(value, { agent }, async () => value), /already registered/);
+  }
+  assert.equal(retired.length, 6);
+  assert(retired.every(([actual, reason]) => actual === agent && reason === 'adapter-unavailable'));
+});
+
+test('full context resolves the current recall owner after downstream assembly has yielded', async () => {
+  const release = Promise.withResolvers(), result = presentation();
+  const f = assemblyMount({ sectionForAssembly: () => recalledSection });
+  const pending = f.listener(result, {}, () => release.promise);
+  f.recall = { sectionForAssembly: () => undefined };
+  release.resolve(result);
+  assert.equal(await pending, result);
+  const failure = new Error('retired while downstream was pending');
+  f.recall = { sectionForAssembly: () => { throw failure; } };
+  await assert.rejects(f.listener(result, {}, async () => result), (error) => error === failure);
+});

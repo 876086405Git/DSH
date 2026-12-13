@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the gate runner with real children, including deceptive exit-zero skips."""
 import argparse
+import ast
 import importlib.util
 import json
 import os
@@ -176,6 +177,55 @@ class RunnerContract(unittest.TestCase):
         config.write_text(json.dumps({'schema': 1, 'paths': {
             'node_root': str(node.parent.parent), 'cxx': shutil.which('c++')}}))
         self.g = gates.Gates(argparse.Namespace(out=root / 'out', config=config))
+
+    def test_client_hmr_gate_invokes_core_tests_and_tracks_support_input(self):
+        tests = ['runtime/tests/client-hmr-idle.test.mjs',
+                 'runtime/tests/client-hmr-closed-response.test.mjs']
+        helper = 'runtime/tests/support/client-hmr-fixture.mjs'
+        old_tests = ['runtime/tests/ohos/client-hmr-idle.test.mjs',
+                     'runtime/tests/ohos/client-hmr-disposal.test.mjs']
+        source = gates.REPOSITORY
+        for index, relative in enumerate(tests):
+            path = source / relative; path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("import test from 'node:test'; import assert from 'node:assert/strict'; "
+                            "import { value } from './support/client-hmr-fixture.mjs'; "
+                            f"test('gate wiring {index}', () => assert.equal(value, 1));\n")
+        path = source / helper; path.parent.mkdir(parents=True)
+        path.write_text('export const value = 1;\n')
+        for relative in old_tests:
+            path = source / relative; path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("throw new Error('obsolete SSE gate must not execute');\n")
+        coverage = json.loads((ROOT / 'tooling/ohos/gate-coverage.json').read_text())
+        (source / 'tooling/ohos/gate-coverage.json').write_text(json.dumps(coverage))
+        config = json.loads(self.g.args.config.read_text())
+        for key in ('prepared', 'typescript_prefix', 'android_pristine', 'esbuild_prefix'):
+            config['paths'][key] = str(source)
+        self.g.args.config.write_text(json.dumps(config))
+        runner = gates.Gates(argparse.Namespace(out=self.g.out.parent / 'hmr', config=self.g.args.config))
+        runner.results['android-targets'] = 'PASS'
+        # Execute the actual registered call without starting the unrelated full matrix.
+        tree = ast.parse((ROOT / 'tooling/ohos/run-gates.py').read_text())
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute) and node.func.attr == 'node_tests'
+                 and node.args and isinstance(node.args[0], ast.BinOp)
+                 and isinstance(node.args[0].left, ast.Constant)
+                 and node.args[0].left.value == 'client-hmr-idle-']
+        self.assertEqual(len(calls), 1)
+        for mode in ('plain', 'jitless'):
+            eval(compile(ast.Expression(calls[0]), 'registered HMR gate', 'eval'),
+                 {'g': runner, 'rt': 'runtime/tests/ohos/', 'mode': mode})
+            row = runner.rows[-1]
+            self.assertEqual(row['status'], 'PASS')
+            self.assertEqual([arg for arg in row['argv'] if arg.endswith('.mjs')],
+                             [str(runner.source / relative) for relative in tests])
+            self.assertEqual(row['tests'], sorted(tests + [helper]))
+            self.assertEqual('--jitless' in row['argv'], mode == 'jitless')
+            self.assertEqual(row['environmentOverrides']['DSH_TEST_PREFIX'], str(runner.out / 'targets/ohos-prefix'))
+            self.assertIn('# tests 2', row['reportedTestTotals'])
+        self.assertEqual(runner.original[helper]['sha256'], gates.sha(runner.source / helper))
+        self.assertEqual(runner.finish(), 0)
+        (runner.source / helper).write_text('export const value = 2;\n')
+        self.assertNotEqual(runner.finish(), 0, 'support input changes must invalidate the frozen source receipt')
 
     def test_install_record_wire_rejects_absent_or_partial_producer(self):
         path = self.g.out / 'install-record-wire.json'

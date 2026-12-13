@@ -147,18 +147,22 @@ Future<bool> _adopt(WidgetRef ref, String key) async {
 
 /// [key] left the phone: what was kept for her goes, and if the settings were
 /// hers they go back to the defaults (how she calls the person stays).
-Future<void> companionForgetIdentity(WidgetRef ref, String key) => _enqueue(() => _forget(ref, key));
+Future<void> companionForgetIdentity(WidgetRef ref, String key) => _safely(() {
+  // A removal already requested must finish even if its room closes in the queue.
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  return _enqueue(() => _forget(container, key));
+});
 
-Future<bool> _forget(WidgetRef ref, String key) async {
-  final changes = ref.read(socialRosterChangeProvider.notifier);
+Future<bool> _forget(ProviderContainer container, String key) async {
+  final changes = container.read(socialRosterChangeProvider.notifier);
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove('$_identityPrefix$key');
   if (prefs.getString(_ownerKey) != key) return false;
   if (!await _beginHandoff(prefs, null)) return false;
-  final persona = ref.read(companionPersonaProvider);
-  if (!await ref.read(companionNameProvider.notifier).setWithResult(null)) return false;
+  final persona = container.read(companionPersonaProvider);
+  if (!await container.read(companionNameProvider.notifier).setWithResult(null)) return false;
   final nextPersona = CompanionPersonaSettings(callMe: persona.callMe);
-  if (!await ref.read(companionPersonaProvider.notifier).setWithResult(nextPersona)) return false;
+  if (!await container.read(companionPersonaProvider.notifier).setWithResult(nextPersona)) return false;
   if (!await prefs.remove(_ownerKey)) return false;
   changes.changed();
   return true;

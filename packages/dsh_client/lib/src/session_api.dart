@@ -12,6 +12,7 @@ import 'background_session_read.dart';
 import 'carrier.dart';
 import 'session_activation.dart';
 import 'connection.dart';
+import 'endpoint_compat.dart';
 import 'errors.dart';
 import 'json.dart';
 import 'models.dart';
@@ -19,6 +20,18 @@ import 'mux.dart';
 import 'rpc.dart';
 import 'rpc_envelope.dart';
 import 'workspace_upload.dart';
+
+/// Optional Host-side narrowing, never part of the Typert arguments.
+enum SessionArchiveFilter {
+  active,
+  archived;
+
+  static const capability = 'remote.session.list.archive-filter.v1';
+}
+
+abstract interface class SessionListCarrier implements DshCarrier {
+  Future<RpcResult> callSessionList(SessionArchiveFilter archivedFilter);
+}
 
 /// `queue` waits for the next turn; `steer` injects into the running turn's
 /// next step.
@@ -294,14 +307,11 @@ class DshClient {
     ),
   };
 
-  /// Whether [endpoint] is reachable through this client's carrier (remote
-  /// tunnels serve a fixed allow-list; `fileUploads/upload` is not on it).
+  /// Whether the carrier allows [endpoint], not whether the Host exports it.
   bool supportsEndpoint(String endpoint) => carrier.allowsEndpoint(endpoint);
 
   /// Receipt staging or the current connection's workspace upload protocol.
-  bool get supportsFileUpload =>
-      supportsEndpoint('fileUploads/upload') ||
-      (carrier is WorkspaceUploadCarrier && (carrier as WorkspaceUploadCarrier).supportsWorkspaceUpload);
+  bool get supportsFileUpload => supportsEndpoint('fileUploads/upload') || supportsWorkspaceUpload;
 
   /// The live connection carries the workspace upload protocol
   /// (ds-harness-remote `workspace.upload.v1`): [uploadWorkspaceFile] works.
@@ -329,7 +339,22 @@ class DshClient {
   Future<List<SessionSummary>> listSessions() async {
     final read = tryBackgroundListRead(BackgroundListKind.sessions);
     if (read != null) return (await read) as List<SessionSummary>;
-    final value = asMapOrEmpty(await rpc.call('session/list', {'_request': <String, Object?>{}}));
+    return _sessionRows(await rpc.call('session/list', {'_request': <String, Object?>{}}));
+  }
+
+  /// Prefer one side of the archive registry. Older Hosts and HTTP carriers
+  /// still return the full list; callers keep filtering with [watchWorkspaces].
+  Future<List<SessionSummary>> listSessionsFor(SessionArchiveFilter archivedFilter) async {
+    final transport = carrier;
+    if (transport is! SessionListCarrier) return listSessions();
+    return switch (await transport.callSessionList(archivedFilter)) {
+      RpcOk(:final value) => _sessionRows(value),
+      RpcError(:final error) => throw error,
+    };
+  }
+
+  static List<SessionSummary> _sessionRows(Object? result) {
+    final value = asMapOrEmpty(result);
     return asListOrEmpty(value['items']).map(SessionSummary.fromJson).toList(growable: false);
   }
 
@@ -478,13 +503,37 @@ class DshClient {
   /// times the file; the Host's streamed route has no comparable bound.
   static const _maxInlineUploadBytes = 30 * 1024 * 1024;
 
+  static Map<String, Object?> _uploadArgs(String sessionId, String? name, String data) => {
+    'agentId': sessionId,
+    'request': {'data': data, 'name': ?name},
+  };
+
+  /// Null means no file was staged and the caller may publish it to the
+  /// workspace instead. Never guess after a lost or malformed response.
+  Future<FileReceipt?> tryStagePromptFile(String sessionId, List<int> bytes, {required String name}) async {
+    const endpoint = 'fileUploads/upload';
+    if (!supportsEndpoint(endpoint)) return null;
+    if (carrier case final InlineFileUploadCarrier tunnel) {
+      // subagents/prompt takes text and images, not session receipts.
+      if (subagentRoute(sessionId) != null || bytes.length > _maxInlineUploadBytes) return null;
+      final args = _uploadArgs(sessionId, name, '');
+      if (!tunnel.canSendInlineFile(args, ((bytes.length + 2) ~/ 3) * 4)) return null;
+    }
+    try {
+      return await uploadFile(sessionId, bytes, name: name);
+    } on DshRemoteException catch (error) {
+      if (!supportsWorkspaceUpload || !isOptionalEndpointAbsent(error, endpoint)) rethrow;
+      return null;
+    }
+  }
+
   /// The Host's raw-byte upload route (streamed to disk, not buffered).
   static const _fileUploadBinaryPath = '/api/session/uploadFileBinary';
 
-  /// Set once this Host answers 404 for [_fileUploadBinaryPath]: its release
-  /// predates the route, so later uploads skip a request whose whole body the
-  /// Host would buffer only to answer 404.
+  /// A ready generation's 404 avoids sending later bodies to a missing route.
+  /// Reconnects must probe again because the Host or its composition can change.
   bool _streamedUploadMissing = false;
+  MuxGeneration? _streamedUploadGeneration;
 
   /// Stages a file for a later prompt.
   ///
@@ -500,20 +549,20 @@ class DshClient {
         'Host has no streaming file upload route; a file this large cannot be staged inline',
       );
     }
-    final value = asMapOrEmpty(
-      await rpc.call('fileUploads/upload', {
-        'agentId': sessionId,
-        'request': {'data': base64Encode(bytes), 'name': ?name},
-      }),
-    );
-    return FileReceipt(asString(value['receiptId']) ?? '', FileAttachment.fromJson(value['file']));
+    final result = await rpc.call('fileUploads/upload', _uploadArgs(sessionId, name, base64Encode(bytes)));
+    return _fileReceipt(result, 'fileUploads/upload');
   }
 
   /// The streamed route's receipt, or null when this carrier or Host lacks it.
   Future<FileReceipt?> _uploadFileBinary(String sessionId, List<int> bytes, {String? name}) async {
-    if (_streamedUploadMissing) return null;
     final carrier = this.carrier;
     if (carrier is! DshHttpCarrier) return null;
+    final generation = mux.generation;
+    if (generation == null || !identical(generation, _streamedUploadGeneration)) {
+      _streamedUploadMissing = false;
+      _streamedUploadGeneration = generation;
+    }
+    if (_streamedUploadMissing) return null;
     final response = await carrier.connection.postBytes(
       _fileUploadBinaryPath,
       bytes,
@@ -526,7 +575,12 @@ class DshClient {
     );
     // A Host from before the route answers 404: use the inline fallback.
     if (response.statusCode == 404) {
-      _streamedUploadMissing = true;
+      // A response without a current Host identity cannot seed a later one.
+      if (generation != null &&
+          identical(mux.generation, generation) &&
+          identical(_streamedUploadGeneration, generation)) {
+        _streamedUploadMissing = true;
+      }
       return null;
     }
     if (response.statusCode != 200) {
@@ -539,10 +593,14 @@ class DshClient {
     final decoded = asMap(tryDecodeJson(response.text));
     if (decoded == null) throw const DshProtocolException('session/uploadFileBinary: invalid response');
     if (decoded['ok'] != true) throw DshRemoteException.fromJson(decoded['error']);
-    final value = asMapOrEmpty(decoded['value']);
+    return _fileReceipt(decoded['value'], 'session/uploadFileBinary');
+  }
+
+  static FileReceipt _fileReceipt(Object? response, String endpoint) {
+    final value = asMapOrEmpty(response);
     final receiptId = asString(value['receiptId']);
-    if (receiptId == null || receiptId.isEmpty) {
-      throw const DshProtocolException('session/uploadFileBinary: no receipt');
+    if (receiptId == null || receiptId.trim().isEmpty) {
+      throw DshProtocolException('$endpoint: no receipt');
     }
     return FileReceipt(receiptId, FileAttachment.fromJson(value['file']));
   }
@@ -741,11 +799,40 @@ class DshClient {
   // ---------------------------------------------------------------------------
   // Models, permissions and provider keys
 
-  /// `session/modelCatalog`: providers, models, reasoning efforts, default.
+  /// `models/catalog`, with `session/modelCatalog` on older Hosts.
   Future<ModelCatalog> listModels() async {
-    final read = tryBackgroundListRead(BackgroundListKind.models);
-    if (read != null) return (await read) as ModelCatalog;
-    return ModelCatalog.fromJson(await rpc.call('session/modelCatalog'));
+    Future<ModelCatalog> read(BackgroundListKind kind) async {
+      final background = tryBackgroundListRead(kind);
+      if (background != null) return (await background) as ModelCatalog;
+      return ModelCatalog.fromJson(await rpc.call(kind.endpoint));
+    }
+
+    const current = BackgroundListKind.models;
+    const legacy = BackgroundListKind.legacyModels;
+    if (!supportsEndpoint(current.endpoint)) return read(legacy);
+    try {
+      return await read(current);
+    } catch (error) {
+      if (!isRemoteEndpointAbsent(error, current.endpoint) || !supportsEndpoint(legacy.endpoint)) rethrow;
+      return read(legacy);
+    }
+  }
+
+  /// Selects the Host's initial default after account sign-in. A provider or
+  /// persistence failure is not a reason to issue a second initialization.
+  Future<void> initializeDefaultModel() async {
+    const current = 'models/initializeDefaultModel';
+    const legacy = 'session/initializeDefaultModel';
+    if (!supportsEndpoint(current)) {
+      await rpc.call(legacy);
+      return;
+    }
+    try {
+      await rpc.call(current);
+    } catch (error) {
+      if (!isRemoteEndpointAbsent(error, current) || !supportsEndpoint(legacy)) rethrow;
+      await rpc.call(legacy);
+    }
   }
 
   /// Switch this session's model, retaining the selection-only API.
@@ -942,13 +1029,19 @@ class DshClient {
     late final StreamController<T> controller;
     var stopped = false;
     MuxStream? current;
+    MuxReadyWait? readyWait;
     Future<void> run() async {
       while (!stopped) {
         try {
-          await mux.ready();
+          final wait = readyWait = mux.waitReady();
+          // Starting a carrier may synchronously cancel this owner.
+          if (stopped) wait.cancel();
+          await wait.future;
         } on Object catch (error) {
           if (!stopped) controller.addError(error);
           break;
+        } finally {
+          readyWait = null;
         }
         if (stopped) break;
         try {
@@ -976,6 +1069,7 @@ class DshClient {
       onListen: () => unawaited(run()),
       onCancel: () async {
         stopped = true;
+        readyWait?.cancel();
         await current?.cancel();
       },
     );
@@ -1016,6 +1110,7 @@ class _SessionWatch {
   final Set<String> _forwarded = {};
   StreamSubscription<HostEvent>? _hostSub;
   StreamSubscription<DshConnectionState>? _stateSub;
+  MuxReadyWait? _readyWait;
   MuxStream? _current;
   bool _stopped = false;
   int _lastSeq = -1;
@@ -1053,6 +1148,7 @@ class _SessionWatch {
 
   Future<void> _stop() async {
     _stopped = true;
+    _readyWait?.cancel();
     _epoch?.retire();
     if (_wake case final wake? when !wake.isCompleted) wake.complete(false);
     _reconcileTimer?.cancel();
@@ -1066,9 +1162,13 @@ class _SessionWatch {
       case HostReadyEvent():
         // Requests settled elsewhere while disconnected are not redelivered:
         // once redeliveries had time to arrive, retract the leftovers.
+        final generation = client.mux.provenanceFor(event)?.generation;
         final stale = Set<String>.of(_forwarded);
         _reconcileTimer?.cancel();
         _reconcileTimer = Timer(options.hostRequestGrace, () {
+          // Loss clears pendingRequests; only this ready's live generation
+          // can prove a previously forwarded request was not redelivered.
+          if (generation == null || !identical(client.mux.generation, generation)) return;
           final pending = <String>{};
           for (final request in client.mux.pendingRequests) {
             switch (request) {
@@ -1172,7 +1272,15 @@ class _SessionWatch {
       var epoch = _epoch = SessionFollowEpoch();
       _emit(SessionSyncEvent(epoch));
       try {
-        _epochGeneration = await client.mux.ready();
+        final wait = _readyWait = client.mux.waitReady();
+        // Starting a carrier may synchronously cancel this owner.
+        if (_stopped) wait.cancel();
+        try {
+          _epochGeneration = await wait.future;
+        } finally {
+          _readyWait = null;
+        }
+        if (_stopped) break;
         // Waiting for ready may have included connection-state changes.
         // The actual follow attempt gets ownership only after that wait.
         epoch.retire();

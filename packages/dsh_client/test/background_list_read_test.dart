@@ -8,8 +8,9 @@ import 'package:test/test.dart';
 import 'background_session_read_test.dart' as wire;
 
 Object? captured(String endpoint) {
+  final fixtureEndpoint = endpoint == 'models/catalog' ? 'session/modelCatalog' : endpoint;
   final rows = jsonDecode(File('test/fixtures/rpc_exchanges.json').readAsStringSync()) as List;
-  final row = rows.cast<Map<String, dynamic>>().firstWhere((r) => r['endpoint'] == endpoint);
+  final row = rows.cast<Map<String, dynamic>>().firstWhere((r) => r['endpoint'] == fixtureEndpoint);
   return (row['response'] as Map)['result']['value'];
 }
 
@@ -32,10 +33,10 @@ void main() {
   for (final background in [false, true]) {
     group(background ? 'list worker' : 'legacy lists', () {
       test('captured model catalog retains defaults, descriptions and effort order', () async {
-        final data = captured('session/modelCatalog');
+        final data = captured('models/catalog');
         final server = await wire.host((request, body) async {
-          expect(request.uri.path, '/mount/api/session/modelCatalog');
-          expect(body['method'], 'session/modelCatalog');
+          expect(request.uri.path, '/mount/api/models/catalog');
+          expect(body['method'], 'models/catalog');
           expect(body['payload'], {'args': <String, Object?>{}});
           await wire.answer(request, wire.envelope(body, data), compressed: true);
         });
@@ -267,7 +268,7 @@ void main() {
     final server = await wire.host((request, body) async {
       final endpoint = body['method'] as String;
       reached.add(endpoint);
-      if (endpoint == 'session/modelCatalog') await releaseModels.future;
+      if (endpoint == 'models/catalog') await releaseModels.future;
       final value = switch (endpoint) {
         'settings/describe' => {
           'namespaces': [
@@ -318,7 +319,7 @@ void main() {
     expect(await client.listBundles(), isEmpty);
     await expectLater(client.pluginInventory(), throwsA(isA<DshCarrierRefusedException>()));
     expect(carrier.called, [
-      'session/modelCatalog',
+      'models/catalog',
       'settings/describe',
       'pluginManager/listBundles',
       'pluginInventory/list',
@@ -334,7 +335,7 @@ void main() {
                 {'id': 'huge', 'models': List.filled(100001, <String, Object?>{})},
               ],
             }
-          : captured('session/modelCatalog');
+          : captured('models/catalog');
       await wire.answer(request, wire.envelope(body, data));
     });
     final client = connect(server, background: true);

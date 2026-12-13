@@ -1,6 +1,8 @@
 // SOURCE_CONTROLLED: actual Domain, JSON backend, PID lock and temp-file IO.
-// The harness omits unused Cordis configuration schemas, not storage behavior.
-// statfs is overridden only to exercise the verified-local branch on CI overlay.
+// The legacy harness omits only unused Cordis configuration schemas. The 0.3
+// runtime fixture forwards whole verified modules, including their schemas.
+// statfs is overridden only to exercise the local branch on an unsupported CI
+// filesystem; companion-task-storage-runtime tests the actual statfs boundary.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm, readFile, writeFile, symlink, stat} from 'node:fs/promises';
@@ -217,8 +219,9 @@ test('real backend.close waits held physical publication before releasing the li
     assert.equal((await stat(join(root,'actual-effect.md'))).isFile(),true);return {artifact,elapsedMs:4,state:'done',reason:null};});
   await active;const closing=backend.close();const other=owners(root);let loaded=false;
   const next=openCompanionTaskStore({...other,fs}).then(value=>{loaded=true;return value;});
-  await delay(40);assert.equal(loaded,false);assert.equal(store.stopping,true);
-  release();await operation;await closing;const second=await next;
+  try {await delay(40);assert.equal(loaded,false);assert.equal(store.stopping,true);}
+  finally {release();}
+  await operation;await closing;const second=await next;
   assert.equal(second.snapshot('t-1').artifacts.length,1);assert.equal(await readFile(join(root,'actual-effect.md'),'utf8'),'one actual effect');
   await second.close();await other.backend.close();
 });

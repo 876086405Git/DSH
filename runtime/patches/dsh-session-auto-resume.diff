@@ -1,0 +1,160 @@
+# Exclude durable fixed-task owners before publishing recovery candidates or old reports; upstream scans markers without ownership (session-auto-resume-owner.test.mjs).
+# Keep live fixed tasks out of automatic running markers; upstream ignores their ownership record, which is not an access rule (session-auto-resume-owner.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-session-auto-resume/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-auto-resume/lib/index.js
+@@ -104,7 +104,7 @@
+ * after its start and after its latest restoration start. At startup the
+ * service applies `policy` to the marked Sessions after a settled run or
+ * `unsettledPolicy` after one that stopped sooner, as a crash loop does,
+-* without reading their logs. Restoration loads each Session and continues it
++* after reading their durable ownership. Restoration loads each ordinary Session and continues it
+ * only when a host-only Session projection reports its latest Turn
+ * interrupted. Browsers follow progress and submit decisions through the
+ * `sessionAutoResume` Remote namespace.
+@@ -155,6 +155,23 @@
+ ]);
+ /** A marker carrying `title` when there is one. */
+ const titled = (title) => title === void 0 ? {} : { title };
++// A fixed task's own ignorable record is durable ownership, never an access rule.
++// No persisted derived cache: each cold Session folds its retained record.
++const fixedTaskOwnerState = {
++	key: "dshGoSessionAutoResumeOwner",
++	init: (header) => ({ sessionId: header.id, fixedTask: false }),
++	apply: (state, event) => {
++		if (state.fixedTask || event.ignorable !== true || event.type !== "plugin:dsh-go/session-owner") return state;
++		const data = event.data;
++		if (data === null || typeof data !== "object" || Array.isArray(data) || data.kind !== "companion-fixed-task" || data.sessionId !== state.sessionId) return state;
++		return { ...state, fixedTask: true };
++	}
++};
++function isFixedTaskData(data) {
++	const entry = data.getState(fixedTaskOwnerState.key);
++	if (entry?.meta.error) throw entry.error;
++	return entry?.value.fixedTask === true;
++}
+ /** Stable failure code of a thrown value, when it carries one. */
+ function codeOf(error) {
+ 	if (!(error instanceof Error) || !("code" in error)) return void 0;
+@@ -206,6 +223,7 @@
+ 			"storageDomain",
+ 			"sessionController",
+ 			"sessionProjections",
++			"sessionData",
+ 			"typert"
+ 		];
+ 		static Config = Schema.object({
+@@ -232,6 +250,7 @@
+ 		/** The open storage domain; unset until init opens it. */
+ 		domain;
+ 		turns;
++		ownerRegistration;
+ 		/**
+ 		* @param ctx - Host services owning storage, Session projections, and restoration.
+ 		* @param config - validated configuration.
+@@ -239,6 +258,9 @@
+ 		constructor(ctx, config) {
+ 			super(ctx, "sessionAutoResume");
+ 			this.config = config;
++			// Registration is synchronous; early session/event observers can read it
++			// before init awaits its lifecycle handoff. It has no wire view or cache.
++			this.ownerRegistration = ctx.sessionData.register(fixedTaskOwnerState);
+ 			this.view = {
+ 				previousRun: "settled",
+ 				selectionLimit: config.selectionLimit,
+@@ -260,6 +282,7 @@
+ 				await this.domain?.close();
+ 			}, "session-auto-resume: storage");
+ 			const setup = (async () => {
++				await this.ownerRegistration;
+ 				this.turns = await ctx.sessionProjections.register(turnProjection);
+ 				this.domain = await ctx.storageDomain.open(autoResumeDomain);
+ 				return this.domain;
+@@ -269,17 +292,17 @@
+ 			const previousRun = domain.global.get().settled ? "settled" : "unsettled";
+ 			await domain.global.set({ settled: false });
+ 			if (ctx.fiber.uid === null) return;
+-			for (const [runId, report] of domain.table("runs").entries()) this.earlier.set(runId, report);
+ 			this.view = {
+ 				...this.view,
+ 				previousRun
+ 			};
+ 			this.armSettle();
+ 			try {
+-				this.scan(domain, previousRun);
++				await this.scan(domain, previousRun);
+ 			} catch (error) {
+ 				ctx.logger.warn("session-auto-resume: startup scan stopped; interrupted Sessions stay marked for the next start", error);
+ 			}
++			if (ctx.fiber.uid === null) return;
+ 			this.publish();
+ 			this.pump();
+ 		}
+@@ -342,7 +365,7 @@
+ 			this.pump();
+ 		}
+ 		observe(session, event) {
+-			if (session.header.origin === "subagent") return;
++			if (session.header.origin === "subagent" || isFixedTaskData(session.readonlyView())) return;
+ 			if (event.type === "turn/start") {
+ 				const status = this.items.get(session.id)?.status;
+ 				if (status === "awaiting-decision" || status === "queued") {
+@@ -361,15 +384,53 @@
+ 				});
+ 			}
+ 		}
+-		/**
+-		* Apply the startup policy to every marked Session from its marker alone; an
+-		* undecided Session is asked again unless the policy is `off`. Whether its
+-		* latest Turn was interrupted is checked when it is restored.
+-		*/
+-		scan(domain, previousRun) {
++		/** Read ownership without attaching a Session or acquiring its writer. */
++		async isFixedTaskSession(sessionId) {
++			const live = this.ctx.sessions.get(sessionId);
++			if (live !== void 0) return isFixedTaskData(live.readonlyView());
++			try {
++				const data = await this.ctx.sessionData.open(sessionId, { mode: "read" });
++				// A live Session may have appeared while the physical read awaited.
++				return isFixedTaskData(this.ctx.sessions.get(sessionId)?.readonlyView() ?? data);
++			} catch (error) {
++				// A first read can fail before the Controller's next read succeeds.
++				// Do not admit a possibly owned Session in that gap; retain its stored
++				// running marker/report so the next startup can read and classify it.
++				this.ctx.logger.warn(`session-auto-resume: reading ownership of session "${sessionId}" failed`, error);
++				return void 0;
++			}
++		}
++		/**
++		* Exclude fixed-task ownership before publishing any candidate or old report.
++		* The original policy and interrupted-turn checks still govern ordinary Sessions.
++		*/
++		async scan(domain, previousRun) {
++			// One ownership result per id for this scan, shared by reports and candidates.
++			// Discard it after startup; a later startup retries even a failed read.
++			const ownership = new Map();
++			const ownershipOf = async (sessionId) => {
++				if (!ownership.has(sessionId)) ownership.set(sessionId, await this.isFixedTaskSession(sessionId));
++				return ownership.get(sessionId);
++			};
++			for (const [runId, report] of domain.table("runs").entries()) {
++				const items = [];
++				for (const item of report.items) {
++					const owned = await ownershipOf(item.sessionId);
++					if (this.ctx.fiber.uid === null) return;
++					if (owned === false) items.push(item);
++				}
++				if (items.length > 0) this.earlier.set(runId, { ...report, items });
++			}
+ 			const candidates = [...domain.table("running").entries()].filter(([sessionId]) => this.ctx.agents.get(sessionId)?.status !== "running");
+ 			const selected = previousRun === "settled" ? this.config.policy : this.config.unsettledPolicy;
+ 			for (const [sessionId, marker] of candidates) {
++				const owned = await ownershipOf(sessionId);
++				if (this.ctx.fiber.uid === null) return;
++				if (owned !== false) {
++					if (owned === true) this.mark(sessionId, () => void 0);
++					continue;
++				}
++				if (this.ctx.agents.get(sessionId)?.status === "running") continue;
+ 				const policy = marker.awaitingDecision === true && selected === "resume" ? "ask" : selected;
+ 				if (policy === "off") {
+ 					this.mark(sessionId, () => void 0);

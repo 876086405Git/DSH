@@ -1,15 +1,14 @@
-// The official web client's slots (DSH 0.2.2-rc.1) and what the app does
-// with each (docs/design/plugin-seams.md §3). Regenerate the table after a
-// DSH upgrade as the spec's appendix A describes; a slot the table does not
-// know is planned as [SeatPolicy.other].
+// The official client runner catalog (DSH 0.3.0-rc.1) and the app's seating
+// policies (docs/design/plugin-seams.md). Keep the extracted fixture in sync
+// on an engine upgrade; unknown slots use [SeatPolicy.other].
 
 import 'package:flutter/foundation.dart';
 
 /// DSH release the table was extracted from.
-const slotCatalogRelease = '0.2.2-rc.1';
+const slotCatalogRelease = '0.3.0-rc.1';
 
 /// How many occupants a slot holds (`slots.zh.md`, Cardinality).
-enum SlotKind { single, list, keyed, chain }
+enum SlotKind { single, list, keyed, chain, hoc }
 
 /// What a slot's components receive (`root`: global; `session`: always a
 /// conversation; `sessionMaybe`: a conversation when one is open).
@@ -133,6 +132,7 @@ class SlotInfo {
     this.kind,
     this.scope, {
     this.replacesShippedUi = false,
+    this.wrapsOwnerContent = false,
     this.policy = SeatPolicy.other,
     this.synthetic = false,
   });
@@ -143,6 +143,9 @@ class SlotInfo {
 
   /// `replaceRisk: shadows-shipped-ui` in the catalog.
   final bool replacesShippedUi;
+
+  /// `replaceRisk: wraps-owner-content`: a HOC may omit its owner children.
+  final bool wrapsOwnerContent;
   final SeatPolicy policy;
 
   /// A surface of the app's own (not a DSH slot).
@@ -183,6 +186,7 @@ abstract final class Slots {
   static const generalItem = 'settings.general.item';
   static const shellOverlay = 'shell.overlay';
   static const sidebarFooter = 'sidebar.footer.action';
+  /// The plugin-settings owner exists on older remote hosts.
   static const settingsPluginsTab = 'settings.plugins.tab';
   static const pluginDetailSection = 'plugins.detail.section';
 
@@ -227,14 +231,26 @@ abstract final class Slots {
   ];
 }
 
-/// The slot, or null for one this table does not know (a newer DSH).
-SlotInfo? slotInfo(String key) => slotCatalog[key];
+/// Current and retained remote-host slots; presence does not imply occupancy.
+SlotInfo? slotInfo(String key) => slotCatalog[key] ?? _legacySlotCatalog[key];
 
 /// The policy for [key]; unknown slots get [SeatPolicy.other].
-SeatPolicy seatPolicyOf(String key) => slotCatalog[key]?.policy ?? SeatPolicy.other;
+SeatPolicy seatPolicyOf(String key) => slotInfo(key)?.policy ?? SeatPolicy.other;
+
+/// Owners removed upstream remain usable when an older host reports them.
+const Map<String, SlotInfo> _legacySlotCatalog = {
+  'settings.plugins.tab': SlotInfo(
+    'settings.plugins.tab',
+    SlotKind.list,
+    SlotScope.root,
+    policy: SeatPolicy.p1MaskedPage,
+  ),
+};
 
 /// Every slot of [slotCatalogRelease] plus the app's own surfaces.
 const Map<String, SlotInfo> slotCatalog = {
+  'connectors.actions': SlotInfo('connectors.actions', SlotKind.list, SlotScope.root),
+  'connectors.custom': SlotInfo('connectors.custom', SlotKind.single, SlotScope.root, replacesShippedUi: true),
   'contextMenu.content': SlotInfo('contextMenu.content', SlotKind.keyed, SlotScope.root, replacesShippedUi: true),
   'contextMenu.icon': SlotInfo('contextMenu.icon', SlotKind.keyed, SlotScope.root, replacesShippedUi: true),
   'conversation.approval.detail': SlotInfo(
@@ -244,19 +260,36 @@ const Map<String, SlotInfo> slotCatalog = {
     replacesShippedUi: true,
     policy: SeatPolicy.never,
   ),
+  'conversation.chat.aside': SlotInfo(
+    'conversation.chat.aside',
+    SlotKind.single,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'conversation.chat.assistant-actions': SlotInfo(
     'conversation.chat.assistant-actions',
     SlotKind.list,
     SlotScope.session,
     policy: SeatPolicy.message,
   ),
-  'conversation.chat.commandview': SlotInfo('conversation.chat.commandview', SlotKind.keyed, SlotScope.session),
+  'conversation.chat.commandview': SlotInfo(
+    'conversation.chat.commandview',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'conversation.chat.flow': SlotInfo(
     'conversation.chat.flow',
     SlotKind.single,
     SlotScope.session,
     replacesShippedUi: true,
     policy: SeatPolicy.never,
+  ),
+  'conversation.chat.markdown.fence': SlotInfo(
+    'conversation.chat.markdown.fence',
+    SlotKind.hoc,
+    SlotScope.session,
+    wrapsOwnerContent: true,
   ),
   'conversation.chat.message.images': SlotInfo(
     'conversation.chat.message.images',
@@ -279,6 +312,11 @@ const Map<String, SlotInfo> slotCatalog = {
     replacesShippedUi: true,
     policy: SeatPolicy.never,
   ),
+  'conversation.chat.selection-actions': SlotInfo(
+    'conversation.chat.selection-actions',
+    SlotKind.list,
+    SlotScope.session,
+  ),
   'conversation.chat.text-interaction': SlotInfo(
     'conversation.chat.text-interaction',
     SlotKind.keyed,
@@ -291,6 +329,7 @@ const Map<String, SlotInfo> slotCatalog = {
     SlotScope.session,
     policy: SeatPolicy.message,
   ),
+  'conversation.chat.user-actions': SlotInfo('conversation.chat.user-actions', SlotKind.list, SlotScope.session),
   'conversation.chat.user.before': SlotInfo('conversation.chat.user.before', SlotKind.chain, SlotScope.session),
   'conversation.chat.user.images': SlotInfo(
     'conversation.chat.user.images',
@@ -329,6 +368,7 @@ const Map<String, SlotInfo> slotCatalog = {
     policy: SeatPolicy.never,
   ),
   'conversation.hero.brand.mark': SlotInfo('conversation.hero.brand.mark', SlotKind.single, SlotScope.root),
+  'conversation.hero.frame': SlotInfo('conversation.hero.frame', SlotKind.hoc, SlotScope.root, wrapsOwnerContent: true),
   'conversation.hero.options': SlotInfo('conversation.hero.options', SlotKind.list, SlotScope.session),
   'conversation.hero.workspace': SlotInfo(
     'conversation.hero.workspace',
@@ -383,6 +423,13 @@ const Map<String, SlotInfo> slotCatalog = {
     SlotScope.session,
     policy: SeatPolicy.never,
   ),
+  'conversation.input.model.options': SlotInfo('conversation.input.model.options', SlotKind.list, SlotScope.session),
+  'conversation.input.model.pane': SlotInfo(
+    'conversation.input.model.pane',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'conversation.input.overlay': SlotInfo(
     'conversation.input.overlay',
     SlotKind.list,
@@ -396,6 +443,7 @@ const Map<String, SlotInfo> slotCatalog = {
     replacesShippedUi: true,
     policy: SeatPolicy.never,
   ),
+  'conversation.input.placeholder': SlotInfo('conversation.input.placeholder', SlotKind.chain, SlotScope.session),
   'conversation.input.plan': SlotInfo(
     'conversation.input.plan',
     SlotKind.single,
@@ -455,6 +503,51 @@ const Map<String, SlotInfo> slotCatalog = {
     SlotKind.list,
     SlotScope.root,
   ),
+  'conversation.session.panel.activity.icon': SlotInfo(
+    'conversation.session.panel.activity.icon',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
+  'conversation.session.panel.activity.item.actions': SlotInfo(
+    'conversation.session.panel.activity.item.actions',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
+  'conversation.session.panel.activity.item.content': SlotInfo(
+    'conversation.session.panel.activity.item.content',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
+  'conversation.session.panel.activity.item.details': SlotInfo(
+    'conversation.session.panel.activity.item.details',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
+  'conversation.session.panel.activity.item.status': SlotInfo(
+    'conversation.session.panel.activity.item.status',
+    SlotKind.keyed,
+    SlotScope.session,
+  ),
+  'conversation.session.panel.environment.row': SlotInfo(
+    'conversation.session.panel.environment.row',
+    SlotKind.list,
+    SlotScope.session,
+  ),
+  'conversation.session.panel.section': SlotInfo(
+    'conversation.session.panel.section',
+    SlotKind.list,
+    SlotScope.session,
+  ),
+  'conversation.session.panel.section.actions': SlotInfo(
+    'conversation.session.panel.section.actions',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'conversation.trajectory.images': SlotInfo(
     'conversation.trajectory.images',
     SlotKind.single,
@@ -472,6 +565,18 @@ const Map<String, SlotInfo> slotCatalog = {
   'conversation.view': SlotInfo('conversation.view', SlotKind.list, SlotScope.session, policy: SeatPolicy.p1ViewPage),
   'deliverables.file.actions': SlotInfo('deliverables.file.actions', SlotKind.list, SlotScope.session),
   'deliverables.review.file.actions': SlotInfo('deliverables.review.file.actions', SlotKind.list, SlotScope.session),
+  'devtools.bottom.tab': SlotInfo('devtools.bottom.tab', SlotKind.list, SlotScope.root),
+  'forge.change-request.card.actions': SlotInfo('forge.change-request.card.actions', SlotKind.list, SlotScope.session),
+  'forge.changes.file.menu': SlotInfo('forge.changes.file.menu', SlotKind.list, SlotScope.session),
+  'forge.changes.toolbar': SlotInfo('forge.changes.toolbar', SlotKind.list, SlotScope.session),
+  'forge.diff.comment.actions': SlotInfo('forge.diff.comment.actions', SlotKind.list, SlotScope.session),
+  'forge.diff.line.annotation': SlotInfo('forge.diff.line.annotation', SlotKind.keyed, SlotScope.session),
+  'forge.review.conversation': SlotInfo(
+    'forge.review.conversation',
+    SlotKind.single,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'main': SlotInfo('main', SlotKind.keyed, SlotScope.root, replacesShippedUi: true, policy: SeatPolicy.p0Page),
   'main.conversation': SlotInfo(
     'main.conversation',
@@ -504,7 +609,13 @@ const Map<String, SlotInfo> slotCatalog = {
     policy: SeatPolicy.p1MaskedPage,
   ),
   'plugins.item': SlotInfo('plugins.item', SlotKind.list, SlotScope.root),
-  'plugins.row.config': SlotInfo('plugins.row.config', SlotKind.keyed, SlotScope.root, policy: SeatPolicy.p0RowConfig),
+  'plugins.row.config': SlotInfo(
+    'plugins.row.config',
+    SlotKind.keyed,
+    SlotScope.root,
+    replacesShippedUi: true,
+    policy: SeatPolicy.p0RowConfig,
+  ),
   'plugins.tab': SlotInfo('plugins.tab', SlotKind.list, SlotScope.root),
   'rightbar': SlotInfo('rightbar', SlotKind.single, SlotScope.root, replacesShippedUi: true, policy: SeatPolicy.never),
   'rightbar.session': SlotInfo(
@@ -523,6 +634,20 @@ const Map<String, SlotInfo> slotCatalog = {
     replacesShippedUi: true,
     policy: SeatPolicy.never,
   ),
+  'settings.general.group': SlotInfo('settings.general.group', SlotKind.list, SlotScope.root),
+  'settings.general.group.data.item': SlotInfo('settings.general.group.data.item', SlotKind.list, SlotScope.root),
+  'settings.general.group.display.item': SlotInfo('settings.general.group.display.item', SlotKind.list, SlotScope.root),
+  'settings.general.group.interaction.item': SlotInfo(
+    'settings.general.group.interaction.item',
+    SlotKind.list,
+    SlotScope.root,
+  ),
+  'settings.general.group.notifications.item': SlotInfo(
+    'settings.general.group.notifications.item',
+    SlotKind.list,
+    SlotScope.root,
+  ),
+  'settings.general.group.updates.item': SlotInfo('settings.general.group.updates.item', SlotKind.list, SlotScope.root),
   'settings.general.item': SlotInfo(
     'settings.general.item',
     SlotKind.list,
@@ -543,6 +668,12 @@ const Map<String, SlotInfo> slotCatalog = {
     replacesShippedUi: true,
     policy: SeatPolicy.never,
   ),
+  'settings.launcher.notifications': SlotInfo(
+    'settings.launcher.notifications',
+    SlotKind.single,
+    SlotScope.root,
+    replacesShippedUi: true,
+  ),
   'settings.models.footer': SlotInfo('settings.models.footer', SlotKind.list, SlotScope.root),
   'settings.models.provider-card': SlotInfo('settings.models.provider-card', SlotKind.keyed, SlotScope.root),
   'settings.models.sign-in': SlotInfo(
@@ -552,12 +683,18 @@ const Map<String, SlotInfo> slotCatalog = {
     replacesShippedUi: true,
     policy: SeatPolicy.never,
   ),
+  'settings.notice': SlotInfo('settings.notice', SlotKind.single, SlotScope.root, replacesShippedUi: true),
   'settings.onboarding': SlotInfo('settings.onboarding', SlotKind.list, SlotScope.root),
-  'settings.plugins.tab': SlotInfo(
-    'settings.plugins.tab',
+  'settings.remoteConnection.content': SlotInfo(
+    'settings.remoteConnection.content',
+    SlotKind.single,
+    SlotScope.root,
+    replacesShippedUi: true,
+  ),
+  'settings.remoteConnection.extensions': SlotInfo(
+    'settings.remoteConnection.extensions',
     SlotKind.list,
     SlotScope.root,
-    policy: SeatPolicy.p1MaskedPage,
   ),
   'settings.section': SlotInfo('settings.section', SlotKind.list, SlotScope.root, policy: SeatPolicy.p0Page),
   'settings.section.icon': SlotInfo('settings.section.icon', SlotKind.list, SlotScope.root),
@@ -614,6 +751,7 @@ const Map<String, SlotInfo> slotCatalog = {
   ),
   'sidebar.panellist': SlotInfo('sidebar.panellist', SlotKind.list, SlotScope.root, policy: SeatPolicy.p0Entry),
   'sidebar.panellist.actions': SlotInfo('sidebar.panellist.actions', SlotKind.list, SlotScope.root),
+  'sidebar.panellist.trailing': SlotInfo('sidebar.panellist.trailing', SlotKind.list, SlotScope.root),
   'sidebar.right.pane.tab': SlotInfo(
     'sidebar.right.pane.tab',
     SlotKind.keyed,
@@ -633,10 +771,28 @@ const Map<String, SlotInfo> slotCatalog = {
     SlotKind.list,
     SlotScope.session,
   ),
+  'sidebar.right.tab.document.office.native': SlotInfo(
+    'sidebar.right.tab.document.office.native',
+    SlotKind.single,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
+  'sidebar.right.tab.document.office.native.action': SlotInfo(
+    'sidebar.right.tab.document.office.native.action',
+    SlotKind.single,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'sidebar.right.tab.document.office.pdf': SlotInfo(
     'sidebar.right.tab.document.office.pdf',
     SlotKind.keyed,
     SlotScope.session,
+  ),
+  'sidebar.right.tab.document.office.spreadsheet': SlotInfo(
+    'sidebar.right.tab.document.office.spreadsheet',
+    SlotKind.keyed,
+    SlotScope.session,
+    replacesShippedUi: true,
   ),
   'sidebar.right.tab.document.unpreviewable': SlotInfo(
     'sidebar.right.tab.document.unpreviewable',
@@ -648,6 +804,7 @@ const Map<String, SlotInfo> slotCatalog = {
   'sidebar.right.tab.guide.actions': SlotInfo('sidebar.right.tab.guide.actions', SlotKind.list, SlotScope.root),
   'sidebar.right.tab.guide.entry': SlotInfo('sidebar.right.tab.guide.entry', SlotKind.keyed, SlotScope.session),
   'sidebar.right.tab.menu.item': SlotInfo('sidebar.right.tab.menu.item', SlotKind.list, SlotScope.session),
+  'sidebar.session.action': SlotInfo('sidebar.session.action', SlotKind.hoc, SlotScope.root, wrapsOwnerContent: true),
   'sidebar.session.row.hover': SlotInfo('sidebar.session.row.hover', SlotKind.list, SlotScope.root),
   'sidebar.session.row.leading': SlotInfo('sidebar.session.row.leading', SlotKind.list, SlotScope.root),
   'sidebar.session.row.trailing': SlotInfo('sidebar.session.row.trailing', SlotKind.list, SlotScope.root),
@@ -689,6 +846,12 @@ const Map<String, SlotInfo> slotCatalog = {
     SlotKind.list,
     SlotScope.root,
   ),
+  'sidechat.conversation': SlotInfo(
+    'sidechat.conversation',
+    SlotKind.single,
+    SlotScope.session,
+    replacesShippedUi: true,
+  ),
   'tool.call.images': SlotInfo(
     'tool.call.images',
     SlotKind.single,
@@ -704,6 +867,12 @@ const Map<String, SlotInfo> slotCatalog = {
     policy: SeatPolicy.message,
   ),
   'tool.view.cordis': SlotInfo('tool.view.cordis', SlotKind.keyed, SlotScope.session, policy: SeatPolicy.p0Page),
+  'workspace.picker.directoryFlow': SlotInfo(
+    'workspace.picker.directoryFlow',
+    SlotKind.single,
+    SlotScope.root,
+    replacesShippedUi: true,
+  ),
   'workspace.toast': SlotInfo(
     'workspace.toast',
     SlotKind.keyed,

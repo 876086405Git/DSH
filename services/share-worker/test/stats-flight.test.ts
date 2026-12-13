@@ -61,6 +61,7 @@ describe('daily statistics key in-flight ownership', () => {
 
   it('five concurrent failed fetches share the failure and a later call can retry', async () => {
     const f = await seeded();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     f.salts.fail = true;
     expect(await Promise.all(Array.from({ length: 5 }, () => deviceCode(f.env, request(), NOW)))).toEqual(Array(5).fill(''));
     const failedCalls = f.salts.calls;
@@ -68,10 +69,39 @@ describe('daily statistics key in-flight ownership', () => {
     expect(await deviceCode(f.env, request(), NOW)).toBe(f.expected);
     expect(f.salts.calls - failedCalls).toBe(1);
     expect(failedCalls).toBe(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('stats salt read failed', { stage: 'fetch', category: 'runtime' });
+  });
+
+  it.each([
+    ['fetch', 'overloaded', { overloaded: true, retryable: true, remote: true }],
+    ['fetch', 'transient', { retryable: true, remote: true }],
+    ['fetch', 'remote', { remote: true }],
+    ['decode', 'runtime', {}],
+    ['import', 'runtime', {}],
+  ] as const)('identifies salt key %s failures as %s without private details', async (stage, category, flags) => {
+    const f = await seeded();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const detail = 'private salt or response material';
+    const failure = Object.assign(new Error(detail), flags);
+    const get = vi.spyOn(f.salts, 'get');
+    if (stage === 'fetch') {
+      get.mockImplementation(() => ({ fetch: async () => { throw failure; } }));
+    } else if (stage === 'decode') {
+      get.mockImplementation(() => ({ fetch: async () => new Response(detail) }));
+    } else {
+      vi.spyOn(crypto.subtle, 'importKey').mockRejectedValueOnce(failure);
+    }
+    expect(await deviceCode(f.env, request(), NOW)).toBe('');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith('stats salt read failed', { stage, category });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(detail);
   });
 
   it('an invalid returned day is not cached and a corrected response is retried', async () => {
     const f = makeEnv();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     f.salts.now = () => NOW - DAY;
     expect(await Promise.all(Array.from({ length: 5 }, () => deviceCode(f.env, request(), NOW)))).toEqual(Array(5).fill(''));
     const invalidCalls = f.salts.calls;
@@ -79,6 +109,7 @@ describe('daily statistics key in-flight ownership', () => {
     expect(await deviceCode(f.env, request(), NOW)).toMatch(/^[0-9a-f]{16}$/);
     expect(f.salts.calls - invalidCalls).toBe(1);
     expect(invalidCalls).toBe(1);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('an old day finishing after the new day cannot replace its completed key', async () => {
@@ -163,9 +194,11 @@ describe('daily statistics key in-flight ownership', () => {
 
   it('missing binding or datasets keeps the existing no-I/O behavior', async () => {
     const f = makeEnv({ STATS_SALT: undefined, DOWNLOADS: undefined, CHECKS: undefined });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await deviceCode(f.env, request(), NOW)).toBe('');
     await countDownload(f.env, request(), 'global', '1.0.10', NOW);
     await countCheck(f.env, request(), NOW);
     expect(f.salts.calls).toBe(0);
+    expect(log).not.toHaveBeenCalled();
   });
 });

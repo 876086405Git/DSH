@@ -89,8 +89,10 @@ class SlimModeController extends Notifier<SlimModeState> {
   /// Puts [hidden] away and brings back everything else.
   Future<void> set(Set<SlimFeature> hidden) async {
     final away = hidden.difference(state.hidden);
+    final back = state.hidden.difference(hidden);
     state = SlimModeState(hidden: Set.unmodifiable(hidden), loaded: true);
     if (away.contains(SlimFeature.companion)) _companionAway();
+    if (back.contains(SlimFeature.companion)) _companionBack();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(key, [
@@ -111,6 +113,14 @@ class SlimModeController extends Notifier<SlimModeState> {
     final residency = ref.read(companionResidencyProvider);
     if (residency.enabled) unawaited(ref.read(companionResidencyProvider.notifier).setEnabled(false));
     ref.invalidate(companionSocialProvider);
+  }
+
+  /// Her room shown again: a porch that stayed open meanwhile catches up on
+  /// the syncs it skipped. One that was closed starts on its own when opened.
+  void _companionBack() {
+    if (ref.exists(companionSocialProvider)) {
+      unawaited(ref.read(companionSocialProvider.notifier).sync().catchError((Object _) {}));
+    }
   }
 }
 

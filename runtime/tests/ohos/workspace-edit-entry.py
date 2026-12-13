@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Two ordinary own-file read/edit cases; reuse an official payload and existing native inputs."""
 from pathlib import Path
+import runpy
 import argparse
 import datetime
 import hashlib
@@ -11,8 +12,9 @@ import subprocess
 import time
 
 HERE = Path(__file__).resolve().parent
+workspace_payload_inputs = runpy.run_path(str(HERE / 'workspace_payload_inputs.py'))['workspace_payload_inputs']
 CASES = ['physical-read-then-edit', 'selected-logical-read-then-edit']
-TESTS = ['workspace-edit-entry.py', 'workspace-edit-entry.mjs', 'workspace-edit-instrumentation.mjs']
+TESTS = ['workspace_payload_inputs.py', 'session-fixture.mjs', 'workspace-edit-entry.py', 'workspace-edit-entry.mjs', 'workspace-edit-instrumentation.mjs']
 READ_REFERENCES = ['runtime/tests/ohos/' + name for name in
                    ['workspace-read-entry.py', 'workspace-read-entry.mjs', 'workspace-read-instrumentation.mjs']]
 NATIVE = ['libdsh_host.so', 'libdsh_workspace_grants.so', 'workspace-publisher.node',
@@ -30,9 +32,9 @@ PAYLOAD = [
     'node_modules/@dsh-go/ohos-native/package.json',
     'node_modules/@dsh-go/ohos-native/index.cjs',
 ] + ['node_modules/@deepseek-ai/' + name + '/lib/index.js' for name in [
-    'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+    'cordis', 'dsh-session', 'dsh-session-data', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
     'dsh-sandbox-policy', 'dsh-sandbox', 'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-fs',
-    'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs', 'dsh-scope',
+    'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs', 'dsh-scope',
     'dsh-fs-observation-policy',
 ]] + ['node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js']
 SOURCE = [
@@ -82,7 +84,7 @@ def successful_case(row):
     session = row.get('session', {})
     if not (session.get('type') == 'Session' and session.get('store') == 'actual in-memory SessionStore'
             and row.get('services', {}).get('sessions') == 'SessionStore'
-            and row.get('services', {}).get('executor') == 'NativeToolExecutor'
+            and row.get('services', {}).get('registry') == 'NativeToolRegistry'
             and row.get('policy', {}).get('mode') == 'workspace-write'):
         return False
     directory = session.get('headerCwd')
@@ -174,14 +176,15 @@ def main():
         if len(records) != len(manifest['files']):
             raise ValueError('Manifest contains duplicate file records')
         checked = []
-        for name in PAYLOAD:
+        payload_files = workspace_payload_inputs(payload, PAYLOAD)
+        for name in payload_files:
             actual, recorded = identity(payload / name), records[name]
             if (actual['sha256'], actual['bytes']) != (recorded['sha256'], recorded['size']):
                 raise ValueError('Payload/manifest mismatch: ' + name)
             checked.append(name)
         paths = list(dict.fromkeys(
             [HERE / name for name in TESTS] + [source / name for name in SOURCE + READ_REFERENCES]
-            + [payload / name for name in PAYLOAD] + [native / name for name in NATIVE]
+            + [payload / name for name in payload_files] + [native / name for name in NATIVE]
             + [node, publication, manifest_path, typescript / 'node_modules/typescript/package.json',
                typescript / 'node_modules/typescript/lib/typescript.js']))
         before = [identity(path) for path in paths]

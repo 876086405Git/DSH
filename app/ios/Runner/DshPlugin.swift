@@ -739,7 +739,8 @@ private final class MediaChannel {
 
 /// Notifications posted by the app itself. They only cover what happens while the
 /// app is running: once iOS suspends it nothing here runs, and telling the person a
-/// turn ended then takes a push from the host.
+/// turn ended then takes a push from the host. A countdown's 时间到 (`scheduleTimer`)
+/// is the exception: its time is known ahead, so the system holds it.
 ///
 /// Approving from a notification isn't offered: the person opens the conversation and
 /// approves there, against what the host says now. The live activity (`live`) is
@@ -783,9 +784,15 @@ private final class NotifyChannel {
         onMain { result(nil) }
       }
     case "cancelAll":
-      center.removeAllDeliveredNotifications()
-      center.removeAllPendingNotificationRequests()
-      result(nil)
+      // Chat notifications only: a countdown's 时间到 stays until its card withdraws it.
+      let chat = { (id: String) in !id.hasPrefix(NotifyChannel.timerPrefix) }
+      center.getPendingNotificationRequests { pending in
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter(chat))
+        center.getDeliveredNotifications { delivered in
+          center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request.identifier).filter(chat))
+          onMain { result(nil) }
+        }
+      }
     case "openSettings": openNotificationSettings(center, result: result)
     // The 实时活动 switch is on the app's own page in Settings, not under notifications.
     case "openLiveSettings": openAppSettings(UIApplication.openSettingsURLString, result: result)
@@ -794,7 +801,52 @@ private final class NotifyChannel {
       result(nil)
     case "actionResult": result(nil)
     case "liveStatus": result(IOSLiveActivity.shared.status())
+    case "scheduleTimer": scheduleTimer(center, args, result: result)
+    case "cancelTimer":
+      let id = timerIdentifier(args)
+      center.removePendingNotificationRequests(withIdentifiers: [id])
+      center.removeDeliveredNotifications(withIdentifiers: [id])
+      result(nil)
     default: result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private static let timerPrefix = "dsh-timer|"
+
+  private static func timerIdentifier(_ args: [String: Any]) -> String {
+    timerPrefix + (args["id"] as? String ?? "")
+  }
+
+  /// 「时间到」 of a live card's countdown (lib/notify/timer_alarms.dart), left with the
+  /// system so it comes while the app is suspended or gone; the same id replaces it.
+  private static func scheduleTimer(
+    _ center: UNUserNotificationCenter,
+    _ args: [String: Any],
+    result: @escaping FlutterResult
+  ) {
+    let content = UNMutableNotificationContent()
+    content.title = args["title"] as? String ?? ""
+    content.body = args["text"] as? String ?? ""
+    content.sound = .default
+    // NotifyTaps hands a tap with a conversation to Dart, which opens it.
+    var info = ["kind": "timer"]
+    if let session = args["sessionId"] as? String, let host = args["host"] as? String {
+      info["sessionId"] = session
+      info["host"] = host
+    }
+    content.userInfo = info
+    let atMs = (args["atMs"] as? NSNumber)?.doubleValue ?? 0
+    // A time interval must be positive: an end already passed rings at once.
+    let trigger = UNTimeIntervalNotificationTrigger(
+      timeInterval: max(1, atMs / 1000 - Date().timeIntervalSince1970), repeats: false)
+    center.add(UNNotificationRequest(identifier: timerIdentifier(args), content: content, trigger: trigger)) { error in
+      onMain {
+        if let error {
+          result(FlutterError(code: "failed", message: error.localizedDescription, details: nil))
+        } else {
+          result(nil)
+        }
+      }
     }
   }
 
@@ -863,13 +915,15 @@ final class NotifyTaps: NSObject, UNUserNotificationCenterDelegate, FlutterStrea
   private var sink: FlutterEventSink?
   private var held: [[AnyHashable: Any]] = []
 
-  /// On screen, Dart shows its own banner.
+  /// On screen, Dart shows its own banner. A countdown's 时间到 has none: a card on
+  /// screen withdraws it just before the end, so one that comes is shown.
   func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    completionHandler([])
+    let timer = notification.request.content.userInfo["kind"] as? String == "timer"
+    completionHandler(timer ? [.banner, .list, .sound] : [])
   }
 
   func userNotificationCenter(

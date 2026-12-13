@@ -1,6 +1,7 @@
 // Exactly two ordinary own-file read -> edit cases. Not a production save implementation.
 // Actual in-memory SessionStore/Session; Agent carrier and SDK chooser are explicit fixtures.
 import { isMainThread } from 'node:worker_threads';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 
 if (isMainThread) {
   const assert = (await import('node:assert/strict')).default;
@@ -16,7 +17,7 @@ if (isMainThread) {
   const BASELINE_FS_LOCAL = '6a071078387ad540c6fc9727500f73941404be5cfd77c8711a49719693255e7e';
   const report = {
     schema: 1,
-    scope: 'Actual DSH bin/sole product preload; actual default tool read and edit, ToolRuntime, NativeToolExecutor, in-memory SessionStore/Session, WorkingDirectory and SandboxedFileSystem under workspace-write. Explicit Agent carrier and SDK chooser/Preferences fixtures. No full preset activation, chat, persistence, Host, RPC, UI or device.',
+    scope: 'Actual DSH bin/sole product preload; actual default tool read and edit, ToolRuntime, NativeToolRegistry, in-memory SessionStore/Session, WorkingDirectory and SandboxedFileSystem under workspace-write. Explicit Agent carrier and SDK chooser/Preferences fixtures. No full preset activation, chat, persistence, Host, RPC, UI or device.',
     started: new Date().toISOString(),
     fixedOracle: { before: BEFORE, after: AFTER, beforeBytes: 6, afterBytes: 7, mode: 0o644 },
     cases: names.map(name => ({ name, status: 'BLOCKED', pass: false, readPreludePassed: false,
@@ -96,12 +97,12 @@ if (isMainThread) {
     assert.equal(globalThis[Symbol.for('dsh.go.direct')], undefined);
     report.noSeparateDirectMapping = true;
     assert.equal(typeof globalThis[Symbol.for('dsh.go.ohos.workspace-paths')]?.directory, 'function');
-    const [{ Context }, { Session, SessionStore }, { SystemPrompt }, { SessionProjectionRegistry },
+    const [{ Context }, { Session }, { SystemPrompt }, { SessionProjectionRegistry },
       { SandboxPolicyService }, { SandboxedFileSystem }, { LocalFileSystem },
       { WorkingDirectoryService }, { ToolRuntime }, native, fsTools] = await Promise.all([
-        'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+        'cordis', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
         'dsh-sandbox-policy', 'dsh-fs-sandbox', 'dsh-fs-local',
-        'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs',
+        'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs',
       ].map(load));
     const grantModule = join(config.payload, 'runtime/ohos/process/files/process-authority.mjs');
     const { processWorkspaceGrant } = await import(pathToFileURL(grantModule));
@@ -122,8 +123,9 @@ if (isMainThread) {
       try {
         ctx = new Context();
         await ctx.plugin(SystemPrompt, {});
+        await installMemorySessions(ctx, load);
         await ctx.plugin(SessionProjectionRegistry);
-        await ctx.plugin(SessionStore);
+
         await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: directory });
         await ctx.plugin(SandboxedFileSystem, { cwd: directory });
         await ctx.plugin(WorkingDirectoryService, { defaultDirectory: directory });
@@ -131,14 +133,14 @@ if (isMainThread) {
         await ctx.plugin(native);
         await ctx.plugin(fsTools, entry.toolConfig);
         entry.services = { fs: ctx.fs.constructor.name, policy: ctx.sandboxPolicy.constructor.name,
-          executor: ctx.tools.selectExecutor().constructor.name, tools: ctx.tools.constructor.name,
+          registry: ctx.tools.selectRoot().constructor.name, tools: ctx.tools.constructor.name,
           directory: ctx.workingDirectory.constructor.name, sessions: ctx.sessions.constructor.name,
           projections: ctx.sessionProjections.constructor.name, mode: ctx.fs.sandboxMode };
         assert.equal(entry.services.fs, 'SandboxedFileSystem');
-        assert.equal(entry.services.executor, 'NativeToolExecutor');
+        assert.equal(entry.services.registry, 'NativeToolRegistry');
         assert.equal(entry.services.sessions, 'SessionStore');
         assert.equal(entry.services.mode, 'workspace-write');
-        entry.registeredTools = ctx.tools.definitions().map(tool => tool.name);
+        entry.registeredTools = ctx.tools.getAll().map(tool => tool.name);
         assert(entry.registeredTools.includes('read'));
         assert(entry.registeredTools.includes('edit'));
         ctx.on('fs/observed', (target, observed, execution) => report.observations.push({
@@ -146,7 +148,7 @@ if (isMainThread) {
           observed, callId: execution.callId,
         }));
         const id = '938-' + entry.name;
-        session = ctx.sessions.create(id, { meta: { cwd: directory } });
+        session = await createSession(ctx, id, { cwd: directory });
         assert(session instanceof Session);
         assert.equal(ctx.sessions.get(id), session);
         assert.equal(session.header.cwd, directory);

@@ -11,6 +11,8 @@ import 'dart:io';
 import '../transport/peer_connection.dart' show RemoteIceServer;
 import '../util/bytes.dart';
 
+part 'gateway.dart';
+
 /// Default hosted Server (李国宝's deployment).
 final Uri defaultRemoteServer = Uri.parse('https://dsh.r2049.cn');
 
@@ -534,15 +536,32 @@ class RemoteServerApi {
   /// `DELETE /api/v1/devices/self`: revokes this device on the Server.
   Future<void> revokeSelf(String accessToken) => _request('DELETE', '/api/v1/devices/self', bearer: accessToken);
 
+  /// Discovers one authorized Host's gateway using this client device's token.
+  Future<Uri> discoverHostGateway(String accessToken, String hostId) async {
+    final path = '/api/v1/routing/hosts/${Uri.encodeComponent(hostId)}';
+    try {
+      final body = await _request('GET', path, bearer: accessToken, headers: {'Cache-Control': 'no-store'});
+      return _parseHostGateway(serverUrl, body);
+    } on RemoteApiException catch (error) {
+      const legacy = {'METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED', 'INVALID_MESSAGE'};
+      if (error.status == 404 && legacy.contains(error.code)) return serverUrl;
+      rethrow;
+    }
+  }
+
   /// `GET /api/v1/turn/credentials?connection_id=`: STUN / TURN servers for
   /// one authorized connection (TURN credentials are short-lived). Entries
   /// without usable `urls` are skipped.
-  Future<List<RemoteIceServer>> turnCredentials(String accessToken, String connectionId) async {
+  Future<List<RemoteIceServer>> turnCredentials(String accessToken, String connectionId, {Uri? gateway}) async {
+    if (gateway != null && gatewayOrigin(serverUrl, gateway.toString()) == null) {
+      throw const RemoteApiException('INVALID_MESSAGE', 'Invalid TURN gateway origin.');
+    }
     final body = asMap(
       await _request(
         'GET',
         '/api/v1/turn/credentials?connection_id=${Uri.encodeQueryComponent(connectionId)}',
         bearer: accessToken,
+        gateway: gateway,
       ),
     );
     final servers = body?['iceServers'];
@@ -616,9 +635,11 @@ class RemoteServerApi {
     String? rawJson,
     Map<String, String> headers = const {},
     String? bearer,
+    Uri? gateway,
   }) async {
-    final uri = serverUrl.resolve(path);
-    if (uri.origin != serverUrl.origin) {
+    final base = gateway ?? serverUrl;
+    final uri = base.resolve(path);
+    if (uri.origin != base.origin) {
       throw const RemoteApiException('INVALID_MESSAGE', 'Refusing a cross-origin Server request.');
     }
     HttpClientRequest? request;
@@ -682,7 +703,13 @@ class RemoteServerApi {
     }
     if (status >= 200 && status < 300) return decoded;
     final error = asMap(asMap(decoded)?['error']);
-    final code = asString(error?['code']) ?? asString(asMap(decoded)?['code']) ?? _statusCode(status);
+    final serverCode = asString(error?['code']) ?? asString(asMap(decoded)?['code']);
+    // A proxy may throttle a registration with a misleading DEVICE_REVOKED body.
+    final code = switch (status) {
+      429 => 'RATE_LIMITED',
+      404 when path.startsWith('/api/v1/routing/hosts/') && (serverCode == null || serverCode.isEmpty) => 'NOT_FOUND',
+      _ => serverCode ?? _statusCode(status),
+    };
     final message =
         asString(error?['message']) ?? asString(asMap(decoded)?['detail']) ?? 'The server rejected the request.';
     throw RemoteApiException(
@@ -698,7 +725,6 @@ class RemoteServerApi {
     403 => 'AUTH_REQUIRED',
     404 => 'DEVICE_NOT_FOUND',
     409 => 'DEVICE_OWNERSHIP_REQUIRED',
-    429 => 'RATE_LIMITED',
     _ => status >= 500 ? 'CONNECTION_FAILED' : 'INVALID_MESSAGE',
   };
 

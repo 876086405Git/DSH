@@ -29,8 +29,11 @@ export function apply(ctx) {
       path: "/route-probe/routes",
       handler: (req, res) => {
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+        const connection = webCtx.get("connection");
+        const native = typeof connection?.admit === "function" && typeof connection.requestRejection !== "function";
         res.end(JSON.stringify({
-          guard: typeof raw.dshGoRouteRejection === "function" ? "patched" : raw[Symbol.for("dsh-go.guarded")] ? "bridge" : "none",
+          guard: native ? "native" : typeof raw.dshGoRouteRejection === "function" ? "patched"
+            : raw[Symbol.for("dsh-go.guarded")] ? "bridge" : "none",
           exact: [...raw.exact.keys()].sort(),
           prefix: [...raw.prefixes.keys()].sort(),
           upgrade: [...raw.upgrades.keys()].sort(),

@@ -36,7 +36,7 @@ function peer(name) {
     // The registered components are not rendered by this fixture.
     case 'react':
     case 'react/jsx-runtime':
-    case '@deepseek-ai/dsh-client-ui-primitives': return {};
+    case '@deepseek-ai/dsh-client-ui-primitives/client': return {};
     default: throw Error(`Unexpected browser peer: ${name}`);
   }
 }

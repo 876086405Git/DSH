@@ -241,7 +241,7 @@ void main() {
       expect(second.redeemInvite('shared', _friend, _wire, end, _frame, rejection: _rejection), isTrue);
       expect(second.revision, revision);
       expect(second.pendingMail().where((mail) => mail.fishId == 'friend'), hasLength(1));
-      expect(second.pendingMail().last.frame, orderedEquals(_frame));
+      expect(second.pendingMail().singleWhere((mail) => mail.fishId == 'friend').frame, orderedEquals(_frame));
       expect(second.pendingMail().where((mail) => mail.fishId == 'other'), hasLength(1));
       for (final mail in second.pendingMail()) {
         second.mailSent(mail.id);
@@ -345,6 +345,136 @@ void main() {
     store.mailSent(id);
     expect(store.neighborWire('friend'), confirmed);
   });
+
+  test('pair confirmation replaces only its peer update and survives reopening', () {
+    const other = SocialCard(fishId: 'other', fishName: '邻居', ownerAlias: '');
+    store.addNeighbor(_friend, _wire, _at);
+    store.addNeighbor(other, _wire, _at);
+    store.savePublished(
+      _me,
+      _wire,
+      updates: {
+        'friend': Uint8List.fromList([4]),
+        'other': Uint8List.fromList([8]),
+      },
+    );
+    final previous = store.pendingMail().first;
+    final untouched = store.pendingMail().last;
+    final request = store.stagePair(_friend, _wire, _at, _frame, token: 'repair')!;
+    store.mailSent(request);
+    var sealed = 0;
+    Uint8List update() {
+      sealed++;
+      return Uint8List.fromList([5]);
+    }
+
+    expect(store.confirmStagedPair(_friend, _wire, token: 'repair', now: _at, cardUpdate: update), isTrue);
+    reopen();
+    final replacement = store.pendingMail().singleWhere((mail) => mail.fishId == 'friend');
+    expect(replacement.id, isNot(previous.id));
+    expect(replacement.frame, [5]);
+    expect(store.pendingMail().singleWhere((mail) => mail.fishId == 'other').id, untouched.id);
+    expect(store.snapshot(_at).neighbors.singleWhere((peer) => peer.card.fishId == 'friend').pairedAt, _at);
+    store.mailSent(previous.id);
+    expect(store.hasPendingMail(replacement.id), isTrue);
+    expect(store.confirmStagedPair(_friend, _wire, token: 'repair', now: _at, cardUpdate: update), isFalse);
+    expect(sealed, 1);
+    expect(store.pendingMail(), hasLength(2));
+    store.setHidden(true);
+    expect(store.pendingMail(), isEmpty);
+  });
+
+  test('pair confirmation seals no update for hidden or unverified replies', () {
+    final wire = {..._wire, 'publicKey': 'exchange key', 'signingKey': 'signing key'};
+    var sealed = 0;
+    Uint8List update() {
+      sealed++;
+      return _frame;
+    }
+
+    expect(store.confirmStagedPair(_friend, wire, token: 'code', now: _at, cardUpdate: update), isFalse);
+    store.stagePair(_friend, wire, _at, _frame, token: 'code');
+    expect(store.confirmStagedPair(_friend, wire, token: 'other', now: _at, cardUpdate: update), isFalse);
+    for (final key in ['publicKey', 'signingKey']) {
+      expect(
+        store.confirmStagedPair(_friend, {...wire, key: 'different'}, token: 'code', now: _at, cardUpdate: update),
+        isFalse,
+      );
+    }
+    expect(sealed, 0);
+    store.setHidden(true);
+    expect(store.confirmStagedPair(_friend, wire, token: 'code', now: _at, cardUpdate: update), isTrue);
+    expect(store.hasNeighbor('friend'), isTrue);
+    expect(store.pendingMail(), isEmpty);
+    expect(sealed, 0);
+    store.setHidden(false);
+    expect(store.confirmStagedPair(_friend, wire, token: 'code', now: _at, cardUpdate: update), isFalse);
+    expect(store.pendingMail(), isEmpty);
+    expect(sealed, 0);
+  });
+
+  for (final failure in ['sealing', 'outbox']) {
+    test('pair confirmation rolls back all state after $failure failure', () {
+      store.addNeighbor(_friend, _wire, _at);
+      store.savePublished(
+        _me,
+        _wire,
+        updates: {
+          'friend': Uint8List.fromList([4]),
+        },
+      );
+      final previous = store.pendingMail().single;
+      final request = store.stagePair(_friend, _wire, _at, _frame, token: 'repair')!;
+      final revision = store.revision;
+      final incoming = {..._wire, 'updatedAtMs': 8};
+      final connection = sqlite3.open('${root.path}/social.sqlite');
+      try {
+        if (failure == 'outbox') {
+          connection.execute(
+            "CREATE TRIGGER fail_card_update BEFORE INSERT ON outbox WHEN NEW.card_update=1 "
+            "BEGIN SELECT RAISE(ABORT,'injected card queue failure'); END",
+          );
+        }
+        expect(
+          () => store.confirmStagedPair(
+            _friend.copyWith(fishName: '新的邻居名片'),
+            incoming,
+            token: 'repair',
+            now: _at,
+            cardUpdate: () {
+              if (failure == 'sealing') throw StateError('injected sealing failure');
+              return Uint8List.fromList([5]);
+            },
+          ),
+          failure == 'sealing' ? throwsStateError : throwsA(isA<SqliteException>()),
+        );
+        expect(store.revision, revision);
+        reopen();
+        expect(store.scannedInviteUsed('friend', 'repair'), isFalse);
+        expect(store.neighborWire('friend'), _wire);
+        expect(store.snapshot(_at).neighbors.single.card.fishName, _friend.fishName);
+        expect(store.snapshot(_at).pendingPairs.single.card.fishId, 'friend');
+        expect(store.pendingMail().map((mail) => mail.id), [previous.id, request]);
+        expect(store.pendingMail().first.frame, [4]);
+        if (failure == 'outbox') connection.execute('DROP TRIGGER fail_card_update');
+        expect(
+          store.confirmStagedPair(
+            _friend,
+            incoming,
+            token: 'repair',
+            now: _at,
+            cardUpdate: () => Uint8List.fromList([5]),
+          ),
+          isTrue,
+        );
+        expect(store.scannedInviteUsed('friend', 'repair'), isTrue);
+        expect(store.snapshot(_at).pendingPairs, isEmpty);
+        expect(store.pendingMail().single.frame, [5]);
+      } finally {
+        connection.close();
+      }
+    });
+  }
 
   test('confirming a newer card writes the neighbor once', () async {
     final identity = await SocialIdentity.load(MemorySecretStore());
@@ -597,7 +727,7 @@ void main() {
     expect(store.redeemInvite('code', early, _wire, before, _frame, rejection: _rejection), isFalse);
     expect(store.pendingMail().last.frame, orderedEquals(_rejection(SocialFailure.inviteInvalid)));
     expect(store.redeemInvite('code', _friend, _wire, _at, _frame, rejection: _rejection), isTrue);
-    expect(store.pendingMail().last.frame, orderedEquals(_frame));
+    expect(store.pendingMail().singleWhere((mail) => mail.fishId == 'friend').frame, orderedEquals(_frame));
   });
 
   test('pinned neighbors lead the list, latest pin first, and a removal drops the pin', () {

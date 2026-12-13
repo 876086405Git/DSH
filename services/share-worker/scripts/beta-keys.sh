@@ -47,7 +47,9 @@ private_file() { # FILE: must exist, readable only by us
 
 new_secret() { # FILE PREFIX: 32 random bytes, base64url, into a new 600 file
   mkdir -p "$(dirname "$1")"
-  (umask 077; python3 -c 'import secrets,sys; sys.stdout.write(sys.argv[1] + secrets.token_urlsafe(32))' "$2" >"$1")
+  local value
+  value=$(python3 -c 'import secrets,sys; sys.stdout.write(sys.argv[1] + secrets.token_urlsafe(32))' "$2")
+  (umask 077; printf '%s' "$value" >"$1")
   chmod 600 "$1"
 }
 

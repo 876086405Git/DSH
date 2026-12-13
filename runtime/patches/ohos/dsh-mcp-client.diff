@@ -1,0 +1,61 @@
+# OHOS: route stdio through the existing pluginProcess capability, refusing absent admission.
+# HTTP retains tools-only admission; stdio connections and probes check the same spawn capability.
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
+@@ -235,5 +235,12 @@
+ * @returns an unstarted MCP transport (stdio or Streamable HTTP).
+ */
+-function createTransport(config, fetch, authProvider) {
++function ohosMcpSpawn(ctx, config) {
++	if (process.platform !== "openharmony" || config.transport !== "stdio") return;
++	const subprocess = typeof ctx.get === "function" ? ctx.get("subprocess") : ctx.subprocess;
++	const spawn = subprocess?.pluginProcess?.spawn;
++	if (typeof spawn !== "function") throw Object.assign(new Error(`mcp-client(${config.serverName}): [ERR_OHOS_NO_SPAWN] App 内命令服务尚未就绪；请启用 Node Worker/Linux 命令后端，或改用 streamable-http MCP。`), { code: "ERR_OHOS_NO_SPAWN" });
++	return spawn;
++}
++function createTransport(config, fetch, authProvider, spawn) {
+ 	switch (config.transport) {
+ 		case "stdio": return new StdioClientTransport({
+@@ -241,5 +248,6 @@
+ 			args: config.args,
+ 			env: buildChildEnv(config.env),
+-			cwd: config.cwd
++			cwd: config.cwd,
++			spawn
+ 		});
+ 		case "streamable-http": return new StreamableHTTPClientTransport(new URL(config.url), {
+@@ -269,5 +277,6 @@
+ 	closeObserved = false;
+ 	closing;
+-	constructor(client, closeTimeoutMs, diagnostic) {
++	constructor(client, closeTimeoutMs, diagnostic, resolveSpawn) {
++		this.resolveSpawn = resolveSpawn;
+ 		this.client = client;
+ 		this.closeTimeoutMs = closeTimeoutMs;
+@@ -287,5 +296,5 @@
+ 			token: () => this.run(() => authProvider.token()),
+ 			onUnauthorized: (context) => this.run(() => authProvider.onUnauthorized(context))
+-		});
++		}, this.resolveSpawn?.());
+ 		const close = transport.close.bind(transport);
+ 		let closing;
+@@ -1559,5 +1568,5 @@
+ 			} }
+ 		});
+-		const record = { wire: new McpGeneration(client, config.closeTimeoutMs, (error) => diagnostic(error, "cleanup")) };
++		const record = { wire: new McpGeneration(client, config.closeTimeoutMs, (error) => diagnostic(error, "cleanup"), () => ohosMcpSpawn(ctx, config)) };
+ 		current = record;
+ 		status.opened();
+@@ -2654,5 +2663,5 @@
+ 		versionNegotiation: { mode: "auto" }
+ 	});
+-	const generation = new McpGeneration(client, config.closeTimeoutMs, (error) => binding.diagnostic(error, "cleanup"));
++	const generation = new McpGeneration(client, config.closeTimeoutMs, (error) => binding.diagnostic(error, "cleanup"), () => ohosMcpSpawn(ctx, config));
+ 	const abort = () => {
+ 		generation.close();
+@@ -2862,4 +2871,5 @@
+ */
+ async function apply(ctx, config) {
++	ohosMcpSpawn(ctx, config);
+ 	if (hasOAuthWithAuthorizationHeader(config)) throw new Error("MCP OAuth and an Authorization header cannot be configured together");
+ 	const oauth = config.transport === "streamable-http" && config.oauth !== void 0 ? new McpOAuthCredentials(ctx, config.oauth) : void 0;

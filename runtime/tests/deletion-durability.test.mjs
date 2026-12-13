@@ -9,11 +9,12 @@ import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to locked patched rc4 with its native system package');
+if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to the locked patched 0.3 runtime with its native system package');
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { Session } = await load('dsh-session');
+const { Session } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { createUserMessage } = await load('dsh-llm');
 const { releasedV3SessionFormatCodec } = await load('dsh-session-format-v2-to-v3');
 const { apply } = await load('dsh-session-persistence-jsonl');
@@ -22,18 +23,21 @@ async function fixture(t) {
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   const id = 'migration-fixture';
-  const session = Session.create(id);
+  await ctx.plugin(PersistedSessionDataService);
+  const data = await ctx.sessionData.create(id);
+  const session = Session.fromData(data, { mode: 'create' });
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'preserved historical input' }], source: { kind: 'user', rpcId: 'historical-request' } }), { surfaceOp: 'append' });
   const header = { ...session.header, version: 3, delegationDepth: 0 };
   // The actual released encoder validates this historical header, not a synthetic format adapter.
-  const original = Buffer.from([releasedV3SessionFormatCodec.encodeHeader(header, 0), ...session.snapshotEvents().map(event => releasedV3SessionFormatCodec.encodeEvent(event))].map(value => JSON.stringify(value)).join('\n') + '\n');
+  const original = Buffer.from([releasedV3SessionFormatCodec.encodeHeader(header, 0), ...(await session.readEvents()).map(event => releasedV3SessionFormatCodec.encodeEvent(event))].map(value => JSON.stringify(value)).join('\n') + '\n');
+  await data.close();
   const directory = join(root, '_no-cwd', id);
   await mkdir(directory, { recursive: true });
   const source = join(directory, 'session.v3.jsonl');
   const current = join(directory, 'session.v4.jsonl');
   await writeFile(source, original);
   await apply(ctx, { root, compression: 'none', listConcurrency: 1 });
-  return { root, ctx, id, source, current, original, directory, storage: ctx.sessionPersistence };
+  return { root, ctx, id, source, current, original, directory, header: session.header, storage: ctx.sessionPersistence };
 }
 
 
@@ -105,7 +109,7 @@ test('retry sync failure is propagated before log deletion and a later retry can
   assert.equal(f.storage.dshGoDeletion.deleted(f.id), true);
 });
 
-test('deleted released-v3 history stays fenced after the rc1 storage plugin reopens the same root', async t => {
+test('deleted released-v3 history stays fenced after the 0.3 storage plugin reopens the same root', async t => {
   const f = await fixture(t);
   await f.storage.dshGoDeletion.delete(f.id, hooks());
   assert.equal(await f.storage.stat(f.id), undefined);
@@ -117,7 +121,7 @@ test('deleted released-v3 history stays fenced after the rc1 storage plugin reop
   assert.equal(reopened.sessionPersistence.dshGoDeletion.deleted(f.id), true);
   assert.equal(await reopened.sessionPersistence.stat(f.id), undefined);
   await assert.rejects(reopened.sessionPersistence.open(f.id, 'write'), { name: 'SessionPersistenceNotFoundError' });
-  await assert.rejects(reopened.sessionPersistence.create(Session.create(f.id).header), { name: 'SessionPersistenceNotFoundError' });
+  await assert.rejects(reopened.sessionPersistence.create(f.header), { name: 'SessionPersistenceNotFoundError' });
   assert.equal((await readdir(f.directory)).some(name => /^session\.v[34]\.jsonl/.test(name)), false);
 });
 

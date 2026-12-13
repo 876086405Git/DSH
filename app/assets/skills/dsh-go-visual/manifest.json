@@ -1,0 +1,10 @@
+{
+  "name": "dsh-go-visual",
+  "files": {
+    "SKILL.md": "SKILL.md",
+    "ref-components.md": "references/components.md",
+    "ref-charts.md": "references/charts.md",
+    "ref-examples.md": "references/examples.md",
+    "ref-app.md": "references/app.md"
+  }
+}

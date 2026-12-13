@@ -50,6 +50,8 @@ class _Carrier extends DshCarrier {
   DshTracer? get tracer => null;
   @override
   Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
+    // The chat's panels seed themselves; this probe is about stopping, so they stay empty.
+    if (endpoint == 'session/projections') return const RpcOk(null);
     calls.add({'client': name, 'endpoint': endpoint, 'args': args});
     if (realHttp case final real?) return real.call(endpoint, args, timeout: timeout);
     switch (endpoint) {
@@ -492,7 +494,9 @@ void main() {
       'itemId': 'last',
       'action': {'kind': 'remove'},
     });
-    expect((a.wire.calls[2]['args']! as Map)['request'], containsPair('requestId', 'request-last'));
+    // Back in under a new request id: the Host would only acknowledge the old one.
+    final reissued = ((a.wire.calls[2]['args']! as Map)['request'] as Map)['requestId'];
+    expect(reissued, allOf(isA<String>(), isNot('request-last')));
     expect(
       (a.wire.calls[2]['args']! as Map)['request'],
       containsPair('content', [

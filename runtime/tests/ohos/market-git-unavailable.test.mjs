@@ -1,73 +1,103 @@
-// A plugin's detail files can come from a partial clone, which runs git through
-// execa and so past the OH subprocess backend. The cache below is the installed
-// class's own bytes with its real imports; git is a controlled program on PATH.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync, mkdtempSync, chmodSync, rmSync } from 'node:fs';
-import * as fsPromises from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
-const marker = Symbol.for('dsh.go.ohos.sim');
 const prefix = resolve(process.env.OHOS_TEST_DSH_PREFIX);
-const source = readFileSync(join(prefix, 'node_modules/@deepseek-ai/dsh-plugin-market/lib/index.js'), 'utf8');
-const begin = source.indexOf('const STAGING_PREFIX = ');
-const end = source.indexOf('\n//#endregion', source.indexOf('var RepositoryCache = class {'));
-assert(begin > 0 && end > begin, 'the repository cache moved');
-const require = createRequire(join(prefix, 'package.json'));
-const load = name => import(pathToFileURL(require.resolve(name)).href);
-const { execa } = await import(pathToFileURL(join(prefix, 'node_modules/execa/index.js')).href);
-const { withFileLock } = await load('@deepseek-ai/dsh-atomic-write');
-const { scrubbedParentEnv } = await load('@deepseek-ai/dsh-subprocess');
-const { DetailFailure } = await load('@deepseek-ai/dsh-plugin-detail');
-const { mkdir, mkdtemp, readdir, rename, rm, stat, utimes } = fsPromises;
-const RepositoryCache = new Function(
-  'execa', 'withFileLock', 'scrubbedParentEnv', 'DetailFailure', 'existsSync', 'join',
-  'mkdir', 'mkdtemp', 'readdir', 'rename', 'rm', 'stat', 'utimes',
-  `${source.slice(begin, end)}\nreturn RepositoryCache;`,
-)(execa, withFileLock, scrubbedParentEnv, DetailFailure, existsSync, join,
-  mkdir, mkdtemp, readdir, rename, rm, stat, utimes);
+const caseName = process.env.DSH_MARKET_GIT_CASE;
 
 async function observe(ohos) {
-  const directory = mkdtempSync(join(tmpdir(), 'dsh-market-git-'));
-  const calls = join(directory, 'calls.jsonl');
-  const git = join(directory, 'git');
-  writeFileSync(git, `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.exit(1);\n`);
-  chmodSync(git, 0o755);
+  assert.equal(process.platform === 'openharmony', ohos);
+  if (ohos) assert.equal(globalThis.WebAssembly, undefined);
+  const packageFile = name => join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js');
+  const { boot } = await import(pathToFileURL(packageFile('dsh-app-boot')));
+  const { PluginManager } = await import(pathToFileURL(packageFile('dsh-plugin-manager')));
+  const { default: PluginMarket } = await import(pathToFileURL(packageFile('dsh-plugin-market')));
+  const { RemoteError } = await import(pathToFileURL(packageFile('dsh-typert-protocol')));
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-market-git-'));
+  const profile = join(directory, 'profile'), cache = join(directory, 'cache');
+  const callsFile = join(directory, 'calls.jsonl'), main = join(profile, 'cordis.yml');
+  const index = 'git+https://git.example.test/owner/plugins.git';
   const previousPath = process.env.PATH;
-  const previousMarker = Object.getOwnPropertyDescriptor(globalThis, marker);
-  process.env.PATH = directory + delimiter + previousPath;
-  if (ohos) globalThis[marker] = true;
-  else delete globalThis[marker];
+  let ctx;
   try {
-    const cache = new RepositoryCache({
-      dir: directory, maxRepositoryBytes: 1 << 20, maxCacheBytes: 1 << 20, timeoutMs: 5000, ttlMs: 1000,
-      transports: ['https'], lifetime: new AbortController().signal, sizePollMs: 200,
-    });
-    const failure = await cache.commit(join(directory, 'repository.git'), 'https://git.example.test/owner/project.git',
-      undefined, new AbortController().signal).then(() => undefined, error => error);
-    return { failure, calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse) : [] };
+    await mkdir(profile);
+    await writeFile(main, '[]\n');
+    await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'ohos-market-profile',
+      private: true, dependencies: {}, dsh: { profile: { bundles: [] } } }));
+    await writeFile(join(directory, 'git'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.exit(1);\n`, { mode: 0o700 });
+    process.env.PATH = directory + delimiter + previousPath;
+    ctx = await boot('dsh', main, [{ insert: [
+      { id: 'manager', name: pathToFileURL(packageFile('dsh-plugin-manager')).href,
+        config: { registry: 'https://registry.example.test', fallbackRegistries: [] } },
+      { id: 'market', name: pathToFileURL(packageFile('dsh-plugin-market')).href,
+        config: { indexes: [index], detailCacheDir: cache, detailGitTimeoutMs: 2000 } },
+    ] }], c => c.provide('profileContext', {
+      name: 'web', cwd: profile, dir: profile, home: directory,
+      installAnchor: join(prefix, 'node_modules/@deepseek-ai/dsh/package.json'),
+      patchPath: join(profile, 'cordis.patch.yml'), overlayPaths: [], startedBundles: [], telemetryDisabledEnv: '1',
+    }));
+    assert(ctx.pluginManager instanceof PluginManager);
+    assert(ctx.pluginMarket instanceof PluginMarket);
+    const error = await ctx.pluginMarket.search(index, { sort: { kind: 'index' }, offset: 0, limit: 10 })
+      .then(() => undefined, error => error);
+    assert(error instanceof RemoteError);
+    assert.equal(error.code, 'plugin-market/fetch-failed');
+    assert.equal(error.details.reason, 'Git is unavailable on the Host');
+    const indexes = ctx.pluginMarket.listIndexes();
+    assert.deepEqual(indexes, [{ url: index, error: error.message }]);
+    await ctx.fiber.dispose(); ctx = undefined;
+    let calls = [];
+    try {
+      calls = (await readFile(callsFile, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    assert.deepEqual(await readdir(cache), [], 'failed reads release locks and remove partial clones');
+    return { ohos, failure: { code: error.code, message: error.message, details: error.details }, calls };
   } finally {
     process.env.PATH = previousPath;
-    if (previousMarker) Object.defineProperty(globalThis, marker, previousMarker);
-    else delete globalThis[marker];
-    rmSync(directory, { recursive: true, force: true });
+    await ctx?.fiber.dispose();
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
-test('off OH the repository cache still starts the real git', { timeout: 10000 }, async () => {
-  const { failure, calls } = await observe(false);
-  assert(failure instanceof DetailFailure);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].at(-1), '--version');
-});
+async function isolatedCase(ohos) {
+  // Only the child installs the real process-denying preload; the canary records executions.
+  const flags = ['--unhandled-rejections=strict', '--expose-internals', '--experimental-import-meta-resolve'];
+  if (ohos) flags.push('--jitless', '--import', fileURLToPath(new URL('../../ohos/sim/preload.mjs', import.meta.url)));
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [...flags, fileURLToPath(import.meta.url)], {
+    env: { ...process.env, DSH_MARKET_GIT_CASE: ohos ? 'ohos' : 'native',
+      DSH_GO_OHOS_SIM_PLATFORM: ohos ? 'openharmony' : '', DSH_GO_OHOS_SIM_ADDONS: '[]' },
+    timeout: 5000,
+  });
+  const observed = JSON.parse(stdout);
+  const diagnostics = stderr.trim().split('\n').filter(Boolean).map(line => {
+    assert(line.startsWith('[ohos-sim] '), line);
+    return JSON.parse(line.slice('[ohos-sim] '.length));
+  });
+  assert(diagnostics.every(item => item.category === 'spawn' && item.operation === 'child_process.spawn'));
+  if (!ohos) assert.deepEqual(diagnostics, []);
+  console.log(JSON.stringify({ marketGitObservation: observed, blockedSpawnAttempts: diagnostics.length }));
+  return observed;
+}
 
-test('on OH it answers git-unavailable without starting a process', { timeout: 10000 }, async () => {
-  const { failure, calls } = await observe(true);
-  assert(failure instanceof DetailFailure);
-  assert.equal(failure.reason, 'git-unavailable');
-  assert.match(failure.message, /OpenHarmony.*git.*computer/i);
-  assert.deepEqual(calls, []);
-});
+if (caseName) {
+  assert(['native', 'ohos'].includes(caseName));
+  console.log(JSON.stringify(await observe(caseName === 'ohos')));
+} else {
+  test('non-OH public market still starts git before reporting its failure', { timeout: 10000 }, async () => {
+    const observed = await isolatedCase(false);
+    assert.equal(observed.calls.length, 1);
+    assert.equal(observed.calls[0].at(-1), '--version');
+  });
+
+  test('OH public market reports git unavailable without starting a process', { timeout: 10000 }, async () => {
+    const observed = await isolatedCase(true);
+    assert.deepEqual(observed.calls, []);
+  });
+}

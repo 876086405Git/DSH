@@ -98,7 +98,7 @@ integration('actual timeout cannot be rewritten into a successful run by an oute
 integration('an actual result observer cannot reassign metadata to a replacement Session on the same Agent', async (t) => {
   const f = await fixture(t);
   const original = f.agent.session;
-  const replacement = f.engine.session.Session.create('replacement-session');
+  const replacement = f.detachedSession('replacement-session');
   replacement.append('turn/start', { turn: 1 });
   replacement.append('step/start', { turn: 1, step: 1 });
   replacement.append('tool/call', { turn: 1, step: 1, callId: 'swap-call', name: 'bash', arguments: '{}' });

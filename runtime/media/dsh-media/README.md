@@ -1,6 +1,6 @@
 # @ccch1mneyyy/dsh-media
 
-DSH Go 主机侧媒体生成插件（`0.3.0`，兼容 DSH `0.2.1-rc.4` 与 `0.2.2-rc.1`）：提供生图、一句话改图、后台生视频与任务恢复；密钥留存 Host credentials，原件落盘当前工作区，命名空间固定 `dsh-media`。设计总纲见 [docs/design/media-generation.md](../../../docs/design/media-generation.md)，变更日志见 [CHANGELOG.md](CHANGELOG.md)。
+DSH Go 主机侧媒体生成插件（`0.3.3`，兼容 DSH `0.2.1-rc.4`、`0.2.2-rc.1` 与 `0.3.x`，从 `0.3.0-alpha.1` 起）：提供生图、一句话改图、后台生视频与任务恢复；密钥留存 Host credentials，原件落盘当前工作区，命名空间固定 `dsh-media`。设计总纲见 [docs/design/media-generation.md](../../../docs/design/media-generation.md)，变更日志见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 工具与支持范围
 
@@ -25,7 +25,11 @@ DSH Go 主机侧媒体生成插件（`0.3.0`，兼容 DSH `0.2.1-rc.4` 与 `0.2.
 (cd runtime/media/dsh-media && npm test)
 ```
 
-发包顺序（使用具备 `Read and write (publish and stage)` 与 Bypass 2FA 的 granular token）：
-1. 本地验证 `npm pack --dry-run`（仅含 `package.json` `files` 白名单，无测试/凭据/开发依赖）并确认测试全绿。
-2. 正式发布 npm 后核对 registry SHA-512 与本地 tarball SHA-256。
+`test/headless-v2/prepare.mjs --out <新建绝对路径>` 从仓库的 `0.3.0-rc.1` lock 准备独立测试目录，仅追加同版 mock-server 和 image-size，不重新解析原运行时条目。`--dsh-version 0.2.1-rc.4` 或 `0.2.2-rc.1` 保留旧主机基线。安装该目录的锁定依赖后，让测试包使用它的 `node_modules`，运行 `TZ=Asia/Shanghai node test/headless-v2/run.mjs --out <新建结果目录>`；图片和视频流程使用真实 CLI、工具、审批、任务和会话服务，模型与供应商响应由本地服务提供。`DSH_PREFIX=<测试目录> npm test` 另启用真实服务的任务归属、取消和回收测试。
+
+0.3 主机由 `tool-registry-native` 选择原生工具根；0.2.2 使用 `tool-executor-native`，0.2.1 使用原有 `tools.mode`。插件的工具注册与媒体结果协议保持一致；声明的兼容范围不等于每个中间版本都做过运行验证。
+
+发包走 `.github/workflows/publish-dsh-media.yml`，用仓库 Secret `NPM_TOKEN`（npm 细粒度令牌，允许跳过两步验证）发布，不用人工验证。令牌到期后在 npm 重新生成，用 `gh secret set NPM_TOKEN --repo ccch1mneyyy/dsh-Go` 换掉。
+1. 在 PR 里改 `package.json` 的 `version` 和 `CHANGELOG.md`。这个 PR 会列出打包内容（`npm pack --dry-run`），用来核对只含 `files` 白名单（不含测试、凭据、开发依赖）；同时确认测试全绿后合进 main。
+2. 在 main 上运行 `gh workflow run publish-dsh-media.yml --ref main`，或在 Actions 页手动运行「Publish dsh-media」。npm 上这一版会附带来源证明，指向构建它的提交。
 3. 仅在 npm 发布验证完成后，再更新 `market/plugins/@ccch1mneyyy__dsh-media.json` 的 `version` 并重建市场索引（见 [market/README.md](../../../market/README.md)）。

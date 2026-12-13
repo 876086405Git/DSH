@@ -304,6 +304,11 @@ class Agent:
             self.closed = True
             return
         job = self.active
+        if (job is None and operation == 'cancel' and self.last_job > 0
+                and type(command.get('job')) is int and command['job'] == self.last_job):
+            # Complete may be in flight while the Host still cancels this job.
+            # The job is already reaped; another reply would outlive its identity.
+            return
         if job is None or command.get('job') != job['id']:
             raise ValueError('guest job identity mismatch')
         if operation == 'cancel':

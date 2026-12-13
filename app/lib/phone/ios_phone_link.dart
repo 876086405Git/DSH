@@ -40,6 +40,7 @@ final class PhoneLinkStatus {
     this.lastCheckCapabilities = const {},
     this.lastCheckCode,
     this.ddiVerified = false,
+    this.ddiCached = false,
     this.ddiDownloading = false,
     this.operationPending = false,
     this.downloaded = 0,
@@ -86,6 +87,9 @@ final class PhoneLinkStatus {
 
   /// A downloaded disk image passed its hash check in this run. Not that it is mounted.
   final bool ddiVerified;
+
+  /// The expected disk image files are cached locally and ready to personalize/mount over LocalDevVPN.
+  final bool ddiCached;
   final bool ddiDownloading;
 
   /// A setup step is under way: further taps wait, cancel stays.
@@ -108,6 +112,7 @@ final class PhoneLinkStatus {
         if (key is String && value is bool) key: value,
     };
     PhoneLinkPhase? phaseOf(Object? value) => PhoneLinkPhase.values.asNameMap()[value];
+    bool flagOrNonEmptyList(Object? value) => value == true || (value is List && value.isNotEmpty);
     final pairing = sub(map['pairing']);
     final connection = sub(map['connection']);
     final last = sub(map['lastCheck']);
@@ -133,7 +138,8 @@ final class PhoneLinkStatus {
       lastCheckChecks: bools(lastConnection['checks']),
       lastCheckCapabilities: bools(lastConnection['capabilities']),
       lastCheckCode: lastConnection['code'] as String?,
-      ddiVerified: cache['verifiedThisProcess'] == true,
+      ddiVerified: flagOrNonEmptyList(cache['verifiedThisProcess']),
+      ddiCached: cache['readyToMount'] == true,
       ddiDownloading: cache['downloading'] == true,
       operationPending: map['operationPending'] == true,
       downloaded: (progress['completedBytes'] as num?)?.toInt() ?? 0,
@@ -167,6 +173,7 @@ abstract interface class PhoneLinkApi {
   Future<PhoneLinkResult> setEnabled(bool enabled);
   Future<PhoneLinkResult> setXCTestEnabled(bool enabled);
   Future<PhoneLinkResult> checkConnection();
+  Future<PhoneLinkResult> downloadDDI();
   Future<PhoneLinkResult> mountDDI();
   Future<PhoneLinkResult> cancelPreparation();
   Future<PhoneLinkResult> restoreClipboard({bool overwriteChanged = false});
@@ -213,6 +220,8 @@ final class PhoneLinkChannel implements PhoneLinkApi {
   Future<PhoneLinkResult> setXCTestEnabled(bool enabled) => _call('setXCTestEnabled', {'enabled': enabled});
   @override
   Future<PhoneLinkResult> checkConnection() => _call('checkConnection');
+  @override
+  Future<PhoneLinkResult> downloadDDI() => _call('downloadDDI');
   @override
   Future<PhoneLinkResult> mountDDI() => _call('mountDDI');
   @override

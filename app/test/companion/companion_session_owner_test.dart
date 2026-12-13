@@ -303,7 +303,7 @@ void main() {
     );
     expect(room.sessions.ofCharacter(HostRef.local, role)!.phoneScreenAfterSeq, 23);
     room.a.held['session/create'] = (_) async => const RpcOk({'sessionId': 'same-archive-replacement'});
-    room.a.held['session/modelCatalog'] = (_) async => RpcOk({'default': model.toJson()});
+    room.a.held['models/catalog'] = (_) async => RpcOk({'default': model.toJson()});
     final replacement = await room.sessions.ensureForCharacter(
       role,
       memoryArchiveId: archive,
@@ -311,7 +311,7 @@ void main() {
     );
     expect(replacement.phoneScreenAfterSeq, 23, reason: 'a phone generation replacement is still after that restart');
     expect(replacement.model?.toJson(), model.toJson());
-    expect(room.a.argsOf('session/modelCatalog'), hasLength(1));
+    expect(room.a.argsOf('models/catalog'), hasLength(1));
     final stored = jsonDecode((await platform.getAll())['flutter.companion_sessions']! as String) as Map;
     expect((stored['character:"local:local":"import:screen-room"'] as Map)['phoneScreenAfterSeq'], 23);
     SharedPreferences.resetStatic();
@@ -322,7 +322,7 @@ void main() {
     expect(reopened.phoneScreenAfterSeq, 23);
     expect(reopened.memoryArchiveId, archive);
     room.a.held['session/create'] = (_) async => const RpcOk({'sessionId': 'another-archive'});
-    room.a.held['session/modelCatalog'] = (_) async => RpcOk({'default': model.toJson()});
+    room.a.held['models/catalog'] = (_) async => RpcOk({'default': model.toJson()});
     final other = await room.sessions.ensureForCharacter(
       role,
       memoryArchiveId: 'new-phone-archive',
@@ -330,7 +330,7 @@ void main() {
     );
     expect(other.phoneScreenAfterSeq, 0, reason: 'sequence numbers from another phone archive are not a cutoff here');
     expect(other.model?.toJson(), model.toJson());
-    expect(room.a.argsOf('session/modelCatalog'), hasLength(2));
+    expect(room.a.argsOf('models/catalog'), hasLength(2));
     expect(CompanionBinding.fromJson(const {'id': 'legacy', 'full': true}).phoneScreenAfterSeq, 0);
   });
 
@@ -1032,4 +1032,182 @@ void main() {
     await _flush();
     expect(pushed.last, isEmpty, reason: 'light mode runs her on the phone bridge, not this session');
   });
+
+  // Her diary, impression and merged cards bump the phone's control revision
+  // on nearly every visit; opening her room runs that maintenance. Each send
+  // after coming back used to archive her session and open a new one.
+  group('her full room keeps one session across visits', () {
+    const archive = 'phone-archive';
+    const rebind = '/dsh-go/v1/companion/phone-memory/rebind';
+    void saved(String id) => SharedPreferences.setMockInitialValues({
+      'companion_sessions': jsonEncode({
+        'local:local': {
+          'id': id,
+          'full': true,
+          'memoryArchiveId': archive,
+          'memoryControlRevision': 2,
+          'memoryHistoryAfterSeq': 0,
+        },
+      }),
+    });
+    Future<CompanionBinding> send(_Room room, {String? role, required int revision, int history = 0}) =>
+        room.sessions.ensureForCharacter(role ?? companionBundledCharacterKey,
+            memoryArchiveId: archive, memoryControlRevision: revision, memoryHistoryAfterSeq: history);
+
+    test('coming back after her memory moved on sends to the same session, also after a restart', () async {
+      saved('kept-room');
+      final host = await _BridgeHost.open();
+      final room = _Room(localClient: host.peer.client);
+      await room.sessions.ready;
+      final back = await send(room, revision: 5);
+      expect(back.sessionId, 'kept-room');
+      expect(back.memoryControlRevision, 5);
+      expect(host.paths, ['/api/session/projections', rebind]);
+      // Only a room this phone still holds is carried: never one another phone bound since.
+      expect(host.peer.calls.last.body, {
+        'sessionId': 'kept-room',
+        'archiveId': archive,
+        'controlRevision': 5,
+        'historyAfterSeq': 0,
+        'ifOwned': true,
+      });
+
+      final restarted = _Room(localClient: host.peer.client);
+      await restarted.sessions.ready;
+      expect((await send(restarted, revision: 5)).sessionId, 'kept-room');
+      expect(host.paths, ['/api/session/projections', rebind, '/api/session/projections']);
+    });
+
+    test('a forget that moved the history cutoff still starts her clean', () async {
+      saved('kept-room');
+      final host = await _BridgeHost.open();
+      final room = _Room(localClient: host.peer.client);
+      await room.sessions.ready;
+      final clean = await send(room, revision: 5, history: 9);
+      expect(clean.sessionId, 'clean-room-1');
+      expect(clean.memoryHistoryAfterSeq, 9);
+      expect(host.paths, isNot(contains(rebind)));
+      expect(host.archived, ['kept-room']);
+    });
+
+    test('once the person starts her over, later visits keep the new session; another role has its own', () async {
+      saved('kept-room');
+      final host = await _BridgeHost.open();
+      final room = _Room(localClient: host.peer.client);
+      await room.sessions.ready;
+      final fresh = await room.sessions.startNewForCharacter(companionBundledCharacterKey,
+          memoryArchiveId: archive, memoryControlRevision: 2, memoryHistoryAfterSeq: 0);
+      expect(fresh.sessionId, 'clean-room-1');
+      expect(host.archived, ['kept-room']);
+
+      final restarted = _Room(localClient: host.peer.client);
+      await restarted.sessions.ready;
+      expect((await send(restarted, revision: 6)).sessionId, 'clean-room-1');
+      expect(host.peer.calls.last.body?['sessionId'], 'clean-room-1');
+      expect((await send(restarted, role: 'import:another', revision: 6)).sessionId, 'clean-room-2');
+      expect((await send(restarted, revision: 6)).sessionId, 'clean-room-1');
+      expect(host.archived, ['kept-room']);
+    });
+
+    test('a model chosen while the Host carries her forward is kept', () async {
+      saved('kept-room');
+      final host = await _BridgeHost.open();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      host.beforeRebind = () {
+        entered.complete();
+        return release.future;
+      };
+      final room = _Room(localClient: host.peer.client);
+      await room.sessions.ready;
+      final back = send(room, revision: 5);
+      await entered.future;
+      await room.sessions.rememberModel(HostRef.local, companionBundledCharacterKey, 'kept-room',
+          const ModelSelection(provider: 'p', model: 'chosen-meanwhile'));
+      release.complete();
+      final binding = await back;
+      expect(binding.memoryControlRevision, 5);
+      expect(binding.model?.model, 'chosen-meanwhile');
+      final cached = jsonDecode((await SharedPreferences.getInstance()).getString('companion_sessions')!) as Map;
+      expect(((cached['local:local'] as Map)['model'] as Map)['model'], 'chosen-meanwhile');
+    });
+
+    // 409: another phone bound this room since, or the cutoff moved there.
+    // 400: an older bridge that does not know ifOwned.
+    for (final (status, code) in [(409, 'companion/memory-context-stale'), (400, 'companion/invalid-request')]) {
+      test('a Host that refuses to carry her forward ($status) gives her a clean session, not a stuck one', () async {
+        saved('kept-room');
+        final host = await _BridgeHost.open(refuseRebind: (status, code));
+        final room = _Room(localClient: host.peer.client);
+        await room.sessions.ready;
+        final clean = await send(room, revision: 5);
+        expect(clean.sessionId, 'clean-room-1');
+        expect(clean.memoryControlRevision, 5);
+        expect(host.archived, ['kept-room']);
+      });
+    }
+  });
+}
+
+/// A loopback Host with the companion bridge: RPC over HTTP plus the phone
+/// memory binding routes, which the default carrier cannot reach.
+class _BridgeHost {
+  _BridgeHost._(this.peer, {required (int, String)? refuseRebind}) {
+    peer.respond = (request, body) async {
+      final path = request.uri.path;
+      if (path.startsWith('/dsh-go/v1/companion/phone-memory/')) {
+        if (path.endsWith('/rebind')) await beforeRebind?.call();
+        if (refuseRebind case (final status, final code) when path.endsWith('/rebind')) {
+          await NotesPeer.json(request, {
+            'error': {'code': code},
+          }, status: status);
+        } else {
+          await NotesPeer.json(request, body!);
+        }
+        return;
+      }
+      final args = (body!['payload']! as Map)['args']! as Map;
+      final Object? value = switch (path) {
+        '/api/session/projections' => {
+          'asOfSeq': 3,
+          'values': {'agentPreset': companionPresetId},
+        },
+        '/api/session/create' => {'sessionId': 'clean-room-${++_created}'},
+        '/api/workspace/archiveSession' => _archive((args['request']! as Map)['sessionId']! as String),
+        '/api/agentPresets/list' => {
+          'presets': [
+            {'id': companionPresetId},
+          ],
+        },
+        '/api/agentPresets/select' => companionPresetId,
+        _ => null,
+      };
+      expect(value, isNotNull, reason: 'unexpected HTTP path $path');
+      await NotesPeer.json(request, {
+        'type': 'server-response',
+        'rpcId': body['rpcId'],
+        'result': {'ok': true, 'value': value},
+      });
+    };
+  }
+
+  static Future<_BridgeHost> open({(int, String)? refuseRebind}) async {
+    final peer = await NotesPeer.open();
+    addTearDown(peer.close);
+    return _BridgeHost._(peer, refuseRebind: refuseRebind);
+  }
+
+  final NotesPeer peer;
+  Future<void> Function()? beforeRebind;
+  final archived = <String>[];
+  int _created = 0;
+
+  Map<String, Object?> _archive(String id) {
+    archived.add(id);
+    return {
+      'archivedSessionIds': [id],
+    };
+  }
+
+  List<String> get paths => [for (final call in peer.calls) call.uri.path];
 }

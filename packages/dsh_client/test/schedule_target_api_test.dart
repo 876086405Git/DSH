@@ -117,8 +117,87 @@ void main() {
     final client = await connect();
     expect((await client.scheduleHistory(model)).runs.map((run) => run.targetSessionId), ['created-by-run', null]);
     await client.runScheduledTask(model);
-    host.handlers['schedule/run'] = (_) => ok({'id': model.id, 'code': 'schedule_execution_pending'});
-    await expectLater(client.runScheduledTask(model), throwsA(isA<DshRemoteException>()));
+    for (final code in ['schedule_execution_pending', 'schedule_not_found']) {
+      host.handlers['schedule/run'] = (_) => ok({'id': model.id, 'code': code});
+      await expectLater(
+        client.runScheduledTask(model),
+        throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', code)),
+      );
+    }
+    expect(host.rpcCalls.where((call) => call['method'] == 'schedule/run'), hasLength(3));
+    expect(host.rpcCalls.where((call) => call['method'] == 'session/prompt'), isEmpty);
+  });
+
+  // Synthetic FakeDsh protocol inputs matching the Host's successful run entry.
+  // These exercise SDK receipt preservation, not Host target creation.
+  for (final kind in ['new_once', 'new']) {
+    test('run preserves the updated $kind target and actual delivery recipient', () async {
+      final original = {...task(kind), 'scheduledAt': '2026-11-05T01:00:00.000Z'};
+      final model = ScheduleTask.fromJson(original)!;
+      final recipient = kind == 'new_once' ? 'target-session' : 'created-by-run';
+      const deliveredAt = '2026-11-05T00:00:01.000Z';
+      host.handlers['schedule/run'] = (args) {
+        expect(args, {
+          'request': {'id': model.id},
+        });
+        return ok({
+          ...original,
+          if (kind == 'new_once') 'target': {'kind': 'session', 'sessionId': recipient},
+          'updatedAt': deliveredAt,
+          'lastDelivery': {
+            'scheduledAt': '2026-11-05T00:00:00.000Z',
+            'deliveredAt': deliveredAt,
+            'messageId': 'run-$kind',
+            'targetSessionId': recipient,
+          },
+        });
+      };
+      final client = await connect();
+      // Resolve the extension statically, but allow the former void result.
+      final dynamic run = client.runScheduledTask;
+      final Object? value = await run(model);
+      expect(value, isA<ScheduleTask>());
+      final result = value as ScheduleTask;
+      expect(result.id, model.id);
+      expect(result.target?['kind'], kind == 'new_once' ? 'session' : 'new');
+      expect(result.sessionId, kind == 'new_once' ? recipient : null);
+      expect((result as dynamic).lastDeliveryTargetSessionId, recipient);
+      expect(result.lastDeliveredAt, DateTime.parse(deliveredAt));
+      expect(result.updatedAt, deliveredAt);
+      expect(result.involvedSessionIds, model.involvedSessionIds);
+      expect(result.record.containsKey('lastDelivery'), false);
+      expect(model.target?['kind'], kind);
+      expect(model.sessionId, null);
+      expect(host.rpcCalls.where((call) => call['method'] == 'schedule/run'), hasLength(1));
+    });
+  }
+
+  test('legacy run keeps its queued prompt and returns no task receipt', () async {
+    final model = ScheduleTask.fromJson({
+      'id': 'legacy-task',
+      'sessionId': 'legacy-session',
+      'kind': 'at',
+      'title': 'Reminder',
+      'prompt': 'Check',
+      'scheduledAt': '2026-11-05T01:00:00.000Z',
+      'status': 'active',
+    })!;
+    host.handlers['session/prompt'] = (args) {
+      final request = args['request'] as Map;
+      expect(request['sessionId'], model.sessionId);
+      expect(request['mode'], 'queue');
+      expect(request['content'], [
+        {'type': 'text', 'text': model.prompt},
+      ]);
+      expect(request['clientTimeZone'], 'Asia/Shanghai');
+      return ok(null);
+    };
+    final client = await connect();
+    final dynamic run = client.runScheduledTask;
+    final Object? value = await run(model, timeZone: 'Asia/Shanghai');
+    expect(value, null);
+    expect(host.rpcCalls.where((call) => call['method'] == 'session/prompt'), hasLength(1));
+    expect(host.rpcCalls.where((call) => call['method'] == 'schedule/run'), isEmpty);
   });
 
   test('delete preserves compare-and-set and surfaces conflicts', () async {

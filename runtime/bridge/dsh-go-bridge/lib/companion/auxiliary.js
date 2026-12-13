@@ -1,3 +1,4 @@
+import { requestAdmission } from './request-admission.js';
 // Owner-only, process-local transport. The phone owns proposals and the durable
 // budget ledger. No prompt, output, Session history or credential is persisted.
 import { createHash, randomUUID } from 'node:crypto';
@@ -192,9 +193,8 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
   let closed = false, active;
 
   function admit(req) {
-    const connection = ctx?.get('connection');
-    if (closed || typeof connection?.admit !== 'function') throw failure(503, 'unavailable', 'Companion auxiliary transport is unavailable');
-    const admission = connection.admit(req);
+    const admission = closed ? undefined : requestAdmission(ctx, req);
+    if (admission === undefined) throw failure(503, 'unavailable', 'Companion auxiliary transport is unavailable');
     if (admission?.peer?.principal?.kind !== 'owner') throw failure(admission?.rejection ?? 403, 'forbidden', 'Companion auxiliary transport requires the host owner');
   }
 
@@ -368,12 +368,12 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       guard();
       record.complete = (!record.rawUsageAvailable || providerComplete) && (body.kind === 'agent'
         ? ['stop', 'tool-calls'].includes(finish?.kind)
-        : ['stop', 'max-tokens'].includes(finish?.kind) || ['REFUSAL', 'EMPTY_RESPONSE'].includes(finish?.failure?.code));
+        : ['stop', 'max-tokens'].includes(finish?.kind) || ['REFUSAL', 'CONTENT_REFUSED', 'EMPTY_RESPONSE'].includes(finish?.failure?.code));
       if (!record.rawUsageAvailable) record.runtimeFinishKind = finish?.kind ?? null;
       if (record.complete && finish?.kind === 'stop') record.terminal = 'complete';
       else if (body.kind === 'agent' && record.complete && finish?.kind === 'tool-calls') record.terminal = 'tool-calls';
       else if ((record.complete || body.kind === 'agent') && finish?.kind === 'max-tokens') record.terminal = 'max_tokens';
-      else if (record.stopReason === 'refusal' || finish?.failure?.code === 'REFUSAL') record.terminal = 'refusal';
+      else if (record.stopReason === 'refusal' || ['REFUSAL', 'CONTENT_REFUSED'].includes(finish?.failure?.code)) record.terminal = 'refusal';
       else if (finish?.kind === 'aborted') record.terminal = 'cancelled';
       else if (finish?.kind === 'error') {
         record.terminal = 'provider_error';
@@ -399,7 +399,7 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       // but only while this same owner/model still accepts the attempt.
       const agentEmpty = body.kind === 'agent' && errorCode(error) === 'EMPTY_RESPONSE' &&
         error?.[Symbol.for('dsh-go.emptyResponseCompleted')] === true;
-      const completeProposal = body.kind !== 'agent' && providerComplete && ['EMPTY_RESPONSE', 'REFUSAL'].includes(errorCode(error));
+      const completeProposal = body.kind !== 'agent' && providerComplete && ['EMPTY_RESPONSE', 'REFUSAL', 'CONTENT_REFUSED'].includes(errorCode(error));
       const reported = !record.rawUsageAvailable && error?.[Symbol.for('dsh-go.reportedResponseUsage')];
       if (agentEmpty || completeProposal || reported) {
         try {
@@ -416,7 +416,8 @@ export function createCompanionAuxiliaryRoutes({ ctx, send, readJson, instanceId
       failureCode = errorCode(controller.signal.reason instanceof CompanionError ? controller.signal.reason : error);
       record.terminal = controller.signal.aborted ? 'cancelled' : record.dispatched === false ? 'preflight_error'
         : record.httpStatus >= 400 ? 'http_error' : failureCode === 'STREAM_CLOSED' ? 'incomplete'
-          : ['TRANSPORT', 'TIMEOUT'].includes(failureCode) ? 'network_error' : 'provider_error';
+          : failureCode === 'CONTENT_REFUSED' ? 'refusal'
+            : ['TRANSPORT', 'TIMEOUT'].includes(failureCode) ? 'network_error' : 'provider_error';
     } finally {
       clearTimeout(deadline);
       req.off('aborted', abort); res.off('close', abort);

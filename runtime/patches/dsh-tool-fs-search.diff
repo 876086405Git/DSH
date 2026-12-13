@@ -1,0 +1,94 @@
+# Keep filenames intact with NUL-delimited rg --files records; LF is valid inside a path (glob-path-records.test.mjs).
+# Retain only the grep prefix; the canonical array gives exact omitted counts; grep-retention-cost.test.mjs.
+# Deduct dropped JSON items from one card encoding; 0.3.0 re-encodes every shortened card; search-card-byte-budget.test.mjs.
+# Preserve partial-search diagnostics in recovery files; upstream saves only matches/paths; search-spill-partial.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
+@@ -306,11 +306,21 @@
+ 		kind: "head",
+ 		maxItems: maxMatches
+ 	});
+-	for (const match of matches) retainer.push({
+-		...match,
+-		line: previewLine(match.line, maxLineBytes)
+-	});
+-	return retainer.finish();
++	const end = Math.min(matches.length, maxMatches);
++	for (let index = 0; index < end; index++) {
++		const match = matches[index];
++		retainer.push({
++			...match,
++			line: previewLine(match.line, maxLineBytes)
++		});
++	}
++	const retained = retainer.finish();
++	if (retained.kept < matches.length) {
++		retained.seen = matches.length;
++		retained.truncated = true;
++		retained.omitted = { kind: "exact", count: matches.length - retained.kept };
++	}
++	return retained;
+ }
+ /**
+ * Best-effort save of one COMPLETE formatted search result through
+@@ -429,29 +439,16 @@
+ * @returns the same meta when it fits, else a byte-bounded copy marked `truncated`.
+ */
+ function capMetaBytes(meta, maxMetaBytes) {
+-	if (metaBytes(meta) <= maxMetaBytes) return meta;
+-	if (meta.shape === "matches") {
+-		const files = [...meta.files];
+-		while (files.length > 1 && metaBytes({
+-			...meta,
+-			files,
+-			truncated: true
+-		}) > maxMetaBytes) files.pop();
+-		return {
+-			...meta,
+-			files,
+-			truncated: true
+-		};
+-	}
+-	const paths = [...meta.paths];
+-	while (paths.length > 1 && metaBytes({
+-		...meta,
+-		paths,
+-		truncated: true
+-	}) > maxMetaBytes) paths.pop();
++	let bytes = metaBytes(meta);
++	if (bytes <= maxMetaBytes) return meta;
++	const key = meta.shape === "matches" ? "files" : "paths";
++	const items = [...meta[key]];
++	// The JSON literal true is one byte shorter than false.
++	if (!meta.truncated) bytes--;
++	while (items.length > 1 && bytes > maxMetaBytes) bytes -= metaBytes(items.pop()) + 1;
+ 	return {
+ 		...meta,
+-		paths,
++		[key]: items,
+ 		truncated: true
+ 	};
+ }
+@@ -725,6 +722,7 @@
+ 	}
+ 	const parts = [
+ 		"--files",
++		"--null",
+ 		...pruning,
+ 		`--glob=${input.pattern}`,
+ 		"--sort=modified",
+@@ -977,7 +975,7 @@
+ 			const run = exec.host === void 0 ? await runRipgrep(ctx, exec, "glob", argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes) : await searchExecHost(exec, exec.host, "glob", argv, caps.rawOutputMaxBytes);
+ 			const root = input.path === void 0 ? "." : toWorkdirRelative(input.path, run.workdir);
+ 			const all = [];
+-			for (const line of run.stdout.split("\n")) {
++			for (const line of run.stdout.split("\0")) {
+ 				if (line.length === 0) continue;
+ 				const displayPath = toWorkdirRelative(line, run.workdir);
+ 				all.push(displayPath);
+@@ -992 +992 @@
+-		const spillRef = await trySaveFormattedResult(ctx, exec, "glob-results.txt", paths.join("\n"));
++		const spillRef = await trySaveFormattedResult(ctx, exec, "glob-results.txt", withPartialDiagnostics(paths.join("\n"), value.incomplete));
+@@ -1323 +1323 @@
+-		const spillRef = await trySaveFormattedResult(ctx, exec, "grep-results.txt", `Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatches(previewedAll)}`);
++		const spillRef = await trySaveFormattedResult(ctx, exec, "grep-results.txt", withPartialDiagnostics(`Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatches(previewedAll)}`, value.incomplete));

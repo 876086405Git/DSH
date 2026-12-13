@@ -9,6 +9,27 @@ export const phoneMemoryRules = `companion_memory 是应用为这一次回答选
 用户亲口更正时，以本轮更正为准。用户明确自行问及一个旧主题，只答正在问的部分；不要因此追问、约回访或承诺以后主动提。资料不合题就不用；仅凭资料回答不了、不必硬猜。不要念字段、来源或筛选方法。`;
 
 export function apply(ctx) {
+  // The public waterfall owns presentation. Recall still requires the exact
+  // assembly object registered by the loop, not an agent/signal lookalike.
+  if (typeof ctx.on === 'function') ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+    const assembly = await next();
+    const recall = ctx.get('dshGoCompanionRecall');
+    const section = recall?.sectionForAssembly?.(context);
+    if (section === undefined) return assembly;
+    const existing = assembly.sections.filter(value => value.name === section.name);
+    if (existing.length !== 0) {
+      // A previously patched Host already inserted this exact native section.
+      // Unpatched Hosts must reject an independently registered reserved name.
+      if (ctx.systemPrompt.dshGoRecallVersion !== 1 || existing.length !== 1
+        || existing[0].text !== section.text || existing[0].interpolate !== false
+        || existing[0].complete === true || existing[0].retire === true) {
+        recall.retireAgent(context.agent, 'adapter-unavailable');
+        throw new Error('Companion recall section is already registered');
+      }
+      return assembly;
+    }
+    return { ...assembly, sections: [...assembly.sections, section] };
+  });
   // A dependency child follows bridge replacement while this full-context
   // mount stays alive. Its disposer removes only that service's registration.
   if (typeof ctx.inject === 'function') {

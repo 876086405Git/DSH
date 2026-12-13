@@ -100,7 +100,7 @@ await test('actual NDK cache proof: ' + scenario, async () => {
         check(await counted('malformed cache falls back to intact source', 1, () => store.readImageRequest(ref, c.target)));
         break;
       case 'variant-eviction': {
-        const target = { ...c.target, maxBytes: c.target.maxBytes + 1 };
+        const target = { ...c.target, maxImageBytes: c.target.maxImageBytes + 1 };
         const next = await counted('different variant', 1, () => store.readImageRequest(ref, target)); check(next);
         assert.notEqual(next.variantId, c.variantId);
         check(await counted('old variant evicted', 1, () => store.readImageRequest(ref, c.target)));
@@ -119,8 +119,8 @@ await test('actual NDK cache proof: ' + scenario, async () => {
         break;
       case 'public-helper': {
         const input = await store.readImage(ref);
-        check(await counted('exported four-argument helper has no proof owner', 1,
-          () => readRequestImageFile(store.cacheRoot, input, c.target))); break;
+        check(await counted('exported helper has no proof owner', 1,
+          () => readRequestImageFile(store.cacheRoot, input, c.target, oracle.resizePolicy))); break;
       }
       case 'missing-source': case 'corrupt-source': {
         if (scenario === 'missing-source') await rm(store.imageHostPath(ref));

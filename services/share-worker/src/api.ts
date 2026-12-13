@@ -18,6 +18,13 @@ const API_HEADERS: Record<string, string> = {
   'X-Robots-Tag': 'noindex',
 };
 
+/** A coarse class for a runtime failure that is safe to log; never the exception text. */
+export function failureCategory(cause: unknown): 'overloaded' | 'transient' | 'remote' | 'runtime' {
+  const failure = cause as { overloaded?: unknown; retryable?: unknown; remote?: unknown } | null;
+  return failure?.overloaded === true ? 'overloaded'
+    : failure?.retryable === true ? 'transient' : failure?.remote === true ? 'remote' : 'runtime';
+}
+
 export function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
   return jsonText(status, JSON.stringify(body), extra);
 }

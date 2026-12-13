@@ -48,7 +48,8 @@ void main() {
         throwsA(_code('WORKSPACE_UPLOAD_UNSUPPORTED')),
       );
       expect(f.rpc.calls, isEmpty);
-      expect(f.carrier.allowsEndpoint('fileUploads/upload'), isFalse);
+      // Receipt dispatch is independent of the negotiated workspace protocol.
+      expect(f.carrier.allowsEndpoint('fileUploads/upload'), isTrue);
     });
 
     test('closed carrier cannot claim upload support', () async {
@@ -56,6 +57,78 @@ void main() {
       await f.carrier.close();
       expect(f.carrier.supportsWorkspaceUpload, isFalse);
     });
+
+    test('prompt staging accounts for the UTF-8 envelope before reading the file', () async {
+      await f.connect();
+      final client = DshClient.withCarrier(f.carrier);
+      addTearDown(client.close);
+      const name = '分析报告.pdf';
+      final overhead = utf8.encode(jsonEncode({
+        'endpoint': 'fileUploads/upload',
+        'payload': {
+          'args': {
+            'agentId': 's1',
+            'request': {'data': '', 'name': name},
+          },
+        },
+      })).length;
+      final fits = (directRemoteCallBytes - overhead) ~/ 4 * 3;
+      expect(await client.tryStagePromptFile('s1', _LengthOnlyBytes(fits + 1), name: name), isNull);
+      f.session.capabilities.add('harness.remote.transfer.v1');
+      final large = _LengthOnlyBytes(30 * 1024 * 1024 + 1);
+      expect(await client.tryStagePromptFile('s1', large, name: name), isNull);
+      client.routeSubagent(const SubagentAddress(parentSessionId: 's1', childSessionId: 's2'));
+      expect(await client.tryStagePromptFile('s2', [1], name: name), isNull);
+      expect(f.rpc.calls, isEmpty);
+    });
+
+    test('only a pre-dispatch plugin refusal permits a workspace upload', () async {
+      await f.connect();
+      final client = DshClient.withCarrier(f.carrier);
+      addTearDown(client.close);
+      Future<FileReceipt?> stage() => client.tryStagePromptFile('s1', [1], name: 'a.bin');
+      f.rpc.handler = (_, _) => throw const RemoteRpcException('METHOD_NOT_ALLOWED', 'old plugin');
+      expect(await stage(), isNull);
+      f.rpc.handler = (_, _) => {
+        'ok': false,
+        'error': {
+          'code': 'METHOD_NOT_ALLOWED',
+          'message': 'business refusal',
+          'details': {'remote': true, 'endpoint': 'fileUploads/upload'},
+        },
+      };
+      await expectLater(stage(), throwsA(_code('METHOD_NOT_ALLOWED')));
+      expect(f.rpc.methods, ['harness.remote.call', 'harness.remote.call']);
+    });
+
+    for (final code in ['METHOD_NOT_ALLOWED', 'gateway/invocation-unavailable']) {
+      test('a transfer refusal ($code) naming the original endpoint cannot trigger another upload', () async {
+        f.session.capabilities.add('harness.remote.transfer.v1');
+        await f.connect();
+        final client = DshClient.withCarrier(f.carrier);
+        addTearDown(client.close);
+        // Before any receipt, old Hosts with transfer use the workspace route.
+        expect(await client.tryStagePromptFile('s1', _LengthOnlyBytes(directRemoteCallBytes), name: 'large.bin'), isNull);
+        expect(f.rpc.calls, isEmpty);
+        f.rpc.handler = (_, _) => {
+          'ok': true,
+          'value': {'receiptId': 'first'},
+        };
+        expect((await client.tryStagePromptFile('s1', [1], name: 'small.bin'))?.receiptId, 'first');
+        f.rpc.handler = (method, _) {
+          if (method != 'harness.remote.transfer.commit') return null;
+          throw RemoteRpcException(code, 'transfer failed', details: {
+            'endpoint': 'fileUploads/upload',
+            'remote': true,
+          });
+        };
+        await expectLater(
+          client.tryStagePromptFile('s1', Uint8List(directRemoteCallBytes), name: 'large.bin'),
+          throwsA(_code(code)),
+        );
+        expect(f.rpc.methods.where((m) => m == 'harness.remote.transfer.commit'), hasLength(1));
+      });
+    }
 
     for (final path in [null, ...RemoteTransportMode.values]) {
       test('absolute 1 GiB protocol limit for $path, independent of claimed P2P', () async {
@@ -386,6 +459,57 @@ void main() {
         _expectAbortScope(oldRpc);
       });
     }
+  });
+
+  test('encrypted receipt is submitted to its session and never re-uploaded on overflow', () async {
+    final server = await FakeRemoteServer.start();
+    final host = await FakeRemoteHost.start(server);
+    final account = RemoteAccount(secrets: MemorySecretStore(), serverUrl: server.url);
+    addTearDown(() async {
+      await account.close();
+      await host.close();
+      await server.close();
+      expect(server.protocolErrors, isEmpty);
+    });
+    host.capabilities.add('workspace.upload.v1');
+    var writes = 0;
+    host.handlers['fileUploads/upload'] = (_) {
+      writes++;
+      return {
+        'ok': true,
+        'value': {'receiptId': 'r$writes'},
+      };
+    };
+    host.handlers['session/prompt'] = (_) => {'ok': true};
+    await account.loginWithPassword(FakeRemoteServer.account, FakeRemoteServer.password);
+    final client = await account.connectHost((await account.listHosts()).single);
+    Future<FileReceipt?> stage() => client.tryStagePromptFile('s1', [97, 98, 99], name: '报告.txt');
+    final receipt = await stage();
+    await client.prompt('s1', '', fileReceiptIds: [receipt!.receiptId]);
+    expect(host.calls.map((call) => call.$1), ['fileUploads/upload', 'session/prompt']);
+    expect(host.calls.first.$2, {
+      'agentId': 's1',
+      'request': {'name': '报告.txt', 'data': 'YWJj'},
+    });
+    final request = host.calls.last.$2['request']! as Map;
+    expect(request['sessionId'], 's1');
+    expect(request['content'], [
+      {'type': 'file', 'receiptId': 'r1'},
+    ]);
+
+    host.directResponseLimit = 1;
+    await expectLater(stage(), throwsA(_code('RESPONSE_TOO_LARGE')));
+    expect(writes, 2);
+    expect(host.rpcMethods, isNot(contains('harness.remote.transfer.open')));
+
+    final needsTransfer = Uint8List(directRemoteCallBytes ~/ 4 * 3);
+    final transferred = await client.tryStagePromptFile('s1', needsTransfer, name: 'large.bin');
+    expect(transferred?.receiptId, 'r3');
+    expect(writes, 3);
+    expect(host.rpcMethods.where((m) => m == 'harness.remote.transfer.commit'), hasLength(1));
+    expect(host.rpcMethods, isNot(contains('workspace.upload.open')));
+    // Keep the relay alive until the asynchronous transfer.close reply arrives.
+    await client.remoteCarrier!.session!.rpc.call('harness.transport.describe', const {});
   });
 
   test('real encrypted tunnel uses only top-level upload RPCs with exact wire params', () async {

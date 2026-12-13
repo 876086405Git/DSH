@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
-const { WorkspaceFileSearch } = await import(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai/dsh-file-reference-local/lib/index.js')));
+import { createFileSearch } from '../tools/file-reference-fixture.mjs';
 const signal = new AbortController().signal;
 async function fixture(t, paths) {
   const root = await mkdtemp(join(tmpdir(), 'file-query-cost-'));
@@ -12,7 +11,7 @@ async function fixture(t, paths) {
   for (let offset = 0; offset < paths.length; offset += 100) {
     await Promise.all(paths.slice(offset, offset + 100).map(path => writeFile(join(root, path), '')));
   }
-  const search = new WorkspaceFileSearch(root, { maxResults: 20, maxEntries: 50000, excludedDirectories: ['node_modules'] });
+  const search = await createFileSearch(root, { maxResults: 20, maxEntries: 50000, excludedDirectories: ['node_modules'] });
   t.after(() => search.dispose());
   return { root, search };
 }

@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
-import 'package:dsh_remote/dsh_remote.dart' show SessionImportResult, SessionTransferData;
+import 'package:dsh_remote/dsh_remote.dart' show RemoteRpcException, SessionImportResult, SessionTransferData;
 
 import '../secret_store.dart';
 
@@ -107,6 +107,7 @@ class BackupRestore {
     required this.batchId,
     required this.requestId,
     this.sessionId,
+    this.partialSessionId,
     this.workspaceAttached,
   });
 
@@ -117,6 +118,7 @@ class BackupRestore {
     batchId: json['batchId'] as String,
     requestId: json['requestId'] as String,
     sessionId: json['sessionId'] as String?,
+    partialSessionId: json['partialSessionId'] as String?,
     workspaceAttached: json['workspaceAttached'] as bool?,
   );
 
@@ -126,8 +128,28 @@ class BackupRestore {
   final String batchId;
   final String requestId;
   final String? sessionId;
+
+  /// The Host created a session, but its history still needs manual verification.
+  final String? partialSessionId;
   final bool? workspaceAttached;
   bool get pending => sessionId == null;
+
+  BackupRestore? partialFailure(Object error) {
+    if (error case RemoteRpcException(
+      code: 'SESSION_TRANSFER_WRITE_FAILED',
+      details: {'sessionId': final String id},
+    ) when id.trim().isNotEmpty) {
+      return BackupRestore(
+        backupId: backupId,
+        target: target,
+        workspaceId: workspaceId,
+        batchId: batchId,
+        requestId: requestId,
+        partialSessionId: id,
+      );
+    }
+    return null;
+  }
 
   BackupRestore completed(SessionImportResult result) => BackupRestore(
     backupId: backupId,
@@ -146,6 +168,7 @@ class BackupRestore {
     'batchId': batchId,
     'requestId': requestId,
     'sessionId': sessionId,
+    if (partialSessionId != null) 'partialSessionId': partialSessionId,
     'workspaceAttached': workspaceAttached,
   };
 }

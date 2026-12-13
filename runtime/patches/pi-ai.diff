@@ -1,0 +1,630 @@
+# Omit store for the official Google OpenAI endpoint: pi-ai 1.10.0 still sends the rejected field; piai-google-store.test.mjs.
+# Omit store for native Mistral: pi-ai 1.10.0 still sends the rejected field; piai-mistral-openai-store.test.mjs.
+# Keep system instructions on exact DashScope endpoints even for OpenAI profiles: 1.10.0 provider detection still selects developer there; piai-dashscope-system-role.test.mjs.
+# Preserve and replay Google tool signatures only on its endpoint: pi-ai 1.10.0 loses extra_content metadata; piai-google-tool-signature.test.mjs.
+# Distinguish output-parameter limits from context overflow: pi-ai 1.10.0 matches an overbroad error fragment; piai-context-overflow.test.mjs.
+# Merge sparse cumulative OpenAI usage by response identity: 1.10.0 replaces earlier fields; piai-partial-openai-usage.test.mjs.
+# Publish Responses usage before terminal completion and on failed Codex frames: 1.10.0 loses interrupted counters; piai-partial-openai-usage.test.mjs.
+# Recover verified terminal-only plain text parts: 1.10.0 drops answers sent only in response.completed; piai-partial-openai-usage.test.mjs.
+# Tolerate a socket loss only after matching completed text over HTTP 200 SSE: 1.10.0 discards confirmed answers; piai-partial-openai-usage.test.mjs.
+# Accept omitted opening Anthropic usage: 1.10.0 dereferences an optional field; piai-usage-evidence.test.mjs.
+# Infer adaptive thinking only for the exact official Opus 5.5 route: 1.10.0 still requires explicit compatibility metadata; piai-anthropic-thinking.test.mjs.
+# Preserve strict initial named SSE rejection evidence: 1.10.0 throws the error without a receipt; piai-initial-rejection.test.mjs.
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js
+@@ -1,3 +1,4 @@
++import { mapThinkingLevelToEffort, usesAdaptiveThinking } from "./anthropic-messages.lazy.js";
+ import Anthropic, {} from "@anthropic-ai/sdk";
+ import { ANTHROPIC_FEDERATION_RULE_ID_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, ANTHROPIC_ORGANIZATION_ID_ENV, ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, ANTHROPIC_WORKSPACE_ID_ENV, } from "../env-api-keys.js";
+ import { calculateCost } from "../models.js";
+@@ -421,19 +422,45 @@
+             }
+             yield* sse.push(value);
+         }
+-        yield* sse.end();
++        // EOF preserves upstream parsing but supplies no blank-line dispatch boundary.
++        for (const event of sse.end())
++            yield { ...event, incomplete: true };
+     }
+     finally {
+         reader.releaseLock();
+     }
+ }
+-async function* iterateAnthropicEvents(response, signal) {
++async function* iterateAnthropicEvents(response, signal, onInitialRejection) {
+     if (!response.body) {
+         throw new Error("Attempted to iterate over an Anthropic response with no body");
+     }
++    const mediaType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
++    let beforeMessage = response.status === 200 && mediaType === "text/event-stream";
+     let sawMessageStart = false;
+     let sawMessageEnd = false;
+     for await (const sse of iterateSseMessages(response.body, signal)) {
++        if (beforeMessage) {
++            beforeMessage = false;
++            if (!sse.incomplete && (sse.event === "ping" || sse.event === "error")) {
++                // Receipt evidence requires strict named frames, not JSON repair.
++                let body;
++                try { body = JSON.parse(sse.data); } catch {}
++                if (sse.event === "ping") {
++                    beforeMessage = body?.type === "ping" && Object.keys(body).length === 1;
++                }
++                else if (body?.type === "error" && (body.request_id == null || typeof body.request_id === "string") &&
++                    Object.keys(body).every(key => key === "type" || key === "error" || key === "request_id")) {
++                    const error = body.error;
++                    const details = error?.details;
++                    const codeOnly = details == null || (typeof details.error_code === "string" && Object.keys(details).length === 1);
++                    if (codeOnly && typeof error?.message === "string" &&
++                        (error.type === "rate_limit_error" || error.type === "overloaded_error") &&
++                        Object.keys(error).every(key => key === "type" || key === "message" || key === "details")) {
++                        onInitialRejection(error.type);
++                    }
++                }
++            }
++        }
+         if (sse.event === "error") {
+             throw new Error(sse.data);
+         }
+@@ -584,7 +611,8 @@
+                 const open = openBlocks.get(anthropicIndex);
+                 return open === undefined ? undefined : { ...open, block: output.content[open.contentIndex] };
+             };
+-            for await (const event of iterateAnthropicEvents(response, options?.signal)) {
++            for await (const event of iterateAnthropicEvents(response, options?.signal,
++                kind => { output[Symbol.for("dsh-go.initialAnthropicRejection")] = kind; })) {
+                 await options?.onProviderStreamEvent?.(event, model);
+                 if (event.type === "message_start") {
+                     output.responseId = event.message.id;
+@@ -600,11 +628,11 @@
+                     usageModel = fallbackCost ? { ...model, id: responseModel, cost: fallbackCost } : model;
+                     // Capture initial token usage from message_start event
+                     // This ensures we have input token counts even if the stream is aborted early
+-                    output.usage.input = event.message.usage.input_tokens || 0;
+-                    output.usage.output = event.message.usage.output_tokens || 0;
+-                    output.usage.cacheRead = event.message.usage.cache_read_input_tokens || 0;
+-                    output.usage.cacheWrite = event.message.usage.cache_creation_input_tokens || 0;
+-                    output.usage.cacheWrite1h = event.message.usage.cache_creation?.ephemeral_1h_input_tokens || 0;
++                    output.usage.input = event.message.usage?.input_tokens || 0;
++                    output.usage.output = event.message.usage?.output_tokens || 0;
++                    output.usage.cacheRead = event.message.usage?.cache_read_input_tokens || 0;
++                    output.usage.cacheWrite = event.message.usage?.cache_creation_input_tokens || 0;
++                    output.usage.cacheWrite1h = event.message.usage?.cache_creation?.ephemeral_1h_input_tokens || 0;
+                     // Anthropic doesn't provide total_tokens, compute from components
+                     output.usage.totalTokens =
+                         output.usage.input + output.usage.output + output.usage.cacheRead + output.usage.cacheWrite;
+@@ -817,27 +845,6 @@
+     })();
+     return stream;
+ };
+-/**
+- * Map ThinkingLevel to Anthropic effort levels for adaptive thinking.
+- * Note: effort "max" is available on all adaptive-thinking Claude models, while native
+- * "xhigh" is only available on Opus 4.7/4.8, Sonnet 5, and Fable 5.
+- */
+-function mapThinkingLevelToEffort(model, level) {
+-    const mapped = level ? model.thinkingLevelMap?.[level] : undefined;
+-    if (typeof mapped === "string")
+-        return mapped;
+-    switch (level) {
+-        case "minimal":
+-        case "low":
+-            return "low";
+-        case "medium":
+-            return "medium";
+-        case "high":
+-            return "high";
+-        default:
+-            return "high";
+-    }
+-}
+ export const streamSimple = (model, context, options) => streamSimpleWith(model, context, {}, options);
+ /** `stream` and `streamSimple` with `settings` applied to every request; a request's own options win. */
+ export function anthropicMessagesStreams(settings) {
+@@ -863,7 +870,7 @@
+     }
+     // For models with adaptive thinking: use an effort level.
+     // For older models: use budget-based thinking.
+-    if (model.compat?.forceAdaptiveThinking === true) {
++    if (usesAdaptiveThinking(model)) {
+         const effort = mapThinkingLevelToEffort(model, options.reasoning);
+         return stream(model, context, {
+             ...base,
+@@ -980,7 +987,7 @@
+     if (model.reasoning &&
+         options?.thinkingEnabled === true &&
+         (options.interleavedThinking ?? true) &&
+-        model.compat?.forceAdaptiveThinking !== true) {
++        !usesAdaptiveThinking(model)) {
+         features.push(INTERLEAVED_THINKING_BETA);
+     }
+     if (shouldUseServerSideFallbackBeta(model))
+@@ -1103,7 +1110,7 @@
+         // Default to "summarized" so Opus 4.7 and Mythos Preview behave like
+         // older Claude 4 models (whose API default is also "summarized").
+         const display = options.thinkingDisplay ?? "summarized";
+-        if (model.compat?.forceAdaptiveThinking === true) {
++        if (usesAdaptiveThinking(model)) {
+             // Adaptive thinking: Claude decides when and how much to think.
+             params.thinking = { type: "adaptive", display };
+             if (options.effort) {
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.d.ts
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.d.ts
+@@ -1,5 +1,7 @@
+ import type { ProviderStreams } from "../types.ts";
+ import type { AnthropicMessagesSettings } from "./anthropic-messages.ts";
++export declare function usesAdaptiveThinking(model: { id: string; baseUrl: string; compat?: { forceAdaptiveThinking?: boolean } }): boolean;
++export declare function mapThinkingLevelToEffort(model: { thinkingLevelMap?: Partial<Record<string, string | null>> }, level: string): string;
+ /** The Anthropic Messages API, loaded on its first request; `settings` apply to every request. */
+ export declare const anthropicMessagesApi: (settings?: AnthropicMessagesSettings) => ProviderStreams;
+ //# sourceMappingURL=anthropic-messages.lazy.d.ts.map
+\ No newline at end of file
+--- a/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.lazy.js
+@@ -1,4 +1,42 @@
+ import { lazyApi } from "./lazy.js";
++export function usesAdaptiveThinking(model) {
++    if (model.compat?.forceAdaptiveThinking !== undefined)
++        return model.compat.forceAdaptiveThinking === true;
++    // Hand-declared routes have no built-in compatibility metadata. Infer only
++    // the exact official route; a gateway must explicitly opt in.
++    if (model.id !== "claude-opus-5-5")
++        return false;
++    try {
++        const url = new URL(model.baseUrl);
++        return url.protocol === "https:" && url.hostname === "api.anthropic.com" &&
++            url.port === "" && url.pathname === "/" && url.username === "" &&
++            url.password === "" && url.search === "" && url.hash === "";
++    }
++    catch {
++        return false;
++    }
++}
++/**
++ * Map ThinkingLevel to Anthropic effort levels for adaptive thinking.
++ * Note: effort "max" is available on all adaptive-thinking Claude models, while native
++ * "xhigh" is only available on Opus 4.7/4.8, Sonnet 5, and Fable 5.
++ */
++export function mapThinkingLevelToEffort(model, level) {
++    const mapped = level ? model.thinkingLevelMap?.[level] : undefined;
++    if (typeof mapped === "string")
++        return mapped;
++    switch (level) {
++        case "minimal":
++        case "low":
++            return "low";
++        case "medium":
++            return "medium";
++        case "high":
++            return "high";
++        default:
++            return "high";
++    }
++}
+ /** The Anthropic Messages API, loaded on its first request; `settings` apply to every request. */
+ export const anthropicMessagesApi = (settings) => {
+     if (settings === undefined)
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js
+@@ -16,6 +16,7 @@
+ import { appendGrammarToolInputJsonDelta, closeGrammarToolInputJson, createGrammarToolInputProperties, getGrammarToolInput, getJsonSchemaToolParameters, resolveGrammarConstrainedSampling, resolveJsonSchemaStrictSampling, } from "./constrained-sampling.js";
+ import { buildCopilotDynamicHeaders, hasCopilotVisionInput } from "./github-copilot-headers.js";
+ import { appendOpenAIReasoningDetail, decodeLegacyToolCallReasoningDetail, decodeThinkingSignature, encodeThinkingSignature, OPENAI_COMPLETIONS_REASONING_FIELDS, parseOpenAIReasoningDetail, } from "./openai-completions-reasoning.js";
++import { cumulativeOpenAIUsage } from "./openai-responses-shared.js";
+ import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.js";
+ import { buildBaseOptions, clampThinkingBudgetToAnswerRoom, resolveSamplingParams, thinkingBudgetForLevel, } from "./simple-options.js";
+ import { transformMessages } from "./transform-messages.js";
+@@ -280,6 +281,8 @@
+                 }
+                 return { block, state };
+             };
++            const observeUsage = cumulativeOpenAIUsage();
++            let lastUsage;
+             for await (const chunk of openaiStream) {
+                 await options?.onProviderStreamEvent?.(chunk, model);
+                 if (!chunk || typeof chunk !== "object")
+@@ -290,17 +293,18 @@
+                 if (typeof chunk.model === "string" && chunk.model.length > 0 && chunk.model !== model.id) {
+                     output.responseModel ||= chunk.model;
+                 }
+-                if (chunk.usage) {
+-                    output.usage = parseChunkUsage(chunk.usage, model);
+-                }
+                 const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
++                // Some compatible providers attach usage to the choice instead.
++                const usage = chunk.usage ?? choice?.usage;
++                if (usage || chunk.id) {
++                    const current = observeUsage(chunk.id, usage);
++                    if (current !== lastUsage) {
++                        output.usage = parseChunkUsage(current ?? {}, model);
++                        lastUsage = current;
++                    }
++                }
+                 if (!choice)
+                     continue;
+-                // Fallback: some providers (e.g., Moonshot) return usage
+-                // in choice.usage instead of the standard chunk.usage
+-                if (!chunk.usage && choice.usage) {
+-                    output.usage = parseChunkUsage(choice.usage, model);
+-                }
+                 if (isOpenRouter) {
+                     nativeFinishReason = readOpenRouterNativeFinishReason(choice) ?? nativeFinishReason;
+                 }
+@@ -380,6 +384,9 @@
+                     if (choice?.delta?.tool_calls) {
+                         for (const toolCall of choice.delta.tool_calls) {
+                             const { block, state } = ensureToolCallBlock(toolCall);
++                            const signature = toolCall.extra_content?.google?.thought_signature;
++                            if (compat.googleToolSignatures && !block.thoughtSignature && typeof signature === "string" && signature.length > 0)
++                                block.thoughtSignature = signature;
+                             if (!block.id && toolCall.id) {
+                                 block.id = toolCall.id;
+                                 toolCallBlocksById.set(toolCall.id, block);
+@@ -970,6 +977,9 @@
+                     return {
+                         id: tc.id,
+                         type: "function",
++                        ...(compat.googleToolSignatures && tc.thoughtSignature && !decodeLegacyToolCallReasoningDetail(tc.thoughtSignature)
++                            ? { extra_content: { google: { thought_signature: tc.thoughtSignature } } }
++                            : {}),
+                         function: {
+                             name: tc.name,
+                             arguments: JSON.stringify(tc.arguments),
+@@ -1200,6 +1210,30 @@
+     const isAntLing = provider === "ant-ling" || baseUrl.includes("api.ant-ling.com");
+     const isCerebras = provider === "cerebras" || baseUrl.includes("cerebras.ai");
+     const isDeepSeek = provider === "deepseek" || baseUrl.toLowerCase().includes("deepseek.com");
++    // These official endpoints reject store or developer instructions; model.compat still wins.
++    let isGoogleOpenAI = false;
++    let isMistralNative = false;
++    let isDashScopeOpenAI = false;
++    try {
++        const url = new URL(baseUrl);
++        isGoogleOpenAI = url.protocol === "https:" &&
++            url.hostname === "generativelanguage.googleapis.com" && url.port === "" &&
++            (url.pathname === "/v1beta/openai" || url.pathname === "/v1beta/openai/");
++        isMistralNative = url.protocol === "https:" &&
++            url.hostname === "api.mistral.ai" && url.port === "" &&
++            (url.pathname === "/v1" || url.pathname === "/v1/");
++        isDashScopeOpenAI = url.protocol === "https:" && url.port === "" &&
++            (((url.hostname === "dashscope.aliyuncs.com" || url.hostname === "dashscope-intl.aliyuncs.com" ||
++                url.hostname === "cn-hongkong.dashscope.aliyuncs.com" ||
++                url.hostname === "maas.qianwenaiapi.com" || url.hostname === "cn-beijing.maas.qianwenaiapi.com" ||
++                /^[^.]+\.[^.]+\.maas\.aliyuncs\.com$/.test(url.hostname)) &&
++                (url.pathname === "/compatible-mode/v1" || url.pathname === "/compatible-mode/v1/")) ||
++                ((url.hostname === "coding.dashscope.aliyuncs.com" || url.hostname === "coding-intl.dashscope.aliyuncs.com") &&
++                    (url.pathname === "/v1" || url.pathname === "/v1/")));
++    }
++    catch {
++        // The SDK owns invalid endpoint errors.
++    }
+     const isNonStandard = isNvidia ||
+         isCerebras ||
+         provider === "xai" ||
+@@ -1228,8 +1262,9 @@
+     const isOpenAI = provider === "openai" || baseUrl.includes("api.openai.com");
+     const cacheControlFormat = provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
+     return {
+-        supportsStore: !isNonStandard,
+-        supportsDeveloperRole: isOpenAI,
++        googleToolSignatures: isGoogleOpenAI,
++        supportsStore: !isNonStandard && !isGoogleOpenAI && !isMistralNative,
++        supportsDeveloperRole: isOpenAI && !isDashScopeOpenAI,
+         supportsReasoningEffort: !isGrok && !isZai && !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isAntLing,
+         supportsUsageInStreaming: true,
+         supportsFinishReason: true,
+@@ -1280,6 +1315,7 @@
+     if (!model.compat)
+         return detected;
+     return {
++        googleToolSignatures: detected.googleToolSignatures,
+         supportsStore: model.compat.supportsStore ?? detected.supportsStore,
+         supportsDeveloperRole: model.compat.supportsDeveloperRole ?? detected.supportsDeveloperRole,
+         supportsReasoningEffort: model.compat.supportsReasoningEffort ?? detected.supportsReasoningEffort,
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js
+@@ -10,6 +10,39 @@
+ // =============================================================================
+ // Utilities
+ // =============================================================================
++// Each physical stream owns one accumulator. A later cumulative field replaces
++// the same field; a sparse frame leaves the other observed counts intact.
++export function cumulativeOpenAIUsage() {
++    let responseId;
++    let observed;
++    const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
++    function update(previous, fields) {
++        const result = { ...previous };
++        for (const [name, value] of Object.entries(fields))
++            if (value != null)
++                result[name] = value;
++        return result;
++    }
++    return (id, usage) => {
++        if (!id || id !== responseId)
++            observed = undefined;
++        responseId = id;
++        if (!usage)
++            return observed;
++        const next = update(observed, usage);
++        for (const key of ["prompt_tokens_details", "completion_tokens_details", "input_tokens_details", "output_tokens_details"]) {
++            if (isObject(observed?.[key]) && isObject(usage[key]))
++                next[key] = update(observed[key], usage[key]);
++        }
++        // Completions gateways use three spellings for the same cache-read
++        // counter. A newer alias corrects the older spelling, including to zero.
++        const cacheRead = usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cached_tokens;
++        if (cacheRead != null)
++            next.prompt_tokens_details = { ...next.prompt_tokens_details, cached_tokens: cacheRead };
++        observed = next;
++        return observed;
++    };
++}
+ function encodeTextSignatureV1(id, phase) {
+     const payload = { v: 1, id };
+     if (phase)
+@@ -394,8 +427,33 @@
+         return functionTool;
+     });
+ }
++// A few Responses endpoints return the full assistant message only in response.completed.
++function completedTextItem(response) {
++    const item = response.output.length === 1 ? response.output[0] : undefined;
++    if (item?.type !== "message" || item.role !== "assistant" || item.status !== "completed"
++        || typeof item.id !== "string" || !item.id.trim() || (item.phase != null && item.phase !== "final_answer")
++        || !Array.isArray(item.content)
++        || !Object.keys(item).every(key => ["type", "id", "role", "status", "phase", "content"].includes(key)))
++        return;
++    let text = "";
++    for (const part of item.content) {
++        if (part?.type !== "output_text" || typeof part.text !== "string"
++            || part.annotations != null && !(Array.isArray(part.annotations) && part.annotations.length === 0)
++            || part.logprobs != null && !(Array.isArray(part.logprobs) && part.logprobs.length === 0)
++            || !Object.keys(part).every(key => ["type", "text", "annotations", "logprobs"].includes(key)))
++            return;
++        text += part.text;
++    }
++    if (text.trim() && (response.output_text == null || response.output_text === text))
++        return item.content.length === 1 ? item : { ...item, content: [{ type: "output_text", text }] };
++}
+ export async function processResponsesStream(openaiStream, output, stream, model, options) {
++    const observeUsage = cumulativeOpenAIUsage();
+     let sawTerminalResponseEvent = false;
++    let snapshotOnly = model.api === "openai-responses";
++    let snapshotId, lastSequence;
++    let finalText;
++    let plainTextStream = snapshotOnly && options?.completedDisconnect === true, completedBeforeDisconnect = false, itemId, lastEventSequence;
+     const outputSlots = new Map();
+     // Tool calls whose output_item.done has not arrived yet.
+     const unfinishedToolCalls = new Set();
+@@ -489,6 +547,17 @@
+     const getOrCreateSlot = (outputIndex, item) => {
+         return outputSlots.get(outputIndex) ?? createSlot(outputIndex, item);
+     };
++    const finishTextItem = (outputIndex, item, slot) => {
++        slot.block.text = item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
++        slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
++        stream.push({
++            type: "text_end",
++            contentIndex: slot.contentIndex,
++            content: slot.block.text,
++            partial: output,
++        });
++        outputSlots.delete(outputIndex);
++    };
+     // Azure OpenAI can omit reasoning.encrypted_content from response.output_item.done
+     // and provide it only in response.completed.response.output. Backfill the
+     // persisted reasoning signature from the terminal response to keep store:false
+@@ -509,6 +578,30 @@
+             });
+         }
+     };
++    // Publish cumulative observations before a terminal event: a stream can fail earlier.
++    const updateUsage = (response) => {
++        const usage = observeUsage(response?.id, response?.usage) ?? {};
++        const inputDetails = usage.input_tokens_details;
++        const cachedTokens = inputDetails?.cached_tokens || 0;
++        const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
++        output.usage = {
++            // OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
++            input: Math.max(0, (usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
++            output: usage.output_tokens || 0,
++            cacheRead: cachedTokens,
++            cacheWrite: cacheWriteTokens,
++            reasoning: usage.output_tokens_details?.reasoning_tokens || 0,
++            totalTokens: usage.total_tokens || 0,
++            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
++        };
++        calculateCost(model, output.usage);
++        if (options?.applyServiceTierPricing) {
++            const serviceTier = options.resolveServiceTier
++                ? options.resolveServiceTier(response?.service_tier, options.serviceTier)
++                : (response?.service_tier ?? options.serviceTier);
++            options.applyServiceTierPricing(output.usage, serviceTier);
++        }
++    };
+     const finalizeResponse = (response) => {
+         sawTerminalResponseEvent = true;
+         backfillReasoningSignatures(response.output ?? []);
+@@ -516,28 +609,7 @@
+         if (response?.id) {
+             output.responseId = response.id;
+         }
+-        if (response?.usage) {
+-            const inputDetails = response.usage.input_tokens_details;
+-            const cachedTokens = inputDetails?.cached_tokens || 0;
+-            const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
+-            output.usage = {
+-                // OpenAI includes cached and cache-write tokens in input_tokens, so subtract both.
+-                input: Math.max(0, (response.usage.input_tokens || 0) - cachedTokens - cacheWriteTokens),
+-                output: response.usage.output_tokens || 0,
+-                cacheRead: cachedTokens,
+-                cacheWrite: cacheWriteTokens,
+-                reasoning: response.usage.output_tokens_details?.reasoning_tokens || 0,
+-                totalTokens: response.usage.total_tokens || 0,
+-                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+-            };
+-        }
+-        calculateCost(model, output.usage);
+-        if (options?.applyServiceTierPricing) {
+-            const serviceTier = options.resolveServiceTier
+-                ? options.resolveServiceTier(response?.service_tier, options.serviceTier)
+-                : (response?.service_tier ?? options.serviceTier);
+-            options.applyServiceTierPricing(output.usage, serviceTier);
+-        }
++        updateUsage(response);
+         // Map status to stop reason. For incomplete responses, retain the provider's
+         // specific reason so max-output truncation and content filtering stay distinct.
+         const status = response?.status;
+@@ -554,8 +626,90 @@
+             output.stopReason = "toolUse";
+         }
+     };
+-    for await (const event of openaiStream) {
++    // Catch only a failed next read. Errors thrown by callbacks or parsing the event still propagate.
++    const iterator = openaiStream[Symbol.asyncIterator]();
++    const events = {
++        [Symbol.asyncIterator]() { return this; },
++        async next() {
++            try { return await iterator.next(); }
++            catch (error) {
++                // Codex raises its typed error before yielding the failed frame.
++                if (model.api === "openai-codex-responses" && error?.name === "CodexApiError" && error.payload?.type === "response.failed")
++                    updateUsage(error.payload.response);
++                if (completedBeforeDisconnect && error instanceof TypeError && error.cause?.code === "UND_ERR_SOCKET")
++                    return { done: true };
++                throw error;
++            }
++        },
++        return: iterator.return?.bind(iterator),
++    };
++    for await (const event of events) {
++        completedBeforeDisconnect = false;
+         await options?.onProviderStreamEvent?.(event, model);
++        if (snapshotOnly) {
++            const response = event.response;
++            const completed = event.type === "response.completed";
++            const preamble = event.type === "response.created" || event.type === "response.in_progress";
++            snapshotOnly = !sawTerminalResponseEvent && (preamble || completed)
++                && response?.object === "response" && typeof response.id === "string" && response.id.trim() !== ""
++                && (snapshotId === undefined || snapshotId === response.id && event.type !== "response.created")
++                && (event.sequence_number == null || Number.isSafeInteger(event.sequence_number) && event.sequence_number >= 0
++                    && (lastSequence === undefined || event.sequence_number > lastSequence))
++                && response.status === (completed ? "completed" : "in_progress")
++                && response.error == null && response.incomplete_details == null && Array.isArray(response.output)
++                && (completed || response.output.length === 0 && (response.output_text == null || response.output_text === ""));
++            if (snapshotOnly) {
++                snapshotId = response.id;
++                if (event.sequence_number != null) lastSequence = event.sequence_number;
++                if (completed) finalText = completedTextItem(response);
++            }
++        }
++        // The Responses terminal snapshot can survive a lost socket if it agrees with all visible text.
++        if (plainTextStream) {
++            const seq = event.sequence_number;
++            plainTextStream = !sawTerminalResponseEvent && (seq == null || Number.isSafeInteger(seq) && seq >= 0
++                && (lastEventSequence === undefined || seq > lastEventSequence));
++            if (seq != null) lastEventSequence = seq;
++            if (event.type === "response.created" || event.type === "response.in_progress") {
++                plainTextStream &&= snapshotOnly;
++            }
++            else if (event.type === "response.completed") {
++                const r = event.response;
++                const item = Array.isArray(r?.output) ? completedTextItem(r) : undefined;
++                completedBeforeDisconnect = plainTextStream && r?.object === "response" && r.status === "completed"
++                    && typeof r.id === "string" && r.id.trim() !== "" && (snapshotId === undefined || snapshotId === r.id)
++                    && r.error == null && r.incomplete_details == null && Array.isArray(r.output)
++                    && (snapshotOnly && (item !== undefined || r.output.length === 0 && (r.output_text == null || r.output_text === ""))
++                        || item !== undefined && item.id === itemId && output.content.length === 1
++                            && output.content[0].type === "text" && output.content[0].text === item.content[0].text);
++            }
++            else if (event.type === "response.output_item.added") {
++                const item = event.item;
++                plainTextStream &&= itemId === undefined && event.output_index === 0 && item?.type === "message"
++                    && item.role === "assistant" && item.status === "in_progress" && typeof item.id === "string" && item.id.trim() !== ""
++                    && Array.isArray(item.content) && item.content.length === 0;
++                itemId = item?.id;
++            }
++            else {
++                const slot = getSlot(0, "text");
++                plainTextStream &&= slot !== undefined && event.output_index === 0;
++                if (event.type === "response.output_item.done") {
++                    const item = completedTextItem({ output: [event.item] });
++                    plainTextStream &&= item !== undefined && item.id === itemId && item.content[0].text === slot.block.text;
++                }
++                else {
++                    plainTextStream &&= event.item_id === itemId && event.content_index === 0;
++                    if (event.type === "response.output_text.delta") plainTextStream &&= typeof event.delta === "string";
++                    else if (event.type === "response.output_text.done") plainTextStream &&= event.text === slot.block.text;
++                    else if (event.type === "response.content_part.added" || event.type === "response.content_part.done")
++                        plainTextStream &&= event.part?.type === "output_text" && event.part.text === slot.block.text;
++                    else plainTextStream = false;
++                }
++            }
++        }
++        if (event.type === "response.created" || event.type === "response.in_progress") {
++            updateUsage(event.response);
++        }
+         if (event.type === "response.created") {
+             output.responseId = event.response.id;
+         }
+@@ -669,15 +823,7 @@
+                 outputSlots.delete(event.output_index);
+             }
+             else if (item.type === "message" && slot?.type === "text") {
+-                slot.block.text = item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
+-                slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
+-                stream.push({
+-                    type: "text_end",
+-                    contentIndex: slot.contentIndex,
+-                    content: slot.block.text,
+-                    partial: output,
+-                });
+-                outputSlots.delete(event.output_index);
++                finishTextItem(event.output_index, item, slot);
+             }
+             else if (item.type === "function_call" && slot?.type === "toolCall" && slot.input.kind === "json") {
+                 if (item.arguments)
+@@ -715,6 +861,7 @@
+             throw new Error(`Error Code ${event.code}: ${event.message}` || "Unknown error");
+         }
+         else if (event.type === "response.failed") {
++            updateUsage(event.response);
+             sawTerminalResponseEvent = true;
+             output.rawStopReason = event.response?.status;
+             const error = event.response?.error;
+@@ -729,6 +876,14 @@
+     }
+     if (!sawTerminalResponseEvent) {
+         throw new Error("OpenAI Responses stream ended before a terminal response event");
++    }
++    // Commit after EOF or a socket loss following the verified terminal. An item, delta, or second terminal
++    // event leaves the normal streaming result authoritative.
++    if (snapshotOnly && finalText && output.content.length === 0) {
++        const slot = createSlot(0, finalText);
++        slot.block.text = finalText.content[0].text;
++        stream.push({ type: "text_delta", contentIndex: slot.contentIndex, delta: slot.block.text, partial: output });
++        finishTextItem(0, finalText, slot);
+     }
+     // The agent runs every tool call in the final message. Refuse to hand over calls whose
+     // output_item.done never arrived: their arguments may be cut off or mixed up, e.g. when a
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js
+@@ -156,6 +156,7 @@
+             await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
+             stream.push({ type: "start", partial: output });
+             await processResponsesStream(openaiStream, output, stream, model, {
++                completedDisconnect: response.status === 200 && response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "text/event-stream",
+                 onProviderStreamEvent: options?.onProviderStreamEvent,
+                 serviceTier: options?.serviceTier,
+                 grammarToolInputProperties,
+--- a/node_modules/@earendil-works/pi-ai/dist/utils/overflow.js
++++ b/node_modules/@earendil-works/pi-ai/dist/utils/overflow.js
+@@ -50,7 +50,7 @@
+     /maximum context length is \d+ tokens/i, // OpenRouter (most backends)
+     /exceeds (?:the )?maximum allowed input length of [\d,]+ tokens?/i, // OpenRouter/Poolside
+     /input \(\d+ tokens\) is longer than the model'?s context length \(\d+ tokens\)/i, // Together AI
+-    /exceeds the limit of \d+/i, // GitHub Copilot
++    /prompt token count of [\d,]+ exceeds the limit of [\d,]+/i, // GitHub Copilot
+     /exceeds the available context size/i, // llama.cpp server
+     /greater than the context length/i, // LM Studio
+     /context window exceeds limit/i, // MiniMax

@@ -1,9 +1,16 @@
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/chat_state.dart';
+import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/chat/chat_list.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
+import 'package:dsh_app/ui/chat/fullscreen_draft.dart';
+import 'package:dsh_app/ui/chat/widgets/attachments.dart';
+import 'package:dsh_app/ui/chat/widgets/plus_panel.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
@@ -48,6 +55,162 @@ Future<TextEditingController> _open(
 const _draft = 'first\nsecond\nthird\nfourth\nfifth\nsixth';
 
 void main() {
+  testWidgets('holding plus previews expansion in place; dragging away or cancellation keeps the draft', (
+    tester,
+  ) async {
+    final input = await _open(tester, size: const Size(390, 844));
+    await tester.enterText(find.byType(TextField), 'keep this');
+    await pumpFrames(tester);
+    final plus = find.byType(AttachButton);
+    final bounds = tester.getRect(plus);
+    expect(find.byIcon(AppIcons.fullscreen), findsNothing);
+    for (final interrupted in [true, false]) {
+      final hold = await tester.startGesture(bounds.center);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.descendant(of: plus, matching: find.byIcon(AppIcons.scrollToTop)), findsOneWidget);
+      expect(find.byIcon(AppIcons.add), findsNothing);
+      expect(find.byType(FullscreenDraft), findsNothing);
+      expect(tester.getRect(plus), bounds);
+      if (interrupted) {
+        await hold.cancel();
+      } else {
+        await hold.moveBy(const Offset(70, 0));
+        await tester.pump();
+        expect(find.byIcon(AppIcons.add), findsOneWidget);
+        await hold.up();
+      }
+      await pumpFrames(tester);
+      expect(input.text, 'keep this');
+      expect(find.byIcon(AppIcons.add), findsOneWidget);
+      expect(find.byType(FullscreenDraft), findsNothing);
+      expect(find.byType(PlusTile), findsNothing);
+    }
+    await tester.tap(plus);
+    await pumpFrames(tester);
+    expect(find.byType(PlusTile), findsWidgets);
+    expect(find.byType(FullscreenDraft), findsNothing);
+    expect(input.text, 'keep this');
+  });
+
+  testWidgets('release on plus expands a blank draft and Tab stays inside the editor', (tester) async {
+    await _open(tester, size: const Size(844, 390));
+    final hold = await tester.startGesture(tester.getCenter(find.byType(AttachButton)));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(FullscreenDraft), findsNothing);
+    await hold.up();
+    await pumpFrames(tester);
+    expect(find.byType(FullscreenDraft), findsOneWidget);
+    expect(find.byType(PlusTile), findsNothing);
+    final focus = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+    expect(focus.hasFocus, isTrue);
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus?.nearestScope, same(focus.nearestScope));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await pumpFrames(tester);
+    expect(find.byType(FullscreenDraft), findsNothing);
+  });
+
+  testWidgets('offline plus keeps attachments disabled but can still expand a local draft', (tester) async {
+    usePhoneView(tester);
+    final harness = ChatHarness(connected: false);
+    await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
+    await pumpFrames(tester);
+    final plus = find.byType(AttachButton);
+    expect(tester.widget<AttachButton>(plus).onPressed, isNull);
+    await tester.enterText(find.byType(TextField), 'offline');
+    await pumpFrames(tester);
+    await tester.longPress(plus);
+    await pumpFrames(tester);
+    expect(find.byType(FullscreenDraft), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'offline');
+  });
+
+  testWidgets('fullscreen reuses the focused field through composition, rotation and Done', (tester) async {
+    final input = await _open(tester, size: const Size(390, 844), keyboard: 320);
+    final field = find.byType(TextField);
+    await tester.enterText(field, _draft);
+    await pumpFrames(tester);
+    final editor = tester.state<EditableTextState>(find.byType(EditableText));
+    final focus = tester.widget<TextField>(field).focusNode!;
+    const composing = TextEditingValue(
+      text: '草稿拼音',
+      selection: TextSelection.collapsed(offset: 4),
+      composing: TextRange(start: 2, end: 4),
+    );
+    tester.testTextInput.updateEditingValue(composing);
+    await tester.pump();
+    final logStart = tester.testTextInput.log.length;
+    await tester.longPress(find.byType(AttachButton));
+    await pumpFrames(tester);
+    expect(tester.widget<TextField>(field).expands, isTrue);
+    expect(tester.getSize(field).height, greaterThan(360));
+    expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(844 - 320));
+    expect(input.value, composing);
+    expect(focus.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byType(FullscreenDraft), findsOneWidget);
+    _view(tester, const Size(844, 390), 180);
+    await pumpFrames(tester);
+    expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(390 - 180));
+    expect(tester.state<EditableTextState>(find.byType(EditableText)), same(editor));
+    expect(input.value, composing);
+    const edited = TextEditingValue(text: '草稿修改后', selection: TextSelection(baseOffset: 2, extentOffset: 4));
+    tester.testTextInput.updateEditingValue(edited);
+    await tester.pump();
+    await tester.tap(find.descendant(of: find.byType(FullscreenDraft), matching: find.text(appL10n.commonDone)));
+    await pumpFrames(tester);
+    expect(tester.widget<TextField>(field).expands, isFalse);
+    expect(tester.state<EditableTextState>(find.byType(EditableText)), same(editor));
+    expect(focus.hasFocus, isTrue);
+    expect(input.value, edited);
+    final methods = tester.testTextInput.log.skip(logStart).map((call) => call.method);
+    expect(methods, isNot(contains('TextInput.clearClient')));
+    expect(methods, isNot(contains('TextInput.hide')));
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('fullscreen blocks send shortcuts and platform back just folds the draft', (tester) async {
+    usePhoneView(tester);
+    mockClipboard(tester);
+    final harness = ChatHarness(
+      session: 's1',
+      settings: const AppSettings(loaded: true, apiKey: testKey, hardwareEnterSends: true),
+    );
+    await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
+    await pumpFrames(tester);
+    final field = find.byType(TextField);
+    await tester.showKeyboard(field);
+    await pumpFrames(tester);
+    await tester.longPress(find.byType(AttachButton));
+    await pumpFrames(tester);
+    expect(find.byIcon(AppIcons.send), findsNothing);
+    await tester.enterText(field, _draft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await pumpFrames(tester);
+    expect(harness.controllers['s1']!.sent, isEmpty);
+    expect(tester.widget<TextField>(field).textInputAction, TextInputAction.newline);
+    final longDraft = List.filled(8, _draft).join('\n');
+    await tester.enterText(field, longDraft);
+    await tester.binding.handlePopRoute();
+    await pumpFrames(tester);
+    expect(find.byType(FullscreenDraft), findsNothing);
+    expect(tester.widget<TextField>(field).controller!.text, longDraft);
+    final editor = tester.state<EditableTextState>(find.byType(EditableText)).renderEditable;
+    final caret = editor.getLocalRectForCaret(TextPosition(offset: longDraft.length));
+    expect(caret.bottom, lessThanOrEqualTo(editor.size.height + 1));
+    expect(harness.controllers['s1']!.sent, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await pumpFrames(tester);
+    expect(harness.controllers['s1']!.sent, [longDraft]);
+  });
+
   for (final (name, beforeSize, afterSize) in [
     ('height shrinks', const Size(390, 844), const Size(390, 450)),
     ('height grows', const Size(390, 450), const Size(390, 844)),

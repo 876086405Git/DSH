@@ -9,15 +9,20 @@ async function fixture(t, cold = false) {
   const prefix = process.env.DSH_TEST_PREFIX ?? process.env.DSH_PREFIX;
   if (!prefix) { t.skip('set DSH_TEST_PREFIX or DSH_PREFIX to a prepared runtime'); return; }
   const load = name => import(pathToFileURL(join(resolve(prefix), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
-  const [{ Context }, { Session, SessionStore }, { SqliteSessionQueryEngine }, { createUserMessage }, jsonl] =
-    await Promise.all(['cordis', 'dsh-session', 'dsh-session-query-sqlite', 'dsh-llm', 'dsh-session-persistence-jsonl'].map(load));
+  const [{ Context }, { Session, SessionStore }, { PersistedSessionDataService }, { SqliteSessionQueryEngine }, { createUserMessage }, jsonl] =
+    await Promise.all(['cordis', 'dsh-session-store', 'dsh-session-data-persisted', 'dsh-session-query-sqlite', 'dsh-llm', 'dsh-session-persistence-jsonl'].map(load));
+  const { SessionProjectionRegistry } = await load('dsh-session-projection');
   const root = await mkdtemp(join(tmpdir(), 'sqlite-document-count-'));
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   await ctx.plugin(SessionStore);
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
+  const data = await ctx.sessionData.create('count-fixture');
+  const session = cold ? Session.fromData(data, { mode: 'create' }) : ctx.sessions.prepare(data, { mode: 'create' });
+  if (!cold) { ctx.sessions.enter(session); ctx.sessions.announce(session); }
   if (cold) await jsonl.apply(ctx, { root, compression: 'none', listConcurrency: 1 });
   await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'first-search' });
-  const session = cold ? Session.create('count-fixture') : ctx.sessions.create('count-fixture');
   async function seed(texts) {
     for (const text of texts) session.append('user/message', createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }), { surfaceOp: 'append' });
     if (cold) {

@@ -10,10 +10,18 @@ let serial = 0;
 async function fixture(t) {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-agent', 'dsh-llm', 'dsh-tools', 'dsh-system-prompt', 'dsh-mcp-resources']) await ctx.plugin((await load(name)).default);
-  await ctx.plugin(await load('dsh-tool-executor-native'));
-  await ctx.plugin((await load('dsh-agent-loop')).AgentLoop, { agents: [] });
-  const create = async () => (await ctx.agents.create({ sessionId: `mcp-lookup-${++serial}` })).agent;
+  // 0.3 standalone batch: real data/projection, prompt, tools, native registry and
+  // MCP plugins. No model loop or JSONL logging is started. The caller is an
+  // opaque scoped identity; createScope/bindScopeParent own its actual routing.
+  await ctx.plugin((await load('dsh-session-data')).SessionDataService);
+  for (const name of ['dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-mcp-resources']) await ctx.plugin((await load(name)).default);
+  await ctx.plugin(await load('dsh-tool-registry-native'));
+  const create = async () => {
+    const agent = { id: `mcp-lookup-${++serial}` };
+    const owned = createScope(ctx, agent);
+    agent.ctx = owned.ctx;
+    return agent;
+  };
   const agent = await create();
   let resourceOwner;
   await ctx.inject(['mcpResources'], inner => { resourceOwner = inner; });

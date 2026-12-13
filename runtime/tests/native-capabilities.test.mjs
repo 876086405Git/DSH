@@ -57,7 +57,7 @@ async function fixture(t, declaration = manifest) {
     const r = routes.find(r => r.kind === 'prefix' && req.url.startsWith(r.path));
     if (r) r.handler(req, res); else { res.writeHead(404); res.end(); }
   });
-  server.on('upgrade', (req, socket, head) => upgrades[0].handler(req, socket, head));
+  server.on('upgrade', (req, socket, head) => upgrades.find(u => req.url.startsWith(u.path)).handler(req, socket, head));
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const port = server.address().port;
   const pluginCtx = { fiber: { entry }, effect: ctx.effect };

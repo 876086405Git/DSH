@@ -13,10 +13,11 @@ import 'package:flutter/foundation.dart' show VoidCallback, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class _ControlListener {
-  _ControlListener(this.sessionId, this.onUpdate);
+  _ControlListener(this.sessionId, this.onUpdate, this.onReset);
 
   final String sessionId;
   final void Function(SessionControlUpdate update) onUpdate;
+  final VoidCallback? onReset;
   bool active = true;
 }
 
@@ -27,7 +28,9 @@ class SessionControlHub {
   SessionControlHub(this.client) : _generationNumber = client.mux.lastReadyGenerationNumber {
     _stateSub = client.mux.states.listen(_onMuxState);
     _generationSub = client.mux.generations.listen(_onGeneration);
-    _attachStream();
+    // Follows the client's link rather than dialing one: the stream attaches
+    // once the mux is connected ([_onMuxState]), as its retries already do.
+    if (client.mux.state == DshConnectionState.connected) _attachStream();
   }
 
   final DshClient client;
@@ -37,6 +40,7 @@ class SessionControlHub {
   Timer? _retryTimer;
   int _retryAttempt = 0;
   bool _authBlocked = false;
+  bool _detaching = false;
 
   /// Base backoff for same-generation stream error retries (doubles up to 16x).
   @visibleForTesting
@@ -44,9 +48,17 @@ class SessionControlHub {
 
   int _generationNumber;
   int _cutSeq = 0;
+  Object _resetScope = Object();
+
+  /// Changes when control loses its cut, even without a new mux generation.
+  /// Action-only seed values can retire under this identity while read-only
+  /// panels still accept an independent HTTP response during a WS outage.
+  Object get resetScope => _resetScope;
   SessionControlBaseline? _baseline;
   final Map<String, Map<String, SessionControlProjection>> _deltas = {};
   final Map<String, List<_ControlListener>> _bySession = {};
+  // Includes late subscribers waiting for their baseline replay microtask.
+  final Set<_ControlListener> _listeners = {};
   final Map<(String, int, int), Future<SessionProjections?>> _inFlight = {};
   bool _disposed = false;
 
@@ -68,20 +80,20 @@ class SessionControlHub {
 
   void _scheduleRetry() {
     if (_disposed || _sub != null || _retryTimer != null || _authBlocked) return;
-    if (_bySession.isEmpty || client.mux.state != DshConnectionState.connected) return;
+    if (_listeners.isEmpty || client.mux.state != DshConnectionState.connected) return;
     final shift = _retryAttempt > 4 ? 4 : _retryAttempt;
     _retryAttempt++;
     final delay = retryBaseDelay * (1 << shift);
     _retryTimer = Timer(delay, () {
       _retryTimer = null;
       if (_disposed || _sub != null || _authBlocked) return;
-      if (_bySession.isEmpty || client.mux.state != DshConnectionState.connected) return;
+      if (_listeners.isEmpty || client.mux.state != DshConnectionState.connected) return;
       _attachStream();
     });
   }
 
   void _attachStream() {
-    if (_disposed || _sub != null) return;
+    if (_disposed || _sub != null || _detaching) return;
     _cancelRetry();
     StreamSubscription<SessionControlUpdate>? sub;
     var ended = false;
@@ -90,12 +102,22 @@ class SessionControlHub {
       final wasCurrent = sub == null || identical(_sub, sub);
       if (sub != null && identical(_sub, sub)) _sub = null;
       if (!wasCurrent || _disposed) return;
-      _clearCut();
-      if (error == null || !_isRetryableStreamError(error)) {
-        _authBlocked = true;
-        return;
+      _authBlocked = error == null || !_isRetryableStreamError(error);
+      _cancelRetry();
+      if (!_authBlocked) _scheduleRetry();
+      // Reset callbacks may subscribe or cancel synchronously. Publish the
+      // blocked/backoff decision before exposing the cut loss to those owners.
+      _detaching = true;
+      try {
+        _clearCut();
+      } finally {
+        _detaching = false;
+        if (_listeners.isEmpty) {
+          _cancelRetry();
+        } else if (!_authBlocked) {
+          _scheduleRetry();
+        }
       }
-      _scheduleRetry();
     }
 
     sub = client.watchSessionControl().listen(
@@ -109,8 +131,19 @@ class SessionControlHub {
 
   void _clearCut() {
     _cutSeq++;
+    _resetScope = Object();
     _baseline = null;
     _deltas.clear();
+    for (final entry in List.of(_listeners)) {
+      if (_disposed) return;
+      if (!entry.active) continue;
+      try {
+        entry.onReset?.call();
+      } catch (error, stack) {
+        // One faulty listener must not leave other action state on a lost cut.
+        scheduleMicrotask(() => Zone.current.handleUncaughtError(error, stack));
+      }
+    }
   }
 
   void _reconcileConnection() {
@@ -165,16 +198,24 @@ class SessionControlHub {
   }
 
   /// Subscribes [onUpdate] to baseline cuts and live projection frames for
-  /// [sessionId]. Returns a synchronous unsubscribe callback.
-  VoidCallback subscribe(String sessionId, void Function(SessionControlUpdate update) onUpdate) {
-    final entry = _ControlListener(sessionId, onUpdate);
+  /// [sessionId]. Returns a synchronous unsubscribe callback. [onReset] retires
+  /// action eligibility and pending seeds when the stream's cut is lost, even
+  /// while the mux stays connected. It runs synchronously during reconciliation;
+  /// provider listeners must defer public state writes until after a build.
+  VoidCallback subscribe(
+    String sessionId,
+    void Function(SessionControlUpdate update) onUpdate, {
+    VoidCallback? onReset,
+  }) {
+    final entry = _ControlListener(sessionId, onUpdate, onReset);
     void cancel() {
       if (!entry.active) return;
       entry.active = false;
+      _listeners.remove(entry);
       final list = _bySession[sessionId];
       list?.remove(entry);
       if (list != null && list.isEmpty) _bySession.remove(sessionId);
-      if (_bySession.isEmpty) _cancelRetry();
+      if (_listeners.isEmpty && !_detaching) _cancelRetry();
     }
 
     if (_disposed) {
@@ -182,6 +223,7 @@ class SessionControlHub {
       return cancel;
     }
 
+    _listeners.add(entry);
     _reconcileConnection();
     if (_sub == null && _retryTimer == null && !_authBlocked && client.mux.state == DshConnectionState.connected) {
       _attachStream();
@@ -269,11 +311,10 @@ class SessionControlHub {
     if (_disposed) return;
     _disposed = true;
     _cancelRetry();
-    for (final list in _bySession.values) {
-      for (final entry in list) {
-        entry.active = false;
-      }
+    for (final entry in _listeners) {
+      entry.active = false;
     }
+    _listeners.clear();
     _bySession.clear();
     _deltas.clear();
     _inFlight.clear();

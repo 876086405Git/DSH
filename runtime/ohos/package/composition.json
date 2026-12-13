@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "target": "ohos",
-  "dshVersion": "0.2.2-rc.1",
+  "dshVersion": "0.3.0-rc.1",
   "nodeVersion": "24.22.1",
   "installation": {
     "npmVersion": "11.9.0",
@@ -18,12 +18,14 @@
     "dshClone": "none: fresh locked npm install in a new directory",
     "hardlinks": "reject shared regular files in both prepared prefixes"
   },
-  "dshLockSha256": "9809a7a64fd5d40df441a30fb4407c037802162d75e8a8e39dc0ef2569bec2ab",
+  "dshLockSha256": "c2e3919ab79cf71e9c032e6768d737646ff03bd742776ae81f72446649ca8756",
   "processLockSha256": "5a815fc00cafc62fca834fe3e2abf6792bd3263c1a386cb2948d6a4063ed8f30",
-  "regexSha256": "80eaea2a9e50a2851e332fa4fccffeb01550584ad3c448a2eadd88b43373d5f1",
+  "regexSha256": "2e057267e3a1895e67ec5dd1564f8766ef018560937d79973365b38eaf7af8b5",
   "dshRemovePackages": {
     "@deepseek-ai/libreoffice-kit": "Office 转换在鸿蒙明确 unavailable；保留原文档与 PDF 打开/下载",
-    "@deepseek-ai/libreoffice-kit-wasm": "无 WebAssembly，删除完整 LibreOffice wasm 运行时",
+    "@deepseek-ai/libreoffice-kit-*": "两端没有可加载的 LibreOffice 原生库；保留 Office 服务返回 unavailable 与原文档/PDF 操作",
+    "@deepseek-ai/dsh-cua-macos": "macOS 桌面辅助进程不适用于同进程移动端；保留 CUA 服务接口与远程能力",
+    "@deepseek-ai/dsh-cua-windows": "Windows 桌面辅助进程不适用于同进程移动端；保留 CUA 服务接口与远程能力",
     "@deepseek-ai/node-addon-system-*": "系统原生 addon 使用两个固定 HAP libs，不携其他平台包",
     "@img/*": "没有已核的鸿蒙图像 codec；删除其他平台 native/wasm 产物",
     "sharp": "图像解码/重编码在鸿蒙明确拒绝，用户可连接电脑处理",
@@ -35,6 +37,8 @@
     "@vscode/ripgrep-*": "鸿蒙搜索使用固定虚拟 rg 路径，不携其他平台二进制",
     "node-addon-require-builtin-*": "require-builtin 使用固定 HAP libs，不携其他平台预构建包",
     "node-addon-internal-loader-*": "未批准的原生产品不进入鸿蒙组成",
+    "node-addon-api": "仅供已裁去的node-pty/Sharp编译原生模块；设备不编译addon，运行时无JavaScript消费者",
+    "type-fest": "仅供Got的TypeScript声明；设备已排除类型声明，没有JavaScript入口或运行时消费者",
     "ts-algebra": "只供类型代数，声明已排除；没有DSH运行时JavaScript消费者"
   },
   "processRemovePackages": {
@@ -48,11 +52,16 @@
     "node-addon-api": "原生模块构建头，不是运行时依赖"
   },
   "processRemoveFiles": {
+    "node_modules/re2js/build/index.cjs.cjs": "固定私有 just-bash 与 rg 已内联各自 RE2 实现；原分发入口无运行入边，保留构建依赖与许可",
+    "node_modules/re2js/build/index.esm.js": "固定私有 just-bash 与 rg 已内联各自 RE2 实现；原分发入口无运行入边，保留构建依赖与许可",
+    "node_modules/re2js/build/index.umd.js": "固定私有 just-bash 与 rg 已内联各自 RE2 实现；原分发入口无运行入边，保留构建依赖与许可",
     "node_modules/isomorphic-git/cli.cjs": "不用 isogit CLI；git 由同进程 API 后端提供",
+    "node_modules/isomorphic-git/index.js": "私有Git后端的固定Node条件使用index.cjs；省去非Node默认分发副本，保留Node实现、HTTP及manager/model子路径和许可",
     "node_modules/abort-controller/polyfill.mjs": "未使用的旧全局polyfill入口；Node24已有AbortController，库的正式dist入口保留",
     "node_modules/diff/eslint.config.mjs": "上游lint配置；Git使用的ESM/CJS API和许可保留",
     "node_modules/hasown/eslint.config.mjs": "上游lint配置，不是运行时入口",
     "node_modules/@mixmark-io/domino/test/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
+    "node_modules/@mixmark-io/domino/.yarn/plugins/@yarnpkg/plugin-version.cjs": "上游Yarn版本发布插件；Domino的lib运行入口与许可保留",
     "node_modules/yaml/browser/*": "固定Node的node条件使用dist；browser为非Node默认分支，保留dist及全部Node入口",
     "node_modules/undici/docs/*": "上游API说明文档；保留当前前缀固定版本的index/lib、package元数据与许可证，不合并两版本",
     "node_modules/possible-typed-array-names/test/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
@@ -119,6 +128,17 @@
     "require-builtin": "libdsh_require_builtin.so"
   },
   "dshRemoveFiles": {
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/guard.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/index.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/inspect-config.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/inspect-providers.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/inspect-registry.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/lifecycle.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/registry.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/sandbox.js": "公开根入口已内联的未导出JS副本；仅裁设备产物，保留公开types/typert/remote/src入口与准备输入",
+    "node_modules/@deepseek-ai/dsh-app-cast/native/*": "桌面应用投射的Swift/MSVC构建输入；同进程移动端不编译或启动桌面helper，保留服务入口与不可用结果",
+    "node_modules/@deepseek-ai/dsh-cua-animations/native/*": "桌面动画的Swift/.NET构建输入与测试；移动端无animator子进程，保留插件入口及无helper时不注册监听的行为",
     "node_modules/@aws-sdk/*/dist-es/*": "固定包的Node条件选择dist-cjs；dist-es是带无扩展名导入的bundler输入，不供Node直接执行",
     "node_modules/@smithy/*/dist-es/*": "固定包的Node条件选择dist-cjs；dist-es是带无扩展名导入的bundler输入，不供Node直接执行",
     "node_modules/@opentelemetry/*/build/esm/*": "固定包的Node入口为build/src；该分支只由module/esnext构建条件选择",
@@ -126,9 +146,11 @@
     "node_modules/fontkit/src/*": "固定fontkit Node exports使用已生成dist/module.mjs或dist/main.cjs，原src不是设备入口",
     "node_modules/json-schema-to-ts/lib/esm/*": "固定包的Node main为lib/cjs；lib/esm只为module构建字段",
     "node_modules/@agentclientprotocol/sdk/dist/*.test.js": "上游发布的开发测试依赖vitest；不在设备运行",
+    "node_modules/@agentclientprotocol/sdk/dist/examples/*": "ACP SDK 的独立演示程序；公开 exports 与 DSH ACP 消费者仅使用保留的协议实现",
     "node_modules/gaxios/build/*/browser-test/*": "上游浏览器测试夹具不在设备运行",
     "node_modules/gaxios/build/*/system-test/*": "上游包安装测试夹具不在设备运行",
     "node_modules/gaxios/build/*/test/*": "上游单元测试夹具不在设备运行",
+    "node_modules/gaxios/build/*/*.tsbuildinfo": "Gaxios 的 TypeScript 增量构建缓存；运行入口仅消费已编译的 CJS/ESM 文件",
     "node_modules/node-domexception/.history/*": "上游发布的编辑器历史快照，包含不完整语法，不是运行时文件",
     "node_modules/@swc/helpers/scripts/*": "上游生成脚本依赖开发工具；已生成helpers保留",
     "node_modules/diff/eslint.config.mjs": "上游lint配置依赖开发工具；ESM/CJS API与许可证保留",
@@ -138,10 +160,12 @@
     "node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/*": "types输出中的浏览器源码副本；公开/client入口使用已捆绑lib/client.js",
     "node_modules/@deepseek-ai/dsh-api-terminal-controller/lib/types/client/*": "types输出中的浏览器源码副本；公开/client入口使用已捆绑lib/client.js",
     "node_modules/@deepseek-ai/dsh-api-workspace-controller/lib/types/client/*": "types输出中的浏览器源码副本；公开/client入口使用已捆绑lib/client.js",
-    "node_modules/@deepseek-ai/dsh-office-to-pdf/lib/types/index.js": "types目录中的未打补丁重复入口；公开根入口是已明确拒绝OH转换的lib/index.js",
+    "node_modules/@deepseek-ai/dsh-read-aloud/lib/types/index.js": "未导出的朗读源码副本；公开入口使用已捆绑lib/index.js，保留公开/types入口",
+    "node_modules/@deepseek-ai/dsh-read-aloud/lib/types/speech-text.js": "仅由未导出的朗读源码副本引用；正式bundle已内联Markdown构建依赖与转换实现",
     "node_modules/json-schema-to-ts/lib/types/*": "类型输出中的原始JavaScript副本含无扩展名导入；固定Node main使用lib/cjs，正式ESM消费由Node解析CJS",
     "node_modules/rrule/dist/esm/*": "rrule 2.8.1 的 module/类型分支供 bundler 使用，含无扩展名导入；固定 Node main 与唯一 DSH 消费者实际解析到 dist/es5/rrule.js，保留主入口和许可",
-    "node_modules/@mixmark-io/domino/test/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
+    "node_modules/@google/genai/dist/index.mjs": "固定Node条件选择dist/node；通用回退bundle不进入设备入口，保留公开web/node/tokenizer/vertex_internal入口",
+    "node_modules/@google/genai/dist/index.cjs": "固定Node条件选择dist/node；通用回退bundle不进入设备入口，保留公开web/node/tokenizer/vertex_internal入口",
     "node_modules/yaml/browser/*": "固定Node的node条件使用dist；browser为非Node默认分支，保留dist及全部Node入口",
     "node_modules/undici/docs/*": "上游API说明文档；保留当前前缀固定版本的index/lib、package元数据与许可证，不合并两版本",
     "node_modules/openai/src/*.ts": "固定公开import/require入口均为已生成JS/MJS；仅删除src构建源码扩展，保留vendor许可、README与全部编译运行入口",
@@ -169,6 +193,9 @@
     "node_modules/@protobufjs/base64/tests/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
     "node_modules/unicode-trie/test/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
     "node_modules/restructure/test/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
-    "node_modules/retry/example/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可"
+    "node_modules/retry/example/*": "固定第三方包的上游测试/示例/CI输入；当前package运行入口不在此树，保留运行实现及许可",
+    "node_modules/extend/.travis.yml": "extend 3.0.2 的上游 CI 配置；运行入口 index.js 不读取该文件，保留实现、包元数据与许可",
+    "node_modules/extend/.eslintrc": "extend 3.0.2 的开发期 ESLint 配置；运行入口与 Gaxios 消费者不加载此文件",
+    "node_modules/extend/.jscs.json": "extend 3.0.2 的开发期 JSCS 配置；运行入口与 Gaxios 消费者不加载此文件"
   }
 }

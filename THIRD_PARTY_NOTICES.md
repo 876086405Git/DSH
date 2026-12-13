@@ -135,14 +135,17 @@ DS Bot 的 NOTICE 原文附在文末。
 | 许可 | MIT（全文另见 `packages/dsh_remote/LICENSE-ds-harness-remote`） |
 | 用途 | 远程连接：协议、分帧、校验、加密信道、直连（WebRTC）与连接逻辑 |
 | 对应上游版本 | `7e387df`（Host 插件 0.6.0）；工作区上传协议参考 `479b94341c0d0de63846f21d0fcca26997d158d1`（Host 插件 0.6.2）；Control 协议、lease 与恢复行为对齐 `77604776fbbc626caa9f95850bb3d5a3fd1248ba`（2026-11-22 main），Dart 移植保留本地 RPC 不重放语义 |
+| 路由及传输增量 | `7487b22b1412ff49baa55489b19bf40c1897e850`，按 Dart 客户端调用和回退语义适配；网关发现、只读重取、二进制分块及消息协商的上游样本见下表 |
 
 路径均相对 `packages/dsh_remote/`：
 
 | 本仓库文件 | 上游来源 |
 |---|---|
 | `lib/src/server/server_api.dart` | `apps/android/src/services/api.ts`（`RemoteServerApi`，含 `turnCredentials`）、`docs/protocol.md`、`docs/plugin-integration.md` |
+| `lib/src/server/gateway.dart`、`lib/src/account/gateway_cache.dart` | `packages/protocol/src/index.ts`、`packages/app-core/src/services/api.ts`、`packages/app-core/src/state/connection-actions.ts`（按 Host 选路、旧站兼容与失效） |
 | `lib/src/account/remote_account.dart` | `apps/android/src/services/server-session-manager.ts`、`device-directory.ts`、`connection.ts`、`packages/plugin/src/cli.ts`；初次选路失败在同一 tunnel 回落、已确认 lease 的 Control 恢复参考当前 `adaptive-transport.ts`、`server-connection.ts` |
 | `lib/src/carrier/tunnel_carrier.dart` | `packages/client-core/src/remote-gateway.ts`；白名单来自 `packages/plugin/src/harness-remote-bridge.ts`、`terminal-policy.ts`；工作区上传协议与文件名校验参考 `docs/protocol.md`、`packages/plugin/src/workspace-upload.ts`、`rpc-router.ts`（`479b943`），Dart 重写，遵守协议绝对上限，具体路径/版本限制以主机回复为准 |
+| `lib/src/carrier/remote_endpoints.dart`、`lib/src/carrier/workspace_download.dart` | `packages/client-core/src/remote-gateway.ts`、`workspace-download.ts`、`packages/protocol/src/binary-workspace-read.ts`（端点分类、重读与二进制工作区读取） |
 | `lib/src/crypto/noise_ik.dart` | `packages/crypto/src/noise.ts`、`packages/crypto/src/index.ts`（会话封装）；Noise IK 状态机为本项目自行实现，经上游作者同意 |
 | `lib/src/channel/secure_channel.dart` | `packages/plugin/src/client-secure-transport.ts`、`packages/plugin/src/server-connection.ts` |
 | `lib/src/channel/rpc_client.dart` | `packages/client-core/src/index.ts`（`RemoteClientCore`） |
@@ -156,7 +159,7 @@ DS Bot 的 NOTICE 原文附在文末。
 | `lib/src/transport/peer_connection.dart` | `packages/webrtc/src/rtc-data-channel.ts`（`inspectSelectedPath`、LAN 判定）、`packages/webrtc/src/rtc-adapter.ts`（地址范围、`stunOnlyIceServers`、DataChannel 名称） |
 | `lib/src/util/bytes.dart` | `packages/protocol/src/wire-json.ts`（拒绝重复字段）、`packages/protocol/src/index.ts`（规范 Base64URL） |
 | `test/fixtures/noise-ik.json` | `fixtures/crypto/v1/noise-ik.json`（原样复制） |
-| `test/fixtures/protocol-v1/` | `fixtures/protocol/v1`（原样复制） |
+| `test/fixtures/protocol-v1/` | `fixtures/protocol/v1`；网关、消息协商和二进制样本来自 `packages/protocol/fixtures/protocol/v1/{account/gateway-discovery,negotiation/secure-message-limit,workspace/binary-read}.json`（原样复制） |
 | `tool/e2e/patch-webrtc.mjs` | 不复制代码：在 E2E 时改写上游 `apps/server/src/gateway.ts`，按托管 Server 的行为打开 WebRTC 协商与 signaling 转发 |
 
 ### Libraries.dev（MIT）
@@ -194,6 +197,16 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | 许可 | MIT |
 | 用途 | 不打扰模式特权进程的 `app_process` 入口 |
 | 文件 | `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/background/PrivilegedDisplayEntry.kt` |
+
+### DSH-better-sidebar（MIT）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | DSH-better-sidebar，https://github.com/omdsh-dev/DSH-better-sidebar （基于提交 `6a73474`） |
+| 版权人 | Copyright (c) 2026 dsh-external |
+| 许可 | MIT |
+| 用途 | 时间线的「时间脉络」：报告、任务演进、讨论合并到一条时间轴的做法（汇总报告收起下级、任务修订按 5 分钟成簇且不与报告重复、30 分钟以上的休止间隔、报告窗口内推进的任务），从 `src/client/timeline/chronicle-model.ts`、`model.ts` 改写成 Dart；卡片与详情页的信息组织参照其 `TimelineReports.tsx`、`TimelineDetailWindow.tsx` |
+| 文件 | `app/lib/state/timeline_chronicle.dart`；界面在 `app/lib/ui/chat/dock/timeline_chronicle_view.dart`、`timeline_detail.dart`（按手机重新排版，未复制样式代码） |
 
 ### discourse_docker（MIT）
 
@@ -466,26 +479,46 @@ APK 内置的 Linux 运行时由 `runtime/build-runtime.sh` 构建，以下组�
 
 | 组件 | 版本 | 来源 | 许可 |
 |---|---|---|---|
-| proot | 5.1.107.102 | Termux（源码 https://github.com/termux/proot） | GPL-2.0（`licenses/proot-COPYING.txt`） |
+| proot | 5.1.107.105 | Termux（源码 https://github.com/termux/proot） | GPL-2.0（`licenses/proot-COPYING.txt`） |
 | libtalloc | 2.5.0 | Termux | LGPL-3.0-or-later（`licenses/libtalloc-notice.txt`） |
 | libandroid-shmem | 0.7 | Termux | BSD-3-Clause（`licenses/libandroid-shmem-copyright.txt`） |
 | Ubuntu Base 与软件包（tzdata、ca-certificates、git 及依赖） | 24.04.5 | Canonical / Ubuntu | 各包自带，见 `/usr/share/doc/` |
-| Node.js | 24.22.1 | https://nodejs.org | MIT 及其捆绑组件的许可 |
+| Node.js | 24.22.3 | https://nodejs.org | MIT 及其捆绑组件的许可 |
 | CPython | 3.12.15 | astral-sh/python-build-standalone | PSF-2.0 及其捆绑组件的许可 |
 | pnpm | 11.28.5 | npm | MIT |
-| DeepSeek Harness 主包（`@deepseek-ai/dsh`） | 0.2.1-rc.4 | npm | MIT；构建补丁集合由 `runtime/patches/pins.json` 决定 |
+| DeepSeek Harness 主包（`@deepseek-ai/dsh`） | 0.3.0-rc.1 | npm | MIT；构建补丁集合由 `runtime/patches/pins.json` 决定 |
 
-GPL / LGPL 组件的对应源码：proot、libtalloc、libandroid-shmem 的二进制取自 Termux 官方 apt 仓库（https://packages.termux.dev/apt/termux-main ），`runtime/build-runtime.sh` 固定了每个 .deb 的 SHA-256。源码分别在 https://github.com/termux/proot （tag `v5.1.107.102`，构建时一并下载并核对哈希）、https://www.samba.org/ftp/talloc/ （2.5.0）、https://github.com/termux/libandroid-shmem （0.7）；Termux 的构建配方在 https://github.com/termux/termux-packages 。本项目对这三个二进制的修改只有上面说的 DT_NEEDED / DT_SONAME 改名。
+GPL / LGPL 组件的对应源码：proot、libtalloc、libandroid-shmem 的二进制取自 Termux 官方 apt 仓库（https://packages.termux.dev/apt/termux-main ），`runtime/build-runtime.sh` 固定了每个 .deb 的 SHA-256。源码分别在 https://github.com/termux/proot （tag `v5.1.107.105`，构建时一并下载并核对哈希）、https://www.samba.org/ftp/talloc/ （2.5.0）、https://github.com/termux/libandroid-shmem （0.7）；Termux 的构建配方在 https://github.com/termux/termux-packages 。本项目对这三个二进制的修改只有上面说的 DT_NEEDED / DT_SONAME 改名。
 
 ### npm 传递依赖与发行核验
 
-主包的 MIT 许可不覆盖所有传递依赖。当前默认 `runtime/locks/dsh-0.2.1-rc.4/package-lock.json` 还锁定了以下需要单独核验的组件：
+主包的 MIT 许可不覆盖所有传递依赖。当前默认依赖由 [`runtime/locks/dsh-0.3.0-rc.1/package-lock.json`](runtime/locks/dsh-0.3.0-rc.1/package-lock.json) 固定。以下版本和许可对应这份 lock；可选平台包是否分发，以目标 ABI 的实际 rootfs 文件清单为准。
 
-| 组件 | 固定版本 | 包声明的许可 | 发行边界 |
+| 组件 | 固定版本 | 许可声明与随包条款 | 发行边界 |
 |---|---|---|---|
-| `@deepseek-ai/libreoffice-kit` 及对应平台组件 | 0.1.5 | MPL-2.0 | 保留实际分发组件的 LICENSE/NOTICE；不能将整个 `@deepseek-ai/*` 范围归为 MIT |
+| DeepSeek Harness 功能包（`@deepseek-ai/dsh-*`，包括对话导入、设备管理、SessionData、SQLite 存储及工具 registry） | 0.3.0-rc.1 | MIT | 保留各包 LICENSE；该范围不包括下面单列的 LibreOffice 与原生系统包 |
+| `@deepseek-ai/libreoffice-kit` | 0.2.5 | MPL-2.0，另附组件通知 | 保留 LICENSE、NOTICE 与 `frame-forwarding/LICENSE`；字体数据和 Windows delay-load 的独立通知也随对应文件保留 |
+| `@deepseek-ai/libreoffice-kit-linux-arm64-glibc`、`@deepseek-ai/libreoffice-kit-linux-x64-glibc` | 0.2.4 | MPL-2.0；捆绑库另有各自许可 | 按 ABI 保留平台包的 LICENSE、`licenses/` 与 `sources/`；对应源码和第三方通知由具体引擎发行物确定 |
+| `@deepseek-ai/node-addon-system` 及 Linux 原生平台包 | 0.1.2 | 包声明 BSD-3-Clause；入口包另附 DeepSeek MIT 通知 | 保留原生平台包的 BSD 三条款及 node-addon-landlock-run contributors 版权声明，同时保留入口包通知 |
+| `@earendil-works/pi-ai` | 1.9.1 | MIT | 版权所有 © 2026 Earendil Inc.；来源为[上游 v1.9.1 许可](https://github.com/earendil-works/pi/blob/v1.9.1/LICENSE)，版权行与 MIT 全文见下文 |
+| `@modelcontextprotocol/core`、`@modelcontextprotocol/client`、`@modelcontextprotocol/server` | 2.2.0 | 包声明 MIT；实际 LICENSE 同时包含 Apache-2.0 与 MIT 文本 | 保留完整迁移说明与许可全文，按各贡献适用的条款分发，见下文 |
 | `@img/sharp-libvips-linux-arm64`、`@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later | 按目标 ABI 的实际安装结果核对 libvips 及其捆绑组件许可与对应源码 |
+| `@isaacs/fs-minipass` | 4.0.1 | ISC | 保留 Isaac Z. Schlueter and Contributors 的版权与 ISC 许可 |
+| `chownr` | 3.0.0 | BlueOak-1.0.0 | 保留完整 LICENSE.md，包括其中对各源码组件许可的说明 |
+| `minipass` | 7.1.3 | BlueOak-1.0.0 | 保留 LICENSE.md 或[Blue Oak 1.0.0 许可链接](https://blueoakcouncil.org/license/1.0.0) |
+| `tar` | 7.5.24 | BlueOak-1.0.0 | 保留 LICENSE.md 或上述许可链接 |
+| `yallist` | 5.0.0 | BlueOak-1.0.0 | 保留完整 LICENSE.md，包括其中对各源码组件许可的说明 |
+| `lru-cache` | 11.6.0 | BlueOak-1.0.0 | 保留 LICENSE.md 或上述许可链接 |
+| `smol-toml` | 1.9.1 | BSD-3-Clause | 保留 Squirrel Chat et al. 的版权与 BSD 三条款 |
+| `fuzzysort` | 4.0.2 | MIT | 保留包内版权与许可 |
+| `minizlib` | 3.1.0 | MIT | 保留 Isaac Z. Schlueter and Contributors 及 Node.js contributors 的版权与许可 |
+| `pend` | 1.2.0 | MIT | 保留包内版权与许可 |
+| `ssh-config` | 5.3.0 | MIT | 保留包内版权与许可 |
+| `yauzl` | 3.4.0 | MIT | 保留包内版权与许可 |
+| `@mixmark-io/domino` | 2.3.0 | BSD-2-Clause AND MIT | 同时保留 Mozilla Foundation 与 Google LLC 的版权及两份许可 |
 | 其他 npm 直接及传递依赖 | 见 DSH 与 pnpm 的固定 lock | 各包各自许可 | lock 包含可选平台包，不能把全部条目当成每个 APK 都已打包；以实际 rootfs 文件清单为准 |
+
+MCP 2.2.0 的随包 LICENSE 与[上游同版本文本](https://github.com/modelcontextprotocol/typescript-sdk/blob/v2.2.0/LICENSE)一致：已取得重新授权的贡献及新代码、规范贡献按 Apache-2.0，尚未取得同意的原 MIT 贡献继续按 MIT；文档贡献（不含规范）按 CC-BY-4.0。发行时保留这一说明及其附带的 Apache-2.0、MIT 全文，不能只根据 package.json 的 MIT 字段裁掉其余条款。
 
 `runtime/lib/rtbuild.py` 保留 Node 发行包的 `LICENSE` 为 `/opt/node/LICENSE`，保留 Ubuntu `/usr/share/doc/*/copyright`，npm 的许可文件不属于常规开发元数据裁剪项。仍须对最终归档检查许可文件和 symlink 目标是否可用，特别是 npm 包未附许可正文的情形。保留许可文本与提供 GPL/LGPL 等组件适用的对应源码是不同检查项；应为具体发行物记录版本、构建配方、修改和可获取的对应源码，不能只用项目主页或一份声明代替。
 
@@ -535,6 +568,7 @@ isomorphic-git 的 LGPL 片段对应源码已定位到发布提交 `86df2db39196
 Copyright (c) 2026 CikeSeven                                   (PiPilot)
 Copyright (c) 2026 CikeSeven                                   (Phase)
 Copyright (c) 2026 DeepSeek                                    (DeepSeek Harness)
+Copyright (c) 2026 Earendil Inc.                                (pi-ai)
 Copyright (c) 2026 DSH Remote contributors                     (ds-harness-remote)
 Copyright (c) 2026 qiannianhuanxiang                           (DSHA)
 Copyright (c) Microsoft Corporation                            (ONNX Runtime)

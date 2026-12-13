@@ -12,6 +12,10 @@ const exec = promisify(execFile);
 const prefix = resolve(process.env.DSH_PREFIX);
 const pnpm = resolve(process.env.PNPM_BIN);
 const scenario = process.env.SCENARIO;
+const externalChange = ['external-version-change', 'approval-version-change'].includes(scenario);
+const externalRemove = ['external-remove', 'approval-remove'].includes(scenario);
+const approval = scenario.startsWith('approval-');
+const { withFileLock } = await import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai/dsh-atomic-write/lib/index.js')));
 const { boot } = await import(pathToFileURL(join(
   prefix, 'node_modules/@deepseek-ai/dsh-app-boot/lib/index.js',
 )));
@@ -101,19 +105,20 @@ try {
   await writeFile(join(dir, '.npmrc'), [
     `registry=${origin}`, `store-dir=${join(root, 'store')}`, 'update-notifier=false', '',
   ].join('\n'));
+  if (approval) await writeFile(join(dir, 'pnpm-workspace.yaml'), 'allowBuilds:\n  own-build: set this to true or false\n');
   const patchPath = join(dir, 'cordis.patch.yml');
   const main = join(dir, 'cordis.yml');
   const rows = [{ insert: [{
     id: 'manager',
-    name: pathToFileURL(join(prefix, 'node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js')).href,
+    name: pathToFileURL(process.env.DSH_MANAGER_MODULE ?? join(prefix, 'node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js')).href,
     config: { pnpmCommand: pnpm, inspectTimeoutMs: 30000 },
   }] }];
   await writeFile(main, '[]\n');
   await writeFile(patchPath, JSON.stringify(rows));
   ctx = await boot('dsh', main, rows, async context => context.provide('profileContext', {
     dir, home, installAnchor: join(prefix, 'node_modules/@deepseek-ai/dsh/package.json'),
-    patchPath, overlays: [], startedBundles: [], telemetryDisabledEnv: '1',
-    packageManager: { command: pnpm, env: { HOME: home, npm_config_registry: origin, CI: 'true' } },
+    patchPath, overlayPaths: [], startedBundles: [], telemetryDisabledEnv: '1',
+    packageManager: { command: pnpm, env: { HOME: home, npm_config_registry: origin, CI: 'true', PNPM_MAX_WORKERS: '1' } },
   }));
   const observe = async (stage, result) => {
     const bundle = (await ctx.pluginManager.listBundles()).find(item => item.name === name);
@@ -134,13 +139,32 @@ try {
       registry: origin, saveExact: true, enabled: false,
     });
   } else {
-    update = ctx.pluginManager.updateBundle(name, '2.0.0', { registry: origin });
+    update = ctx.pluginManager.updateBundle(name, '2.0.0', { registry: origin, ...approval ? { approvedBuilds: ['own-build'] } : {} });
     await entered.promise;
-    if (scenario === 'newer-install') {
+    if (externalChange || externalRemove) {
+      // A cooperating external writer changes real profile files while registry inspection is pending.
+      await withFileLock(join(dir, 'package.json'), async () => {
+        const saved = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+        if (externalChange) {
+          saved.dependencies[name] = '3.0.0';
+          for (const file of ['package.json', 'index.mjs', 'cordis.patch.yml']) {
+            await writeFile(join(pkg, file), await readFile(join(root, '3.0.0/package', file)));
+          }
+        } else {
+          delete saved.dependencies[name];
+          saved.dsh.profile.bundles = [];
+          await rm(pkg, { recursive: true });
+        }
+        await writeFile(join(dir, 'package.json'), JSON.stringify(saved));
+      });
+      const current = await observe(externalChange ? 'external-version-changed' : 'external-removed');
+      if (externalChange) assert.equal(current.bundle.version, '3.0.0');
+      else assert.equal(Object.hasOwn(current.manifest.dependencies ?? {}, name), false);
+    } else if (scenario === 'newer-install') {
       const newer = await ctx.pluginManager.installBundle(`${name}@3.0.0`, {
         registry: origin, saveExact: true, enabled: false,
       });
-      assert.equal(newer.packageResult?.exitCode, 0);
+      assert.equal(newer.packageResult?.exitCode, 0, JSON.stringify(newer));
       const current = await observe('newer-installed', newer);
       assert.equal(current.bundle.version, '3.0.0');
     } else if (scenario === 'removed') {
@@ -149,7 +173,7 @@ try {
       const current = await observe('removed', removed);
       assert.equal(Object.hasOwn(current.manifest.dependencies ?? {}, name), false);
     }
-    beforeFiles = await Promise.all(['package.json', 'pnpm-lock.yaml'].map(async file => {
+    beforeFiles = await Promise.all(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'].map(async file => {
       try { return await readFile(join(dir, file), 'utf8'); }
       catch (error) { if (error.code === 'ENOENT') return null; throw error; }
     }));
@@ -159,18 +183,18 @@ try {
   clearTimeout(watchdog);
   const final = await observe('finished', result);
   console.log(JSON.stringify({ scenario, requests, facts }, null, 2));
-  if (scenario === 'newer-install' || scenario === 'removed') {
+  if (scenario === 'newer-install' || scenario === 'removed' || externalChange || externalRemove) {
     assert.equal(result.application, 'failed');
     assert.equal(result.error?.code, 'operation-error');
     assert.match(result.error.diagnostic, /changed while checking/);
     assert.equal(result.changed, false);
     assert.equal(result.packageResult, undefined, 'stale update must not start pnpm installation');
-    const afterFiles = await Promise.all(['package.json', 'pnpm-lock.yaml'].map(async file => {
+    const afterFiles = await Promise.all(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'].map(async file => {
       try { return await readFile(join(dir, file), 'utf8'); }
       catch (error) { if (error.code === 'ENOENT') return null; throw error; }
     }));
     assert.deepEqual(afterFiles, beforeFiles);
-    if (scenario === 'newer-install') assert.equal(final.bundle.version, '3.0.0');
+    if (scenario === 'newer-install' || externalChange) assert.equal(final.bundle.version, '3.0.0');
     else assert.equal(Object.hasOwn(final.manifest.dependencies ?? {}, name), false);
     assert.equal(requests.includes('/tar/2.0.0'), false);
   } else if (scenario === 'incompatible-target') {

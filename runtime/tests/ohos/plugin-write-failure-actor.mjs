@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { request } from 'node:http';
+import { Readable } from 'node:stream';
 import { selectedPackage } from './plugin-selection-fixture.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
   unlinkSync, writeFileSync } from 'node:fs';
@@ -12,9 +15,9 @@ const storeUrl = process.env.DSH_PLUGIN_STORE_MODULE
   : new URL('../../ohos/plugins/store.mjs', import.meta.url);
 const { beginTransaction, recoverProfile, transactionFor } = await import(storeUrl);
 
-async function setLimit(stage) {
+async function setLimit(stage, limitBytes = 0) {
   const acknowledged = new Promise(resolve => process.once('message', resolve));
-  process.send({ stage });
+  process.send({ stage, limitBytes });
   assert.deepEqual(await acknowledged, { stage });
 }
 function checkWritable(root) {
@@ -33,8 +36,71 @@ function stagePackage(tx, version) {
 }
 
 let cleanup;
+let limitActive = false;
 try {
-  if (process.argv[2] === 'manager-rollback') {
+  if (process.argv[2] === 'download-storage') {
+    const { fixture, name, runInstalledTool } = await import('./plugin-package-harness.mjs');
+    const limitBytes = 16384, fallback = 'https://fallback.ohos-fixture.test';
+    const fetches = [];
+    let disconnectTar = false, disconnected = 0;
+    const f = await fixture({ name: 'download-write-failure', after(fn) { cleanup = fn; }, diagnostic() {} }, {
+      '1.0.0': { files: { 'payload.bin': randomBytes(limitBytes * 6) } },
+    }, { network: {
+      fallbackRegistries: [fallback],
+      onRequest(req, res) {
+        if (!disconnectTar || !req.url.startsWith('/tar/')) return false;
+        disconnectTar = false; disconnected++;
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 4096 });
+        res.write('incomplete archive');
+        setImmediate(() => res.destroy());
+        return true;
+      },
+      createFetch(localOrigin) {
+        return async (input, init) => {
+          const url = new URL(input);
+          assert.ok(['https://registry.ohos-fixture.test', fallback].includes(url.origin));
+          fetches.push(url.href);
+          return new Promise((resolve, reject) => {
+            const req = request(localOrigin + url.pathname + url.search,
+              { method: 'GET', signal: init?.signal, headers: init?.headers }, res => {
+                resolve(new Response(Readable.toWeb(res), { status: res.statusCode, headers: res.headers }));
+              });
+            req.on('error', reject); req.end();
+          });
+        };
+      },
+    } });
+    const before = await f.snapshot();
+    // Leave small profile/log writes available; only the real archive exceeds the limit.
+    await setLimit('limit', limitBytes); limitActive = true;
+    const failed = await f.invoke('installBundle', name + '@1.0.0', { registry: f.registry, enabled: false });
+    const after = await f.snapshot();
+    const journal = join(f.dir, '.plugin-manager/ohos/transaction.json');
+    process.send({ stage: 'download-failed', failed, fetches: [...fetches],
+      before, after, journalRemoved: !existsSync(journal), lockRemoved: !existsSync(join(f.dir, 'package.json.lock')) });
+    await setLimit('restore'); limitActive = false;
+    checkWritable(f.root);
+    assert.equal(failed.application, 'failed', JSON.stringify(failed));
+    assert.match(failed.packageResult.output, /\bEFBIG\b/);
+    assert.equal(failed.packageResult.kind, 'unknown');
+    assert.equal(failed.failedAt, undefined);
+    assert.deepEqual(failed.registries, [new URL(f.registry).href]);
+    assert.equal(fetches.some(url => url.startsWith(fallback + '/')), false);
+    assert.deepEqual(after, before);
+    assert.equal(existsSync(journal), false);
+    assert.equal(existsSync(join(f.dir, 'package.json.lock')), false);
+    disconnectTar = true;
+    const retry = await f.invoke('installBundle', name + '@1.0.0', { registry: f.registry, enabled: false });
+    assert.equal(retry.application, 'restart-required', JSON.stringify(retry));
+    assert.equal(disconnected, 1);
+    assert.deepEqual(retry.registries, [new URL(f.registry).href, new URL(fallback).href]);
+    await runInstalledTool(f.dir, '1.0.0');
+    assert.equal(existsSync(journal), false);
+    process.send({ stage: 'recovered', mode: 'download-storage', writesRestored: true,
+      journalRemoved: true, initialKind: failed.packageResult.kind,
+      networkRetryRegistries: retry.registries, disconnected,
+      application: retry.application, actualToolVersion: '1.0.0' });
+  } else if (process.argv[2] === 'manager-rollback') {
     const { fixture, name, runInstalledTool } = await import('./plugin-package-harness.mjs');
     const f = await fixture({ name: 'write-failure-manager', after(fn) { cleanup = fn; }, diagnostic() {} });
     const initial = await f.invoke('installBundle', name + '@1.0.0', { registry: f.registry, enabled: false });
@@ -110,6 +176,7 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
+  if (limitActive) await setLimit('restore');
   await cleanup?.();
   process.disconnect();
 }

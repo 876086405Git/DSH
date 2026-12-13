@@ -31,6 +31,63 @@ test('F foreground actual pause executes only during the explicit original reque
   assert.equal(f.counters.modelCalls,1);assert.equal(f.counters.links,1);
 });
 
+test('F foreground entry avoids copying saved private inputs before the real runner', async t => {
+  const options = {window: null}, f = await paused(t, options), request = body(f);
+  await f.store.foreground(f.body.taskId, request, new AbortController().signal);
+  const before = snapshot(f), record = f.store.stored(f.body.taskId), inputs = record.notes['1'].inputs;
+  assert.equal(before.state, 'waiting'); assert.equal(before.waitReason, 'model_context_window_unknown');
+  assert.equal(f.counters.modelCalls, 0); assert.equal(f.counters.links, 0);
+  assert.equal(inputs.entries.length, 1);
+  const originalText = await readFile(join(f.root, 'notes', 'one.md'), 'utf8');
+  assert.equal(inputs.entries[0].text, originalText);
+  function graph(value) {
+    const seen = new Set(); let objects = 0, arrays = 0;
+    function visit(item) {
+      if (item === null || typeof item !== 'object' || seen.has(item)) return;
+      seen.add(item);
+      if (Array.isArray(item)) arrays++; else objects++;
+      for (const child of Object.values(item)) visit(child);
+    }
+    visit(value); return {objects, arrays, nodes: objects + arrays};
+  }
+  const serialized = JSON.stringify(record), recordShape = graph(record), inputShape = graph(inputs);
+  const lists = f.counters.lists;
+  options.window = 64000;
+  const signal = new AbortController().signal;
+  const nativeClone = globalThis.structuredClone, nativeForeground = f.runner.foreground;
+  const copies = [];
+  let counting = true, delegated = 0, gateUnchanged = false, completion;
+  try {
+    globalThis.structuredClone = function (...args) {
+      if (counting) copies.push({shape: graph(args[0]), isStoredRecord: args[0] === record,
+        containsPrivateInputs: args[0]?.notes?.['1']?.inputs === inputs});
+      return Reflect.apply(nativeClone, this, args);
+    };
+    f.runner.foreground = function (...args) {
+      // Observe only the synchronous store entry, then preserve the real delegate.
+      counting = false; delegated++;
+      gateUnchanged = JSON.stringify(f.store.stored(f.body.taskId)) === serialized;
+      assert.deepEqual(args, [f.body.taskId, before.taskRev, signal]);
+      return Reflect.apply(nativeForeground, this, args);
+    };
+    completion = f.store.foreground(f.body.taskId, request, signal);
+  } finally {
+    globalThis.structuredClone = nativeClone;
+    f.runner.foreground = nativeForeground;
+  }
+  await completion;
+  const after = snapshot(f);
+  assert.equal(delegated, 1); assert.equal(gateUnchanged, true);
+  assert.equal(after.state, 'done'); assert.equal(after.taskRev, before.taskRev);
+  assert.equal(after.hostExecutionId, before.hostExecutionId); assert.equal(after.artifacts.length, 1);
+  assert.equal(f.counters.modelCalls, 1); assert.equal(f.counters.links, 1); assert.equal(f.counters.lists, lists);
+  assert.match(await readFile(join(f.root, 'notes', f.body.args.outputName), 'utf8'), /周五配镜/);
+  t.diagnostic(JSON.stringify({sourceUtf16: originalText.length, sourceUtf8Bytes: Buffer.byteLength(originalText),
+    recordShape, inputShape, copies, delegated, gateUnchanged, state: after.state,
+    modelPeerCalls: f.counters.modelCalls, publications: f.counters.links}));
+  assert.deepEqual(copies, [], 'synchronous foreground admission does not copy task data into the runner');
+});
+
 test('F pause create replay, ordinary snapshot, runner wake and actual reopen grant no execution opportunity',async t=>{
   const f=await paused(t);await f.store.create(f.body);snapshot(f);await f.runner.wake(f.body.taskId);
   assert.equal(f.counters.lists,0);assert.equal(f.counters.modelCalls,0);const originalId=snapshot(f).hostExecutionId;await f.close();

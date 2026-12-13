@@ -46,6 +46,7 @@ class CompanionBinding {
     this.model,
     this.memoryArchiveId,
     this.memoryControlRevision,
+    this.memoryHistoryAfterSeq,
     this.phoneScreenAfterSeq = 0,
     this.earlierPhoneScreenIds = const {},
     this.hadSharedScreenRoom = false,
@@ -58,6 +59,7 @@ class CompanionBinding {
     model: ModelSelection.fromJson(json['model']),
     memoryArchiveId: json['memoryArchiveId'] as String?,
     memoryControlRevision: json['memoryControlRevision'] as int?,
+    memoryHistoryAfterSeq: json['memoryHistoryAfterSeq'] as int?,
     phoneScreenAfterSeq: json['phoneScreenAfterSeq'] as int? ?? 0,
     earlierPhoneScreenIds: {for (final id in json['earlierPhoneScreenIds'] as List? ?? const []) id as String},
     hadSharedScreenRoom: json['hadSharedScreenRoom'] == true,
@@ -76,6 +78,11 @@ class CompanionBinding {
   final String? memoryArchiveId;
   final int? memoryControlRevision;
 
+  /// The phone's history cutoff this room was bound at. It moves only with a
+  /// forget, a never or a deleted line: the one change her transcript cannot
+  /// take, so only then does she need a clean session. Null: an older binding.
+  final int? memoryHistoryAfterSeq;
+
   /// Unbound phone screen lines at or before this restart belong to the old room.
   /// Sequence numbers belong to [memoryArchiveId]; canonical line IDs stay intact.
   final int phoneScreenAfterSeq;
@@ -89,8 +96,15 @@ class CompanionBinding {
 
   CompanionBinding _markSharedScreenRoom() => hadSharedScreenRoom ? this : CompanionBinding(
     sessionId, inlinePersona: inlinePersona, full: full, model: model, memoryArchiveId: memoryArchiveId,
-    memoryControlRevision: memoryControlRevision, phoneScreenAfterSeq: phoneScreenAfterSeq,
-    earlierPhoneScreenIds: earlierPhoneScreenIds, hadSharedScreenRoom: true,
+    memoryControlRevision: memoryControlRevision, memoryHistoryAfterSeq: memoryHistoryAfterSeq,
+    phoneScreenAfterSeq: phoneScreenAfterSeq, earlierPhoneScreenIds: earlierPhoneScreenIds, hadSharedScreenRoom: true,
+  );
+
+  CompanionBinding _movedOn(int controlRevision) => CompanionBinding(
+    sessionId, inlinePersona: inlinePersona, full: full, model: model, memoryArchiveId: memoryArchiveId,
+    memoryControlRevision: controlRevision, memoryHistoryAfterSeq: memoryHistoryAfterSeq,
+    phoneScreenAfterSeq: phoneScreenAfterSeq, earlierPhoneScreenIds: earlierPhoneScreenIds,
+    hadSharedScreenRoom: hadSharedScreenRoom,
   );
 
   Map<String, Object?> toJson() => {
@@ -100,6 +114,7 @@ class CompanionBinding {
     if (model != null) 'model': model!.toJson(),
     if (memoryArchiveId != null) 'memoryArchiveId': memoryArchiveId,
     if (memoryControlRevision != null) 'memoryControlRevision': memoryControlRevision,
+    if (memoryHistoryAfterSeq != null) 'memoryHistoryAfterSeq': memoryHistoryAfterSeq,
     if (phoneScreenAfterSeq != 0) 'phoneScreenAfterSeq': phoneScreenAfterSeq,
     if (earlierPhoneScreenIds.isNotEmpty) 'earlierPhoneScreenIds': earlierPhoneScreenIds.toList(),
     if (hadSharedScreenRoom) 'hadSharedScreenRoom': true,
@@ -366,6 +381,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
         model: projections.nextModel ?? (sameRoom ? existing.model : null),
         memoryArchiveId: memoryArchiveId,
         memoryControlRevision: memoryControlRevision,
+        memoryHistoryAfterSeq: memoryHistoryAfterSeq,
         phoneScreenAfterSeq: sameRoom ? existing.phoneScreenAfterSeq : phoneScreenAfterSeq,
         earlierPhoneScreenIds: sameRoom ? existing.earlierPhoneScreenIds : earlierPhoneScreenIds,
         hadSharedScreenRoom: sameRoom && existing.hadSharedScreenRoom,
@@ -521,10 +537,46 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
             model: existing.model,
             memoryArchiveId: existing.memoryArchiveId,
             memoryControlRevision: existing.memoryControlRevision,
+            memoryHistoryAfterSeq: existing.memoryHistoryAfterSeq,
             phoneScreenAfterSeq: existing.phoneScreenAfterSeq,
             earlierPhoneScreenIds: existing.earlierPhoneScreenIds,
           );
           return await save(binding);
+        }
+        // Her diary, impression and merged cards move the control revision on
+        // nearly every visit. That alone never ends her conversation: the Host
+        // carries this session to the new generation, if this phone still holds
+        // it (another phone may have bound it since). A moved history cutoff,
+        // an older binding without one, or a Host that refuses still starts clean.
+        if (!startNew && !gone && existing.full && !existing.inlinePersona &&
+            replaceSessionId != existing.sessionId &&
+            memoryArchiveId != null && memoryControlRevision != null && memoryHistoryAfterSeq != null &&
+            existing.memoryArchiveId == memoryArchiveId &&
+            existing.memoryHistoryAfterSeq == memoryHistoryAfterSeq &&
+            (existing.memoryControlRevision ?? memoryControlRevision) < memoryControlRevision &&
+            (projections?.agentPreset == null || projections?.agentPreset == companionPresetId)) {
+          var moved = false;
+          try {
+            moved = await conn.client.rebindCompanionPhoneMemory(
+              sessionId: existing.sessionId,
+              archiveId: memoryArchiveId,
+              controlRevision: memoryControlRevision,
+              historyAfterSeq: memoryHistoryAfterSeq,
+              ifOwned: true,
+            );
+          } on DshRemoteException {
+            // Refused: a clean session below, as on a Host without this route.
+          } on DshProtocolException {
+            // Unconfirmed: the same.
+          }
+          checkCurrent();
+          // A model observed while the Host answered is in the latest binding.
+          final latest = state[key];
+          if (moved) {
+            return await save(
+              (latest?.sessionId == existing.sessionId ? latest! : existing)._movedOn(memoryControlRevision),
+            );
+          }
         }
         if (requireSessionId != null) throw retired;
         if (!startNew) await archiveExisting();
@@ -540,6 +592,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
         model: model,
         memoryArchiveId: memoryArchiveId,
         memoryControlRevision: memoryControlRevision,
+        memoryHistoryAfterSeq: memoryHistoryAfterSeq,
         phoneScreenAfterSeq: screenAfterSeq,
         earlierPhoneScreenIds: earlier,
       );
@@ -598,7 +651,7 @@ class CompanionSessions extends Notifier<Map<String, CompanionBinding>> {
     }
     state = {...state, key: CompanionBinding(id, model: model,
       memoryArchiveId: old.memoryArchiveId, memoryControlRevision: old.memoryControlRevision,
-      phoneScreenAfterSeq: old.phoneScreenAfterSeq, earlierPhoneScreenIds: old.earlierPhoneScreenIds,
+      memoryHistoryAfterSeq: old.memoryHistoryAfterSeq, phoneScreenAfterSeq: old.phoneScreenAfterSeq, earlierPhoneScreenIds: old.earlierPhoneScreenIds,
       hadSharedScreenRoom: old.hadSharedScreenRoom)};
     try {
       await _save();

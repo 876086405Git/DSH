@@ -7,7 +7,7 @@
 //                            attested for the requested fishId
 //   GET  /api/island/stats   public count of claimed islands (no PII)
 
-import { json } from './api';
+import { failureCategory, json } from './api';
 import type { Env } from './env';
 import { burstAllowed, clientKey, hashKey } from './limits';
 import { GITHUB_REPO } from './routes';
@@ -443,6 +443,7 @@ export async function claimWhaleIsland(
   const ns = env.WHALE_ISLAND_REGISTRY;
   if (!ns) return json(503, { error: 'registry_unavailable' });
 
+  let stage = 'fetch';
   try {
     const stub = ns.get(ns.idFromName(REGISTRY_OBJECT_NAME));
     const res = await stub.fetch('https://whale-island-registry/claim', {
@@ -450,20 +451,23 @@ export async function claimWhaleIsland(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ githubId: verified.githubId, handle: verified.handle }),
     });
+    stage = 'decode';
     const payload = await res.json<RegistryClaim>();
     if (!res.ok) return json(res.status, payload);
     if (typeof fishId !== 'string') return json(res.status, payload);
     const claim: WhaleIslandClaimResponse = { ...payload, fishId };
     if (env.ISLAND_ATTEST_KEY) {
+      stage = 'import';
       const key = await importAttestKey(env.ISLAND_ATTEST_KEY, false);
       const message = `dsh.island.v2\n${claim.serialNo}\n${claim.githubId}\n${claim.dnaHash}\n${fishId}`;
+      stage = 'sign';
       const signature = await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(message));
       claim.workerSignature = btoa(String.fromCharCode(...new Uint8Array(signature)))
         .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     }
     return json(res.status, claim);
   } catch (e) {
-    console.error('whale-island registry failed', e instanceof Error ? e.name : 'error');
+    console.error('whale-island claim failed', e instanceof Error ? e.name : 'error', { stage, category: failureCategory(e) });
     return json(503, { error: 'registry_unavailable' });
   }
 }

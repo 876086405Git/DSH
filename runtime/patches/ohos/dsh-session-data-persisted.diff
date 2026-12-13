@@ -1,0 +1,34 @@
+# OHOS: reconcile cold results while owning the actual 0.3 persistence write handle.
+# Append/flush/read back precede committed recovery; read-only snapshots never perform this write.
+--- a/node_modules/@deepseek-ai/dsh-session-data-persisted/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-data-persisted/lib/index.js
+@@ -5,4 +5,8 @@
+ import { SessionPersistenceNotFoundError } from "@deepseek-ai/dsh-session-persistence";
+ import { validateSessionLog } from "@deepseek-ai/dsh-session-store";
++function ohosLifecycle() {
++	if (process.platform !== "openharmony" && globalThis[Symbol.for("dsh.go.ohos.sim")] !== true) return;
++	return globalThis[Symbol.for("dsh.go.ohos.lifecycle")];
++}
+ //#region lib/types/data.js
+ /**
+@@ -149,7 +153,13 @@
+ 			signal?.throwIfAborted();
+ 			dshGoRecall.guardSession(this.ctx, { sessionId: id, operation: "resume", recallHistory: dshGoRecall.hasHistory(read.events) });
+-			const closers = interruptedTurnClosers(read.events);
++			const lifecycle = ohosLifecycle();
++			const originalClosers = interruptedTurnClosers(read.events);
++			const closers = lifecycle ? await lifecycle.reconcileCold(id, read.events, originalClosers) : originalClosers;
+ 			const log = checkSessionLog(id, structuredClone(handle.header), [...read.events, ...closers], handle.inheritedEventCount, read.eventState);
+ 			if (closers.length > 0) await handle.append(closers);
++			if (lifecycle) {
++				await handle.flush();
++				await lifecycle.recoveredCommitted(id, (await handle.read(0, void 0, signal === void 0 ? {} : { signal })).events);
++			}
+ 			return new PersistedSessionData(log, this, {
+ 				handle,
+@@ -200,3 +210,4 @@
+ };
+ //#endregion
+-export { PersistedSessionDataService, PersistedSessionDataService as default };
++const ohosLifecycleRecoveryProtocol = 1;
++export { ohosLifecycleRecoveryProtocol, PersistedSessionDataService, PersistedSessionDataService as default };

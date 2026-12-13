@@ -73,7 +73,9 @@ export async function createCompanionPhoneOwnership(ctx) {
   let projection;
   try {
     const require = createRequire(anchor);
-    const engine = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href);
+    const session = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href);
+    const engine = typeof session.Session === 'function' ? session
+      : await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-store')).href);
     if (typeof engine.appendPluginRecord !== 'function' || typeof engine.pluginRecordOf !== 'function') return unsupported;
     ctx.effect(() => () => projection?.dispose(), 'dsh-go-bridge: phone session ownership');
     projection = await registry.register({

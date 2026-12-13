@@ -1,0 +1,253 @@
+# Preserve fixed defaults and report ordered automatic saves; upstream always rewrites the selection and has no mode/receipt (model-defaults.test.mjs).
+# Recheck mode and startup selection under the editor lock; queued or discovered values can become stale (model-defaults.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-agent-default-model/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-default-model/lib/index.js
+@@ -21,7 +21,8 @@
+ 	static Config = z.object({
+ 		provider: z.string().required().volatile(),
+ 		model: z.string().required().volatile(),
+-		reasoningEffort: z.string().volatile()
++		reasoningEffort: z.string().volatile(),
++		rememberLastSelection: z.boolean().default(true).volatile()
+ 	});
+ 	constructor(ownerContext, config) {
+ 		super(ownerContext, "agentDefaultModel");
+@@ -43,26 +44,58 @@
+ 			...reasoningEffort === void 0 ? {} : { reasoningEffort }
+ 		});
+ 	}
++	/** Whether Session selections should become the next Agent's default. */
++	remembersLastSelection() {
++		return this.config.rememberLastSelection.get() !== false;
++	}
+ 	/**
+-	* Save the complete default model selection. A deployment without a configuration
+-	* editor keeps its composition entry. Saves commit in submission order; a failed
+-	* save rejects its caller without blocking later saves.
++	* Save an automatic default in submission order without overwriting fixed mode.
++	* Recheck the raw mode inside ConfigEditor's profile lock, not just when queued.
+ 	* @param next - resolved selection accepted by an entry point.
+-	* @returns fulfillment after the optional profile write settles.
++	* @param options - optional startup snapshot that must still be current.
++	* @returns a persistence receipt after the write and reload settle.
+ 	*/
+-	async saveSelection(next) {
+-		const entry = this.ownerContext.fiber.entry;
+-		if (entry === void 0) return;
+-		const editor = this.ctx.get("configEditor");
+-		if (editor === void 0) return;
+-		const config = {
+-			provider: next.provider,
+-			model: next.model,
+-			...next.reasoningEffort === void 0 ? {} : { reasoningEffort: String(next.reasoningEffort) }
++	async saveSelection(next, options = {}) {
++		const fixed = {
++			status: "skipped",
++			code: "settings/fixed-default"
+ 		};
+-		const saved = this.saves.then(() => editor.edit(entry, () => config));
+-		this.saves = saved.catch(() => {});
+-		await saved;
++		if (!this.remembersLastSelection()) return fixed;
++		const skipped = {};
++		const saved = this.saves.then(async () => {
++			if (!this.remembersLastSelection()) return fixed;
++			const entry = this.ownerContext.fiber.entry;
++			const editor = this.ctx.get("configEditor");
++			if (entry === void 0 || editor === void 0) throw new Error("Default model configuration is not writable");
++			let receipt = fixed;
++			try {
++				await editor.edit(entry, (current) => {
++					if (current.rememberLastSelection === false) throw skipped;
++					const previous = options.ifCurrent;
++					if (previous !== void 0 && (current.provider !== previous.provider || current.model !== previous.model || current.reasoningEffort !== previous.reasoningEffort)) {
++						receipt = {
++							status: "skipped",
++							code: "settings/default-changed"
++						};
++						throw skipped;
++					}
++					const config = {
++						...current,
++						provider: next.provider,
++						model: next.model
++					};
++					if (next.reasoningEffort === void 0) Reflect.deleteProperty(config, "reasoningEffort");
++					else config.reasoningEffort = String(next.reasoningEffort);
++					return config;
++				});
++			} catch (error) {
++				if (error === skipped) return receipt;
++				throw error;
++			}
++			return { status: "saved" };
++		});
++		this.saves = saved.then(() => {}, () => {});
++		return await saved;
+ 	}
+ };
+ //#endregion
+--- a/node_modules/@deepseek-ai/dsh-agent-default-model/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-agent-default-model/lib/types/index.d.ts
+@@ -16,7 +16,16 @@
+     model: Volatile<string>;
+     /** Adapter-owned reasoning effort; omission follows the provider default. */
+     reasoningEffort: Volatile<string | undefined>;
++    /** Whether Session choices become the default for later Agents. */
++    rememberLastSelection: Volatile<boolean>;
+ }
++/** Receipt for an automatic default write; failures reject without exposing profile details. */
++export type DefaultModelSaveReceipt = {
++    readonly status: 'saved';
++} | {
++    readonly status: 'skipped';
++    readonly code: 'settings/fixed-default' | 'settings/default-changed';
++};
+ /**
+  * Owns the default model selection independently of any Host or transport.
+  * Each operation reads the owning Config references.
+@@ -29,10 +38,12 @@
+         provider: z<string, string, "volatile-defined">;
+         model: z<string, string, "volatile-defined">;
+         reasoningEffort: z<string, string, "volatile">;
++        rememberLastSelection: z<boolean, boolean, "volatile-defined">;
+     }>>, Schemastery.ObjectT<NoInfer<{
+         provider: z<string, string, "volatile-defined">;
+         model: z<string, string, "volatile-defined">;
+         reasoningEffort: z<string, string, "volatile">;
++        rememberLastSelection: z<boolean, boolean, "volatile-defined">;
+     }>>, "plain">;
+     constructor(ownerContext: Context, config: Config);
+     /**
+@@ -40,14 +51,18 @@
+      * @returns a detached provider, model, and optional reasoning selection.
+      */
+     currentSelection(): ModelSelection;
++    /** Whether Session selections should become the next Agent's default. */
++    remembersLastSelection(): boolean;
+     /**
+-     * Save the complete default model selection. A deployment without a configuration
+-     * editor keeps its composition entry. Saves commit in submission order; a failed
+-     * save rejects its caller without blocking later saves.
++     * Save an automatic default in submission order without overwriting fixed mode.
++     * Recheck the raw mode inside ConfigEditor's profile lock, not just when queued.
+      * @param next - resolved selection accepted by an entry point.
+-     * @returns fulfillment after the optional profile write settles.
++     * @param options - optional startup snapshot that must still be current.
++     * @returns a persistence receipt after the write and reload settle.
+      */
+-    saveSelection(next: ModelSelection): Promise<void>;
++    saveSelection(next: ModelSelection, options?: {
++        readonly ifCurrent?: ModelSelection;
++    }): Promise<DefaultModelSaveReceipt>;
+ }
+ export default AgentDefaultModelConfig;
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+--- a/node_modules/@deepseek-ai/dsh-agent-default-model/lib/types/index.d.ts.map
++++ b/node_modules/@deepseek-ai/dsh-agent-default-model/lib/types/index.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"index.d.ts","sourceRoot":"","sources":["../../src/index.ts"],"names":[],"mappings":"AAOA,OAAO,KAAK,EAAE,QAAQ,EAAE,MAAM,qBAAqB,CAAA;AAEnD,OAAO,EAAE,OAAO,EAAE,OAAO,EAAE,MAAM,qBAAqB,CAAA;AACtD,OAAO,CAAC,MAAM,0BAA0B,CAAA;AACxC,OAAO,KAAK,EAAE,cAAc,EAAE,MAAM,wBAAwB,CAAA;AAK5D,OAAO,QAAQ,qBAAqB,CAAC;IACnC,UAAU,OAAO;QACf,4EAA4E;QAC5E,iBAAiB,EAAE,uBAAuB,CAAA;KAC3C;CACF;AAED,gEAAgE;AAChE,MAAM,WAAW,MAAM;IACrB,iCAAiC;IACjC,QAAQ,EAAE,QAAQ,CAAC,MAAM,CAAC,CAAA;IAC1B,+BAA+B;IAC/B,KAAK,EAAE,QAAQ,CAAC,MAAM,CAAC,CAAA;IACvB,6EAA6E;IAC7E,eAAe,EAAE,QAAQ,CAAC,MAAM,GAAG,SAAS,CAAC,CAAA;CAC9C;AAaD;;;GAGG;AACH,qBAAa,uBAAwB,SAAQ,OAAO;IAStC,OAAO,CAAC,QAAQ,CAAC,YAAY;IAAW,OAAO,CAAC,MAAM;IARlE,OAAO,CAAC,KAAK,CAAmC;IAEhD,MAAM,CAAC,MAAM;;;;;;;;kBAIX;gBAE2B,YAAY,EAAE,OAAO,EAAU,MAAM,EAAE,MAAM;IAM1E;;;OAGG;IACH,gBAAgB,IAAI,cAAc;IAQlC;;;;;;OAMG;IACG,aAAa,CAAC,IAAI,EAAE,cAAc,GAAG,OAAO,CAAC,IAAI,CAAC;CAazD;AAED,eAAe,uBAAuB,CAAA"}
+\ No newline at end of file
++{"version":3,"file":"index.d.ts","sourceRoot":"","sources":["../../src/index.ts"],"names":[],"mappings":"AAOA,OAAO,KAAK,EAAE,QAAQ,EAAE,MAAM,qBAAqB,CAAA;AAEnD,OAAO,EAAE,OAAO,EAAE,OAAO,EAAE,MAAM,qBAAqB,CAAA;AACtD,OAAO,CAAC,MAAM,0BAA0B,CAAA;AACxC,OAAO,KAAK,EAAE,cAAc,EAAE,MAAM,wBAAwB,CAAA;AAK5D,OAAO,QAAQ,qBAAqB,CAAC;IACnC,UAAU,OAAO;QACf,4EAA4E;QAC5E,iBAAiB,EAAE,uBAAuB,CAAA;KAC3C;CACF;AAED,gEAAgE;AAChE,MAAM,WAAW,MAAM;IACrB,iCAAiC;IACjC,QAAQ,EAAE,QAAQ,CAAC,MAAM,CAAC,CAAA;IAC1B,+BAA+B;IAC/B,KAAK,EAAE,QAAQ,CAAC,MAAM,CAAC,CAAA;IACvB,6EAA6E;IAC7E,eAAe,EAAE,QAAQ,CAAC,MAAM,GAAG,SAAS,CAAC,CAAA;IAC7C,mEAAmE;IACnE,qBAAqB,EAAE,QAAQ,CAAC,OAAO,CAAC,CAAA;CACzC;AAED,gGAAgG;AAChG,MAAM,MAAM,uBAAuB,GAC/B;IAAE,QAAQ,CAAC,MAAM,EAAE,OAAO,CAAA;CAAE,GAC5B;IAAE,QAAQ,CAAC,MAAM,EAAE,SAAS,CAAC;IAAC,QAAQ,CAAC,IAAI,EAAE,wBAAwB,GAAG,0BAA0B,CAAA;CAAE,CAAA;AAaxG;;;GAGG;AACH,qBAAa,uBAAwB,SAAQ,OAAO;IAUtC,OAAO,CAAC,QAAQ,CAAC,YAAY;IAAW,OAAO,CAAC,MAAM;IATlE,OAAO,CAAC,KAAK,CAAmC;IAEhD,MAAM,CAAC,MAAM;;;;;;;;;;kBAKX;gBAE2B,YAAY,EAAE,OAAO,EAAU,MAAM,EAAE,MAAM;IAM1E;;;OAGG;IACH,gBAAgB,IAAI,cAAc;IAQlC,yEAAyE;IACzE,sBAAsB,IAAI,OAAO;IAIjC;;;;;;OAMG;IACG,aAAa,CAAC,IAAI,EAAE,cAAc,EAAE,OAAO,GAAE;QAAE,QAAQ,CAAC,SAAS,CAAC,EAAE,cAAc,CAAA;KAAO,GAAG,OAAO,CAAC,uBAAuB,CAAC;CAiCnI;AAED,eAAe,uBAAuB,CAAA"}
+\ No newline at end of file
+--- a/node_modules/@deepseek-ai/dsh-agent-default-model/lib/types/index.js.map
++++ b/node_modules/@deepseek-ai/dsh-agent-default-model/lib/types/index.js.map
+@@ -1 +1 @@
+-{"version":3,"file":"index.js","sourceRoot":"","sources":["../../src/index.ts"],"names":[],"mappings":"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"}
+\ No newline at end of file
++{"version":3,"file":"index.js","sourceRoot":"","sources":["../../src/index.ts"],"names":[],"mappings":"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"}
+\ No newline at end of file
+--- a/node_modules/@deepseek-ai/dsh-agent-default-model/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-agent-default-model/src/index.ts
+@@ -29,7 +29,14 @@
+   model: Volatile<string>
+   /** Adapter-owned reasoning effort; omission follows the provider default. */
+   reasoningEffort: Volatile<string | undefined>
++  /** Whether Session choices become the default for later Agents. */
++  rememberLastSelection: Volatile<boolean>
+ }
++
++/** Receipt for an automatic default write; failures reject without exposing profile details. */
++export type DefaultModelSaveReceipt =
++  | { readonly status: 'saved' }
++  | { readonly status: 'skipped'; readonly code: 'settings/fixed-default' | 'settings/default-changed' }
+ 
+ /** Project stored settings onto the Agent-facing selection type. */
+ function selection(settings: { provider: string; model: string; reasoningEffort?: string }): ModelSelection {
+@@ -53,6 +60,7 @@
+     provider: z.string().required().volatile(),
+     model: z.string().required().volatile(),
+     reasoningEffort: z.string().volatile(),
++    rememberLastSelection: z.boolean().default(true).volatile(),
+   })
+ 
+   constructor(private readonly ownerContext: Context, private config: Config) {
+@@ -73,25 +81,50 @@
+     })
+   }
+ 
++  /** Whether Session selections should become the next Agent's default. */
++  remembersLastSelection(): boolean {
++    return this.config.rememberLastSelection.get() !== false
++  }
++
+   /**
+-   * Save the complete default model selection. A deployment without a configuration
+-   * editor keeps its composition entry. Saves commit in submission order; a failed
+-   * save rejects its caller without blocking later saves.
++   * Save an automatic default in submission order without overwriting fixed mode.
++   * Recheck the raw mode inside ConfigEditor's profile lock, not just when queued.
+    * @param next - resolved selection accepted by an entry point.
+-   * @returns fulfillment after the optional profile write settles.
++   * @param options - optional startup snapshot that must still be current.
++   * @returns a persistence receipt after the write and reload settle.
+    */
+-  async saveSelection(next: ModelSelection): Promise<void> {
+-    const entry = this.ownerContext.fiber.entry
+-    if (entry === undefined) return
+-    const editor = this.ctx.get('configEditor')
+-    if (editor === undefined) return
+-    const config = {
+-      provider: next.provider, model: next.model,
+-      ...next.reasoningEffort === undefined ? {} : { reasoningEffort: String(next.reasoningEffort) },
+-    }
+-    const saved = this.saves.then(() => editor.edit(entry, () => config))
+-    this.saves = saved.catch(() => {})
+-    await saved
++  async saveSelection(next: ModelSelection, options: { readonly ifCurrent?: ModelSelection } = {}): Promise<DefaultModelSaveReceipt> {
++    const fixed: DefaultModelSaveReceipt = { status: 'skipped', code: 'settings/fixed-default' }
++    if (!this.remembersLastSelection()) return fixed
++    const skipped = {}
++    const saved = this.saves.then(async (): Promise<DefaultModelSaveReceipt> => {
++      if (!this.remembersLastSelection()) return fixed
++      const entry = this.ownerContext.fiber.entry
++      const editor = this.ctx.get('configEditor')
++      if (entry === undefined || editor === undefined) throw new Error('Default model configuration is not writable')
++      let receipt: DefaultModelSaveReceipt = fixed
++      try {
++        await editor.edit(entry, (current) => {
++          if (current.rememberLastSelection === false) throw skipped
++          const previous = options.ifCurrent
++          if (previous !== undefined && (current.provider !== previous.provider || current.model !== previous.model
++            || current.reasoningEffort !== previous.reasoningEffort)) {
++            receipt = { status: 'skipped', code: 'settings/default-changed' }
++            throw skipped
++          }
++          const config: Record<string, unknown> = { ...current, provider: next.provider, model: next.model }
++          if (next.reasoningEffort === undefined) Reflect.deleteProperty(config, 'reasoningEffort')
++          else config.reasoningEffort = String(next.reasoningEffort)
++          return config
++        })
++      } catch (error) {
++        if (error === skipped) return receipt
++        throw error
++      }
++      return { status: 'saved' }
++    })
++    this.saves = saved.then(() => {}, () => {})
++    return await saved
+   }
+ }
+ 
+

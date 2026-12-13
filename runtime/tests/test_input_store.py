@@ -45,12 +45,12 @@ class InputStoreTest(unittest.TestCase):
     def test_current_inventory_covers_two_abis_host_and_all_npm_locks(self):
         current = store.inventory(REPO)
         historical = store.inventory(REPO, all_locks=True)
-        self.assertEqual(len(current), 736)
-        self.assertEqual(len(historical), 1074)
+        self.assertEqual(len(current), 807)
+        self.assertEqual(len(historical), 1541)
         npm = [obj for obj in current if obj["algorithm"] == "sha512"]
-        self.assertEqual(len(npm), 674)
-        self.assertEqual(sum(len(obj["refs"]) for obj in npm), 675)
-        self.assertEqual(sum(ref["optional"] for obj in npm for ref in obj["refs"]), 90)
+        self.assertEqual(len(npm), 745)
+        self.assertEqual(sum(len(obj["refs"]) for obj in npm), 746)
+        self.assertEqual(sum(ref["optional"] for obj in npm for ref in obj["refs"]), 93)
         refs = [ref for obj in current for ref in obj["refs"]]
         self.assertEqual({ref["abi"] for ref in refs if ref["kind"] == "termux_jni"},
                          {"arm64-v8a", "x86_64"})
@@ -62,7 +62,7 @@ class InputStoreTest(unittest.TestCase):
         (repo / "runtime").mkdir(parents=True)
         shell = (REPO / "runtime/build-runtime.sh").read_text(encoding="utf-8")
         _, pins = store.shell_inputs(REPO)
-        old = pins["proot-v5.1.107.104.zip"]
+        old = pins["proot-v5.1.107.105.zip"]
         (repo / "runtime/build-runtime.sh").write_text(shell.replace(old, "f" * 64), encoding="utf-8")
         shutil.copytree(REPO / "runtime/locks", repo / "runtime/locks")
         lock = repo / "runtime/locks/pnpm-11.28.5/package-lock.json"

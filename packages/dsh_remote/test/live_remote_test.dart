@@ -6,7 +6,7 @@
 //   dart test -t live test/live_remote_test.dart
 //
 // Use a throwaway self-hosted Server and an isolated Host DSH_HOME: the test
-// creates, renames and archives a session, switches its model/permission and
+// creates, renames and archives a session, stages a file, switches its model/permission and
 // sets then clears a dummy provider key on that Host.
 @Tags(['live'])
 library;
@@ -95,6 +95,13 @@ void main() {
       final selected = await client.setModel(created.sessionId, provider: group.id, model: group.models.first.id);
       expect(selected.model, group.models.first.id);
       await client.clearProviderKey();
+      try {
+        final receipt = await client.uploadFile(created.sessionId, [1], name: 'live.bin');
+        expect(receipt.receiptId, isNotEmpty);
+      } on DshRemoteException catch (error) {
+        // A pre-receipt plugin can still serve the rest of this live test.
+        if (!client.isOptionalEndpointAbsent(error, 'fileUploads/upload')) rethrow;
+      }
       final permission = await client.setPermissionPreset(created.sessionId, 'read-only');
       expect(permission.success, isTrue, reason: permission.text);
 
@@ -124,11 +131,9 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
-  test('upload is refused locally; uplink is unavailable', () async {
-    await expectLater(
-      client.uploadFile('session-x', [1]),
-      throwsA(isA<DshRemoteException>().having((e) => e.code, 'code', 'METHOD_NOT_ALLOWED')),
-    );
+  test('file upload is unary and does not enable stream uplinks', () {
+    expect(client.supportsEndpoint('fileUploads/upload'), isTrue);
+    expect(client.carrier.supportsUplink, isFalse);
   }, skip: skip);
 
   test(

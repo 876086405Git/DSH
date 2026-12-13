@@ -172,12 +172,55 @@ void main() {
     });
   }
 
+  testWidgets('schedule authorization ignores a restored custom draft and requires an explicit choice', (tester) async {
+    usePhoneView(tester);
+    final bucket = PageStorageBucket();
+    final answers = <QuestionAnswer>[];
+    final payload = _payload();
+    (payload['questions'] as List).single['question'] = '选择一项';
+    Widget page(String purpose) => testApp(
+      Scaffold(
+        body: PageStorage(
+          bucket: bucket,
+          child: QuestionCard(
+            key: ValueKey(purpose),
+            request: UserQuestionRequest.fromWaterfall('same-event', 's1', {...payload, 'purpose': purpose}),
+            onAnswer: (_, value) async => answers.addAll(value),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(page('ordinary'));
+    await tester.tap(find.text('其他回答'));
+    await pumpFrames(tester);
+    await tester.enterText(find.byType(TextField), '补充说明');
+    await tester.pump();
+    final submit = find.widgetWithText(FilledButton, '提交');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    await tester.tap(find.text('授权 / Authorize'));
+    await tester.pump();
+
+    await tester.pumpWidget(page('schedule-authorization'));
+    expect(find.text('其他回答'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.text('授权 / Authorize'));
+    await tester.pump();
+    expect(answers, isEmpty);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(answers.single.selected, ['授权 / Authorize']);
+    expect(answers.single.custom, isNull);
+  });
+
   testWidgets('a matching purpose alone does not reinterpret an unrelated question id', (tester) async {
     final payload = _payload();
     (payload['questions'] as List).single['id'] = 'ordinary-question';
     final request = UserQuestionRequest.fromWaterfall('ordinary', 's1', payload);
     await _chat(tester, request);
     expect(find.byType(ScheduleQuestionBody), findsNothing);
+    expect(find.text('其他回答'), findsOneWidget);
     expect(find.text(request.questions.single.question), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

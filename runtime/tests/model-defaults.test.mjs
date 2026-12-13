@@ -1,7 +1,10 @@
-// Actual rc.1 service, settings forms, and extracted controller methods; no live Host.
+// Actual pinned 0.3 service, SettingsForms, published command and model controllers.
+// ConfigEditor lock boundary is controlled; no whole Host or filesystem persistence claim.
 // DSH_PREFIX=/private/patched/prefix node --test runtime/tests/model-defaults.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -11,18 +14,11 @@ const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { AgentDefaultModelConfig } = await load('dsh-agent-default-model');
 const { SettingsForms } = await load('dsh-settings');
-const { ReasoningEffortId } = await load('dsh-llm');
 const { RemoteError, remoteErrorOf } = await load('dsh-typert-protocol');
-const source = readFileSync(join(base, 'dsh-api-session-controller/lib/index.js'), 'utf8');
-const commandsStart = source.indexOf('var SessionCommandController = class');
-const commandsEnd = source.indexOf('//#endregion', commandsStart);
-assert(commandsStart >= 0 && commandsEnd > commandsStart, 'real controller class exists');
-const SessionCommandController = Function('ReasoningEffortId', 'RemoteError', 'remoteErrorOf',
-  `${source.slice(commandsStart, commandsEnd)}; return SessionCommandController;`)(ReasoningEffortId, RemoteError, remoteErrorOf);
-const initializeStart = source.indexOf('async initializeDefaultModel() {');
-const initializeEnd = source.indexOf('\n\t\t/**', initializeStart);
-assert(initializeStart >= 0 && initializeEnd > initializeStart, 'real initialization method exists');
-const initializeSource = source.slice(initializeStart, initializeEnd);
+const { SessionCommandController } = await import(pathToFileURL(join(base,
+  'dsh-api-session-controller/lib/types/commands.js')));
+const { SessionController } = await load('dsh-api-session-controller');
+const { ModelController } = await load('dsh-api-settings-controller');
 const old = { provider: 'fixture', model: 'old', reasoningEffort: 'high' };
 const next = { provider: 'fixture', model: 'next', reasoningEffort: 'max' };
 const fixedReceipt = { status: 'skipped', code: 'settings/fixed-default' };
@@ -84,24 +80,46 @@ function commands(defaults, { resolveCallConfig, requireModel } = {}) {
   });
   controller.resolveAgent = async () => agent;
   controller.requireModel = requireModel ?? (async () => {});
-  return { controller, selected, logs };
+  return { controller: { selectModel: request => SessionController.prototype.selectModel.call({ commands: controller }, request) }, selected, logs };
 }
 
 function startup(f, { catalog, apiKey = false, catalogGate } = {}) {
   let catalogCalls = 0, keyCalls = 0;
-  const initialize = Function('hasProviderApiKey', 'buildModelCatalog', 'RemoteError', 'ReasoningEffortId',
-    `return ({${initializeSource}}).initializeDefaultModel;`)(
-    async () => { keyCalls++; return apiKey; },
-    async (_ctx, current) => {
-      catalogCalls++;
-      await catalogGate?.promise;
-      return catalog ?? {
-        default: current,
-        groups: [{ id: 'deepseek-account', models: [{ id: 'account-first', reasoning: { defaultEffort: 'max', efforts: [{ id: 'max' }] } }] }],
-        failures: [],
-      };
-    }, RemoteError, ReasoningEffortId);
-  return { run: () => initialize.call({ ctx: { agentDefaultModel: f.defaults } }),
+  const rows = catalog ?? {
+    groups: [{ id: 'deepseek-account', models: [{ id: 'account-first', reasoning: {
+      defaultEffort: 'max', efforts: [{ id: 'max', name: 'Maximum' }],
+    } }] }], failures: [],
+  };
+  const providers = [...new Set([...rows.groups.map(row => row.id), ...rows.failures.map(row => row.id)])];
+  const settings = { describe() {
+    keyCalls++;
+    return [{ ns: 'synthetic-provider', value: { apiKeyEnv: 'SYNTHETIC_PROVIDER_KEY' } }];
+  } };
+  const credentials = { describe: async () => ({ configured: apiKey }) };
+  const ctx = {
+    agentDefaultModel: f.defaults,
+    get: name => ({ settings, credentials })[name],
+    llm: {
+      listConfigurableProviders: () => [{ provider: 'synthetic-provider',
+        settingsNs: 'synthetic-provider', settingsPath: [] }],
+      listProviders() { catalogCalls++; return providers.map(id => ({ id, name: id })); },
+      async listModels(id) {
+        await catalogGate?.promise;
+        if (rows.failures.some(row => row.id === id)) throw Error('synthetic discovery outage');
+        return rows.groups.find(row => row.id === id)?.models.map(model => ({ ...model, name: model.name ?? model.id })) ?? [];
+      },
+      async resolveModelInfo(provider, id) {
+        const model = rows.groups.find(row => row.id === provider)?.models.find(row => row.id === id);
+        assert(model, `unexpected model ${provider}/${id}`);
+        return { ...model, name: model.name ?? model.id,
+          ...(model.reasoning === undefined ? {} : { reasoning: { ...model.reasoning,
+            efforts: model.reasoning.efforts.map(effort => ({ ...effort, name: effort.name ?? effort.id })),
+          } }),
+        };
+      },
+    },
+  };
+  return { run: () => ModelController.prototype.initializeDefaultModel.call({ ctx }),
     catalogCalls: () => catalogCalls, keyCalls: () => keyCalls };
 }
 
@@ -284,3 +302,98 @@ test('login write failure returns only the safe stable error', async () => {
     return true;
   });
 });
+
+test('conditional save reports a changed default without writing', async () => {
+  const f = fixture({ ...next, rememberLastSelection: true });
+  assert.deepEqual(await f.defaults.saveSelection({ ...next, model: 'startup' }, { ifCurrent: old }),
+    { status: 'skipped', code: 'settings/default-changed' });
+  assert.deepEqual(f.raw(), { ...next, rememberLastSelection: true });
+  assert.equal(f.writes.length, 0);
+});
+
+test('login retains a valid model without an explicit reasoning effort', async () => {
+  const f = fixture({ provider: 'fixture', model: 'plain' });
+  await startup(f, { catalog: { groups: [{ id: 'fixture', models: [{ id: 'plain' }] }], failures: [] } }).run();
+  assert.equal(f.writes.length, 0);
+  assert.deepEqual(f.defaults.currentSelection(), { provider: 'fixture', model: 'plain' });
+});
+
+test('login replaces an invalid saved reasoning effort using the account default', async () => {
+  const f = fixture();
+  await startup(f, { catalog: { groups: [
+    { id: 'fixture', models: [{ id: 'old', reasoning: { efforts: [{ id: 'low' }] } }] },
+    { id: 'deepseek-account', models: [{ id: 'account', reasoning: { efforts: [{ id: 'max' }], defaultEffort: 'max' } }] },
+  ], failures: [] } }).run();
+  assert.deepEqual(f.defaults.currentSelection(), { provider: 'deepseek-account', model: 'account', reasoningEffort: 'max' });
+  assert.equal(f.writes.length, 1);
+});
+
+test('configured API key suppresses startup discovery and automatic writes', async () => {
+  const f = fixture();
+  const s = startup(f, { apiKey: true });
+  await s.run();
+  assert.equal(s.keyCalls(), 1);
+  assert.equal(s.catalogCalls(), 0);
+  assert.equal(f.writes.length, 0);
+});
+
+test('missing account models retain the native stable error and do not save', async () => {
+  const f = fixture();
+  await assert.rejects(startup(f, { catalog: { groups: [], failures: [] } }).run(),
+    error => remoteErrorOf(error)?.code === 'models/provider-models-unavailable');
+  assert.equal(f.writes.length, 0);
+});
+
+const receipts = [
+  { status: 'saved' }, fixedReceipt,
+  { status: 'skipped', code: 'settings/default-changed' }, failedReceipt,
+];
+function checkReceipts(descriptor) {
+  assert(descriptor);
+  for (const defaultSave of receipts) {
+    const value = { selected: next, defaultSave };
+    assert.deepEqual(descriptor.result.create().parse(value), value);
+  }
+  for (const defaultSave of [undefined, { status: 'unknown' }, { status: 'skipped' },
+    { status: 'skipped', code: 'settings/default-save-failed' },
+    { status: 'failed', code: 'SYNTHETIC_PRIVATE_ERROR' }]) {
+    assert.throws(() => descriptor.result.create().parse({ selected: next, defaultSave }));
+  }
+  assert.equal(descriptor.result.jsonSchemaError, undefined);
+  assert(descriptor.result.jsonSchema.required.includes('defaultSave'));
+  const request = { sessionId: 'session-fixture', ...next };
+  for (const strict of [false, true]) {
+    assert.deepEqual(descriptor.input({ strict }).create().parse({ request }), { request });
+    assert.equal(descriptor.input({ strict }).jsonSchemaError, undefined);
+  }
+}
+
+test('published Host result codec carries all four save receipts and rejects malformed receipts', async () => {
+  const { TYPERT } = await import(pathToFileURL(join(base, 'dsh-api-session-controller/lib/typert.host.js')));
+  checkReceipts(TYPERT.invocations.find(item => item.method === 'selectModel'));
+});
+
+test('published Remote result codec carries all four save receipts and rejects malformed receipts', async () => {
+  const { TYPERT_REMOTE } = await import(pathToFileURL(join(base, 'dsh-api-session-controller/lib/typert.remote-client.js')));
+  checkReceipts(TYPERT_REMOTE.methods['session/selectModel']);
+});
+
+test('35-contribution browser assembly carries all four save receipts and preserves discovery headers', async () => {
+  let browser;
+  const require = createRequire(join(base, 'dsh-api-remotes/package.json'));
+  runInNewContext(readFileSync(join(base, 'dsh-api-remotes/lib/client.js'), 'utf8'), {
+    window: { __ModuleLoader__: { load(entry) { browser = entry.factory(require); } } },
+  });
+  const contributions = [];
+  const dispose = await browser.apply({ remote: { async $mount(info) { contributions.push(info); return () => {}; } } });
+  try {
+    assert.equal(contributions.length, 35);
+    const methods = Object.assign({}, ...contributions.map(info => info.methods));
+    checkReceipts(methods['session/selectModel']);
+    const request = { settingsNs: 'llm-pi-ai', request: { headers: [{ name: 'x-route', value: 'synthetic' }] } };
+    for (const strict of [false, true]) {
+      assert.deepEqual(methods['llm/discoverModelsWithHeaders'].input({ strict }).create().parse(request), request);
+    }
+  } finally { await dispose(); }
+});
+

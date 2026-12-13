@@ -1,0 +1,720 @@
+# Watch missing-root ancestors with native events; 0.3.0 always stat-polls them, while explicit polling, dangling links and native failures still need polling (skill-root-idle.test.mjs; skill-root-events.test.mjs).
+# Bind ancestor callbacks to the current handle and inode, and rewatch renames; native replacements and late callbacks can otherwise lose discovery or disturb a new watcher (skill-root-events-fault.test.mjs).
+# Close a newly opened watcher when the second path probe fails; 0.3.0 can throw before the handle acquires an owner (skill-watcher-recheck.test.mjs).
+# Copy sliced frontmatter before YAML parsing so catalog metadata need not retain the Markdown backing string; 0.3.0 passes the slice directly (skill-catalog-frontmatter-retention.test.mjs).
+# Keep project discovery incomplete after a .git lookup failure: rc.1 caches a false cwd fallback; skill-root-discovery.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-skill-filesystem/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-skill-filesystem/lib/index.js
+@@ -1,6 +1,6 @@
+ import * as nodeFs from "node:fs/promises";
+ import { lstat, readFile, realpath, stat } from "node:fs/promises";
+-import { unwatchFile, watchFile } from "node:fs";
++import { lstatSync, unwatchFile, watch, watchFile } from "node:fs";
+ import * as nodePath from "node:path";
+ import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+ import { ExecHostFiles } from "@deepseek-ai/dsh-fs-exec-host";
+@@ -75,49 +75,65 @@
+ 	};
+ 	const hasGitMarker = async (dir) => {
+ 		const marker = host.path.join(dir, ".git");
+-		let target;
+ 		try {
+-			target = await host.files.resolve(marker, resolveOptions);
+-		} catch (_unresolvable) {
+-			return false;
+-		}
+-		try {
++			const target = await host.files.resolve(marker, resolveOptions);
+ 			return await host.files.stat(target, host.signal) !== void 0;
+-		} catch (_unstatable) {
+-			return false;
++		} catch (error) {
++			if (isAbsent(error)) return false;
++			throw error;
+ 		}
+ 	};
+ 	const specs = [];
++	const roots = [];
+ 	if (request.projectCwd !== void 0) {
+ 		const start = host.path.resolve(host.cwd, request.projectCwd);
+-		let projectRoot = start;
+-		let current = start;
+-		while (true) {
++		try {
++			let projectRoot = start;
++			let current = start;
++			while (true) {
++				host.signal?.throwIfAborted();
++				if (await hasGitMarker(current)) {
++					projectRoot = current;
++					break;
++				}
++				const parent = host.path.dirname(current);
++				if (parent === current) break;
++				current = parent;
++			}
+ 			host.signal?.throwIfAborted();
+-			if (await hasGitMarker(current)) {
+-				projectRoot = current;
+-				break;
+-			}
+-			const parent = host.path.dirname(current);
+-			if (parent === current) break;
+-			current = parent;
+-		}
+-		host.signal?.throwIfAborted();
+-		specs.push({
+-			source: "project-dsh",
+-			path: host.path.join(projectRoot, ".dsh", "skills")
+-		}, {
+-			source: "project-agents",
+-			path: host.path.join(projectRoot, ".agents", "skills")
+-		});
++			specs.push({
++				source: "project-dsh",
++				path: host.path.join(projectRoot, ".dsh", "skills")
++			}, {
++				source: "project-agents",
++				path: host.path.join(projectRoot, ".agents", "skills")
++			});
++		} catch (error) {
++			host.signal?.throwIfAborted();
++			// An unreadable marker cannot justify a complete cwd fallback; explicit roots remain readable.
++			const message = messageOf(error);
++			roots.push({
++				source: "project-dsh",
++				path: host.path.join(start, ".dsh", "skills"),
++				error: message,
++				entries: []
++			}, {
++				source: "project-agents",
++				path: host.path.join(start, ".agents", "skills"),
++				error: message,
++				entries: []
++			});
++		}
+ 	}
+ 	if (request.roots !== void 0) specs.push(...request.roots);
+-	if (request.resolveOnly === true) return { roots: specs.map((spec) => ({
+-		source: spec.source,
+-		path: spec.path,
+-		entries: []
+-	})) };
+-	const roots = [];
++	if (request.resolveOnly === true) {
++		roots.push(...specs.map((spec) => ({
++			source: spec.source,
++			path: spec.path,
++			entries: []
++		})));
++		return { roots };
++	}
+ 	for (const spec of specs) {
+ 		host.signal?.throwIfAborted();
+ 		const entries = [];
+@@ -362,8 +378,12 @@
+ 		const execHostProject = host !== void 0 && this.includeDefaultRoots && options.cwd !== void 0;
+ 		const onlyMachine = host !== void 0 && this.ctx.get("toolExecHosts")?.allowHostSwitch === false;
+ 		let hostRoots = [];
+-		if (!onlyMachine) hostRoots = await this.roots(execHostProject ? void 0 : options.cwd, options.signal);
+ 		let complete = true;
++		if (!onlyMachine) {
++			const resolved = await this.roots(execHostProject ? void 0 : options.cwd, options.signal);
++			hostRoots = resolved.roots;
++			complete = resolved.complete;
++		}
+ 		try {
+ 			await this.watchManager.observeRoots(hostRoots);
+ 		} catch (error) {
+@@ -487,17 +507,25 @@
+ 	}
+ 	async roots(cwd, signal) {
+ 		const roots = [];
++		let complete = true;
+ 		if (this.includeDefaultRoots && cwd !== void 0) {
+ 			const resolved = await scanSkillRoots({
+ 				projectCwd: resolve(cwd),
+ 				resolveOnly: true
+ 			}, this.hostDiscoveryHost(false, signal));
+-			for (const root of resolved.roots) roots.push({
+-				path: root.path,
+-				source: root.source,
+-				rank: SOURCE_RANKS[root.source],
+-				projectRoot: dirname(dirname(root.path))
+-			});
++			for (const root of resolved.roots) {
++				if (root.error !== void 0) {
++					complete = false;
++					logSkippedRoot(this.ctx, root.path, void 0, root.error);
++					continue;
++				}
++				roots.push({
++					path: root.path,
++					source: root.source,
++					rank: SOURCE_RANKS[root.source],
++					projectRoot: dirname(dirname(root.path))
++				});
++			}
+ 		}
+ 		roots.push(...this.customSkillDirs.map((path) => ({
+ 			path,
+@@ -520,7 +548,7 @@
+ 			rank: BUNDLED_SKILL_RANK,
+ 			trustedHost: true
+ 		});
+-		return roots;
++		return { roots, complete };
+ 	}
+ };
+ /** Owns bounded host watchers while discovery and reads remain on the filesystem service. */
+@@ -599,7 +627,8 @@
+ 				owners: /* @__PURE__ */ new Set(),
+ 				watcher: void 0,
+ 				opening: void 0,
+-				unhealthy: true
++				unhealthy: true,
++				nativeFallbackAnchor: void 0
+ 			};
+ 			this.roots.set(root.path, state);
+ 		}
+@@ -668,41 +697,103 @@
+ 	async openStableWatcher(state) {
+ 		while (!this.closing && state.owners.size > 0) {
+ 			const mode = await resolveRootWatchMode(state.root.path, this.config.followSymlinks);
+-			const watcher = mode.kind === "ancestor" ? this.openAncestorWatcher(state, mode) : await this.openRootWatcher(state, mode);
+-			/* v8 ignore else -- A host path transition between the two probes is timing-dependent. */
+-			if (sameWatchMode(mode, await resolveRootWatchMode(state.root.path, this.config.followSymlinks))) return watcher;
+-			/* v8 ignore next -- Covered by the same host path transition guard. */
++			let watcher;
++			try {
++				watcher = mode.kind === "ancestor" ? this.openAncestorWatcher(state, mode) : await this.openRootWatcher(state, mode);
++			} catch (error) {
++				if (mode.kind === "ancestor" && !this.config.usePolling && isAbsentPathError(error)) continue;
++				throw error;
++			}
++			try {
++				if (sameWatchMode(mode, await resolveRootWatchMode(state.root.path, this.config.followSymlinks))) return watcher;
++			} catch (error) {
++				await this.closeWatcher(watcher);
++				throw error;
++			}
+ 			await this.closeWatcher(watcher);
+ 		}
+ 	}
+ 	openAncestorWatcher(state, mode) {
++		let handle;
+ 		const listener = (_current, _previous) => {
+-			this.handleAncestorWatchEvent(state, mode);
++			this.handleAncestorWatchEvent(state, handle);
+ 		};
++		if (!this.config.usePolling && state.nativeFallbackAnchor !== mode.anchor) {
++			let native;
++			let closed = false;
++			try {
++				native = watch(mode.anchor, { persistent: false }, (event) => {
++					if (!closed) this.handleAncestorWatchEvent(state, handle, event === "rename");
++				});
++			} catch (error) {
++				if (isAbsentPathError(error)) throw error;
++				state.nativeFallbackAnchor = mode.anchor;
++				this.ctx.logger.warn(`skill-filesystem: native events unavailable for ${mode.anchor}; using ${this.config.pollIntervalMs} ms stat polling: ${errorMessage(error)}`);
++			}
++			if (native !== void 0) try {
++				if (lstatSync(mode.nextPath, { throwIfNoEntry: false }) !== void 0) {
++					closed = true;
++					native.close();
++					native = void 0;
++				}
++			} catch (error) {
++				closed = true;
++				native.close();
++				throw error;
++			}
++			if (native !== void 0) {
++				const watcher = native;
++				state.nativeFallbackAnchor = void 0;
++				handle = {
++					mode,
++					close() {
++						if (closed) return;
++						closed = true;
++						watcher.close();
++					}
++				};
++				let errorQueued = false;
++				watcher.on("error", (error) => {
++					if (closed || errorQueued) return;
++					errorQueued = true;
++					(async () => {
++						await settleWatcherOpening(state.opening);
++						if (closed || this.closing || state.owners.size === 0 || state.watcher !== handle) return;
++						state.nativeFallbackAnchor = mode.anchor;
++						this.handleWatcherError(state, new Error(`native events unavailable; using ${this.config.pollIntervalMs} ms stat polling: ${errorMessage(error)}`, { cause: error }));
++					})();
++				});
++				return handle;
++			}
++		}
+ 		watchFile(mode.nextPath, {
+ 			persistent: false,
+ 			interval: this.config.pollIntervalMs
+ 		}, listener);
+-		return {
++		handle = {
+ 			mode,
+ 			close() {
+ 				unwatchFile(mode.nextPath, listener);
+ 			}
+ 		};
+-	}
+-	async handleAncestorWatchEvent(state, mode) {
++		return handle;
++	}
++	async handleAncestorWatchEvent(state, watcher, renamed = false) {
++		await settleWatcherOpening(state.opening);
++		if (watcher === void 0 || this.closing || state.owners.size === 0 || state.watcher !== watcher) return;
+ 		let current;
+ 		try {
+ 			current = await resolveRootWatchMode(state.root.path, this.config.followSymlinks);
+ 		} catch (error) {
+-			/* v8 ignore start -- Non-absence stat failures need a platform permission or I/O fault. */
+-			if (!this.closing && state.owners.size > 0) this.handleWatcherError(state, error);
++			if (!this.closing && state.owners.size > 0 && state.watcher === watcher) this.handleWatcherError(state, error);
+ 			return;
+ 		}
+-		if (this.closing || state.owners.size === 0 || sameWatchMode(mode, current)) return;
+-		this.queueInvalidation();
++		if (this.closing || state.owners.size === 0 || state.watcher !== watcher) return;
++		const changed = !sameWatchMode(watcher.mode, current);
++		if (!changed && !renamed) return;
++		if (changed) this.queueInvalidation();
+ 		state.unhealthy = true;
+-		this.scheduleRewatch(state);
++		this.scheduleRewatch(state, changed ? void 0 : watcher.mode);
+ 	}
+ 	async openRootWatcher(state, mode) {
+ 		const watcher = chokidar.watch(mode.anchor, {
+@@ -787,7 +878,7 @@
+ 		this.queueInvalidation();
+ 		this.scheduleRewatch(state);
+ 	}
+-	scheduleRewatch(state) {
++	scheduleRewatch(state, quietMode) {
+ 		const currentOpening = state.opening ?? Promise.resolve();
+ 		(async () => {
+ 			await settleWatcherOpening(currentOpening);
+@@ -796,7 +887,7 @@
+ 			} catch {
+ 				return;
+ 			}
+-			this.queueInvalidation();
++			if (quietMode === void 0 || state.watcher === void 0 || !sameWatchMode(quietMode, state.watcher.mode)) this.queueInvalidation();
+ 		})();
+ 	}
+ 	queueInvalidation() {
+@@ -843,7 +934,8 @@
+ 	let candidate = root;
+ 	while (true) {
+ 		try {
+-			if ((await stat(candidate)).isDirectory()) {
++			const info = await stat(candidate, { bigint: true });
++			if (info.isDirectory()) {
+ 				const anchor = candidate === root && !followSymlinks && (await lstat(candidate)).isSymbolicLink() ? resolve(candidate) : await canonicalizeWatchPath(candidate);
+ 				if (candidate === root) return {
+ 					kind: "root",
+@@ -858,7 +950,9 @@
+ 				return {
+ 					kind: "ancestor",
+ 					anchor,
+-					nextPath: join(anchor, firstSegment)
++					nextPath: join(anchor, firstSegment),
++					dev: info.dev,
++					ino: info.ino
+ 				};
+ 			}
+ 		} catch (error) {
+@@ -876,7 +970,7 @@
+ 	}
+ }
+ function sameWatchMode(left, right) {
+-	return left.kind === right.kind && left.anchor === right.anchor && (left.kind === "root" || right.kind === "ancestor" && left.nextPath === right.nextPath);
++	return left.kind === right.kind && left.anchor === right.anchor && (left.kind === "root" || right.kind === "ancestor" && left.nextPath === right.nextPath && left.dev === right.dev && left.ino === right.ino);
+ }
+ function isRelevantWatchEvent(root, event, path) {
+ 	const segments = containedSegments(root.path, path);
+@@ -1150,7 +1244,8 @@
+ 	const start = firstLineEnd + 1;
+ 	const closing = findClosingFrontmatter(raw, start);
+ 	if (closing === void 0) return void 0;
+-	const parsed = parse(raw.slice(start, closing.start));
++	const yaml = raw.slice(start, closing.start);
++	const parsed = parse(structuredClone(yaml));
+ 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return void 0;
+ 	return {
+ 		data: parsed,
+--- a/node_modules/@deepseek-ai/dsh-skill-filesystem/src/index.ts
++++ b/node_modules/@deepseek-ai/dsh-skill-filesystem/src/index.ts
+@@ -16,7 +16,7 @@
+ 
+ import * as nodeFs from 'node:fs/promises'
+ import { lstat, readFile, realpath, stat } from 'node:fs/promises'
+-import { unwatchFile, watchFile, type Stats } from 'node:fs'
++import { lstatSync, unwatchFile, watch, watchFile, type FSWatcher, type Stats } from 'node:fs'
+ import * as nodePath from 'node:path'
+ import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path'
+ import type { Context } from '@deepseek-ai/cordis'
+@@ -233,8 +233,12 @@
+     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
+     const onlyMachine = host !== undefined && this.ctx.get('toolExecHosts')?.allowHostSwitch === false
+     let hostRoots: SkillRoot[] = []
+-    if (!onlyMachine) hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
+     let complete = true
++    if (!onlyMachine) {
++      const resolved = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
++      hostRoots = resolved.roots
++      complete = resolved.complete
++    }
+     try {
+       await this.watchManager.observeRoots(hostRoots)
+     } catch (error) {
+@@ -360,14 +364,20 @@
+     logSkippedRoot(this.ctx, join(fallbackRoot, '.agents/skills'), host, message)
+   }
+ 
+-  private async roots(cwd: string | undefined, signal?: AbortSignal): Promise<SkillRoot[]> {
++  private async roots(cwd: string | undefined, signal?: AbortSignal): Promise<{ roots: SkillRoot[]; complete: boolean }> {
+     const roots: SkillRoot[] = []
++    let complete = true
+     if (this.includeDefaultRoots && cwd !== undefined) {
+       const resolved = await scanSkillRoots(
+         { projectCwd: resolve(cwd), resolveOnly: true },
+         this.hostDiscoveryHost(false, signal),
+       )
+       for (const root of resolved.roots) {
++        if (root.error !== undefined) {
++          complete = false
++          logSkippedRoot(this.ctx, root.path, undefined, root.error)
++          continue
++        }
+         roots.push({
+           path: root.path,
+           source: root.source,
+@@ -386,7 +396,7 @@
+     if (this.bundledSkillDir !== undefined) {
+       roots.push({ path: this.bundledSkillDir, source: 'bundled', rank: BUNDLED_SKILL_RANK, trustedHost: true })
+     }
+-    return roots
++    return { roots, complete }
+   }
+ }
+ 
+@@ -394,7 +404,7 @@
+ 
+ type RootWatchMode =
+   | { kind: 'root'; anchor: string }
+-  | { kind: 'ancestor'; anchor: string; nextPath: string }
++  | { kind: 'ancestor'; anchor: string; nextPath: string; dev?: bigint; ino?: bigint }
+ 
+ interface RootWatchState {
+   root: SkillRoot
+@@ -402,6 +412,7 @@
+   watcher: WatchHandle | undefined
+   opening: Promise<void> | undefined
+   unhealthy: boolean
++  nativeFallbackAnchor: string | undefined
+ }
+ 
+ interface WatchHandle {
+@@ -482,7 +493,7 @@
+   private async retainRoot(root: SkillRoot, owner: string): Promise<void> {
+     let state = this.roots.get(root.path)
+     if (state === undefined) {
+-      state = { root, owners: new Set(), watcher: undefined, opening: undefined, unhealthy: true }
++      state = { root, owners: new Set(), watcher: undefined, opening: undefined, unhealthy: true, nativeFallbackAnchor: undefined }
+       this.roots.set(root.path, state)
+     }
+     state.owners.add(owner)
+@@ -565,13 +576,24 @@
+   private async openStableWatcher(state: RootWatchState): Promise<WatchHandle | undefined> {
+     while (!this.closing && state.owners.size > 0) {
+       const mode = await resolveRootWatchMode(state.root.path, this.config.followSymlinks)
+-      const watcher = mode.kind === 'ancestor'
+-        ? this.openAncestorWatcher(state, mode)
+-        : await this.openRootWatcher(state, mode)
+-      const current = await resolveRootWatchMode(state.root.path, this.config.followSymlinks)
+-      /* v8 ignore else -- A host path transition between the two probes is timing-dependent. */
+-      if (sameWatchMode(mode, current)) return watcher
+-      /* v8 ignore next -- Covered by the same host path transition guard. */
++      let watcher: WatchHandle
++      try {
++        watcher = mode.kind === 'ancestor'
++          ? this.openAncestorWatcher(state, mode)
++          : await this.openRootWatcher(state, mode)
++      } catch (error) {
++        // A native ancestor may move between the first probe and fs.watch.
++        if (mode.kind === 'ancestor' && !this.config.usePolling && isAbsentPathError(error)) continue
++        throw error
++      }
++      try {
++        const current = await resolveRootWatchMode(state.root.path, this.config.followSymlinks)
++        if (sameWatchMode(mode, current)) return watcher
++      } catch (error) {
++        // The handle is not owned by state yet; failure must retire it here.
++        await this.closeWatcher(watcher)
++        throw error
++      }
+       await this.closeWatcher(watcher)
+     }
+     /* v8 ignore next -- The loop exits only when teardown wins between awaited probes. */
+@@ -579,38 +601,97 @@
+   }
+ 
+   private openAncestorWatcher(state: RootWatchState, mode: Extract<RootWatchMode, { kind: 'ancestor' }>): WatchHandle {
++    let handle: WatchHandle
+     const listener = (_current: Stats, _previous: Stats): void => {
+-      void this.handleAncestorWatchEvent(state, mode)
++      void this.handleAncestorWatchEvent(state, handle)
++    }
++    if (!this.config.usePolling && state.nativeFallbackAnchor !== mode.anchor) {
++      let native: FSWatcher | undefined
++      let closed = false
++      try {
++        native = watch(mode.anchor, { persistent: false }, (event) => {
++          if (!closed) void this.handleAncestorWatchEvent(state, handle, event === 'rename')
++        })
++      } catch (error) {
++        if (isAbsentPathError(error)) throw error
++        state.nativeFallbackAnchor = mode.anchor
++        this.ctx.logger.warn(`skill-filesystem: native events unavailable for ${mode.anchor}; using ${this.config.pollIntervalMs} ms stat polling: ${errorMessage(error)}`)
++      }
++      // A dangling link can become usable without any event in its parent.
++      // Check after opening, so a link created between probe and open is seen.
++      if (native !== undefined) {
++        try {
++          if (lstatSync(mode.nextPath, { throwIfNoEntry: false }) !== undefined) {
++            closed = true
++            native.close()
++            native = undefined
++          }
++        } catch (error) {
++          closed = true
++          native.close()
++          throw error
++        }
++      }
++      if (native !== undefined) {
++        const watcher = native
++        state.nativeFallbackAnchor = undefined
++        handle = {
++          mode,
++          close() {
++            if (closed) return
++            closed = true
++            watcher.close()
++          },
++        }
++        let errorQueued = false
++        watcher.on('error', (error) => {
++          if (closed || errorQueued) return
++          errorQueued = true
++          void (async () => {
++            await settleWatcherOpening(state.opening)
++            if (closed || this.closing || state.owners.size === 0 || state.watcher !== handle) return
++            state.nativeFallbackAnchor = mode.anchor
++            this.handleWatcherError(state, new Error(`native events unavailable; using ${this.config.pollIntervalMs} ms stat polling: ${errorMessage(error)}`, { cause: error }))
++          })()
++        })
++        return handle
++      }
+     }
+     watchFile(mode.nextPath, {
+       persistent: false,
+       interval: this.config.pollIntervalMs,
+     }, listener)
+-    return {
++    handle = {
+       mode,
+       close() {
+         unwatchFile(mode.nextPath, listener)
+       },
+     }
++    return handle
+   }
+ 
+   private async handleAncestorWatchEvent(
+     state: RootWatchState,
+-    mode: Extract<RootWatchMode, { kind: 'ancestor' }>,
++    watcher: WatchHandle | undefined,
++    renamed = false,
+   ): Promise<void> {
++    await settleWatcherOpening(state.opening)
++    if (watcher === undefined || this.closing || state.owners.size === 0 || state.watcher !== watcher) return
+     let current: RootWatchMode
+     try {
+       current = await resolveRootWatchMode(state.root.path, this.config.followSymlinks)
+     } catch (error) {
+-      /* v8 ignore start -- Non-absence stat failures need a platform permission or I/O fault. */
+-      if (!this.closing && state.owners.size > 0) this.handleWatcherError(state, error)
++      if (!this.closing && state.owners.size > 0 && state.watcher === watcher) this.handleWatcherError(state, error)
+       return
+-      /* v8 ignore stop */
+-    }
+-    if (this.closing || state.owners.size === 0 || sameWatchMode(mode, current)) return
+-    this.queueInvalidation()
++    }
++    if (this.closing || state.owners.size === 0 || state.watcher !== watcher) return
++    const changed = !sameWatchMode(watcher.mode, current)
++    if (!changed && !renamed) return
++    if (changed) this.queueInvalidation()
+     state.unhealthy = true
+-    this.scheduleRewatch(state)
++    // A rename can hide an A-B-A inode replacement even if both probes agree.
++    // Refresh liveness without invalidating the catalog for unrelated renames.
++    this.scheduleRewatch(state, changed ? undefined : watcher.mode)
+   }
+ 
+   private async openRootWatcher(state: RootWatchState, mode: Extract<RootWatchMode, { kind: 'root' }>): Promise<WatchHandle> {
+@@ -699,7 +780,7 @@
+     this.scheduleRewatch(state)
+   }
+ 
+-  private scheduleRewatch(state: RootWatchState): void {
++  private scheduleRewatch(state: RootWatchState, quietMode?: RootWatchMode): void {
+     const currentOpening = state.opening ?? Promise.resolve()
+     void (async () => {
+       await settleWatcherOpening(currentOpening)
+@@ -709,7 +790,7 @@
+         // Watch startup logged the retry failure; the next incomplete discovery retries it again.
+         return
+       }
+-      this.queueInvalidation()
++      if (quietMode === undefined || state.watcher === undefined || !sameWatchMode(quietMode, state.watcher.mode)) this.queueInvalidation()
+     })()
+   }
+ 
+@@ -763,7 +844,7 @@
+   let candidate = root
+   while (true) {
+     try {
+-      const info = await stat(candidate)
++      const info = await stat(candidate, { bigint: true })
+       if (info.isDirectory()) {
+         const preserveRootLink = candidate === root
+           && !followSymlinks
+@@ -773,7 +854,7 @@
+         const firstSegment = relative(candidate, root).split(sep)[0]
+         /* v8 ignore next -- candidate is a strict ancestor of root. */
+         if (firstSegment === undefined || firstSegment.length === 0) return { kind: 'root', anchor }
+-        return { kind: 'ancestor', anchor, nextPath: join(anchor, firstSegment) }
++        return { kind: 'ancestor', anchor, nextPath: join(anchor, firstSegment), dev: info.dev, ino: info.ino }
+       }
+     } catch (error) {
+       /* v8 ignore next -- Non-absence stat failures are platform/permission-specific and propagate as incomplete discovery. */
+@@ -789,7 +870,8 @@
+ function sameWatchMode(left: RootWatchMode, right: RootWatchMode): boolean {
+   return left.kind === right.kind
+     && left.anchor === right.anchor
+-    && (left.kind === 'root' || (right.kind === 'ancestor' && left.nextPath === right.nextPath))
++    && (left.kind === 'root' || (right.kind === 'ancestor' && left.nextPath === right.nextPath
++      && left.dev === right.dev && left.ino === right.ino))
+ }
+ 
+ function isRelevantWatchEvent(
+@@ -1088,7 +1170,8 @@
+   const closing = findClosingFrontmatter(raw, start)
+   if (closing === undefined) return undefined
+   const yaml = raw.slice(start, closing.start)
+-  const parsed: unknown = parseYaml(yaml)
++  // Detach the small header from a potentially much larger Markdown body.
++  const parsed: unknown = parseYaml(structuredClone(yaml))
+   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+   return { data: parsed as Record<string, unknown>, body: raw.slice(closing.bodyStart) }
+ }
+--- a/node_modules/@deepseek-ai/dsh-skill-filesystem/src/discover.ts
++++ b/node_modules/@deepseek-ai/dsh-skill-filesystem/src/discover.ts
+@@ -149,51 +149,55 @@
+ 
+   const hasGitMarker = async (dir: string): Promise<boolean> => {
+     const marker = host.path.join(dir, '.git')
+-    let target
+     try {
+-      target = await host.files.resolve(marker, resolveOptions)
+-    } catch (_unresolvable) {
+-      // A backend may reject or hide this candidate; continue walking upward.
+-      return false
+-    }
+-    try {
++      const target = await host.files.resolve(marker, resolveOptions)
+       return await host.files.stat(target, host.signal) !== undefined
+-    } catch (_unstatable) {
+-      // Missing or inaccessible .git candidate; continue walking upward.
+-      return false
++    } catch (error) {
++      if (isAbsent(error)) return false
++      throw error
+     }
+   }
+ 
+   const specs: SkillDiscoveryRootSpec[] = []
++  const roots: SkillDiscoveryRootResult[] = []
+   if (request.projectCwd !== undefined) {
+     const start = host.path.resolve(host.cwd, request.projectCwd)
+-    let projectRoot = start
+-    let current = start
+-    while (true) {
++    try {
++      let projectRoot = start
++      let current = start
++      while (true) {
++        host.signal?.throwIfAborted()
++        if (await hasGitMarker(current)) {
++          projectRoot = current
++          break
++        }
++        const parent = host.path.dirname(current)
++        if (parent === current) break
++        current = parent
++      }
+       host.signal?.throwIfAborted()
+-      if (await hasGitMarker(current)) {
+-        projectRoot = current
+-        break
+-      }
+-      const parent = host.path.dirname(current)
+-      if (parent === current) break
+-      current = parent
+-    }
+-    host.signal?.throwIfAborted()
+-    specs.push(
+-      { source: 'project-dsh', path: host.path.join(projectRoot, '.dsh', 'skills') },
+-      { source: 'project-agents', path: host.path.join(projectRoot, '.agents', 'skills') },
+-    )
++      specs.push(
++        { source: 'project-dsh', path: host.path.join(projectRoot, '.dsh', 'skills') },
++        { source: 'project-agents', path: host.path.join(projectRoot, '.agents', 'skills') },
++      )
++    } catch (error) {
++      host.signal?.throwIfAborted()
++      // An unreadable marker cannot justify a complete cwd fallback; explicit roots remain readable.
++      const message = messageOf(error)
++      roots.push(
++        { source: 'project-dsh', path: host.path.join(start, '.dsh', 'skills'), error: message, entries: [] },
++        { source: 'project-agents', path: host.path.join(start, '.agents', 'skills'), error: message, entries: [] },
++      )
++    }
+   }
+   if (request.roots !== undefined) {
+     specs.push(...request.roots)
+   }
+ 
+   if (request.resolveOnly === true) {
+-    return { roots: specs.map(spec => ({ source: spec.source, path: spec.path, entries: [] })) }
+-  }
+-
+-  const roots: SkillDiscoveryRootResult[] = []
++    roots.push(...specs.map(spec => ({ source: spec.source, path: spec.path, entries: [] })))
++    return { roots }
++  }
+ 
+   for (const spec of specs) {
+     host.signal?.throwIfAborted()

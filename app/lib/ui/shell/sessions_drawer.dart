@@ -22,6 +22,7 @@ import '../../state/hosts_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
+import '../../state/session_list_refresh.dart';
 import '../../state/sessions_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../../state/read_list_identity.dart';
@@ -53,6 +54,8 @@ import '../workspace/text_prompt.dart';
 import '../workspace/workspace_switcher.dart';
 import '../workspace/workspaces_page.dart';
 import 'adaptive/adaptive_layout.dart' show WindowClass;
+import 'account_notice_card.dart';
+import 'auto_resume_banner.dart';
 import 'drawer_top_line.dart';
 import 'drawer/drawer_actions.dart';
 import 'drawer/drawer_destination.dart';
@@ -201,6 +204,14 @@ class SessionsDrawer extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
         onDetails: () => onOpen(DrawerDestination.engine),
       ),
+      AutoResumeBanner(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        onOpen: (id) {
+          ref.read(currentSessionProvider.notifier).select(id);
+          onClose();
+        },
+      ),
+      AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
       SessionSearchBar(
         onClose: onClose,
         trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
@@ -471,6 +482,9 @@ class _SessionList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final sessions = ref.watch(sessionsProvider);
+    if (TickerMode.valuesOf(context).enabled && ModalRoute.isCurrentOf(context) != false) {
+      ref.watch(sessionListRefreshProvider(SessionArchiveFilter.active));
+    }
     final identity = ref.watch(readListIdentityProvider);
     final workspace = ref.watch(selectedWorkspaceProvider);
     // Null while loading, or while a selected workspace's members haven't

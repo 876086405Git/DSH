@@ -218,62 +218,43 @@ void main() {
     }
   });
 
-  test('unrenderable dialogue and reports correct only their stage and keep renderable Unicode', () async {
+  test('dialogue and reports repair lone surrogates without retrying either stage', () async {
     const spoken = 'Cafe\u0301 tea is warm. 👩🏽‍🌾';
-    final dialogue = {
+    final dialogue = jsonEncode({
       'guestGift': 'cafe\u0301 tea',
       'hostGift': 'paper crane ❤️',
       'rounds': [
         {'guest': spoken, 'host': 'The cups are on the windowsill.'},
       ],
-    };
-    final reports = {
+    });
+    final reports = jsonEncode({
       'reportForGuestOwner': [spoken, '', '', '', jsonDecode(r'"\ud800"')],
       'reportForHostOwner': ['The cups are drying.', '', '', jsonDecode(r'"\udc00"')],
-    };
-    final budgets = <int>[];
-    final inputs = <String>[];
-    final visit = await DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
-      final retry = budgets.contains(maxTokens);
-      budgets.add(maxTokens);
-      inputs.add(input);
-      return maxTokens == 1800
-          ? (retry ? jsonEncode(dialogue) : _invalidUtf16Dialogue)
-          : (retry ? jsonEncode(reports) : _invalidUtf16Reports);
-    }, () => 'en').run(guest: _guest, host: _host, gift: VisitGift.tea);
-    expect(budgets, [1800, 1800, 1000, 1000]);
-    expect(inputs.every((input) => !input.contains('REJECTED_UTF16')), isTrue);
-    expect(visit.transcript.first.text, spoken);
-    expect(visit.guestGift, 'cafe\u0301 tea');
-    expect(visit.hostGift, 'paper crane ❤️');
-    expect(visit.reportForGuestOwner, spoken);
-    expect(visit.reportForHostOwner, 'The cups are drying.');
-    for (final text in [
-      ...visit.transcript.map((line) => line.text),
-      visit.guestGift,
-      visit.hostGift,
-      visit.reportForGuestOwner,
-      visit.reportForHostOwner,
+    });
+    for (final (first, last, text, gift, hostReport) in [
+      (_invalidUtf16Dialogue, _invalidUtf16Reports, 'REJECTED_UTF16\uFFFD', 'mint tea', 'The tea is on the sill.'),
+      (dialogue, reports, spoken, 'cafe\u0301 tea', 'The cups are drying.'),
     ]) {
-      final paragraph = (ui.ParagraphBuilder(ui.ParagraphStyle())..addText(text)).build();
-      paragraph.dispose();
-    }
-  });
-
-  test('two unrenderable replies in either visit stage keep the existing failure and request limit', () async {
-    for (final stage in [1800, 1000]) {
       final budgets = <int>[];
-      final runner = DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+      final visit = await DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
         budgets.add(maxTokens);
-        return maxTokens == 1800
-            ? (stage == 1800 ? _invalidUtf16Dialogue : jsonEncode(_first))
-            : (stage == 1000 ? _invalidUtf16Reports : jsonEncode(_last));
-      }, () => 'en');
-      await expectLater(
-        runner.run(guest: _guest, host: _host, gift: VisitGift.tea),
-        throwsA(isA<SocialException>().having((error) => error.failure, 'failure', SocialFailure.visitFailed)),
-      );
-      expect(budgets, stage == 1800 ? [1800, 1800] : [1800, 1000, 1000]);
+        return maxTokens == 1800 ? first : last;
+      }, () => 'en').run(guest: _guest, host: _host, gift: VisitGift.tea);
+      expect(budgets, [1800, 1000]);
+      expect(visit.transcript.first.text, text);
+      expect(visit.guestGift, gift);
+      expect(visit.reportForGuestOwner, text);
+      expect(visit.reportForHostOwner, hostReport);
+      for (final shown in [
+        ...visit.transcript.map((line) => line.text),
+        visit.guestGift,
+        visit.hostGift,
+        visit.reportForGuestOwner,
+        visit.reportForHostOwner,
+      ]) {
+        final paragraph = (ui.ParagraphBuilder(ui.ParagraphStyle())..addText(shown)).build();
+        paragraph.dispose();
+      }
     }
   });
 

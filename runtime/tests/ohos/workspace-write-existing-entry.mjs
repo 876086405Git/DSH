@@ -1,5 +1,6 @@
 // Two ordinary existing-file after-only default-write cases. Draft349 is NOT_RUN.
 import { isMainThread } from 'node:worker_threads';
+import { createSession, installMemorySessions } from './session-fixture.mjs';
 if (isMainThread) {
   const assert = (await import('node:assert/strict')).default;
   const fs = await import('node:fs/promises');
@@ -64,11 +65,11 @@ if (isMainThread) {
     assert.equal(globalThis[Symbol.for('dsh.go.direct')], undefined); report.noSeparateDirectMapping = true;
     assert.equal(typeof globalThis[Symbol.for('dsh.go.ohos.workspace-edit')]?.workspaceEditScope, 'function');
     // Normal setup; sequential loading avoids introducing a parallel ESM/CJS driver race.
-    const { Context } = await load('cordis'); const { Session, SessionStore } = await load('dsh-session');
+    const { Context } = await load('cordis'); const { Session } = await load('dsh-session-store');
     const { SystemPrompt } = await load('dsh-system-prompt'); const { SessionProjectionRegistry } = await load('dsh-session-projection');
     const { SandboxPolicyService } = await load('dsh-sandbox-policy'); const { SandboxedFileSystem } = await load('dsh-fs-sandbox');
     const { LocalFileSystem } = await load('dsh-fs-local'); const { WorkingDirectoryService } = await load('dsh-working-directory');
-    const { ToolRuntime } = await load('dsh-tools'); const nativeExecutor = await load('dsh-tool-executor-native'); const fsTools = await load('dsh-tool-fs');
+    const { ToolRuntime } = await load('dsh-tools'); const nativeRegistry = await load('dsh-tool-registry-native'); const fsTools = await load('dsh-tool-fs');
     const authorityPath = join(cfg.payload, 'runtime/ohos/process/files/process-authority.mjs');
     const { processWorkspaceGrant } = await import(pathToFileURL(authorityPath)); report.modules.push({ name: 'process-authority', path: authorityPath });
     observer = observeWrite(LocalFileSystem, SandboxedFileSystem);
@@ -80,19 +81,20 @@ if (isMainThread) {
       try {
         entry.fileBefore = await snapshot(backing);
         assert.equal(entry.existing, true); assertFile(entry.fileBefore, BEFORE, 0o644);
-        ctx = new Context(); await ctx.plugin(SystemPrompt, {}); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(SessionStore);
+        ctx = new Context(); await ctx.plugin(SystemPrompt, {}); await installMemorySessions(ctx, load);
+        await ctx.plugin(SessionProjectionRegistry);
         await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: directory });
         await ctx.plugin(SandboxedFileSystem, { cwd: directory }); await ctx.plugin(WorkingDirectoryService, { defaultDirectory: directory });
-        await ctx.plugin(ToolRuntime, {}); await ctx.plugin(nativeExecutor); await ctx.plugin(fsTools, entry.toolConfig);
-        entry.services = { fs: ctx.fs.constructor.name, policy: ctx.sandboxPolicy.constructor.name, executor: ctx.tools.selectExecutor().constructor.name,
+        await ctx.plugin(ToolRuntime, {}); await ctx.plugin(nativeRegistry); await ctx.plugin(fsTools, entry.toolConfig);
+        entry.services = { fs: ctx.fs.constructor.name, policy: ctx.sandboxPolicy.constructor.name, registry: ctx.tools.selectRoot().constructor.name,
           tools: ctx.tools.constructor.name, directory: ctx.workingDirectory.constructor.name, sessions: ctx.sessions.constructor.name,
           projections: ctx.sessionProjections.constructor.name, mode: ctx.fs.sandboxMode };
-        assert.deepEqual(entry.services, { fs: 'SandboxedFileSystem', policy: 'SandboxPolicyService', executor: 'NativeToolExecutor', tools: 'ToolsService',
+        assert.deepEqual(entry.services, { fs: 'SandboxedFileSystem', policy: 'SandboxPolicyService', registry: 'NativeToolRegistry', tools: 'ToolsService',
           directory: 'WorkingDirectoryService', sessions: 'SessionStore', projections: 'SessionProjectionRegistry', mode: 'workspace-write' });
-        entry.registeredTools = ctx.tools.definitions().map(tool => tool.name); assert(entry.registeredTools.includes('write') && entry.registeredTools.includes('read'));
+        entry.registeredTools = ctx.tools.getAll().map(tool => tool.name); assert(entry.registeredTools.includes('write') && entry.registeredTools.includes('read'));
         ctx.on('fs/observed', (target, state, execution) => report.observations.push({ callId: execution.callId,
           target: { displayPath: target.displayPath, targetKey: String(target.targetKey) }, observed: state }));
-        const id = 'whole-write-' + entry.name; session = ctx.sessions.create(id, { meta: { cwd: directory } });
+        const id = 'whole-write-' + entry.name; session = await createSession(ctx, id, { cwd: directory });
         assert(session instanceof Session); assert.equal(ctx.sessions.get(id), session); assert.equal(session.header.cwd, directory);
         session.append('turn/start', { turn: 1 }); const notices = [], agent = { id, session, ctx, inject: notice => notices.push(notice) };
         entry.session = { type: session.constructor.name, id, headerCwd: session.header.cwd, store: 'actual in-memory SessionStore', persistence: false, agentCarrier: 'fixture' };

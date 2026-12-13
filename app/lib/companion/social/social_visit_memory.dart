@@ -40,9 +40,17 @@ class _PhoneVisitMemory implements SocialVisitMemory {
     if (!ref.mounted) throw const DshClosedException('Social memory closed');
     final provider = companionMemoryOwnerProvider(path);
     if (ref.read(provider).hasError) ref.invalidate(provider);
-    final owner = await ref.read(provider.future);
-    if (!ref.mounted) throw const DshClosedException('Social memory closed');
-    return owner;
+    // A read alone cannot keep default retries active while the room is closed.
+    final loading = ref.container.listen(provider.future, (_, _) {});
+    final removeDispose = ref.onDispose(loading.close);
+    try {
+      final owner = await loading.read();
+      if (!ref.mounted) throw const DshClosedException('Social memory closed');
+      return owner;
+    } finally {
+      removeDispose();
+      loading.close();
+    }
   }
 
   Future<String?> _roster() async {

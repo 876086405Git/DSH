@@ -5,7 +5,7 @@ const [prefix, label, scenario, phase] = process.argv.slice(2);
 const cases = { tiny:[8,2], medium:[1000,32], large:[5000,128], many:[5000,512], single:[5000,1], 'empty-ids':[5000,0], 'empty-rows':[0,512] };
 const [count, idCount] = cases[scenario];
 assert(['query','pure'].includes(phase));
-const api = await load(prefix); const f = createCorpus(api, count);
+const api = await load(prefix); const f = await createCorpus(api, count);
 const records = await f.query.listSessions(); const filters = filtersFor(f.ids, idCount);
 const wanted = new Set(filters[0].values);
 const expected = records.filter(row => wanted.has(row.header.id) && row.header.cwd === '/workspace');

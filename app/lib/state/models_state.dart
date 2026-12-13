@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection_state.dart';
@@ -9,7 +10,29 @@ import 'read_list_cache.dart';
 import 'read_list_identity.dart';
 import 'settings_state.dart';
 
-/// `session/modelCatalog` of the active host (null while disconnected).
+// Only the official adapter emits this fixed message after its bounded retry.
+// models/catalog exposes no error code. Unknown failures stay manual-only.
+bool officialCatalogUnavailable(ModelCatalog catalog) => catalog.failures.any(
+  (f) => f.provider == Subscription.chatgptOfficial.wire && f.message == 'OpenAI model catalog temporarily unavailable.',
+);
+
+// A detail-only snapshot: never splice unconfirmed models into the live picker.
+final _officialSnapshotKeyProvider = Provider<ReadListKey?>((ref) {
+  if (ref.watch(readListLiveConnectionProvider)?.isLocal != true) return null;
+  final cache = ref.watch(readListCacheProvider);
+  final key = readListKey(ref.watch(readListIdentityProvider), ReadListKind.models, 'openai-siwc');
+  ref.onDispose(() => cache.invalidate(key));
+  return key;
+});
+
+final previousOfficialModelsProvider = Provider.autoDispose<List<ModelInfo>>((ref) {
+  final key = ref.watch(_officialSnapshotKeyProvider);
+  ref.watch(readListCacheChangesProvider);
+  final snapshot = ref.watch(readListCacheProvider).get<CachedModels>(key);
+  return snapshot?.value.models.toList() ?? const [];
+});
+
+/// `models/catalog` of the active host (null while disconnected).
 ///
 /// DSH 0.2.1 lists no models until a provider credential exists, so the
 /// catalog is re-read when the key saved in the app changes and again when
@@ -23,8 +46,12 @@ final modelCatalogProvider = FutureProvider<ModelCatalog?>((ref) async {
   if (conn == null) return null;
   final identity = ref.watch(readListIdentityProvider);
   final cache = ref.read(readListCacheProvider);
+  final officialKey = ref.watch(_officialSnapshotKeyProvider);
   ref.watch(settingsProvider.select((s) => s.apiKey));
   final sub = conn.client.hostEvents.listen((event) {
+    if (event is HostReadyEvent || event is UnknownHostEvent && event.event == 'llm/adapters-updated') {
+      cache.invalidate(officialKey);
+    }
     final refresh = switch (event) {
       CredentialUpdatedEvent() || HostReadyEvent() => true,
       SettingsUpdatedEvent(:final namespace) => namespace == piAiSettingsNs || namespace == defaultModelSettingsNs,
@@ -38,6 +65,24 @@ final modelCatalogProvider = FutureProvider<ModelCatalog?>((ref) async {
   if (ref.mounted) {
     cache.stamp(catalog, identity, conn.client);
     cache.put(readListKey(identity, ReadListKind.models), catalog, () => CachedModels(catalog));
+    if (conn.isLocal && officialCatalogUnavailable(catalog)) {
+      final listener = AppLifecycleListener(onResume: ref.invalidateSelf);
+      ref.onDispose(listener.dispose);
+    } else if (officialKey != null) {
+      final wire = Subscription.chatgptOfficial.wire;
+      final groups = catalog.groups.where((g) => g.id == wire && g.models.isNotEmpty).toList();
+      if (groups.isEmpty || catalog.failures.any((f) => f.provider == wire)) {
+        cache.invalidate(officialKey);
+      } else {
+        cache.put(
+          officialKey,
+          catalog,
+          () => CachedModels(
+            ModelCatalog(defaultSelection: null, routableProviders: const [], groups: groups, failures: const []),
+          ),
+        );
+      }
+    }
   }
   return catalog;
 });

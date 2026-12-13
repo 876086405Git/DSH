@@ -125,6 +125,10 @@ class TerminalInfo {
     this.state = TerminalProcessState.running,
     this.exitCode,
     this.error,
+    this.origin,
+    this.control,
+    this.agentReleased,
+    this.sandboxMode,
   });
 
   static TerminalInfo? fromJson(Object? json) {
@@ -147,6 +151,10 @@ class TerminalInfo {
       },
       exitCode: asInt(map['exitCode']),
       error: asString(map['error']),
+      origin: asString(map['origin']),
+      control: asString(map['control']),
+      agentReleased: asBool(map['agentReleased']),
+      sandboxMode: asString(map['sandboxMode']),
     );
   }
 
@@ -164,6 +172,16 @@ class TerminalInfo {
   final int? exitCode;
   final String? error;
 
+  /// `user` or `agent`; older Hosts do not report terminal ownership.
+  final String? origin;
+  final String? control;
+
+  /// Once released, an agent terminal cannot be handed back to its Agent.
+  final bool? agentReleased;
+
+  /// The starting sandbox mode of an agent terminal; user terminals omit it.
+  final String? sandboxMode;
+
   bool get running => state == TerminalProcessState.running;
 
   TerminalInfo copyWith({String? title}) => TerminalInfo(
@@ -176,6 +194,10 @@ class TerminalInfo {
     state: state,
     exitCode: exitCode,
     error: error,
+    origin: origin,
+    control: control,
+    agentReleased: agentReleased,
+    sandboxMode: sandboxMode,
   );
 }
 

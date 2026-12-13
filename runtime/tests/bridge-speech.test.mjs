@@ -549,16 +549,18 @@ test('chunked uploads enforce both byte limits without Content-Length', async t 
   assert.equal(f.state.calls.length, 0);
 });
 
-test('a slow audio consumer applies backpressure instead of buffering the complete upstream', { timeout: 10000 }, async t => {
+for (const ending of ['client disconnect', 'credential revocation']) test(`slow audio backpressure settles on ${ending}`, { timeout: 10000 }, async t => {
   const block = Buffer.alloc(64 * 1024, 1);
   const total = 1024; // 64 MiB exceeds loopback socket and fetch stream buffers.
   let writes = 0, completed = false, stopped = false;
   const started = deferred(), upstreamClosed = deferred();
   const pressure = deferred();
-  let waitingForDrain = false, readsBeforeDrain = 0, backpressureCount = 0;
+  let waitingForDrain = false, readsBeforeDrain = 0, backpressureCount = 0, bridgeResponse;
+  const revoked = new AbortController();
   // Call the original transport methods; do not add another stream queue.
   const f = await fixture(t, {
     observeBridgeResponse(res) {
+      bridgeResponse = res;
       res.on('drain', () => { waitingForDrain = false; });
       const write = res.write;
       t.mock.method(res, 'write', function (...args) {
@@ -594,6 +596,8 @@ test('a slow audio consumer applies backpressure instead of buffering the comple
       if (!stopped) { completed = true; res.end(); }
     },
   });
+  if (ending === 'credential revocation') publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-dsh-auth-token': TOKEN }, revoked: revoked.signal }) });
   const gotResponse = deferred();
   const req = httpRequest(`${f.origin}${ROOT}/tts`, { method: 'POST', headers: { 'content-type': 'application/json' } }, response => {
     response.on('error', () => {});
@@ -614,8 +618,11 @@ test('a slow audio consumer applies backpressure instead of buffering the comple
   assert.ok(writes < total, `read ${writes} of ${total} upstream blocks despite a paused client`);
   assert.ok(backpressureCount > 0, 'the real bridge write never returned false');
   assert.equal(readsBeforeDrain, 0, 'relay read another upstream chunk after write(false) and before drain');
-  response.destroy(); req.destroy();
-  await bounded(upstreamClosed.promise, 'slow consumer disconnect did not abort upstream');
+  if (ending === 'client disconnect') { response.destroy(); req.destroy(); }
+  else revoked.abort();
+  await bounded(upstreamClosed.promise, 'backpressure interruption did not abort upstream');
+  await until(() => f.state.settled === 1, 'relay did not leave its drain wait');
+  assert.equal(bridgeResponse.writableEnded, false, 'partial PCM ended normally');
 });
 
 test('TTS rejects a nominally successful JSON or text credential echo before sending audio', async t => {
@@ -741,4 +748,251 @@ test('oversized error bodies are discarded entirely instead of echoing a truncat
   errorIs(result, 400, 'speech/rejected');
   assert.equal(result.text.includes(marker), false, 'discard an oversized upstream message in full');
   assert.equal(result.text.includes(TOKEN.slice(0, Math.floor(TOKEN.length / 2))), false);
+});
+
+// Boundary fixture only: the real DeepSeekAuth integration is exercised separately.
+function publicSpeech(f, options = {}) {
+  const state = { requests: [], reads: [], privateReads: 0 };
+  const account = { async resolveRequestCredential() { return undefined; } };
+  for (const name of ['resolveToken', 'inferenceOrigin']) Object.defineProperty(account, name, {
+    get() { state.privateReads++; throw new Error('private account field reached: ' + name); },
+  });
+  const service = {
+    candidates(request) {
+      state.requests.push(request);
+      const kind = request.billing;
+      assert.ok(['account', 'api-key'].includes(kind));
+      assert.deepEqual(request.accepts, [kind]);
+      const origin = request.connections?.[kind]?.baseURL
+        ?? (kind === 'account' ? options.accountOrigin : options.keyOrigin) ?? OFFICIAL;
+      const endpoint = request.destination.path
+        ? new URL(request.destination.path, origin).href : request.destination.url;
+      if (new URL(endpoint).origin !== new URL(origin).origin) return [];
+      return [{ kind, endpoint, reference: request.connections?.[kind]?.reference ?? 'MODEL_ROUTE_KEY',
+        async resolve(signal) {
+          state.reads.push({ kind, request, signal });
+          if (options.resolve) return options.resolve({ kind, endpoint, request, signal });
+          return { kind, endpoint,
+            headers: kind === 'account' ? { 'x-dsh-auth-token': TOKEN, 'x-client-language': 'zh' }
+              : { authorization: `Bearer ${KEY}` },
+            credentialHeaders: kind === 'account' ? { 'x-dsh-auth-token': TOKEN } : undefined };
+        } }];
+    },
+  };
+  const get = f.ctx.get.bind(f.ctx);
+  const control = { current: service, state, service };
+  f.ctx.get = name => name === 'deepseekAccount' ? account
+    : name === 'deepseekAuth' ? control.current : get(name);
+  return control;
+}
+
+test('public speech authorization preserves full account headers without private reads', async t => {
+  const f = await fixture(t, { key: KEY });
+  const auth = publicSpeech(f);
+  assert.deepEqual((await f.request()).body, { v: 1, credential: 'account' });
+  assert.deepEqual((await f.request('/tts', tts())).bytes, PCM);
+  assert.deepEqual((await f.request('/asr', asr())).body, { text: '你好，世界', duration_ms: 1250 });
+  assert.equal(auth.state.privateReads, 0);
+  assert.deepEqual(auth.state.reads.map(read => read.kind), ['account', 'account', 'account']);
+  assert.equal(f.state.keys.length, 0);
+  for (const seen of f.state.seen) assert.equal(seen.headers['x-client-language'], 'zh');
+  assert.equal(auth.state.requests[0].destination.url, `${OFFICIAL}/v1/tools/tts`);
+});
+
+test('public speech authorization binds the bridge key reference to its public deployment', async t => {
+  const f = await fixture(t, { key: KEY, speech: { apiKeyEnv: 'SPEECH_KEY' } });
+  const keyOrigin = 'https://speech-key.example.invalid';
+  const auth = publicSpeech(f, { accountOrigin: 'https://account.example.invalid', keyOrigin,
+    resolve({ kind, endpoint, request }) {
+      if (kind === 'account') return undefined;
+      assert.fail('public key resolver would widen the bridge key contract');
+    } });
+  const response = await f.request('/tts', tts());
+  assert.equal(response.status, 200);
+  assert.equal(f.state.calls[0].url, `${keyOrigin}/v1/tools/tts`);
+  assert.equal(f.state.seen[0].headers.authorization, `Bearer ${KEY}`);
+  assert.deepEqual(auth.state.reads.map(read => read.kind), ['account']);
+  assert.deepEqual(f.state.keys, ['SPEECH_KEY']);
+  assert.equal(auth.state.privateReads, 0);
+});
+
+test('public speech authorization never falls back to private account fields while auth is absent', async t => {
+  const f = await fixture(t, { key: KEY });
+  const auth = publicSpeech(f);
+  auth.current = undefined;
+  assert.deepEqual((await f.request()).body, { v: 1, credential: null });
+  errorIs(await f.request('/tts', tts()), 401, 'speech/no-credential');
+  assert.equal(f.state.calls.length, 0);
+  assert.equal(auth.state.privateReads, 0);
+  auth.current = auth.service;
+  assert.equal((await f.request('/tts', tts())).status, 200);
+  auth.current = undefined;
+  errorIs(await f.request('/tts', tts()), 401, 'speech/no-credential');
+  assert.equal(auth.state.privateReads, 0);
+});
+
+test('public credential returned after sign-out cannot start a speech request', async t => {
+  const release = deferred(), revoked = new AbortController();
+  const f = await fixture(t);
+  const auth = publicSpeech(f, { resolve: async ({ kind, endpoint }) => {
+    await release.promise;
+    return { kind, endpoint, headers: { 'x-dsh-auth-token': TOKEN }, revoked: revoked.signal };
+  } });
+  const pending = f.request('/tts', tts());
+  await until(() => auth.state.reads.length === 1, 'authorization did not start');
+  revoked.abort(); release.resolve();
+  errorIs(await bounded(pending, 'revoked authorization left the client hanging'), 401, 'speech/sign-in-required');
+  assert.equal(f.state.calls.length, 0);
+  assert.deepEqual((await f.request()).body, { v: 1, credential: null });
+});
+
+test('public credential revocation before response headers reports sign-in failure', async t => {
+  const arrived = deferred(), closed = deferred(), revoked = new AbortController();
+  const f = await fixture(t, { upstream: async (_req, res) => {
+    res.once('close', closed.resolve); arrived.resolve(); await closed.promise;
+  } });
+  publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-dsh-auth-token': TOKEN }, revoked: revoked.signal }) });
+  const pending = f.request('/tts', tts());
+  await bounded(arrived.promise, 'upstream did not receive the request');
+  revoked.abort();
+  errorIs(await bounded(pending, 'revocation was mistaken for client cancellation'), 401, 'speech/sign-in-required');
+  await bounded(closed.promise, 'revocation left upstream I/O running');
+  assert.equal(f.state.calls[0].init.signal.aborted, true);
+});
+
+test('public credential revocation after PCM starts destroys the partial stream', async t => {
+  const closed = deferred(), revoked = new AbortController();
+  let normalEnd = false;
+  const f = await fixture(t, { upstream: async (_req, res) => {
+    res.once('close', () => { normalEnd = res.writableEnded; closed.resolve(); });
+    res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.write(PCM);
+    await closed.promise;
+  } });
+  publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-dsh-auth-token': TOKEN }, revoked: revoked.signal }) });
+  const response = await f.raw('/tts', tts()), reader = response.body.getReader();
+  assert.deepEqual(Buffer.from((await bounded(reader.read(), 'missing first PCM')).value), PCM);
+  revoked.abort();
+  await assert.rejects(bounded(reader.read(), 'revoked PCM stream ended normally or hung'));
+  await bounded(closed.promise, 'revoked PCM upstream did not close');
+  assert.equal(normalEnd, false);
+});
+
+test('public authorization rejection preserves the known 401 even when reject revokes and throws', async t => {
+  const revoked = new AbortController(); let rejections = 0;
+  const f = await fixture(t, { key: KEY, upstream(_req, res) {
+    res.writeHead(401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'rejected ' + TOKEN } }));
+  } });
+  const auth = publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-dsh-auth-token': TOKEN }, revoked: revoked.signal,
+    async reject() { rejections++; revoked.abort(); throw new Error('storage failure ' + TOKEN); } }) });
+  errorIs(await bounded(f.request('/tts', tts()), '401 was swallowed by reject revocation'), 401, 'speech/sign-in-required');
+  assert.equal(rejections, 1);
+  assert.deepEqual(auth.state.reads.map(read => read.kind), ['account']);
+  assert.equal(f.state.calls.length, 1, '401 must not retry billing with a key');
+  assert.equal(JSON.stringify(f.state.logs).includes(TOKEN), false);
+});
+
+test('public authorization redacts every credential header while retaining ordinary identity text', async t => {
+  const second = 'another-private-header+/="x"';
+  const forms = value => [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value),
+    Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')];
+  let transcript = false;
+  const f = await fixture(t, { upstream(_req, res) {
+    const message = ['zh identity', ...forms(TOKEN), ...forms(second), ...forms(KEY)].join('; ');
+    res.writeHead(transcript ? 200 : 400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(transcript ? { text: message, duration_ms: 10 } : { error: { message } }));
+  } });
+  publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-dsh-auth-token': TOKEN, 'x-second-secret': second,
+      authorization: `Bearer ${KEY}`, 'x-client-language': 'zh' },
+    credentialHeaders: { 'x-dsh-auth-token': TOKEN, 'x-second-secret': second, authorization: `Bearer ${KEY}` } }) });
+  const failure = await f.request('/tts', tts());
+  errorIs(failure, 400, 'speech/rejected');
+  assert.match(failure.body.error.message, /zh identity/);
+  for (const secret of [TOKEN, second, KEY]) for (const value of forms(secret)) {
+    assert.equal(failure.text.includes(value), false, 'an encoded credential was returned');
+  }
+  transcript = true;
+  errorIs(await f.request('/asr', asr()), 502, 'speech/upstream-unreachable');
+});
+
+test('public redaction merges overlaps and adjacent secrets without rescanning markers', async t => {
+  const short = 'redacted', long = 'redacted.*+[x](y)?^$|\\end';
+  const f = await fixture(t, { upstream(_req, res) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'overlap ' + long + '; ' + short + '; adjacent ' + short + long } }));
+  } });
+  publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-short-secret': short, 'x-long-secret': long },
+    credentialHeaders: { 'x-short-secret': short, 'x-long-secret': long } }) });
+  const result = await f.request('/tts', tts());
+  errorIs(result, 400, 'speech/rejected');
+  assert.equal(result.body.error.message, 'DeepSeek speech request failed (HTTP 400): overlap [redacted]; [redacted]; adjacent [redacted]');
+});
+
+for (const kind of ['account', 'api-key']) test(`late public ${kind} rejection is consumed after client cancellation`, async t => {
+  const release = deferred(); t.after(release.resolve);
+  const f = await fixture(t, kind === 'api-key' ? { resolveKey: () => release.promise } : {});
+  const auth = publicSpeech(f, { resolve: ({ kind: current }) => current === kind ? release.promise : undefined });
+  const controller = new AbortController();
+  const pending = f.raw('/tts', { ...tts(), signal: controller.signal });
+  const failed = assert.rejects(pending);
+  await until(() => kind === 'account' ? auth.state.reads.length > 0 : f.state.keys.length > 0,
+    'public resolver did not start');
+  controller.abort(); await bounded(failed, 'client cancellation hung');
+  await until(() => f.state.settled === 1, 'route waited for abandoned authorization');
+  release.reject(new Error('late credential store failure ' + TOKEN));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.state.calls.length, 0);
+});
+
+for (const apiKeyEnv of [undefined, null, '', 42]) test(`public key configuration ${String(apiKeyEnv)} preserves bridge selection`, async t => {
+  const f = await fixture(t, { key: KEY, speech: { apiKeyEnv } });
+  const auth = publicSpeech(f, { resolve: ({ kind, endpoint, request }) => {
+    if (kind === 'account') return undefined;
+    assert.fail('the bridge must use its credentials service exactly once');
+  } });
+  const result = await f.request('/tts', tts());
+  if (apiKeyEnv === undefined) {
+    assert.equal(result.status, 200);
+    assert.deepEqual(f.state.keys, ['DEEPSEEK_API_KEY']);
+  }
+  else {
+    errorIs(result, 401, 'speech/no-credential');
+    assert.ok(auth.state.requests.every(request => request.billing === 'account'));
+  }
+});
+
+test('an unresolved public deployment is not disguised as missing credentials', async t => {
+  const f = await fixture(t, { key: KEY });
+  const auth = publicSpeech(f);
+  auth.service.candidates = request => [{ kind: request.billing, unresolved: 'connection', error: new Error(KEY) }];
+  errorIs(await f.request('/tts', tts()), 502, 'speech/upstream-unreachable');
+  assert.equal(f.state.calls.length, 0);
+  assert.equal(auth.state.privateReads, 0);
+  assert.equal(JSON.stringify(f.state.logs).includes(KEY), false);
+});
+
+test('public ASR revocation during final body cleanup cannot publish a successful transcript', async t => {
+  const cleaning = deferred(), release = deferred(), revoked = new AbortController();
+  t.after(release.resolve);
+  const f = await fixture(t, { observeSpeechResponse(response) {
+    const getReader = response.body.getReader;
+    t.mock.method(response.body, 'getReader', function (...args) {
+      const reader = getReader.apply(this, args), cancel = reader.cancel;
+      t.mock.method(reader, 'cancel', async function (...params) {
+        await cancel.apply(this, params); cleaning.resolve(); await release.promise;
+      });
+      return reader;
+    });
+  } });
+  publicSpeech(f, { resolve: ({ kind, endpoint }) => ({ kind, endpoint,
+    headers: { 'x-dsh-auth-token': TOKEN }, revoked: revoked.signal }) });
+  const pending = f.request('/asr', asr());
+  await bounded(cleaning.promise, 'ASR did not reach body cleanup');
+  revoked.abort(); release.resolve();
+  errorIs(await bounded(pending, 'ASR cleanup did not settle'), 401, 'speech/sign-in-required');
 });

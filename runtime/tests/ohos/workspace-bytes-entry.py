@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Two ordinary byte windows; reuse an official payload and five existing native libraries."""
 from pathlib import Path
+import runpy
 import argparse
 import datetime
 import hashlib
@@ -11,8 +12,9 @@ import subprocess
 import time
 
 HERE = Path(__file__).resolve().parent
+workspace_payload_inputs = runpy.run_path(str(HERE / 'workspace_payload_inputs.py'))['workspace_payload_inputs']
 CASES = ['physical-workspace-byte-window', 'selected-logical-workspace-byte-window']
-TESTS = ['workspace-bytes-entry.py', 'workspace-bytes-entry.mjs', 'workspace-bytes-instrumentation.mjs']
+TESTS = ['workspace_payload_inputs.py', 'session-fixture.mjs', 'workspace-bytes-entry.py', 'workspace-bytes-entry.mjs', 'workspace-bytes-instrumentation.mjs']
 NATIVE = ['libdsh_host.so', 'libdsh_workspace_grants.so', 'workspace-publisher.node',
           'libdsh_flock.so', 'libdsh_require_builtin.so']
 PAYLOAD = [
@@ -27,7 +29,7 @@ PAYLOAD = [
     'node_modules/@dsh-go/ohos-native/package.json',
     'node_modules/@dsh-go/ohos-native/index.cjs',
 ] + ['node_modules/@deepseek-ai/' + name + '/lib/index.js' for name in [
-    'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection',
+    'cordis', 'dsh-session', 'dsh-session-data', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection',
     'dsh-sandbox-policy', 'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-fs',
     'dsh-typert-registry', 'dsh-typert-protocol', 'dsh-api-workspace-files', 'dsh-scope',
 ]] + ['node_modules/@deepseek-ai/dsh-api-workspace-files/lib/typert.host.js']
@@ -177,7 +179,8 @@ def main():
         if len(rows) != len(manifest['files']):
             raise ValueError('Manifest contains duplicate file records')
         payload_checks = []
-        for name in PAYLOAD:
+        payload_files = workspace_payload_inputs(payload, PAYLOAD)
+        for name in payload_files:
             actual, recorded = identity(payload / name), rows[name]
             payload_checked_before_failure.append(actual)
             if (actual['sha256'], actual['bytes']) != (recorded['sha256'], recorded['size']):
@@ -185,7 +188,7 @@ def main():
             payload_checks.append(name)
         paths = list(dict.fromkeys(
             [HERE / name for name in TESTS] + [source / name for name in SOURCE]
-            + [payload / name for name in PAYLOAD] + [native / name for name in NATIVE]
+            + [payload / name for name in payload_files] + [native / name for name in NATIVE]
             + [node, publication, manifest_path, typescript / 'node_modules/typescript/package.json',
                typescript / 'node_modules/typescript/lib/typescript.js']))
         before = [identity(path) for path in paths]

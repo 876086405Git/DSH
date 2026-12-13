@@ -46,6 +46,7 @@ import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../workspace/text_prompt.dart';
+import 'exec_host_sheet.dart';
 import 'pull_request_panel.dart';
 import 'session_detail_page.dart';
 
@@ -635,6 +636,7 @@ class _Basics extends ConsumerWidget {
           title: l10n.shellPanelHost,
           value: connection?.label ?? l10n.commonThisPhone,
         ),
+        ExecHostRow(sessionId: sessionId, under: under, readOnly: readOnly),
         if (version != null)
           setting(
             key: const ValueKey('overview-version'),

@@ -31,8 +31,8 @@ export function createRecallCoordinator({ store, adapter, markers = createRecall
   const resolveAdapter = (source) => Promise.resolve()
     .then(() => typeof source === 'function' ? source() : source)
     .then((value) => {
-      if (closed || value?.version !== 1 || !['capability', 'resolveTarget', 'isCurrent', 'isClean', 'markBound', 'stop']
-        .every((key) => typeof value[key] === 'function')) return;
+      if (closed || !['capability', 'resolveTarget', 'isCurrent', 'isClean', 'markBound', 'stop']
+        .every((key) => typeof value?.[key] === 'function')) return;
       engine = value;
     }).catch(() => {});
   let adapterReady = typeof adapter === 'function' ? undefined : resolveAdapter(adapter);
@@ -341,11 +341,28 @@ export function createRecallCoordinator({ store, adapter, markers = createRecall
           storeId: binding.storeId, memoryRevision: binding.memoryRevision, sessionId: binding.sessionId,
           turnId, stepId, expiresAt: binding.expiresAt });
         binding.prepared = stamp;
-        prepared.set(stamp, { binding, agent, scope, turnId, stepId, attempts: new Set() });
+        prepared.set(stamp, { binding, agent, scope, turnId, stepId, signal, attempts: new Set() });
         return { section: binding.turn.text === '' ? undefined : {
           name: RECALL_SECTION, text: binding.turn.text, interpolate: false,
         }, stamp };
       });
+    },
+    sectionForAssembly(context) {
+      // The pinned loop's WeakMap proves which exact assembly was prepared.
+      // Matching public fields alone must never expose memory to diagnostics.
+      const section = engine?.assemblySection?.(context);
+      if (section === undefined) return undefined;
+      const { agent, scope, signal } = context;
+      guardSession({ sessionId: agent?.id, agent, operation: 'assemble' });
+      const binding = bindingFor({ agent, scope });
+      const record = binding?.prepared && prepared.get(binding.prepared);
+      if (!binding || !record || record.agent !== agent || record.scope !== scope
+        || record.signal !== signal || signal?.aborted
+        || context.session !== undefined && context.session !== binding.session
+        || section.name !== RECALL_SECTION || section.text !== binding.turn?.text
+        || section.interpolate !== false || section.order !== 100) throw retired();
+      current(binding);
+      return { name: RECALL_SECTION, text: section.text, interpolate: false, order: 100 };
     },
     admit(input) {
       return queue(async () => {

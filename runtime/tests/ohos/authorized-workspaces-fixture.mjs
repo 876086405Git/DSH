@@ -34,6 +34,7 @@ export async function workspaceFixture(t, initial = {}) {
   class FlutterAbility { configureFlutterEngine() {} onForeground() {} onBackground() {} onDestroy() {} }
   class Stub {
     static registerWith() {} static onForeground() {} static onBackground() {} static onDestroy() {}
+    static observeBackgroundCall() {}
     static receive() {} static applyFrameCache() {} attach() {} detach() {} setForeground() {}
     onForeground() {} onBackground() {} stop() {}
   }

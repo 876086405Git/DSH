@@ -146,7 +146,7 @@ process.stderr.write(Buffer.from([0, 255, 195, 169, 10]));\n`);
       await new Promise(resolve => setImmediate(resolve));
       const state = registration.preparation.snapshot();
       assert.equal(state.phase, 'failed');
-      assert.match(state.message, /鸿蒙.*(?:输入法|电脑)/);
+      assert.equal(state.message, `Local speech is unavailable for openharmony-${process.arch}`);
     } finally { await cleanup(); }
   });
 } finally {

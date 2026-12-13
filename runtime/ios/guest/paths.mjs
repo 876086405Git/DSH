@@ -4,6 +4,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 const denied = message => Object.assign(new Error(`EACCES: IOS_GUEST_PATH_DENIED: ${message}`), { code: 'EACCES' });
 const inside = (root, path) => root === '/' ? isAbsolute(path) : path === root || path.startsWith(root + sep);
 
+// Root separators and root '.' components do not change an absolute path.
+// Keep the mount suffix untouched, including '..', links and literal names.
+export function guestAliasPath(path) {
+  if (typeof path !== 'string') return undefined;
+  const alias = path.replace(/^\/+(?:\.\/+)*/u, '/');
+  return alias === '/workspace' || alias.startsWith('/workspace/') || alias === '/tmp' || alias.startsWith('/tmp/')
+    ? alias : undefined;
+}
+
 function directory(path) {
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) throw denied('Expected an absolute host directory');
   const canonical = realpathSync(path);
@@ -58,6 +67,7 @@ export class GuestPaths {
 
   toHost(path, { followFinalLink = true } = {}) {
     if (typeof path !== 'string' || path.includes('\0')) throw denied('Invalid guest path');
+    path = guestAliasPath(path) ?? path;
     const mount = this.mounts.find(row => path === row.guest || path.startsWith(row.guest + '/'));
     if (!mount) return undefined; // Other local paths retain the existing provider.
     const suffix = path.slice(mount.guest.length);

@@ -229,7 +229,7 @@ integration('same-id replacement Session and new bridge policy never copy old si
   s.prepare(agent, f.body('old', { events: [f.event('old-event')] }), [{ text: 'OLD_QUERY', expiresAt: null }]);
   const oldTicket = s.captureMemory(agent);
   await f.bind(agent.id);
-  agent.session = f.engine.session.Session.create(agent.id);
+  agent.session = f.detachedSession(agent.id);
   agent.session.append('agent-preset/selected', { agentPreset: 'dsh-go-companion-full' });
   try {
     assert.equal(f.coordinator.allowsQueryContext(agent), false);

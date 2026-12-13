@@ -1,0 +1,18 @@
+# Preserve plugin-config host-unavailable errors: native 0.3 code-less 503 misclassifies App failures; keep native admission and ownership; test: runtime/tests/webserver-plugin-config-errors.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-host-webserver/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-host-webserver/lib/index.js
+@@ -501,8 +501,12 @@
+ 				const admission = this.authorize(request, responder.auth);
+ 				if (abort.signal.aborted || request.socket?.destroyed) return;
+ 				if (admission.kind === "deny") {
+-					res.writeHead(admission.status, { "Cache-Control": "no-store" });
+-					res.end(admission.status === 401 ? "unauthorized" : admission.status === 503 ? "authentication unavailable" : "forbidden");
++					const configUnavailable = admission.status === 503 && (target.pathname === "/dsh-go/v1/plugin-config" || target.pathname.startsWith("/dsh-go/v1/plugin-config/"));
++					res.writeHead(admission.status, {
++						"Cache-Control": "no-store",
++						...configUnavailable ? { "Content-Type": "application/json; charset=utf-8", "X-Dsh-Go-Guard": "reject" } : {}
++					});
++					res.end(configUnavailable ? req.method === "HEAD" ? void 0 : JSON.stringify({ v: 1, code: "host-unavailable", message: "主机配置服务暂不可用，请稍后重试。" }) : admission.status === 401 ? "unauthorized" : admission.status === 503 ? "authentication unavailable" : "forbidden");
+ 					return;
+ 				}
+ 				if ("resource" in responder) await this.serveResource(req, res, target, responder.resource, abort.signal, admission.peer);

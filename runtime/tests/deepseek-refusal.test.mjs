@@ -1,5 +1,5 @@
 // Exercise the installed DeepSeek adapter with synthetic Messages events over loopback HTTP.
-// Assert its terminal error, usage and replay contract.
+// Preserve 0.3's CONTENT_REFUSED throw while keeping observed usage and no replay.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -19,7 +19,6 @@ const prompt = 'Synthetic refusal fixture prompt';
 
 // Same ordinary Messages envelope/block sequence as companion-recall-engine.mjs.
 // These are synthetic protocol events, not the reporter's captured stream.
-// stop_details is intentionally omitted: this fixture does not test its metadata.
 function responseEvents(text, stopReason) {
   return [
     { type: 'message_start', message: { id: 'synthetic-refusal-message', type: 'message', role: 'assistant',
@@ -102,7 +101,7 @@ async function fixture(t, events) {
   };
 }
 
-function finalChunk(chunks) {
+function assertUsage(chunks) {
   const usage = chunks.filter(chunk => chunk.type === 'usage');
   assert.deepEqual(usage.map(chunk => chunk.usage.reported), [
     { inputTokens: 5 }, { inputTokens: 5, outputTokens: 3 }, { inputTokens: 5, outputTokens: 3 },
@@ -110,9 +109,14 @@ function finalChunk(chunks) {
   assert.deepEqual(usage.at(-1).usage, {
     inputTokens: 5, outputTokens: 3, totalTokens: 8, reported: { inputTokens: 5, outputTokens: 3 },
   });
+  return usage.at(-1);
+}
+
+function finalChunk(chunks) {
+  const usage = assertUsage(chunks);
   const finishes = chunks.filter(chunk => chunk.type === 'finish');
   assert.equal(finishes.length, 1);
-  assert.equal(chunks.at(-2), usage.at(-1));
+  assert.equal(chunks.at(-2), usage);
   assert.equal(chunks.at(-1), finishes[0]);
   return finishes[0];
 }
@@ -130,22 +134,32 @@ test('ordinary end_turn retains text, final usage and successful replay', { time
 });
 
 for (const [label, text] of [['empty text', ''], ['already streamed partial text', 'Synthetic partial reply']]) {
-  test(`refusal after ${label} retains final usage and emits error without replay`, { timeout: 10000 }, async t => {
+  test(`refusal after ${label} retains final usage and throws without replay`, { timeout: 10000 }, async t => {
     const f = await fixture(t, responseEvents(text, 'refusal'));
-    await f.consume();
+    await assert.rejects(f.consume(), error => error instanceof LlmError &&
+      error.code === 'CONTENT_REFUSED' && error.failure.code === 'CONTENT_REFUSED');
     f.assertRequest();
     // Existing chunks remain observable here; this does not assert UI withdrawal.
     assert.equal(f.chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), text);
     assert.deepEqual(f.chunks.filter(chunk => chunk.type === 'block-end'),
       [{ type: 'block-end', index: 0, block: { type: 'text', text } }]);
-    const finish = finalChunk(f.chunks);
-    assert.equal(finish.reason.kind, 'error');
-    assert.equal(finish.reason.failure.code, 'REFUSAL');
-    assert.equal(typeof finish.reason.failure.message, 'string');
-    assert.ok(finish.reason.failure.message.length > 0);
-    assert.equal(Object.hasOwn(finish, 'replayState'), false);
+    assert.equal(f.chunks.at(-1), assertUsage(f.chunks));
+    assert.equal(f.chunks.some(chunk => chunk.type === 'finish' || Object.hasOwn(chunk, 'replayState')), false);
   });
 }
+
+test('upstream refusal keeps its explanation and terminal usage before rejecting', async t => {
+  const events = responseEvents('Synthetic partial reply', 'refusal');
+  events.at(-2).delta.stop_details = { explanation: 'Synthetic policy explanation' };
+  const f = await fixture(t, events);
+  await assert.rejects(f.consume(), error => error instanceof LlmError &&
+    error.code === 'CONTENT_REFUSED' && error.message.endsWith(': Synthetic policy explanation'));
+  f.assertRequest();
+  const last = f.chunks.at(-1);
+  assert.equal(last.type, 'usage');
+  assert.deepEqual([last.usage.inputTokens, last.usage.outputTokens, last.usage.totalTokens], [5, 3, 8]);
+  assert.equal(f.chunks.some(chunk => chunk.type === 'finish' || Object.hasOwn(chunk, 'replayState')), false);
+});
 
 test('an unknown stop reason still rejects as MALFORMED_RESPONSE', { timeout: 10000 }, async t => {
   const f = await fixture(t, responseEvents('Synthetic unknown-reason reply', 'future-fixture-stop'));
@@ -167,5 +181,49 @@ test('missing terminal output differs from explicit zero, and truncated streams 
   const f = await fixture(t, responseEvents('Synthetic truncated reply', 'end_turn').slice(0, -1));
   await assert.rejects(() => f.consume(), error => error instanceof LlmError && error.code === 'STREAM_CLOSED');
   assert.deepEqual(f.chunks.at(-1).usage.reported, { inputTokens: 5, outputTokens: 3 });
+  assert.equal(f.chunks.some(chunk => chunk.type === 'finish'), false);
+});
+
+test('sparse usage revisions preserve cache zero and detach earlier snapshots', async t => {
+  const events = responseEvents('Synthetic usage reply', 'end_turn');
+  events[0].message.usage = {
+    input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 10, cache_creation_input_tokens: 2,
+  };
+  events.at(-2).usage = {
+    input_tokens: 8, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 3,
+  };
+  const f = await fixture(t, events);
+  await f.consume();
+  const usage = f.chunks.filter(chunk => chunk.type === 'usage').map(chunk => chunk.usage);
+  assert.deepEqual(usage, [
+    { inputTokens: 5, outputTokens: 7, cacheReadTokens: 10, cacheWriteTokens: 2,
+      reported: { inputTokens: 5, cacheReadTokens: 10, cacheWriteTokens: 2 } },
+    { inputTokens: 8, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 3,
+      reported: { inputTokens: 8, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 3 } },
+    { inputTokens: 8, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 3, totalTokens: 13,
+      reported: { inputTokens: 8, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 3 } },
+  ]);
+});
+
+test('absent opening usage never becomes evidence for zero input', async t => {
+  const events = responseEvents('Synthetic usage reply', 'end_turn');
+  delete events[0].message.usage;
+  events.at(-2).usage = { output_tokens: 0 };
+  const f = await fixture(t, events);
+  await f.consume();
+  const usage = f.chunks.filter(chunk => chunk.type === 'usage').map(chunk => chunk.usage);
+  assert.deepEqual(usage, [
+    { inputTokens: 0, outputTokens: 0, reported: { outputTokens: 0 } },
+    { inputTokens: 0, outputTokens: 0, totalTokens: 0, reported: { outputTokens: 0 } },
+  ]);
+});
+
+test('invalid later usage rejects without publishing it or settling the response', async t => {
+  const events = responseEvents('Synthetic usage reply', 'end_turn');
+  events.at(-2).usage = { output_tokens: 1.5 };
+  const f = await fixture(t, events);
+  await assert.rejects(f.consume(), error => error instanceof LlmError && error.code === 'MALFORMED_RESPONSE');
+  const usage = f.chunks.filter(chunk => chunk.type === 'usage');
+  assert.deepEqual(usage.map(chunk => chunk.usage.reported), [{ inputTokens: 5 }]);
   assert.equal(f.chunks.some(chunk => chunk.type === 'finish'), false);
 });

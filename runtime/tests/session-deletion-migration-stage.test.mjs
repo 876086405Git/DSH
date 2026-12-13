@@ -13,7 +13,8 @@ if (!process.env.DSH_PREFIX) throw new Error('Set DSH_PREFIX to the locked patch
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { Session } = await load('dsh-session');
+const { Session } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { createUserMessage } = await load('dsh-llm');
 const { releasedV3SessionFormatCodec } = await load('dsh-session-format-v2-to-v3');
 const { apply } = await load('dsh-session-persistence-jsonl');
@@ -41,14 +42,17 @@ async function fixture(t, compression, applyRuntime = apply) {
     assert.deepEqual(fixtureFailures, [], 'fixture cleanup must succeed');
   });
   const id = 'migration-stage-fixture';
-  const session = Session.create(id);
+  await ctx.plugin(PersistedSessionDataService);
+  const data = await ctx.sessionData.create(id);
+  handles.add(data);
+  const session = Session.fromData(data, { mode: 'create' });
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: message }],
     source: { kind: 'user', rpcId: 'historical-request' },
   }), { surfaceOp: 'append' });
   const header = { ...session.header, version: 3, delegationDepth: 0 };
   const headerBytes = Buffer.from(`${JSON.stringify(releasedV3SessionFormatCodec.encodeHeader(header, 0))}\n`);
-  const eventBytes = Buffer.from(session.snapshotEvents()
+  const eventBytes = Buffer.from((await session.readEvents())
     .map(event => JSON.stringify(releasedV3SessionFormatCodec.encodeEvent(event))).join('\n') + '\n');
   // The real Zstandard reader requires an independent, complete header frame.
   const original = compression === 'zstd'

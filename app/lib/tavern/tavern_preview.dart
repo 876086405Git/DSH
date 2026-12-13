@@ -524,6 +524,10 @@ class PreviewTavern implements Tavern, TavernPreview {
 
   // Chats ---------------------------------------------------------------------
 
+  /// Nothing the person said here is theirs to count.
+  @override
+  Future<List<DateTime>> sentTimes(DateTime from, DateTime to) async => const [];
+
   @override
   Stream<List<TavernChatSummary>> watchChats({String? characterId}) => _watch(() {
     final list = [

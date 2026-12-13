@@ -118,6 +118,36 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   });
 
+  testWidgets('changing conversations exits fullscreen without blending similar mention chips', (tester) async {
+    usePhoneView(tester);
+    mockClipboard(tester);
+    final harness = ChatHarness(session: 'a');
+    await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
+    await pumpFrames(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(ChatScreen)));
+    final image = DraftAttachment.sniff('图片.png', tinyPng);
+    container.read(draftStoreProvider.notifier).save('b', '@lib/b.dart ', [image]);
+    final field = find.byType(TextField);
+    await tester.enterText(field, '@lib/a.dart ');
+    await pumpFrames(tester);
+    await tester.longPress(find.byType(AttachButton));
+    await pumpFrames(tester);
+    expect(tester.widget<TextField>(field).expands, isTrue);
+    final editor = tester.state<EditableTextState>(find.byType(EditableText));
+    container.read(currentSessionProvider.notifier).select('b');
+    await pumpFrames(tester);
+    expect(editor.mounted, isFalse);
+    expect(tester.widget<TextField>(field).expands, isFalse);
+    expect(tester.widget<TextField>(field).controller!.text, '@lib/b.dart ');
+    expect(tester.widget<ComposerTray>(find.byType(ComposerTray)).items, [image]);
+    container.read(currentSessionProvider.notifier).select('a');
+    await pumpFrames(tester);
+    expect(tester.widget<TextField>(field).controller!.text, '@lib/a.dart ');
+    expect(find.byType(ComposerTray), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
   testWidgets('a delayed send failure restores only its own conversation', (tester) async {
     usePhoneView(tester);
     mockClipboard(tester);
@@ -158,6 +188,8 @@ void main() {
     bridge.emit(const VoicePartial('听写内容'));
     await tester.pump();
     expect(voice.active, isTrue);
+    await pumpFrames(tester);
+    expect(find.byType(AttachButton), findsNothing);
     final container = ProviderScope.containerOf(tester.element(find.byType(ChatScreen)));
     container.read(currentSessionProvider.notifier).select('b');
     await tester.pump();

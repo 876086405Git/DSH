@@ -78,7 +78,7 @@ void main() {
         Object value;
         if (req.uri.path == '/api/workspaceFiles/stat') {
           value = {'absolutePath': '/workspace/sample.docx', 'version': 'unchanged', 'bytes': 100};
-        } else if (req.uri.path == '/api/officeToPdf/render') {
+        } else if (req.uri.path == '/api/officeKit/render') {
           final number = ++renders;
           if (number == 1) firstRendering.complete();
           if (renders == 2) bothRendering.complete();

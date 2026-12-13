@@ -1,0 +1,95 @@
+{
+  "provenance": {
+    "sourceHead": "defda3edcf8f80683ae5b054fb85db5ab199a380",
+    "agentLoopModuleSha256": "a1ed08065aee01c4c3521546e65f1e373ff665aee0e36ffdaf6d78aec1d88ec6",
+    "producer": "Actual AgentLoop inbox v4, Session, JSONL and SessionProjectionCache.write; all file bytes captured before ready-owner disposal."
+  },
+  "sessionId": "input-recovery-cache-v4",
+  "header": {
+    "version": 4,
+    "id": "input-recovery-cache-v4",
+    "createdAt": 1797067549318,
+    "isSeeded": false
+  },
+  "input": {
+    "id": "757c6066-2137-4210-bf32-ba8f2ebdffb1",
+    "content": [
+      {
+        "type": "text",
+        "text": "Synthetic input cache-held"
+      }
+    ],
+    "source": {
+      "kind": "user",
+      "rpcId": "request-cache-held"
+    },
+    "role": "user"
+  },
+  "events": [
+    {
+      "type": "agent/inbox/spliced",
+      "seq": 0,
+      "time": 1797067549326,
+      "data": {
+        "target": "next-turn",
+        "start": 0,
+        "inserted": [
+          {
+            "id": "757c6066-2137-4210-bf32-ba8f2ebdffb1",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic input cache-held"
+              }
+            ],
+            "source": {
+              "kind": "user",
+              "rpcId": "request-cache-held"
+            },
+            "role": "user"
+          }
+        ]
+      }
+    },
+    {
+      "type": "turn/start",
+      "seq": 1,
+      "time": 1797067549327,
+      "data": {
+        "turn": 1
+      }
+    },
+    {
+      "type": "agent/inbox/spliced",
+      "seq": 2,
+      "time": 1797067549327,
+      "data": {
+        "target": "next-turn",
+        "start": 0,
+        "removedCount": 1,
+        "inserted": []
+      }
+    },
+    {
+      "type": "turn/end",
+      "seq": 3,
+      "time": 1797067549328,
+      "data": {
+        "turn": 1,
+        "reason": {
+          "kind": "plugin/service-restarted"
+        }
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "sessions/_no-cwd/input-recovery-cache-v4/session.v4.jsonl",
+      "text": "{\"type\":\"session\",\"version\":4,\"id\":\"input-recovery-cache-v4\",\"createdAt\":1797067549318,\"isSeeded\":false,\"delegationDepth\":0}\n{\"type\":\"agent/inbox/spliced\",\"seq\":0,\"time\":1797067549326,\"data\":{\"target\":\"next-turn\",\"start\":0,\"inserted\":[{\"id\":\"757c6066-2137-4210-bf32-ba8f2ebdffb1\",\"content\":[{\"type\":\"text\",\"text\":\"Synthetic input cache-held\"}],\"source\":{\"kind\":\"user\",\"rpcId\":\"request-cache-held\"},\"role\":\"user\"}]}}\n{\"type\":\"turn/start\",\"seq\":1,\"time\":1797067549327,\"data\":{\"turn\":1}}\n{\"type\":\"agent/inbox/spliced\",\"seq\":2,\"time\":1797067549327,\"data\":{\"target\":\"next-turn\",\"start\":0,\"removedCount\":1,\"inserted\":[]}}\n{\"type\":\"turn/end\",\"seq\":3,\"time\":1797067549328,\"data\":{\"turn\":1,\"reason\":{\"kind\":\"plugin/service-restarted\"}}}\n"
+    },
+    {
+      "path": "storage/session_projcache/sessions/input-recovery-cache-v4.json",
+      "text": "{\"version\":7,\"record\":{\"identity\":{\"formatVersion\":4,\"createdAt\":1797067549318,\"isSeeded\":false,\"inheritedEventCount\":0},\"rows\":{\"systemSections\":{\"ver\":4,\"seq\":3,\"val\":{\"sections\":[],\"complete\":false,\"needsRebuild\":false}},\"turnBoundary\":{\"ver\":2,\"seq\":3,\"val\":{\"openTurnStartSeq\":null,\"lastStepStartSeq\":null,\"lastStepBoundary\":null,\"lastTurn\":1}},\"modelSelection\":{\"ver\":3,\"seq\":3,\"val\":{\"lastUsed\":null,\"pending\":null}},\"inbox\":{\"ver\":4,\"seq\":3,\"val\":{\"queues\":{\"next-turn\":[],\"next-step\":[]},\"claim\":{\"pending\":[],\"interrupted\":[]}}}}}}\n"
+    }
+  ]
+}

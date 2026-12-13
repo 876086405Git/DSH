@@ -1,0 +1,9 @@
+# OHOS: preserve the existing lifecycle resource/budget contract; non-OH behavior remains upstream.
+--- a/node_modules/@deepseek-ai/dsh-spill-policy/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-spill-policy/lib/index.js
+@@ -229,4 +229,5 @@
+ 				else merged.push(block.type === "text" ? { ...block } : block);
+ 			}
++			if (process.platform === "openharmony" || globalThis[Symbol.for("dsh.go.ohos.sim")] === true) globalThis[Symbol.for("dsh.go.ohos.lifecycle")]?.externalResource("spill-reference");
+ 			return merged;
+ 		} catch (error) {

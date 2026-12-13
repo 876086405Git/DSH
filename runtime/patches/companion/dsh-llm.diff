@@ -1,0 +1,476 @@
+# Recall ownership: upstream has no companion-history quarantine or retired-origin admission before adapter preparation and dispatch (companion-recall-engine.test.mjs, companion-history-runtime.test.mjs).
+# Phone memory: upstream does not carry the app-owned context proof to final physical request admission (companion-phone-memory-integration.test.mjs).
+# Auxiliary calls: upstream prepareCall lacks a single-use bound-adapter entry with request-local JPEG capability and physical-call receipts (companion-auxiliary-integration.test.mjs, companion-chat-usage-integration.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-llm/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm/lib/index.js
+@@ -1,3 +1,7 @@
++import { createHash as recallHash } from "node:crypto";
++import { lstatSync as recallLstat } from "node:fs";
++import { homedir as recallHomedir } from "node:os";
++import { join as recallJoin, resolve as recallResolve } from "node:path";
+ import { createRequire } from "node:module";
+ import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+ import { assertNever, deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+@@ -6,6 +10,229 @@
+ import { HarnessError } from "@deepseek-ai/dsh-error";
+ import z from "@deepseek-ai/schemastery";
+ import { MAX_TIMER_DELAY_MS } from "@deepseek-ai/dsh-timeout";
++//#region dsh-go companion recall admission
++// Process-local identities never travel in model-visible request fields.
++const RECALL_HISTORY_TYPE = "plugin:dsh-go/companion-recall";
++const recallDrivers = new WeakMap();
++const recallRequests = new WeakMap();
++const phoneMemoryRequests = new WeakMap();
++const companionChatRequests = new WeakMap();
++const recallPhysicalRequests = new WeakMap();
++const recallAssemblies = new WeakMap();
++const recallToolExecutions = new WeakMap();
++const recallMessageSources = new WeakMap();
++function recallFailure(code = "COMPANION_RECALL_RETIRED") {
++	return new LlmError("Automatic recall cannot continue in this session", code);
++}
++function recallEvents(events) {
++	return Array.isArray(events) && events.some((event) => event?.type === RECALL_HISTORY_TYPE);
++}
++function recallSessionHistory(session) {
++	// Maintained while Session already validates/replays/appends its log.
++	// No new deprecated synchronous log snapshot reads on ordinary sessions.
++	return session?.dshGoRecallHistory === true;
++}
++function recallMarker(sessionId) {
++	if (typeof sessionId !== "string" || sessionId.length === 0) return false;
++	// Match the bridge store's DSH_HOME spelling, including its trim semantics.
++	const home = process.env.DSH_HOME?.trim() || recallJoin(recallHomedir(), ".dsh");
++	const path = recallResolve(home, "companion", "recall-sessions", `${recallHash("sha256").update(sessionId, "utf8").digest("hex")}.json`);
++	try {
++		recallLstat(path);
++		return true; // An invalid, unreadable, or non-file marker is still protected.
++	} catch (error) {
++		if (error?.code === "ENOENT") return false;
++		throw recallFailure("COMPANION_RECALL_TAG_UNAVAILABLE");
++	}
++}
++function recallProtected(sessionId, session, history = false) {
++	return history || recallSessionHistory(session) || recallMarker(sessionId);
++}
++function recallService(ctx) {
++	return ctx?.get("dshGoCompanionRecall");
++}
++function recallGuardSession(ctx, { sessionId, agent, operation, recallHistory = false }) {
++	const history = recallHistory || recallSessionHistory(agent?.session);
++	const protectedSession = recallProtected(sessionId, agent?.session, history);
++	const coordinator = recallService(ctx);
++	if (typeof coordinator?.guardSession === "function") {
++		const result = coordinator.guardSession({ sessionId, agent, operation, recallHistory: history });
++		if (result?.then !== void 0) throw recallFailure("COMPANION_RECALL_ADAPTER_UNAVAILABLE");
++		return;
++	}
++	if (protectedSession) throw recallFailure();
++}
++function recallOriginCurrent(origin) {
++	if (origin === void 0) return;
++	if (recallService(origin.ctx) !== origin.coordinator) throw recallFailure();
++	recallGuardSession(origin.ctx, { sessionId: origin.agent.id, agent: origin.agent, operation: "attempt" });
++	if (!recallDrivers.has(origin.agent)) throw recallFailure("COMPANION_RECALL_ADAPTER_UNAVAILABLE");
++	origin.signal?.throwIfAborted();
++}
++function recallSources(ctx, options) {
++	const sources = new Map();
++	if (typeof options?.sessionId === "string") sources.set(options.sessionId, void 0);
++	const initiator = ctx?.get("agents")?.currentInitiator();
++	if (initiator !== void 0) sources.set(initiator.id, initiator.session);
++	for (const message of options?.messages ?? []) {
++		const source = recallMessageSources.get(message);
++		if (source !== void 0) sources.set(source.sessionId, source.session);
++	}
++	return sources;
++}
++const dshGoRecall = Object.freeze({
++	historyType: RECALL_HISTORY_TYPE,
++	hasHistory: recallEvents,
++	guardSession: recallGuardSession,
++	registerDriver(agent, ctx) {
++		recallDrivers.set(agent, { ctx, turnId: void 0, physicalPermit: void 0 });
++	},
++	isDriver(agent) {
++		return recallDrivers.has(agent);
++	},
++	tagHistory(session, messages) {
++		if (recallSessionHistory(session)) for (const message of messages) recallMessageSources.set(message, { sessionId: session.id, session });
++		return messages;
++	},
++	async prepare(ctx, agent, position, messages, signal) {
++		recallGuardSession(ctx, { sessionId: agent.id, agent, operation: "prepare" });
++		const state = recallDrivers.get(agent);
++		const protectedSession = recallProtected(agent.id, agent.session);
++		const coordinator = recallService(ctx);
++		if (!protectedSession) return void 0;
++		if (state === void 0 || typeof coordinator?.prepare !== "function") throw recallFailure();
++		if (state.turnId !== position.turn && !messages.some((message) => message.role === "user" && message.source?.kind === "user")) {
++			coordinator.retireAgent(agent, "non-user-turn");
++			throw recallFailure("COMPANION_RECALL_INPUT_UNSUPPORTED");
++		}
++		const value = await coordinator.prepare({ agent, scope: agent, turnId: position.turn, stepId: position.step, messages, signal });
++		signal.throwIfAborted();
++		if (value === void 0 || value.stamp === void 0 || recallService(ctx) !== coordinator) throw recallFailure();
++		state.turnId = position.turn;
++		state.physicalPermit = void 0;
++		return Object.freeze({ agent, coordinator, ctx, value, turnId: position.turn, stepId: position.step, signal });
++	},
++	assemblyContext(context, prepared) {
++		if (prepared !== void 0) recallAssemblies.set(context, prepared);
++		return context;
++	},
++	section(context) {
++		const prepared = recallAssemblies.get(context);
++		const section = prepared?.value.section;
++		if (section === void 0) return void 0;
++		if (context.agent !== prepared.agent || context.scope !== prepared.agent || section.name !== "dsh-go:confirmed-memory" || section.interpolate !== false || typeof section.text !== "string") throw recallFailure();
++		return { name: section.name, text: section.text, interpolate: false, order: 100 };
++	},
++	verifyAssembly(prepared, assembly) {
++		if (prepared === void 0) return;
++		const expected = prepared.value.section;
++		const sections = assembly.sections.filter((section) => section.name === "dsh-go:confirmed-memory");
++		if (expected === void 0 ? sections.length !== 0 : sections.length !== 1 || sections[0].text !== expected.text || sections[0].interpolate !== false) {
++			prepared.coordinator.retireAgent(prepared.agent, "adapter-unavailable");
++			throw recallFailure("COMPANION_RECALL_ASSEMBLY_UNAVAILABLE");
++		}
++	},
++	async admitLoop(ctx, agent, prepared, signal) {
++		recallGuardSession(ctx, { sessionId: agent.id, agent, operation: "attempt" });
++		if (prepared === void 0) {
++			if (recallProtected(agent.id, agent.session)) throw recallFailure();
++			return void 0;
++		}
++		if (prepared.agent !== agent || recallService(ctx) !== prepared.coordinator) throw recallFailure();
++		signal.throwIfAborted();
++		const permit = await prepared.coordinator.admit({ agent, scope: agent, stamp: prepared.value.stamp,
++			turnId: prepared.turnId, stepId: prepared.stepId, attemptId: randomUUID() });
++		return Object.freeze({ ...prepared, permit, signal });
++	},
++	guardPreparation(ctx, config, origin) {
++		if (origin !== void 0) {
++			recallOriginCurrent(origin);
++			return;
++		}
++		for (const [id, session] of recallSources(ctx, config)) if (recallProtected(id, session)) throw recallFailure("COMPANION_RECALL_AUXILIARY_BLOCKED");
++	},
++	bindRequest(request, origin) {
++		if (origin !== void 0) recallRequests.set(request, origin);
++		return request;
++	},
++	inheritRequest(from, to) {
++		const origin = recallRequests.get(from);
++		if (origin !== void 0) recallRequests.set(to, origin);
++		return to;
++	},
++	guardLlm(ctx, options) {
++		const origin = recallRequests.get(options);
++		if (origin !== void 0) {
++			recallOriginCurrent(origin);
++			if (options.sessionId !== origin.agent.id) throw recallFailure("COMPANION_RECALL_ADAPTER_UNAVAILABLE");
++			return;
++		}
++		for (const [id, session] of recallSources(ctx, options)) if (recallProtected(id, session)) throw recallFailure("COMPANION_RECALL_AUXILIARY_BLOCKED");
++	},
++	async beforeFetch(options) {
++		recallPhysicalRequests.delete(options);
++		const origin = recallRequests.get(options);
++		if (origin === void 0) {
++			if (recallProtected(options.sessionId)) throw recallFailure("COMPANION_RECALL_AUXILIARY_BLOCKED");
++			return;
++		}
++		recallOriginCurrent(origin);
++		const permit = await origin.coordinator.admit({ agent: origin.agent, scope: origin.agent, stamp: origin.value.stamp,
++			turnId: origin.turnId, stepId: origin.stepId, attemptId: randomUUID() });
++		recallOriginCurrent(origin);
++		recallPhysicalRequests.set(options, { origin, permit });
++		recallDrivers.get(origin.agent).physicalPermit = permit;
++	},
++	chatUsage(options) {
++		return companionChatRequests.get(options);
++	},
++	// Accounting failures must not change the ordinary provider stream.
++	chatObserve(observer, method, ...args) {
++		try { return observer?.[method]?.(...args); }
++		catch { try { observer?.failed?.(); } catch {} }
++	},
++	guardFetch(options) {
++		const phone = phoneMemoryRequests.get(options);
++		if (phone) {
++			if (phone.ctx.get("dshGoCompanionContext") !== phone.context) throw new LlmError("Companion context changed before dispatch", "COMPANION_PHONE_MEMORY_STALE");
++			phone.context.guardRequest(phone.agent, options);
++		}
++		const origin = recallRequests.get(options);
++		if (origin === void 0) {
++			if (recallProtected(options.sessionId)) throw recallFailure("COMPANION_RECALL_AUXILIARY_BLOCKED");
++			return;
++		}
++		// This synchronous guard runs in the provider's continuation, with no
++		// await before fetch. Retirement queued during admission may run after
++		// beforeFetch returns but before that continuation resumes.
++		recallOriginCurrent(origin);
++		const admitted = recallPhysicalRequests.get(options);
++		recallPhysicalRequests.delete(options);
++		if (admitted?.origin !== origin || typeof origin.coordinator.guardTool !== "function") throw recallFailure("COMPANION_RECALL_ADAPTER_UNAVAILABLE");
++		const result = origin.coordinator.guardTool({ agent: origin.agent, scope: origin.agent, permit: admitted.permit });
++		if (result?.then !== void 0) throw recallFailure("COMPANION_RECALL_ADAPTER_UNAVAILABLE");
++	},
++	captureTool(exec, agent) {
++		recallToolExecutions.set(exec, { agent, permit: recallDrivers.get(agent)?.physicalPermit });
++	},
++	guardTool(ctx, exec) {
++		const captured = recallToolExecutions.get(exec);
++		const agent = captured?.agent ?? exec.agent;
++		if (agent === void 0) return;
++		if (exec.agent !== agent && (recallProtected(agent.id, agent.session) || recallProtected(exec.agent?.id, exec.agent?.session))) throw recallFailure();
++		recallGuardSession(ctx, { sessionId: agent.id, agent, operation: "tool" });
++		if (!recallProtected(agent.id, agent.session)) return;
++		const coordinator = recallService(ctx);
++		if (typeof coordinator?.guardTool !== "function" || captured === void 0) throw recallFailure();
++		const result = coordinator.guardTool({ agent, scope: agent, permit: captured.permit });
++		if (result?.then !== void 0) throw recallFailure("COMPANION_RECALL_ADAPTER_UNAVAILABLE");
++	},
++	denyAuxiliary(ctx, session) {
++		if (recallProtected(session?.id, session)) throw recallFailure("COMPANION_RECALL_AUXILIARY_BLOCKED");
++	}
++});
++//#endregion
++
+ //#region lib/types/error.js
+ /**
+ * LLM failure codes and helpers over the shared Harness error base. The base
+@@ -1851,6 +2078,8 @@
+ 				value: _metadata
+ 			});
+ 		}
++		dshGoPhoneMemory = true;
++		dshGoCompanionChatUsage = true;
+ 		adapters = (__runInitializers(this, _instanceExtraInitializers), /* @__PURE__ */ new Map());
+ 		directory = /* @__PURE__ */ new Map();
+ 		discoveries = /* @__PURE__ */ new Map();
+@@ -2276,7 +2505,8 @@
+ 		* @param configure - pure control selection, called once before defaults and validation.
+ 		* @returns a prepared config and its registration-bound stream entry point.
+ 		*/
+-		async prepareCall(config, signal, configure) {
++		async prepareCall(config, signal, configure, recallOrigin) {
++			dshGoRecall.guardPreparation(this.ctx, config, recallOrigin);
+ 			signal?.throwIfAborted();
+ 			const { provider, model, ...controls } = config;
+ 			const registration = this.registration(provider);
+@@ -2315,6 +2545,130 @@
+ 						modelInfo,
+ 						dispatch: (options) => adapterCall.stream(options)
+ 					});
++				}
++			});
++		}
++		/** Keep every callable selected route; report observation limits honestly. */
++		companionAuxiliaryCapability(provider) {
++			const adapter = this.registration(provider).adapter;
++			const agent = Object.freeze({ v: 1, tools: "return-only", streaming: true });
++			if (adapter.dshGoCompanionAuxiliary === true && typeof adapter.prepareCompanionAuxiliaryCall === "function") {
++				return Object.freeze({ physicalDispatch: "fetch-invoked", rawUsage: "deepseek-messages-cumulative", maxPhysicalRequests: 1, noTools: true, agent });
++			}
++			if (typeof adapter.prepareCall !== "function") return;
++			return Object.freeze({ physicalDispatch: "unknown", rawUsage: "unavailable", maxPhysicalRequests: null, noTools: true, agent });
++		}
++		/** Optional screen pixels have a narrower contract than text auxiliary calls. */
++		async companionScreenCapability(provider, model, signal) {
++			const registration = this.registration(provider);
++			const capability = this.companionAuxiliaryCapability(provider);
++			if (registration.adapter.dshGoCompanionScreenImage !== true) return;
++			if (capability?.physicalDispatch !== "fetch-invoked") {
++				const call = await registration.adapter.prepareCall(provider, model, signal);
++				signal?.throwIfAborted();
++				if (this.adapters.get(provider) !== registration) throw new LlmError("Screen image provider changed", "COMPANION_AUXILIARY_STALE");
++				const info = this.normalizeModelInfo(registration, model, call.model);
++				if (info.inputModalities?.includes("image") !== true || typeof call.companionScreen?.stream !== "function") return;
++				return call.companionScreen.capability;
++			}
++			const info = await this.resolveModelInfoFor(registration, model, signal);
++			signal?.throwIfAborted();
++			if (this.adapters.get(provider) !== registration) throw new LlmError("Screen image provider changed", "COMPANION_AUXILIARY_STALE");
++			if (info.inputModalities?.includes("image") !== true) return;
++			return Object.freeze({ ...capability, transientImage: "jpeg-512-inline" });
++		}
++		/** Owner bridge only: no Session, AgentLoop, tool execution or llm/stream middleware. */
++		async prepareCompanionAuxiliaryCall(config, signal, observer) {
++			if (config == null || Object.keys(config).some((key) => !["provider", "model", "reasoningEffort", "maxTokens"].includes(key)) ||
++				typeof config.provider !== "string" || typeof config.model !== "string" || config.reasoningEffort !== void 0 && typeof config.reasoningEffort !== "string" ||
++				!Number.isSafeInteger(config.maxTokens) || config.maxTokens < 1 || config.maxTokens > 4000) throw new LlmError("Invalid auxiliary call controls", "INVALID_PREPARED_CALL");
++			const registration = this.registration(config.provider);
++			const capability = this.companionAuxiliaryCapability(config.provider);
++			if (capability === void 0) throw new LlmError("This provider has no callable model transport", "COMPANION_AUXILIARY_UNAVAILABLE");
++			if (typeof observer?.guard !== "function" || typeof observer.observe !== "function") throw new LlmError("Auxiliary transport requires an owner guard and observer", "INVALID_PREPARED_CALL");
++			const guard = () => {
++				signal?.throwIfAborted();
++				if (this.adapters.get(config.provider) !== registration) throw new LlmError("Auxiliary provider registration changed", "COMPANION_AUXILIARY_STALE");
++				const result = observer.guard();
++				if (result != null && typeof result.then === "function") throw new LlmError("Auxiliary dispatch guard must be synchronous", "INVALID_PREPARED_CALL");
++			};
++			guard();
++			const observed = capability.physicalDispatch === "fetch-invoked";
++			const adapterCall = observed
++				? await registration.adapter.prepareCompanionAuxiliaryCall(config.provider, config.model, signal, { guard, observe: observer.observe, checkRequest: observer.checkRequest })
++				: await registration.adapter.prepareCall(config.provider, config.model, signal);
++			guard();
++			const info = this.normalizeModelInfo(registration, config.model, adapterCall.model);
++			const resolved = deepFreeze(structuredClone(this.resolveCallWithInfo(config, info).config));
++			let used = false, agentMessage;
++			return Object.freeze({
++				config: resolved, capability, contextWindow: info.context?.contextWindow ?? null,
++				// Complete content stays in this captured request, never its receipt.
++				get agentMessage() { return agentMessage; },
++				stream: ({ system, input, messages, tools, screenImage }) => {
++					if (used) throw new LlmError("An auxiliary handle can only be dispatched once", "INVALID_PREPARED_CALL");
++					const agent = messages !== void 0 || tools !== void 0;
++					if (typeof system !== "string" || (agent
++						? !Array.isArray(messages) || !Array.isArray(tools) || input !== void 0 || screenImage !== void 0
++						: typeof input !== "string")) throw new LlmError(agent ? "Invalid auxiliary Agent input" : "Auxiliary requests require plain text", "INVALID_PREPARED_CALL");
++					if (screenImage !== void 0 && (registration.adapter.dshGoCompanionScreenImage !== true ||
++						!observed && typeof adapterCall.companionScreen?.stream !== "function" ||
++						info.inputModalities?.includes("image") !== true)) throw new LlmError("Selected auxiliary model cannot receive screen images", "UNSUPPORTED_CONTENT");
++					const transientImage = screenImage === void 0 ? void 0 : deepFreeze(structuredClone(screenImage));
++					used = true;
++					guard();
++					// Construct only model input; never serialize credentials, signal,
++					// callbacks or the adapter connection into an input estimate.
++					const request = deepFreeze(agent ? structuredClone({ system, messages, tools })
++						: { system, messages: [{ role: "user", content: [{ type: "text", text: input }] }] });
++					if (screenImage !== void 0 && !observed) return adapterCall.companionScreen.stream(
++						Object.freeze({ ...resolved, ...request, ...signal === void 0 ? {} : { signal } }),
++						transientImage, { guard, observe: observer.observe, checkRequest: observer.checkRequest });
++					if (!observed && observer.checkRequest?.(JSON.stringify(request), "adapter-input") === false) throw new LlmError("Lookup answer input exceeds its request budget", "COMPANION_LOOKUP_INPUT_LIMIT");
++					guard();
++					// A generic adapter call is NOT evidence of a physical POST.
++					// Its own transport/retry behavior stays adapter-owned and unknown.
++					if (!observed) observer.observe({ type: "handoff", atMs: Date.now(), boundary: "adapter-invoked" });
++					const options = Object.freeze({ ...resolved, ...request,
++						...signal === void 0 ? {} : { signal }
++					});
++					const stream = adapterCall.stream(agent ? this.forAdapter(options, registration.adapter) : options, transientImage);
++					if (!agent) return stream;
++					return (async function* () {
++						const assembler = new BlockAssembler();
++						const toolIds = new Map();
++						let finish;
++						for await (const chunk of stream) {
++							if (chunk.type === "finish") finish = chunk.reason;
++							if (chunk.type === "tool-call-delta") toolIds.set(chunk.index, chunk.id);
++							if (chunk.type === "block-end" && chunk.block.type === "tool-call") toolIds.set(chunk.index, chunk.block.id);
++							assembler.push(chunk);
++							yield chunk;
++						}
++						guard();
++						// Neither the assembler's default stop nor its fallback call ID
++						// proves a complete, executable provider response.
++						if (finish?.kind !== "stop" && finish?.kind !== "tool-calls") return;
++						const invalid = () => { throw new LlmError("Invalid complete Agent response", "INVALID_AGENT_RESPONSE"); };
++						const content = assembler.blocks(), calls = new Set();
++						for (const [position, block] of content.entries()) {
++							if (block.type === "text" || block.type === "reasoning") {
++								if (typeof block.text !== "string") invalid();
++								continue;
++							}
++							if (block.type !== "tool-call" || typeof block.id !== "string" || block.id.trim() === "" ||
++								typeof block.name !== "string" || block.name.trim() === "" || typeof block.arguments !== "string" ||
++								toolIds.get(assembler.order[position]) !== block.id || calls.has(block.id)) invalid();
++							let input;
++							try { input = JSON.parse(block.arguments); } catch { invalid(); }
++							if (input === null || typeof input !== "object" || Array.isArray(input)) invalid();
++							calls.add(block.id);
++						}
++						if ((finish.kind === "tool-calls") !== (calls.size > 0)) invalid();
++						const replayState = assembler.replayState;
++						agentMessage = assembler.message({ provider: resolved.provider, model: resolved.model,
++							...replayState === void 0 ? {} : { replayState } });
++					})();
+ 				}
+ 			});
+ 		}
+@@ -2366,10 +2720,11 @@
+ 		* downstream consumer failures remain thrown plugin or consumer errors.
+ 		*/
+ 		async *adapterStream(options, prepared) {
+-			let iterator;
++			let iterator, chatUsage;
+ 			try {
+ 				const registration = prepared?.registration ?? this.registration(options.provider);
+ 				const adapter = registration.adapter;
++				dshGoRecall.guardLlm(this.ctx, options);
+ 				let modelInfo;
+ 				let resolvedConfig;
+ 				let dispatch;
+@@ -2405,8 +2760,25 @@
+ 					};
+ 					if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions);
+ 				}
+-				iterator = dispatch(this.forAdapter(projectedOptions, adapter))[Symbol.asyncIterator]();
++				let adapterOptions = this.forAdapter(projectedOptions, adapter);
++				// The original marked request identifies the main loop. The initiator
++				// is the actual Agent, not a lookup by a potentially reused session id.
++				if (isAgentLoopRequest(options)) {
++					const context = this.ctx.get("dshGoCompanionContext");
++					if (typeof context?.forRequest === "function" && typeof context.guardRequest === "function") {
++						const agent = this.ctx.get("agents")?.currentInitiator();
++						if (agent) {
++							const request = context.forRequest(agent, adapterOptions);
++							if (request !== adapterOptions) phoneMemoryRequests.set(request, { ctx: this.ctx, context, agent });
++							chatUsage = dshGoRecall.chatObserve(context, "observeUsageRequest", agent, request, adapter.dshGoCompanionChatUsage === true);
++							if (chatUsage) companionChatRequests.set(request, chatUsage);
++							adapterOptions = request;
++						}
++					}
++				}
++				iterator = dispatch(dshGoRecall.inheritRequest(options, adapterOptions))[Symbol.asyncIterator]();
+ 			} catch (error) {
++				dshGoRecall.chatObserve(chatUsage, "close", error, options.signal?.aborted === true);
+ 				yield adapterFailureChunk(error, options.signal);
+ 				return;
+ 			}
+@@ -2422,6 +2794,7 @@
+ 						};
+ 					} catch (error) {
+ 						completed = true;
++						dshGoRecall.chatObserve(chatUsage, "close", error, options.signal?.aborted === true);
+ 						yield adapterFailureChunk(error, options.signal);
+ 						return;
+ 					}
+@@ -2429,12 +2802,17 @@
+ 						completed = true;
+ 						return;
+ 					}
++					dshGoRecall.chatObserve(chatUsage, "chunk", item.value);
+ 					yield item.value;
+ 				}
+ 			} finally {
+-				if (!completed) {
+-					const close = iterator.return?.bind(iterator);
+-					if (close) await close();
++				try {
++					if (!completed) {
++						const close = iterator.return?.bind(iterator);
++						if (close) await close();
++					}
++				} finally {
++					dshGoRecall.chatObserve(chatUsage, "close", void 0, options.signal?.aborted === true || !completed);
+ 				}
+ 			}
+ 		}
+@@ -2453,6 +2831,7 @@
+ 			return this.streamWithRegistration(options);
+ 		}
+ 		streamWithRegistration(options, prepared) {
++			dshGoRecall.guardLlm(this.ctx, options);
+ 			return this.ctx.waterfall(this, "llm/stream", options, () => this.adapterStream(options, prepared));
+ 		}
+ 	};
+@@ -2485,4 +2864,4 @@
+ 	};
+ }
+ //#endregion
+-export { ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, AssistantStreamAccumulator, BlockAssembler, CONTEXT_SUMMARY_MAX_CHARS, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, HarnessError, IMAGE_OFFLOAD_REQUIRED_CODE, INVALID_CREDENTIAL_CODE, LLM_FAILURE_CODES, LlmAdapter, LlmAttemptId, LlmError, LlmRuntime, LlmRuntime as default, MessageId, ProviderRequestId, QUOTA_EXCEEDED_CODE, RETRY_CODE_CHOICES, ReasoningEffortId, RetryPolicySchema, ToolCallId, assembleAssistantStream, assistantStreamChunks, assistantStreamFirstTokenTime, assistantStreamHasVisibleContent, assistantStreamHasVisibleText, attributionHeaders, boundContextSummary, callConfigEquals, chunkHasVisibleText, contentHasFile, contentHasImage, createAssistantMessage, createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, errorChain, expandAssistantStream, fileHandleText, freezeMessage, isAgentLoopRequest, isContextWindowExceededError, isHarnessError, isQuotaExceededError, isTokenDelta, isVisibleChunk, joinAssistantStreamText, lastAssistantStreamChunk, markAgentLoopRequest, offloadedImageText, projectFilesToText, projectImagesForTextModel, projectOffloadedImages, projectToolUpdates, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, runFirstTokenTime, runFirstVisibleTime, textOnlyImageText, userAgent };
++export { dshGoRecall, ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, AssistantStreamAccumulator, BlockAssembler, CONTEXT_SUMMARY_MAX_CHARS, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, HarnessError, IMAGE_OFFLOAD_REQUIRED_CODE, INVALID_CREDENTIAL_CODE, LLM_FAILURE_CODES, LlmAdapter, LlmAttemptId, LlmError, LlmRuntime, LlmRuntime as default, MessageId, ProviderRequestId, QUOTA_EXCEEDED_CODE, RETRY_CODE_CHOICES, ReasoningEffortId, RetryPolicySchema, ToolCallId, assembleAssistantStream, assistantStreamChunks, assistantStreamFirstTokenTime, assistantStreamHasVisibleContent, assistantStreamHasVisibleText, attributionHeaders, boundContextSummary, callConfigEquals, chunkHasVisibleText, contentHasFile, contentHasImage, createAssistantMessage, createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, errorChain, expandAssistantStream, fileHandleText, freezeMessage, isAgentLoopRequest, isContextWindowExceededError, isHarnessError, isQuotaExceededError, isTokenDelta, isVisibleChunk, joinAssistantStreamText, lastAssistantStreamChunk, markAgentLoopRequest, offloadedImageText, projectFilesToText, projectImagesForTextModel, projectOffloadedImages, projectToolUpdates, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, runFirstTokenTime, runFirstVisibleTime, textOnlyImageText, userAgent };

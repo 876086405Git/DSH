@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +40,35 @@ test('load applies default Config before registering tools, through API and CLI'
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.equal(result.stderr, '')
   assert.deepEqual(JSON.parse(result.stdout).load.tools, ['ordinary_default'])
+})
+
+test('load applies Config and apply from a default object plugin', async t => {
+  const dir = fixture(t, `
+    let calls = 0;
+    export default {
+      name: 'default-object-fixture',
+      inject: ['tools'],
+      Config: {
+        '~standard': {
+          version: 1,
+          vendor: 'fixture',
+          validate(input) {
+            if (++calls !== 1 || Object.keys(input).length !== 0 || this.vendor !== 'fixture') {
+              throw Error('wrong validation invocation');
+            }
+            return { value: { label: 'Object_Default' } };
+          }
+        }
+      },
+      apply(ctx, config) {
+        ctx.tools.register({ name: config.label.toLowerCase() });
+      }
+    };
+  `)
+  const report = await check(dir)
+  assert.equal(report.load.ok, true)
+  assert.deepEqual(report.load.tools, ['object_default'])
+  assert.equal(exitCode(report), 0)
 })
 
 test('load preserves a normalized false config and the schema-free empty config', async t => {
@@ -105,4 +134,28 @@ test('rejecting async Config remains a CLI load failure without an unhandled rej
   assert.equal(result.status, 2, result.stderr)
   assert.equal(result.stderr, '')
   assert.match(JSON.parse(result.stdout).load.error, /Async config validation is not supported/)
+})
+
+test('load disposes registered effects when apply fails', async t => {
+  const dir = fixture(t, `
+    import { appendFileSync, writeFileSync } from 'node:fs';
+
+    export function apply(ctx) {
+      ctx.effect(() => {
+        const marker = new URL('./effect-state.txt', import.meta.url);
+        writeFileSync(marker, 'started');
+        return () => appendFileSync(marker, '|disposed');
+      });
+      throw new Error('ordinary initialization failure');
+    }
+  `)
+
+  const report = await check(dir)
+  assert.equal(report.load.ok, false)
+  assert.equal(exitCode(report), 2)
+  assert.match(report.load.error, /ordinary initialization failure/)
+  assert.equal(
+    readFileSync(join(dir, 'effect-state.txt'), 'utf8'),
+    'started|disposed',
+  )
 })

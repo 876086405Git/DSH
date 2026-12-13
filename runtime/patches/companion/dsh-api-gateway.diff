@@ -1,0 +1,55 @@
+# Task card delivery: persist its transport identity before both initial and reconnect delivery; upstream has no task binding barrier (companion-task-approval-engine).
+--- a/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js
+@@ -791,4 +791,13 @@
+ 	}
+ };
++const dshGoTaskDeliveries = new WeakMap();
++/** Same-process callback only; transport identity and clients remain Gateway-owned. */
++function dshGoBindTaskDelivery(request, beforeDelivery) {
++	const binding = { beforeDelivery };
++	dshGoTaskDeliveries.set(request, binding);
++	return () => {
++		if (dshGoTaskDeliveries.get(request) === binding) dshGoTaskDeliveries.delete(request);
++	};
++}
+ /**
+ * Resolve strict generated definitions or conservative SRC markers against
+@@ -1104,4 +1113,5 @@
+ 			assertRemoteEventName(source);
+ 			if (!isRemoteEventAgentId(source.context.agentId)) throw new TypeError("typert gateway: scoped Remote events require a non-empty Agent identity");
++			const taskDelivery = source.event === "approval/request" ? dshGoTaskDeliveries.get(source.request) : void 0;
+ 			const projected = projectRemoteEventRequest(source.request, source.context.subject);
+ 			let id = randomUUID();
+@@ -1135,4 +1145,5 @@
+ 				},
+ 				deliveries: /* @__PURE__ */ new Set(),
++				...taskDelivery === void 0 ? {} : { dshGoTaskReady: false },
+ 				releaseContext,
+ 				releaseSignal: () => {
+@@ -1143,5 +1154,13 @@
+ 			for (const signal of signals) signal.addEventListener("abort", abort, { once: true });
+ 			if ([...signals].some((signal) => signal.aborted)) abort();
+-			else for (const client of this.remoteEventClients.values()) if (client.answers) this.deliverRemoteEvent(pending, client);
++			else if (taskDelivery !== void 0) {
++				void Promise.resolve().then(async () => {
++					if (this.pendingRemoteEvents.get(id) !== pending) return;
++					await taskDelivery.beforeDelivery({ eventId: id, agentId: source.context.agentId });
++					if (this.pendingRemoteEvents.get(id) !== pending) return;
++					pending.dshGoTaskReady = true;
++					for (const client of this.remoteEventClients.values()) if (client.answers) this.deliverRemoteEvent(pending, client);
++				}).catch(error => { this.cancelRemoteEvent(pending, error); });
++			} else for (const client of this.remoteEventClients.values()) if (client.answers) this.deliverRemoteEvent(pending, client);
+ 		} catch (error) {
+ 			source.reject(error);
+@@ -1149,4 +1168,5 @@
+ 	}
+ 	deliverRemoteEvent(pending, client) {
++		if (pending.dshGoTaskReady === false) return;
+ 		pending.deliveries.add(client);
+ 		client.deliveries.set(pending.id, pending);
+@@ -1868,3 +1888,3 @@
+ }
+ //#endregion
+-export { TypertGatewayError, TypertGatewayService, TypertGatewayService as default };
++export { dshGoBindTaskDelivery, TypertGatewayError, TypertGatewayService, TypertGatewayService as default };

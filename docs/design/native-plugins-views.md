@@ -160,7 +160,7 @@ App 附上插件包名和作用域后发出，对应 NA 协议 §4.4：`surface:
 
 ### 5.1 视图 v2 输入与结构预算
 
-完整字段约定与状态顺序见 [`docs/plugins/inputs.md`](../plugins/inputs.md)（[English](../plugins/en/inputs.md)）。这些上限叠加在上表，不替换原有总预算。新节点仅在根 `v: 2` 下识别；模型卡不开放。
+完整字段约定与状态顺序见 [`docs/plugins/inputs.md`](../plugins/inputs.md)（[English](../plugins/en/inputs.md)）。这些上限叠加在上表，不替换原有总预算。新节点仅在根 `v: 2` 下识别。模型卡写 `v: 2` 时按交互卡档案读，组件与上限另见 [`dsh-ui-live-cards.md`](dsh-ui-live-cards.md)。
 
 | 项 | 面板 | 工具卡 | 状态条 |
 |---|---|---|---|

@@ -46,6 +46,7 @@ export class Ledger {
       const raw = JSON.parse(readFileSync(this.path, 'utf8'))
       if ((raw?.v !== 1 && raw?.v !== 2) || !isObject(raw.days)) return
       if (raw.v === 1) this.backfillFrom = this.now()
+      else if (Number.isFinite(raw.backfillFrom) && raw.backfillFrom >= 0) this.backfillFrom = raw.backfillFrom
       if (isObject(raw.marks)) {
         for (const [id, mark] of Object.entries(raw.marks)) {
           if (isObject(mark) && Number.isInteger(mark.seq) && typeof mark.day === 'string') this.marks[id] = { seq: mark.seq, day: mark.day }
@@ -127,7 +128,7 @@ export class Ledger {
     if (this.path === null) return
     try {
       mkdirSync(dirname(this.path), { recursive: true })
-      writeFileSync(`${this.path}.tmp`, JSON.stringify({ v: 2, days: this.days, marks: this.marks }))
+      writeFileSync(`${this.path}.tmp`, JSON.stringify({ v: 2, days: this.days, marks: this.marks, backfillFrom: this.backfillFrom }))
       renameSync(`${this.path}.tmp`, this.path)
     } catch {
       // Read-only home: keep counting in memory.

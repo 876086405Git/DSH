@@ -117,6 +117,7 @@ final class ToolChatItem extends ChatItem {
     required this.arguments,
     required this.status,
     this.seq,
+    this.callSeq,
     this.resultParts = const [],
     this.failure,
     this.approvalOutcome,
@@ -131,6 +132,7 @@ final class ToolChatItem extends ChatItem {
   final String arguments;
   final ToolStatus status;
   final int? seq;
+  final int? callSeq;
   final List<Part> resultParts;
   final ToolFailure? failure;
   final ApprovalOutcome? approvalOutcome;
@@ -142,7 +144,7 @@ final class ToolChatItem extends ChatItem {
   String get resultText => resultParts.whereType<TextPart>().map((p) => p.text).join();
 
   @override
-  String get key => 't$callId';
+  String get key => callSeq == null ? 't$callId' : 'tool-call:$callSeq:$callId';
 }
 
 /// Turn-level notices: errors, cancellation, retries, max-tokens.
@@ -383,20 +385,27 @@ class ChatTranscript {
     // ChatItem or _ToolPlaceholder (resolved once all results are known).
     final items = <Object>[];
     final tools = <String, _ToolBuilder>{};
-    final approvalCalls = <String, String>{};
+    final callsBySeq = <int, _ToolBuilder>{};
+    final splitCallIds = <String>{};
+    final approvalCalls = <String, ({String callId, _ToolBuilder? owner})>{};
     final messageKeys = <String>{};
-    final pendingByCall = {
-      for (final request in _approvals.values)
-        if (request.callId != null) request.callId!: request,
-    };
+    final unresolved = <_ToolBuilder>{};
 
-    _ToolBuilder tool(String callId, String name, String arguments, int seq) {
-      return tools.putIfAbsent(callId, () {
-        final builder = _ToolBuilder(callId, name, arguments, seq);
-        items.add(_ToolPlaceholder(builder));
-        return builder;
-      });
+    // An advertised call and its dispatch share a builder; a later start is a new invocation.
+    _ToolBuilder tool(String callId, String name, String arguments, int seq, {bool start = false}) {
+      final previous = tools[callId];
+      if (previous != null && !(start && previous.dispatched)) return previous;
+      if (previous != null) splitCallIds.add(callId);
+      final builder = _ToolBuilder(callId, name, arguments, seq);
+      tools[callId] = builder;
+      items.add(_ToolPlaceholder(builder));
+      unresolved.add(builder);
+      return builder;
     }
+
+    _ToolBuilder? approvalOwner(String callId) => splitCallIds.contains(callId)
+        ? unresolved.where((builder) => builder.callId == callId).singleOrNull
+        : tools[callId];
 
     for (final event in _log.values) {
       switch (event) {
@@ -434,25 +443,39 @@ class ChatTranscript {
             );
           }
           for (final call in message.toolCalls) {
-            tool(call.id, call.name, call.arguments, event.seq);
+            tool(call.id, call.name, call.arguments, event.seq, start: true);
           }
         case ToolCallEvent():
-          tool(event.callId, event.name, event.arguments, event.seq).dispatched = true;
-        case ToolResultEvent():
-          final builder = tool(event.callId, 'tool', '', event.seq);
+          final builder = tool(event.callId, event.name, event.arguments, event.seq, start: true)
+            ..dispatched = true
+            ..callSeq = event.seq;
+          callsBySeq[event.seq] = builder;
+        // A replacement only changes how a result is shown; the call keeps the original.
+        case ToolResultEvent(isSurfaceReplacement: false):
+          final referenced = callsBySeq[event.callSeq];
+          if (referenced != null && referenced.callId != event.callId) break;
+          // A result whose start is paged out must not settle another call with the same provider ID.
+          if (referenced == null && event.callSeq != null && tools[event.callId] != null) break;
+          final builder = referenced ?? tool(event.callId, 'tool', '', event.seq);
+          unresolved.remove(builder);
           builder
             ..result = event
             ..dispatched = true;
         case ApprovalAskedEvent(:final callId?):
-          approvalCalls[event.approvalId] = callId;
-          tools[callId]?.approvalAsked = true;
+          final owner = approvalOwner(callId);
+          approvalCalls[event.approvalId] = (callId: callId, owner: owner);
+          owner?.approvalAsked = true;
         case ApprovalDecidedEvent():
-          final callId = approvalCalls[event.approvalId];
-          if (callId != null) tools[callId]?.approvalOutcome = event.outcome;
-        case TurnEndedEvent(:final reason):
-          for (final builder in tools.values) {
-            if (builder.result == null) builder.turnEnded = true;
+          final asked = approvalCalls[event.approvalId];
+          if (asked != null) {
+            final owner = asked.owner ?? (splitCallIds.contains(asked.callId) ? null : tools[asked.callId]);
+            owner?.approvalOutcome = event.outcome;
           }
+        case TurnEndedEvent(:final reason):
+          for (final builder in unresolved) {
+            builder.turnEnded = true;
+          }
+          unresolved.clear();
           final notice = _turnNotice(event.seq, reason);
           if (notice != null) items.add(notice);
         case LlmRetryEvent():
@@ -470,9 +493,14 @@ class ChatTranscript {
           break;
       }
     }
+    final pendingByOwner = <_ToolBuilder, ApprovalRequest>{};
+    for (final request in _approvals.values) {
+      final owner = request.callId == null ? null : approvalOwner(request.callId!);
+      if (owner != null) pendingByOwner[owner] = request;
+    }
     return [
       for (final item in items)
-        if (item is _ToolPlaceholder) item.builder.build(pendingByCall[item.builder.callId]) else item as ChatItem,
+        if (item is _ToolPlaceholder) item.builder.build(pendingByOwner[item.builder]) else item as ChatItem,
     ];
   }
 
@@ -504,6 +532,7 @@ class _ToolBuilder {
   final String name;
   final String arguments;
   final int seq;
+  int? callSeq;
   bool dispatched = false;
   bool approvalAsked = false;
   bool turnEnded = false;
@@ -529,6 +558,7 @@ class _ToolBuilder {
       arguments: arguments,
       status: status,
       seq: seq,
+      callSeq: callSeq,
       resultParts: result?.message.parts ?? const [],
       failure: result?.failure,
       approvalOutcome: approvalOutcome,

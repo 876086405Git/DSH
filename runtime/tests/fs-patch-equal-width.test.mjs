@@ -65,3 +65,27 @@ test('unmatched hunk reports structured failure without changing caller inputs',
   });
   assert.deepEqual(operation.hunks, saved);
 });
+
+test('many equal-width hunks do not copy untouched file lines', options, async t => {
+  const { applyHunks } = await api();
+  const lines = Array.from({ length: 10000 }, (_, index) => `line-${index}`);
+  const hunks = Array.from({ length: 1000 }, (_, index) => ({
+    lineNumber: index + 1, oldLines: [lines[1 + index * 9]],
+    newLines: [`edited-${index}`], isEndOfFile: false,
+  }));
+  const expected = lines.map((line, index) => index >= 1 && (index - 1) % 9 === 0 && index <= 8992
+    ? `edited-${(index - 1) / 9}` : line).join('\n') + '\n';
+  const slice = Array.prototype.slice;
+  let copied = 0;
+  Array.prototype.slice = function(...args) {
+    const result = Reflect.apply(slice, this, args);
+    if (this.length === 10000 && this[0] === 'line-0') copied += result.length;
+    return result;
+  };
+  let result;
+  try { result = applyHunks(lines.join('\n') + '\n', hunks); }
+  finally { Array.prototype.slice = slice; }
+  assert.deepEqual(result, { ok: true, after: expected });
+  t.diagnostic(JSON.stringify({ lines: lines.length, hunks: hunks.length, copied }));
+  assert.equal(copied, 0);
+});

@@ -139,6 +139,28 @@ test('PDF worker preserves a real inherited preload and refuses ambient optional
   await assert.rejects(readFile(sentinel), { code: 'ENOENT' });
 });
 
+test('PDF inherited worker startup failures stay bounded for Error and nullish throws', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'companion-pdf-worker-error-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const preload = join(directory, 'failing-preload.mjs');
+  await writeFile(preload, `import {isMainThread} from 'node:worker_threads';
+    if (!isMainThread) {
+      if (process.env.J_PDF_WORKER_THROW === 'null') throw null;
+      if (process.env.J_PDF_WORKER_THROW === 'undefined') throw undefined;
+      throw new Error('Synthetic inherited worker preload failure');
+    }\n`);
+  const entry = join(directory, 'read.mjs');
+  await writeFile(entry, `import assert from 'node:assert/strict';
+    import {readReceiptPdf} from ${JSON.stringify(new URL('../bridge/dsh-go-bridge/lib/companion/receipt-pdf.js', import.meta.url).href)};
+    await assert.rejects(readReceiptPdf(new Uint8Array(${JSON.stringify([...text])})), {code:'pdf_worker_failed'});
+    console.log('bounded-worker-failure');\n`);
+  for (const reason of ['error', 'null', 'undefined']) {
+    assert.equal(await childOutput(['--no-addons', '--import', preload, entry], {
+      ...process.env, J_PDF_WORKER_THROW: reason,
+    }), 'bounded-worker-failure', reason);
+  }
+});
+
 test('PDF runtime gate declines an older advertised Node without loading the parser', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(process.versions, 'node');
   try {

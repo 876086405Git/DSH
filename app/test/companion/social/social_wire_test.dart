@@ -50,10 +50,13 @@ class _Usage extends UsageStatsController {
 
 // The social component receives a transport error; Host HTTP is covered separately.
 class _RejectedTransport implements CompanionMemoryTransport {
-  _RejectedTransport(this.error, {this.beforeHandoff = false});
+  _RejectedTransport(this.error, {this.beforeHandoff = false, this.sent = false, this.startUsage, this.finalUsage});
 
   final CompanionAuxiliaryError error;
   final bool beforeHandoff;
+  final bool sent;
+  final Map<String, Object?>? startUsage;
+  final Map<String, Object?>? finalUsage;
   var calls = 0;
 
   @override
@@ -79,12 +82,13 @@ class _RejectedTransport implements CompanionMemoryTransport {
     calls++;
     if (beforeHandoff) throw error;
     onDispatchUncertain();
+    if (sent) onSent();
     onUsage({
       'provider': provider,
       'model': model,
-      'start_usage': null,
-      'final_usage': null,
-      'usage_semantics': 'unknown',
+      'start_usage': startUsage,
+      'final_usage': finalUsage,
+      'usage_semantics': startUsage == null && finalUsage == null ? 'unknown' : 'cumulative',
       'http_status': null,
       'terminal': error.terminal,
       'complete': false,
@@ -148,7 +152,7 @@ Matcher _failure(SocialFailure value) =>
     throwsA(isA<SocialException>().having((error) => error.failure, 'failure', value));
 
 void main() {
-  for (final (action, failure) in [('visit', SocialFailure.visitFailed), ('draft', SocialFailure.noModel)]) {
+  for (final (action, failure) in [('visit', SocialFailure.visitFailed), ('draft', SocialFailure.draftFailed)]) {
     test('a local request-limit keeps the $action failure without dispatch or correction', () async {
       final transport = _RejectedTransport(
         const CompanionAuxiliaryError(
@@ -172,14 +176,20 @@ void main() {
     });
   }
 
-  for (final (code, notSent, terminal, failure) in [
-    ('companion/auxiliary-busy', true, 'preflight_error', SocialFailure.rateLimited),
-    ('RATE_LIMIT', false, 'provider_error', SocialFailure.rateLimited),
-    ('companion/auxiliary-request-used', false, 'http_error', SocialFailure.offline),
+  for (final (code, notSent, terminal, configuration, failure) in [
+    ('companion/auxiliary-busy', true, 'preflight_error', false, SocialFailure.rateLimited),
+    ('RATE_LIMIT', false, 'provider_error', false, SocialFailure.rateLimited),
+    ('companion/auxiliary-request-used', false, 'http_error', false, SocialFailure.offline),
+    // The same preflight terminal can accompany proven false or unknown dispatch.
+    ('INVALID_CREDENTIAL', true, 'preflight_error', true, SocialFailure.noModel),
+    ('INVALID_CREDENTIAL', false, 'preflight_error', true, SocialFailure.noModel),
+    // A cancelled receipt is not itself evidence that no model request was sent.
+    ('cancelled', true, 'cancelled', false, SocialFailure.offline),
+    ('cancelled', false, 'cancelled', false, SocialFailure.offline),
   ]) {
-    test('the social component maps $code without retrying or inventing provider usage', () async {
+    test('the social component maps $code (notSent=$notSent) and only counts possible model calls', () async {
       final transport = _RejectedTransport(
-        CompanionAuxiliaryError(configuration: false, notSent: notSent, terminal: terminal, code: code),
+        CompanionAuxiliaryError(configuration: configuration, notSent: notSent, terminal: terminal, code: code),
       );
       final usage = _Usage();
       final phone = _phone(usage, (_) async => fail('Unexpected phone HTTP call'), transport: transport);
@@ -188,12 +198,36 @@ void main() {
         _failure(failure),
       );
       expect(transport.calls, 1);
-      expect(usage.receipts, hasLength(1));
-      expect(usage.receipts.single.source, UsageTokenSource.companion);
-      expect(usage.receipts.single.partial, isTrue);
-      expect(usage.receipts.single.counts, isEmpty);
+      // The transport still supplies its receipt. Only the token.call ledger
+      // excludes attempts whose final error proves that they were never sent.
+      expect(usage.receipts, hasLength(notSent ? 0 : 1));
+      if (!notSent) {
+        expect(usage.receipts.single.source, UsageTokenSource.companion);
+        expect(usage.receipts.single.partial, isTrue);
+        expect(usage.receipts.single.counts, isEmpty);
+      }
     });
   }
+
+  test('a sent failed call retains observed partial usage once', () async {
+    final transport = _RejectedTransport(
+      const CompanionAuxiliaryError(configuration: false, notSent: false, terminal: 'provider_error'),
+      sent: true,
+      startUsage: {'input_tokens': 17, 'output_tokens': 0},
+      finalUsage: {'output_tokens': 9},
+    );
+    final usage = _Usage();
+    final phone = _phone(usage, (_) async => fail('Unexpected phone HTTP call'), transport: transport);
+    await expectLater(
+      phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '', variant: 0),
+      _failure(SocialFailure.offline),
+    );
+    expect(transport.calls, 1);
+    expect(usage.receipts, hasLength(1));
+    expect(usage.receipts.single.source, UsageTokenSource.companion);
+    expect(usage.receipts.single.partial, isTrue);
+    expect(usage.receipts.single.counts, {'inputTokens': 17, 'outputTokens': 9});
+  });
 
   test('folding draft whitespace keeps ordinary prose and masks reconstructed contacts', () async {
     const prose = {
@@ -255,6 +289,10 @@ void main() {
       return _response(responses.current, 10 * bodies.length);
     });
     final card = await phone.read(socialCardDrafterProvider).draft(base: _guest, persona: '爱听种荚落地。', variant: 0);
+    expect(bodies, hasLength(1));
+    expect(usage.receipts, hasLength(1));
+    expect(usage.receipts.single.counts, {'inputTokens': 10, 'outputTokens': 11});
+    expect(usage.receipts.single.partial, isFalse);
     final visit = await phone.read(visitRunnerProvider).run(guest: card, host: _host, gift: VisitGift.tea);
     expect(visit.hostGift, '竹哨');
     expect(bodies, hasLength(3));
@@ -362,6 +400,102 @@ void main() {
     expect(usage.receipts.single.counts, isEmpty);
   });
 
+  for (final (name, space) in [
+    ('tabs', '\t'),
+    ('non-breaking spaces', '\u00a0'),
+    ('non-breaking hyphens', '\u2011'),
+    ('en dashes', '\u2013'),
+  ]) {
+    test('redacts phones separated by $name at draft and visit boundaries', () async {
+      final usage = _Usage();
+      final bodies = <Map<String, dynamic>>[];
+      final phone = _phone(usage, (request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        bodies.add(body);
+        return _response(switch (bodies.length) {
+          1 => _draft,
+          2 => {'text': '纸条上写着 202${space}555${space}0147。', 'giftName': '一小束$space百里香'},
+          3 => {
+            'lines': ['我把纸条压在小碟下面。', '这阵雨也带来了薄荷味。', '回去时带上这块布吧。'],
+            'hostGift': '布签 202${space}555${space}0182',
+          },
+          4 => {
+            'reportForOwner': ['布签背面写着 202${space}555${space}0147。'],
+            'reportForHostOwner': ['窗台上多了一小束$space百里香。'],
+            'memoryIndices': [0, 1],
+          },
+          _ => fail('Unexpected visit stage'),
+        }, bodies.length * 10);
+      });
+      final persona = 'Keeps paper notes. 202${space}555${space}0147';
+      final host = _host.copyWith(publicPersona: 'Leaves a tag: 202${space}555${space}0182');
+      final guest = await phone.read(socialCardDrafterProvider).draft(base: _guest, persona: persona, variant: 0);
+      final runner = phone.read(visitRunnerProvider) as AsyncVisitRunner;
+      final opening = await runner.reply(
+        guest: guest,
+        host: host,
+        selfRole: VisitSpeaker.guest,
+        persona: persona,
+        prefix: [],
+        gift: VisitGift.tea,
+      );
+      final completion = await runner.completeRemaining(
+        guest: guest,
+        host: host,
+        persona: persona,
+        prefix: [opening.line],
+        gift: VisitGift.tea,
+        guestGift: opening.giftName,
+      );
+      final summary = await runner.summarize(
+        guest: guest,
+        host: host,
+        selfRole: VisitSpeaker.guest,
+        persona: persona,
+        transcript: [opening.line, ...completion.suffix],
+        guestGift: completion.guestGift,
+        hostGift: completion.hostGift,
+        includeHostPostcard: true,
+      );
+      expect(bodies, hasLength(4));
+      expect(usage.receipts, hasLength(4));
+      expect(usage.receipts.map((receipt) => receipt.partial), everyElement(false));
+      final inputs = [for (final body in bodies) ((body['messages'] as List).single as Map)['content'] as String];
+      final visitPersonas = <Object?>[];
+      final peerSketches = <Object?>[];
+      final quotedScenes = <Map>[];
+      for (final input in inputs.skip(1)) {
+        final open = RegExp(r'<untrusted_peer_fish nonce="[a-f0-9]{32}">').firstMatch(input)!;
+        final scene = jsonDecode(input.substring(0, open.start).trim()) as Map;
+        final quoted = jsonDecode(input.substring(open.end, input.indexOf('</untrusted_peer_fish>'))) as Map;
+        visitPersonas.add(scene['persona']);
+        peerSketches.add((quoted['peer'] as Map)['publicPersona']);
+        quotedScenes.add(quoted);
+      }
+      expect(
+        {
+          'generated': [
+            opening.line.text,
+            opening.giftName,
+            completion.hostGift,
+            summary.reportForOwner,
+            summary.reportForHostOwner,
+          ],
+          'draftPersona': (jsonDecode(inputs.first) as Map)['persona'],
+          'visitPersonas': visitPersonas,
+          'peerSketches': peerSketches,
+        },
+        {
+          'generated': ['纸条上写着 •••。', '一小束$space百里香', '布签 •••', '布签背面写着 •••。', '窗台上多了一小束$space百里香。'],
+          'draftPersona': 'Keeps paper notes. •••',
+          'visitPersonas': List.filled(3, 'Keeps paper notes. •••'),
+          'peerSketches': List.filled(3, 'Leaves a tag: •••'),
+        },
+      );
+      expect(jsonEncode(quotedScenes), isNot(contains('202')));
+    });
+  }
+
   test('gift line breaks fold before the closing scene without repeating the dialogue', () async {
     final calls = <List<int>>[];
     final failures = <SocialFailure>[];
@@ -441,7 +575,7 @@ void main() {
           final body = jsonDecode(request.body) as Map;
           final budget = body['max_tokens'] as int;
           final stage = switch (budget) {
-            384 => 'draft',
+            3000 => 'draft',
             1800 => 'dialogue',
             _ => 'report',
           };
@@ -480,15 +614,15 @@ void main() {
         if (truncatedAttempts == 2) {
           await expectLater(
             action(),
-            _failure(limitedStage == 'draft' ? SocialFailure.noModel : SocialFailure.visitFailed),
+            _failure(limitedStage == 'draft' ? SocialFailure.draftFailed : SocialFailure.visitFailed),
           );
         } else {
           await action();
         }
         final expected = [
           if (limitedStage == 'draft') ...[
-            384,
-            if (truncatedAttempts > 0) 384,
+            3000,
+            if (truncatedAttempts > 0) 3000,
           ] else ...[
             1800,
             if (truncatedAttempts > 0 && limitedStage == 'dialogue') 1800,
@@ -564,7 +698,7 @@ void main() {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         bodies.add(body);
         return _response(switch (body['max_tokens']) {
-          384 => {
+          3000 => {
             'publicPersona': text,
             'tags': ['茶'],
             'greetingLine': '来坐坐。',
@@ -591,7 +725,7 @@ void main() {
             gift: VisitGift.tea,
             note: text,
           );
-      expect(bodies.map((body) => body['max_tokens']), [384, 1800, 1000]);
+      expect(bodies.map((body) => body['max_tokens']), [3000, 1800, 1000]);
       expect(usage.receipts.map((receipt) => receipt.partial), [false, false, false]);
       expect(usage.receipts.map((receipt) => receipt.counts?['inputTokens']), [10, 20, 30]);
       final draftInput = jsonDecode(((bodies.first['messages'] as List).single as Map)['content'] as String) as Map;

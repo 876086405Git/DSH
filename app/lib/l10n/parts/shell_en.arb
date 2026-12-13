@@ -292,5 +292,68 @@
         "type": "String"
       }
     }
-  }
+  },
+  "autoResumeTitle": "After the restart",
+  "autoResumeWaiting": "{count, plural, =1{The host restarted with 1 session mid-task} other{The host restarted with {count} sessions mid-task}}",
+  "@autoResumeWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeWaitingBody": "Pick them up and DSH carries on where it stopped",
+  "autoResumeMoving": "{count, plural, =1{Bringing 1 session back} other{Bringing {count} sessions back}}",
+  "@autoResumeMoving": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeMovingBody": "You’ll see here when they’re back",
+  "autoResumeSettled": "Recovery after the restart is done",
+  "autoResumeSettledBody": "{resumed} picked up, {failed} couldn’t be recovered",
+  "@autoResumeSettledBody": {
+    "placeholders": {
+      "resumed": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeAll": "Resume all",
+  "autoResumeDetails": "Details",
+  "autoResumeClear": "Got it",
+  "autoResumeFailed": "That didn’t go through. Try again",
+  "autoResumeNothing": "Nothing to recover right now",
+  "autoResumeSheetHint": "These sessions were mid-task when the host restarted. Choose which to pick up, up to {limit} at a time; the rest are let go.",
+  "@autoResumeSheetHint": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeSheetSettled": "How each session came back after the restart.",
+  "autoResumeGroupWaiting": "Waiting for you",
+  "autoResumeGroupNow": "This time",
+  "autoResumeGroupEarlier": "Earlier",
+  "autoResumeLetGo": "Let them go",
+  "autoResumeChosen": "{count, plural, =1{Resume 1} other{Resume {count}}}",
+  "@autoResumeChosen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autoResumeQueued": "Queued",
+  "autoResumeResuming": "Resuming",
+  "autoResumeResumed": "Picked up",
+  "autoResumeUnflushed": "Back, though its last output may not have been saved",
+  "autoResumeFailedItem": "Couldn’t be recovered",
+  "autoResumeUntitled": "Untitled session"
 }

@@ -1,9 +1,8 @@
-// Real fixed rc4 Schemastery; no replacement of production serialization methods.
-// DSH_PREFIX=/path/to/b4-patched-prefix node --test runtime/tests/schemastery-json-context.test.mjs
+// Actual 0.3 prefix Schemastery plus native service Config graphs; no replaced serializers.
+// DSH_PREFIX=/path/to/patched-prefix node --test runtime/tests/schemastery-json-context.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createPluginConfig } from '../bridge/dsh-go-bridge/lib/plugin-config.js';
@@ -11,10 +10,13 @@ import { withSources } from './plugin-config-source-fixture.mjs';
 
 assert.ok(process.env.DSH_PREFIX, 'DSH_PREFIX must select the fixed package tree');
 const directory = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai/schemastery');
-assert.equal(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version, '3.19.0');
 const { default: esm } = await import(pathToFileURL(join(directory, 'lib/index.mjs')));
 const cjs = createRequire(import.meta.url)(join(directory, 'lib/index.cjs'));
 const modules = [['ESM', esm], ['CJS', cjs]];
+const loadRuntime = name => import(pathToFileURL(join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
+const { SystemPrompt } = await loadRuntime('dsh-system-prompt');
+const { AgentLoop } = await loadRuntime('dsh-agent-loop');
+const { isVolatile } = await loadRuntime('cosmokit');
 
 function isolate(t) {
   globalThis.__schemastery_refs__ = undefined;
@@ -138,6 +140,36 @@ for (const [name, z] of modules) {
     assert.equal(response.status, 200);
     assert.deepEqual(response.body.value, { visible: 'healthy' });
     assert.ok(response.body.schema.refs);
+    assert.equal(globalThis.__schemastery_refs__, undefined);
+  });
+}
+
+// These are the selected 0.3 runtime's real schemas, including the native Agent
+// factory's maxParallelToolCalls option. No test copy of their schema is used.
+for (const [name, z] of modules) {
+  test(`${name}: actual 0.3 service Config graphs recover and round-trip after metadata failure`, t => {
+    isolate(t);
+    const cases = [
+      [SystemPrompt.Config, { toolOrder: ['one', '$rest'], personaPrefix: 'synthetic-prefix' }, ['personaPrefix', 'personaSuffix']],
+      [AgentLoop.Config, { maxParallelToolCalls: 3 }, ['maxParallelToolCalls']],
+    ];
+    const healthy = cases.map(([schema]) => graphOf(schema));
+    assert.throws(() => cyclicSchema(z).toJSON(), TypeError);
+    assert.equal(globalThis.__schemastery_refs__, undefined);
+    for (const [index, [schema, input, volatileKeys]] of cases.entries()) {
+      const graph = graphOf(schema);
+      assert.deepEqual(graph, healthy[index], 'the real consumer graph is unchanged by a failed unrelated root');
+      const restored = z(graph)(input), native = schema(input);
+      // 0.3 Config parsing returns new Volatile references; compare their public
+      // snapshots, while checking that reconstruction preserves the reference kind.
+      for (const key of volatileKeys) {
+        assert.equal(isVolatile(restored[key]), true);
+        assert.equal(isVolatile(native[key]), true);
+      }
+      const snapshot = value => Object.fromEntries(Object.entries(value)
+        .map(([key, field]) => [key, isVolatile(field) ? field.get() : field]));
+      assert.deepEqual(snapshot(restored), snapshot(native), 'both package faces restore the real Config defaults and values');
+    }
     assert.equal(globalThis.__schemastery_refs__, undefined);
   });
 }

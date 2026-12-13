@@ -898,6 +898,16 @@ class _CompanionAgentVisit {
         agent.onScreenUserText?.call(raw);
       }
       recordInteraction('chat', source: source);
+      // A square of 过去一年的对话, on the day the line was said there; a retry
+      // is the same line.
+      if (!reuse) {
+        ref.read(talkDaysProvider.notifier).count(
+          at: switch ((source['said_at_utc'], source['offset_minutes'])) {
+            (final int utc, final int offset) => DateTime.fromMillisecondsSinceEpoch(utc + offset * 60000, isUtc: true),
+            _ => null,
+          },
+        );
+      }
       onCommitted?.call(source);
       // A resident can keep this Visit overnight. New committed words replace
       // its farewell state; a failed source never reaches this point.

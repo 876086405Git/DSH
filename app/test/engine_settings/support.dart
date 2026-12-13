@@ -329,7 +329,7 @@ class FakeSettingsHost extends DshCarrier {
         credentials.remove(ref);
         scheduleMicrotask(() => emit('credentials/reference-updated', [ref]));
         return null;
-      case 'session/modelCatalog':
+      case 'models/catalog':
         return modelCatalog;
       case 'pluginInventory/list':
         if (inventory == null) throw const DshRemoteException('gateway/method-not-found', 'no pluginInventory');
@@ -350,7 +350,7 @@ class FakeSettingsHost extends DshCarrier {
   Future<void> close() async {}
 }
 
-/// `session/modelCatalog`: DeepSeek and one custom route.
+/// `models/catalog`: DeepSeek and one custom route.
 const sampleCatalog = <String, Object?>{
   'defaultSelection': {'provider': 'deepseek-official', 'model': 'deepseek-flash'},
   'routableProviders': ['deepseek-official', 'custom-mygw'],

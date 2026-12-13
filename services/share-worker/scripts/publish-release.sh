@@ -804,7 +804,7 @@ if [[ $MODE == public ]]; then
       cn) want="$CN_URL" ;;
       github) want="$GH_URL" ;;
     esac
-    grep -qF "href=\"/download/get?via=$r&amp;v=$VERSION\"" "$TMP/page.html" || die "the page has no $r button for $VERSION"
+    grep -qF "href=\"/download/get?via=$r&amp;v=$VERSION&amp;lang=zh\"" "$TMP/page.html" || die "the page has no $r button for $VERSION"
     got=$(curl -sS -o /dev/null -I -w '%header{location}' "$ORIGIN/download/get?via=$r&v=$VERSION" || true)
     [[ "$got" == "$want" ]] || die "the $r button leads to '$got', not $want (are the Worker's CN_BASE_URL and DL_BASE_URL the same?)"
   done

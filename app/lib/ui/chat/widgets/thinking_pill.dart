@@ -706,13 +706,14 @@ class _TranslatableReasoningState extends ConsumerState<_TranslatableReasoning> 
     final holder = widget.holder;
     if (holder.controller != null && holder.language != reasoningUiLanguage) holder.reset();
     final controller = holder.controller;
-    final limits = ref.watch(cotTranslationProvider).value;
+    final availability = ref.watch(cotTranslationProvider);
+    final limits = availability.value;
     final translator = ref.watch(reasoningTranslatorProvider);
     final offered =
         limits != null &&
         translator != null &&
         reasoningNeedsTranslation(widget.text, limits.targetFor(reasoningUiLanguage));
-    final failed = controller?.failed ?? false;
+    final failed = controller?.failed ?? availability.hasError;
     final showing = holder.showTranslation && controller != null && !failed;
     final body = _CollapsibleReasoningBody(
       onCollapse: widget.onBodyTap,
@@ -724,19 +725,23 @@ class _TranslatableReasoningState extends ConsumerState<_TranslatableReasoning> 
         selectable: false,
       ),
     );
-    if (controller == null && !offered) return body;
+    if (controller == null && !offered && !failed) return body;
 
     final tools = <Widget>[
-      if (controller == null)
-        _TranslateChip(icon: AppIcons.translate, label: l10n.chatTranslate, onTap: () => _start(limits!, translator!))
-      else if (failed) ...[
+      if (failed) ...[
         Text(
           l10n.chatTranslationUnavailable,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(color: DshColors.of(context).textTertiary),
         ),
         const SizedBox(width: 8),
-        _TranslateChip(icon: AppIcons.retry, label: l10n.commonRetry, onTap: controller.retry),
-      ] else
+        _TranslateChip(
+          icon: AppIcons.retry,
+          label: l10n.commonRetry,
+          onTap: controller?.retry ?? () => ref.invalidate(cotTranslationProvider),
+        ),
+      ] else if (controller == null)
+        _TranslateChip(icon: AppIcons.translate, label: l10n.chatTranslate, onTap: () => _start(limits!, translator!))
+      else
         _TranslateChip(
           icon: AppIcons.translate,
           label: showing ? l10n.chatViewOriginal : l10n.chatViewTranslation,

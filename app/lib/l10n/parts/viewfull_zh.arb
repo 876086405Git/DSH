@@ -1,0 +1,9 @@
+{
+  "viewFullOpen": "全屏查看",
+  "viewFullReset": "复原",
+  "viewFullPlotHint": "双指缩放 · 拖动平移 · 双击复原",
+  "viewFullChartHint": "双指缩放 · 左右滑动",
+  "viewFullChart": "图表",
+  "viewFullPlot": "函数图",
+  "viewFullTable": "表格"
+}

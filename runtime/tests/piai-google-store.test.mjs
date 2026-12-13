@@ -50,18 +50,18 @@ async function body(baseUrl, compat) {
 const golden = {
   model: 'request-capture-only',
   messages: [
-    { role: 'developer', content: 'Keep the existing instruction role.' },
+    { role: 'system', content: 'Keep the existing instruction role.' },
     { role: 'user', content: 'Capture only.' },
   ],
   stream: true, stream_options: { include_usage: true },
   max_completion_tokens: 16, reasoning_effort: 'medium',
 };
 const google = 'https://generativelanguage.googleapis.com/v1beta/openai/';
-for (const [name, url, compat, store] of [
+for (const [name, url, compat, store, role = 'system'] of [
   ['Google official endpoint', google, undefined, false],
   ['Google without trailing slash', google.slice(0, -1), undefined, false],
   ['Google explicit default port and case-insensitive host', 'https://GENERATIVELANGUAGE.googleapis.com:443/v1beta/openai/', undefined, false],
-  ['standard OpenAI', 'https://api.openai.com/v1', undefined, true],
+  ['standard OpenAI', 'https://api.openai.com/v1', undefined, true, 'developer'],
   ['other host', 'https://example.invalid/v1', undefined, true],
   ['hostname suffix lookalike', 'https://generativelanguage.googleapis.com.example.invalid/v1beta/openai/', undefined, true],
   ['hostname text only in path and query', 'https://example.invalid/generativelanguage.googleapis.com/v1beta/openai/?host=generativelanguage.googleapis.com', undefined, true],
@@ -72,9 +72,10 @@ for (const [name, url, compat, store] of [
   ['HTTP outside automatic scope', 'http://generativelanguage.googleapis.com/v1beta/openai/', undefined, true],
   ['explicit Google supportsStore true', google, { supportsStore: true }, true],
   ['explicit Google supportsStore false', google, { supportsStore: false }, false],
-  ['explicit OpenAI supportsStore false', 'https://api.openai.com/v1', { supportsStore: false }, false],
+  ['explicit OpenAI supportsStore false', 'https://api.openai.com/v1', { supportsStore: false }, false, 'developer'],
 ]) {
   test(`store compatibility: ${name}`, options, async () => {
-    assert.deepEqual(await body(url, compat), store ? { ...golden, store: false } : golden);
+    const expected = { ...golden, messages: [{ ...golden.messages[0], role }, golden.messages[1]] };
+    assert.deepEqual(await body(url, compat), store ? { ...expected, store: false } : expected);
   });
 }

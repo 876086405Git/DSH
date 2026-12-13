@@ -1,0 +1,346 @@
+{
+  "viewChartGantt": "甘特图",
+  "viewChartFunnel": "漏斗图",
+  "viewChartWaterfall": "瀑布图",
+  "viewChartBoxplot": "箱线图",
+  "viewChartCandlestick": "K 线图",
+  "viewChartToday": "今天",
+  "viewChartMilestone": "里程碑",
+  "viewChartProgress": "进度",
+  "viewChartDayCount": "{count} 天",
+  "@viewChartDayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartHoursText": "{value} 小时",
+  "@viewChartHoursText": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartDateRange": "{from} – {to}",
+  "@viewChartDateRange": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTaskSemantics": "{name}：{from} 到 {to}",
+  "@viewChartTaskSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartProgressSemantics": "进度 {value}",
+  "@viewChartProgressSemantics": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMilestoneSemantics": "{name}：{at}，里程碑",
+  "@viewChartMilestoneSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "at": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryGantt": "甘特图，{count} 项，{from} 到 {to}",
+  "@viewChartSummaryGantt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartShareOfFirst": "占首层",
+  "viewChartConversion": "转化率",
+  "viewChartStageSemantics": "{label} {value}，转化 {rate}",
+  "@viewChartStageSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartRunningTotal": "累计",
+  "viewChartStepSemantics": "{label} {change}，累计 {total}",
+  "@viewChartStepSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartTotalSemantics": "{label}：合计 {total}",
+  "@viewChartTotalSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMin": "最小",
+  "viewChartQ1": "下四分位",
+  "viewChartMedian": "中位数",
+  "viewChartQ3": "上四分位",
+  "viewChartMax": "最大",
+  "viewChartOutliers": "{count} 个异常值",
+  "@viewChartOutliers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartSampleCount": "共 {count} 个数",
+  "@viewChartSampleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxSemantics": "{label}：最小 {min}，下四分位 {q1}，中位数 {median}，上四分位 {q3}，最大 {max}",
+  "@viewChartBoxSemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      },
+      "q1": {
+        "type": "String"
+      },
+      "median": {
+        "type": "String"
+      },
+      "q3": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartMedianOf": "{label} 中位数 {value}",
+  "@viewChartMedianOf": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartOpen": "开盘",
+  "viewChartHigh": "最高",
+  "viewChartLow": "最低",
+  "viewChartClose": "收盘",
+  "viewChartVolume": "成交量",
+  "viewChartChange": "涨跌",
+  "viewChartCandleSemantics": "{count} 根，{from} 到 {to}：最高 {high}，最低 {low}，最后收盘 {close}，涨跌 {change}",
+  "@viewChartCandleSemantics": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      },
+      "high": {
+        "type": "String"
+      },
+      "low": {
+        "type": "String"
+      },
+      "close": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartSummaryCandles": "K 线 {count} 根，最后收盘 {close}（{change}）",
+  "@viewChartSummaryCandles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "close": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
+    }
+  },
+  "viewChartExpectedTasks": "应该是任务数组，每项有 name、start，以及 end 或 days",
+  "viewChartBadTasks": "{count} 项没有能读的 start 日期（如 2026-12-01），已跳过",
+  "@viewChartBadTasks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartTaskSwapped": "{count} 项的 end 早于 start，已对调",
+  "@viewChartTaskSwapped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBadDate": "应该是日期，如 2026-12-01",
+  "viewChartItemLimit": "{count} 项，超过上限 {limit}",
+  "@viewChartItemLimit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartFirstItems": "只画前 {limit} 项",
+  "@viewChartFirstItems": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedStages": "应该是阶段数组，每项有 label 和 value",
+  "viewChartNegativeStages": "{count} 个阶段小于 0，按 0 画",
+  "@viewChartNegativeStages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedSteps": "应该是步骤数组，每项有 label 和 value，合计项写 total: true",
+  "viewChartExpectedBoxes": "应该是一组箱子，每个有 values，或 min、q1、median、q3、max",
+  "viewChartBadBoxes": "{count} 个箱子读不出数，已跳过",
+  "@viewChartBadBoxes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxOrder": "{count} 个箱子的五个数不是从小到大，已排序",
+  "@viewChartBoxOrder": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartBoxValueLimit": "每个箱子最多读 {limit} 个数",
+  "@viewChartBoxValueLimit": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartExpectedCandles": "应该是 K 线数组，每根有 t、o、h、l、c",
+  "viewChartBadCandles": "{count} 根缺少有效的开高低收，已跳过",
+  "@viewChartBadCandles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartCandleRange": "{count} 根的最高 / 最低没包住开收盘，已放宽",
+  "@viewChartCandleRange": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartLastCandles": "只画最近 {limit} 根",
+  "@viewChartLastCandles": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewChartOutliersName": "异常值",
+  "viewChartCountName": "个数",
+  "viewChartQuartiles": "四分位",
+  "viewChartWhiskers": "须线范围",
+  "@viewChartQuartiles": {
+    "description": "Box plot readout: the name of the row giving Q1–Q3."
+  },
+  "@viewChartWhiskers": {
+    "description": "Box plot readout: the name of the row giving the whiskers' ends (min–max without outliers)."
+  },
+  "viewChartLongTasks": "{count} 项任务长过 {years} 年，按 {years} 年画",
+  "@viewChartLongTasks": {
+    "description": "Gantt chart diagnostic: tasks whose given duration in days is longer than the cap are drawn at the cap.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "years": {
+        "type": "int"
+      }
+    }
+  }
+}

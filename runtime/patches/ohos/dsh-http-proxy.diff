@@ -1,0 +1,98 @@
+# OHOS: keep native-free HTTP/1 transport for policy and 0.3 per-route dispatchers.
+# Retain global dispatcher restoration, proxy environment ownership, and close semantics.
+--- a/node_modules/@deepseek-ai/dsh-http-proxy/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-http-proxy/lib/index.js
+@@ -395,5 +395,57 @@
+ * @returns the dispatcher to install, owning every per-origin agent its factory created.
+ */
++function ohosNetwork() {
++	if (process.platform !== "openharmony" && globalThis[Symbol.for("dsh.go.ohos.sim")] !== true) return void 0;
++	const network = globalThis[Symbol.for("dsh.go.ohos.net")];
++	if (!network) throw Object.assign(new Error("OHOS network preload is required"), { code: "ERR_OHOS_NET_PRELOAD_MISSING" });
++	return network;
++}
+ async function createPolicyDispatcher(policy, options = {}) {
++	const network = ohosNetwork();
++	if (network) {
++		const dispatchers = new Map();
++		const retiring = new Map();
++		const retirementFailures = [];
++		let closed = false;
++		return {
++			[Symbol.for("dsh.go.ohos.lifecycle.transport")]: {
++				protocolVersion: 1,
++				renew() {
++					if (closed) throw Object.assign(new Error("HTTP policy owner is closed"), { code: "UND_ERR_CLOSED" });
++					const previous = [...dispatchers.values()];
++					dispatchers.clear();
++					for (const dispatcher of previous) {
++						const completion = dispatcher.close();
++						retiring.set(dispatcher, completion);
++						completion.then(() => retiring.delete(dispatcher), (error) => {
++							retiring.delete(dispatcher);
++							retirementFailures.push(typeof error?.code === "string" ? error.code : "ERR_OHOS_TRANSPORT_CLOSE");
++							if (retirementFailures.length > 16) retirementFailures.shift();
++						});
++					}
++				},
++				status: () => ({ retiredInFlight: retiring.size, retirementFailures: [...retirementFailures] })
++			},
++			dispatch(options, handler) {
++				if (closed) {
++					const error = Object.assign(new Error("HTTP transport is closed"), { code: "UND_ERR_CLOSED" });
++					queueMicrotask(() => {
++						if (typeof handler.onResponseError === "function") handler.onResponseError(null, error);
++						else handler.onError(error);
++					});
++					return false;
++				}
++				const proxy = proxyForUrl(policy, new URL(options.origin));
++				let dispatcher = dispatchers.get(proxy);
++				if (!dispatcher) {
++					dispatcher = network.createDispatcher({ proxyEnv: proxy === void 0 ? {} : { http_proxy: proxy, https_proxy: proxy, no_proxy: "" } });
++					dispatchers.set(proxy, dispatcher);
++				}
++				return dispatcher.dispatch(options, handler);
++			},
++			close() { closed = true; return Promise.all([...dispatchers.values()].map((dispatcher) => dispatcher.close()).concat([...retiring.values()])); },
++			destroy(error) { closed = true; return Promise.all([...dispatchers.values(), ...retiring.keys()].map((dispatcher) => dispatcher.destroy(error))); }
++		};
++	}
+ 	const { Agent, Pool, ProxyAgent } = await import("undici");
+ 	const h2 = h2Options(options);
+@@ -432,4 +484,29 @@
+ */
+ async function installGlobalProxy(policy, options = {}) {
++	const network = ohosNetwork();
++	if (network) {
++		if (!network.globalDispatcherApi) throw Object.assign(new Error("OHOS DSH network bootstrap is required before proxy installation"), { code: "ERR_OHOS_NET_BOOTSTRAP_REQUIRED" });
++		const { getGlobalDispatcher, setGlobalDispatcher } = network.globalDispatcherApi;
++		const previousDispatcher = getGlobalDispatcher();
++		const previousNetworkDispatcher = network.dispatcher;
++		const previousPolicy = active;
++		const previousInstalled = installed;
++		const restoreEnv = policy.source === "none"
++			? inheritedProxyEnv === void 0 ? void 0 : writeProxyEnv(inheritedProxyEnv)
++			: applyPolicyEnv(policy);
++		const agent = await createPolicyDispatcher(policy, options);
++		setGlobalDispatcher(agent);
++		network.dispatcher = agent;
++		active = policy;
++		installed = agent;
++		return async () => {
++			setGlobalDispatcher(previousDispatcher);
++			network.dispatcher = previousNetworkDispatcher;
++			active = previousPolicy;
++			installed = previousInstalled;
++			restoreEnv?.();
++			await agent.close();
++		};
++	}
+ 	const previousPolicy = active;
+ 	if (policy.source === "none") {
+@@ -555,4 +632,5 @@
+ async function createRouteDispatcher(env, options = {}) {
+ 	const { policy } = resolveProxyPolicy(env);
++	if (ohosNetwork()) return createPolicyDispatcher(policy, options);
+ 	return policy.source === "none" ? await (async () => {
+ 		const { Agent } = await import("undici");

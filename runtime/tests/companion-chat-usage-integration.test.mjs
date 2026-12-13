@@ -5,7 +5,7 @@ import test from 'node:test';
 import { createFixture, textResponse, sseResponse } from './fixtures/companion-recall-engine.mjs';
 
 const integration = (name, run) => test(name, {
-  skip: !process.env.DSH_PREFIX && 'NOT_RUN: set DSH_PREFIX to the complete pinned runtime including companion-chat-usage-receipts.diff',
+  skip: !process.env.DSH_PREFIX && 'NOT_RUN: set DSH_PREFIX to the complete pinned runtime with companion chat usage receipts',
   concurrency: false, timeout: 15000,
 }, run);
 async function fixture(t, options) {

@@ -11,13 +11,13 @@ test('cold opening a Zstandard session uses at most one 1 MiB decoder output buf
 }, async t => {
   const packages = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
   const load = name => import(pathToFileURL(join(packages, name, 'lib/index.js')));
-  const [{ Context }, { Session }, { sessionFormatCatalog }, jsonl] = await Promise.all(
+  const [{ Context }, { buildSessionHeader }, { sessionFormatCatalog }, jsonl] = await Promise.all(
     ['cordis', 'dsh-session', 'dsh-session-format-catalog', 'dsh-session-persistence-jsonl'].map(load));
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-decoder-'));
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   await jsonl.apply(ctx, { root, compression: 'zstd' });
-  const header = Session.create('cold-zstd').header;
+  const header = buildSessionHeader('cold-zstd');
   const path = ctx.sessionPersistence.locate(header).path;
   const stored = sessionFormatCatalog.encodeCurrentHeader({ ...header, delegationDepth: header.delegationDepth ?? 0 }, 0);
   const line = JSON.stringify(stored) + '\n';

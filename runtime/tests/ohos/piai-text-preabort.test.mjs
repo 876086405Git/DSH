@@ -20,7 +20,7 @@ const sourceSha256 = createHash('sha256').update(source).digest('hex');
 const dir = await mkdtemp(join(tmpdir(), 'dsh-text-preabort-'));
 after(() => rm(dir, { recursive: true, force: true }));
 await symlink(join(prefix, 'node_modules'), join(dir, 'node_modules'), 'dir');
-const head = 'function textOnlyContext(options, supportsMidConvoSystemMessages, onReplayDegrade) {\n';
+const head = 'function textOnlyContext(options, supportsMidConvoSystemMessages, onReplayDegrade, prefixDigests) {\n';
 assert.equal(source.split(head).length, 2);
 const begin = source.indexOf(head), end = source.indexOf('\n/**', begin);
 let region = source.slice(begin, end);
@@ -31,13 +31,13 @@ function insertOnce(body, anchor, insertion) {
 region = insertOnce(region, '\tassertSupportedHistory(options.messages);\n', '\t__textProbe.contexts++;\n');
 region = insertOnce(region, '\t\tmessages.push({\n\t\t\trole: "user",', '\t\t__textProbe.userMessages++;\n');
 let instrumented = source.slice(0, begin) + region + source.slice(end);
-const flatten = 'function flattenText(message) {\n';
-assert.equal(instrumented.split(flatten).length, 2);
-instrumented = instrumented.replace(flatten, flatten + '\t__textProbe.flattenCalls++;\n');
-instrumented += '\nconst __textProbe = { contexts: 0, userMessages: 0, flattenCalls: 0 };\nexport function textProbe1292(reset = false) { const value = { ...__textProbe }; if (reset) { __textProbe.contexts = 0; __textProbe.userMessages = 0; __textProbe.flattenCalls = 0; } return value; }\n';
+const textBlocks = 'function textBlocks(content) {\n';
+assert.equal(instrumented.split(textBlocks).length, 2);
+instrumented = instrumented.replace(textBlocks, textBlocks + '\t__textProbe.textBlockCalls++;\n');
+instrumented += '\nconst __textProbe = { contexts: 0, userMessages: 0, textBlockCalls: 0 };\nexport function textProbe1292(reset = false) { const value = { ...__textProbe }; if (reset) { __textProbe.contexts = 0; __textProbe.userMessages = 0; __textProbe.textBlockCalls = 0; } return value; }\n';
 await writeFile(join(dir, 'subject.mjs'), instrumented);
 const measured = await import(pathToFileURL(join(dir, 'subject.mjs')));
-const empty = { contexts: 0, userMessages: 0, flattenCalls: 0 };
+const empty = { contexts: 0, userMessages: 0, textBlockCalls: 0 };
 const identity = { sourceSha256, instrumentedSha256: createHash('sha256').update(instrumented).digest('hex') };
 
 async function fixture(t, plugin, resolveCredential = async () => ({ value: 'synthetic-preabort-key' })) {
@@ -103,11 +103,13 @@ test('normal prepared call preserves text, tool declaration and authentication p
   t.diagnostic(JSON.stringify({ ...identity, case: 'normal', counters, requests: f.requests.length, finish: chunks.at(-1) }));
   assert.equal(chunks.at(-1).reason.kind, 'stop'); assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].body.messages.length, 64);
-  assert(f.requests[0].body.messages.every(value => value.content === 'x'.repeat(1024)));
+  assert.deepEqual(f.requests[0].body.messages, Array.from({ length: 64 }, () => ({
+    role: 'user', content: [{ type: 'text', text: 'x'.repeat(1024) }],
+  })));
   assert.equal(f.requests[0].body.tools[0].function.name, 'fixture_tool');
   assert.equal(f.requests[0].authorization, 'Bearer synthetic-preabort-key');
   assert.deepEqual(f.credentialReads, ['SYNTHETIC_PREABORT_KEY']);
-  assert.deepEqual(counters, { contexts: 1, userMessages: 64, flattenCalls: 64 });
+  assert.deepEqual(counters, { contexts: 1, userMessages: 64, textBlockCalls: 64 });
 });
 
 test('abort during the existing credential await skips the later text conversion', async t => {

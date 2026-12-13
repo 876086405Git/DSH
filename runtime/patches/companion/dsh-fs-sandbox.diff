@@ -1,0 +1,20 @@
+# Recheck the ordinary per-call sandbox before notes stage/publication/cleanup; upstream sandbox has no companion operations (companion-notes-files-source.test.mjs, companion-receipt-files-source.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js
+@@ -100,3 +100,16 @@
+ * approved escalation may stamp a strictly wider mode for one call.
+ */
+ var SandboxedFileSystem = class extends LocalFileSystem {
++	/** Fixed notes mutations retain the same per-call policy as ordinary filesystem tools. */
++	async dshGoStageNotesFile(directory, outputName, content, signal, sandboxPolicy) {
++		const checked = await this.checkedTarget(directory.target, sandboxPolicy);
++		return super.dshGoStageNotesFile({ ...directory, target: checked }, outputName, content, signal);
++	}
++	async dshGoPublishNotesFile(reference, signal, sandboxPolicy) {
++		const checked = await this.checkedTarget(reference.directory.target, sandboxPolicy);
++		return super.dshGoPublishNotesFile({ ...reference, directory: { ...reference.directory, target: checked } }, signal);
++	}
++	async dshGoReleaseNotesStage(reference, signal, sandboxPolicy) {
++		const checked = await this.checkedTarget(reference.directory.target, sandboxPolicy);
++		return super.dshGoReleaseNotesStage({ ...reference, directory: { ...reference.directory, target: checked } }, signal);
++	}

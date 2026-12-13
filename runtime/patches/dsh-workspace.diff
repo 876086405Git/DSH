@@ -1,0 +1,158 @@
+# Keep Direct Workspace I/O physical and identity guest so saved records, new headers and default creation agree; 0.3 uses host realpath inside private entities; test: direct-workspace.test.mjs.
+# Session deletion: Forget membership/indexes and fence discovery; upstream archive remains reversible (session-deletion-route, live).
+# Close an acquired workspace domain when effect registration fails; upstream leaks it after owner retirement (workspace-lifecycle.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
+@@ -47,9 +47,18 @@
+ * @param path - The path to canonicalize.
+ * @returns the canonical absolute path.
+ */
++function physicalWorkspacePath(path) {
++	return globalThis[Symbol.for("dsh.go.direct")]?.toHost(path) ?? path;
++}
++function logicalWorkspacePath(path) {
++	return globalThis[Symbol.for("dsh.go.direct")]?.toGuest(path) ?? path;
++}
+ async function realpathNormalize(path) {
+ 	if (!fullyQualifiedWorkspacePath(path)) throw new TypeError(`Workspace path is not fully qualified: '${path}'`);
+-	return await realpath(path);
++	const direct = globalThis[Symbol.for("dsh.go.direct")];
++	const canonical = await realpath(physicalWorkspacePath(path));
++	if (direct && (direct.requiresProot(canonical) || !direct.containsExecutionPath(canonical))) throw new Error("this directory needs compatible launch; stop the engine and turn off Direct engine");
++	return logicalWorkspacePath(canonical);
+ }
+ //#endregion
+ //#region lib/types/entity.js
+@@ -90,7 +99,7 @@
+ 		this.record = record;
+ 	}
+ 	get path() {
+-		return this.record.path;
++		return logicalWorkspacePath(this.record.path);
+ 	}
+ 	get title() {
+ 		return this.record.title;
+@@ -124,8 +133,8 @@
+ 			} catch (error) {
+ 				throw new Error(`cannot attach session '${sessionId}' to workspace '${this.record.path}': its cwd '${header.cwd}' does not resolve, so it cannot be validated`, { cause: error });
+ 			}
+-			if (!(await stat(cwd)).isDirectory()) throw new Error(`cannot attach session '${sessionId}' to workspace '${this.record.path}': its cwd '${header.cwd}' is not a directory`);
+-			if (cwd !== this.record.path) throw new Error(`cannot attach session '${sessionId}' to workspace '${this.record.path}': its cwd resolves to '${cwd}'`);
++			if (!(await stat(physicalWorkspacePath(cwd))).isDirectory()) throw new Error(`cannot attach session '${sessionId}' to workspace '${this.record.path}': its cwd '${header.cwd}' is not a directory`);
++			if (cwd !== this.path) throw new Error(`cannot attach session '${sessionId}' to workspace '${this.record.path}': its cwd resolves to '${cwd}'`);
+ 			this.host.rememberSessionPath(sessionId, cwd);
+ 		}
+ 		await this.mutate((record) => record.sessionIds.includes(sessionId) ? record : {
+@@ -159,7 +168,8 @@
+ 	}
+ 	async status() {
+ 		try {
+-			return (await stat(this.record.path)).isDirectory() ? "ok" : "missing-dir";
++			const path = globalThis[Symbol.for("dsh.go.direct")] ? physicalWorkspacePath(await realpathNormalize(this.record.path)) : this.record.path;
++			return (await stat(path)).isDirectory() ? "ok" : "missing-dir";
+ 		} catch {
+ 			return "missing-dir";
+ 		}
+@@ -382,7 +392,7 @@
+ async function resolveSessionCwd(cwd) {
+ 	try {
+ 		const path = await realpathNormalize(cwd);
+-		if (!(await stat(path)).isDirectory()) return {
++		if (!(await stat(physicalWorkspacePath(path))).isDirectory()) return {
+ 			status: "invalid",
+ 			reason: `cwd '${cwd}' is not a directory`,
+ 			missing: false
+@@ -424,7 +434,7 @@
+ 	operationTail = Promise.resolve();
+ 	host = {
+ 		table: () => this.requireTable(),
+-		candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),
++		candidateMatches: (id, path) => this.sessionPaths.get(id) === logicalWorkspacePath(path) || this.missingSessionPaths.has(id),
+ 		readSessionHeader: (id) => this.readSessionHeader(id),
+ 		sessionHeader: (id) => {
+ 			const header = this.headers.get(id);
+@@ -442,6 +452,21 @@
+ 	* @param ctx - the owning plugin context.
+ 	* @param config - header indexing deployment policy.
+ 	*/
++	dshGoDeletionVersion = 1;
++	async dshGoForget(id) {
++		return this.enqueueOperation(async () => {
++			for (const entity of this.entities.values()) await entity.detachSession(id);
++			const state = this.requireState();
++			await this.setState({ ...state,
++				archivedSessionIds: state.archivedSessionIds.filter((value) => value !== id),
++				pinnedSessionIds: state.pinnedSessionIds.filter((value) => value !== id)
++			});
++			this.headers.delete(id);
++			this.sessionPaths.delete(id);
++			this.missingSessionPaths.delete(id);
++			this.invalidSessionPaths.delete(id);
++		});
++	}
+ 	constructor(ctx, config = {}) {
+ 		super(ctx, "workspaceRegistry");
+ 		this.indexLimit = pLimit(WorkspaceRegistry.Config(config).indexConcurrency);
+@@ -478,7 +503,7 @@
+ 	*/
+ 	async create(path, title) {
+ 		const canonical = await realpathNormalize(path);
+-		if (!(await stat(canonical)).isDirectory()) throw new Error(`cannot create a workspace at '${canonical}': path is not a directory`);
++		if (!(await stat(physicalWorkspacePath(canonical))).isDirectory()) throw new Error(`cannot create a workspace at '${canonical}': path is not a directory`);
+ 		return await this.enqueueOperation(() => this.createCanonical(canonical, title));
+ 	}
+ 	/**
+@@ -502,7 +527,8 @@
+ 			if (state.workspaceIds.length > 0 || state.archivedSessionIds.length > 0 || sessions.list().length > 0 || (await this.listStoredHeaders()).length > 0) return void 0;
+ 			const path = await resolveDirectory();
+ 			if (!fullyQualifiedWorkspacePath(path)) throw new TypeError(`Workspace path is not fully qualified: '${path}'`);
+-			await mkdir(path, { recursive: true });
++			const direct = globalThis[Symbol.for("dsh.go.direct")];
++			await mkdir(direct ? await direct.prepareDirectory(path) : path, { recursive: true });
+ 			const canonical = await realpathNormalize(path);
+ 			if ((await this.listStoredHeaders()).length > 0 || sessions.list().length > 0) return void 0;
+ 			return this.createCanonical(canonical, defaultWorkspaceTitle(path), true);
+@@ -725,6 +751,7 @@
+ 	* masquerade as an unknown session.
+ 	*/
+ 	async sessionKnown(id) {
++		if (this.ctx.sessionPersistence.dshGoDeletion?.deleted(id)) return false;
+ 		if (this.ctx.get("sessions")?.get(id) !== void 0) return true;
+ 		if (this.headers.has(id)) return true;
+ 		await this.indexHeaders(await this.listStoredHeaders());
+@@ -898,7 +925,7 @@
+ 		const byPath = /* @__PURE__ */ new Map();
+ 		const accounted = /* @__PURE__ */ new Map();
+ 		for (const [id, record] of table.entries()) {
+-			byPath.set(record.path, id);
++			byPath.set(logicalWorkspacePath(record.path), id);
+ 			for (const sessionId of record.sessionIds) accounted.set(sessionId, id);
+ 		}
+ 		for (const group of groups) {
+@@ -935,8 +962,8 @@
+ 		const groupRank = new Map(groups.map((group) => [group.path, group.newestAt]));
+ 		const priorRank = new Map(state.workspaceIds.map((id, index) => [id, index]));
+ 		const workspaceIds = [...table.entries()].sort(([leftId, left], [rightId, right]) => {
+-			const leftTime = groupRank.get(left.path) ?? Date.parse(left.createdAt);
+-			return (groupRank.get(right.path) ?? Date.parse(right.createdAt)) - leftTime || (priorRank.get(leftId) ?? Number.MAX_SAFE_INTEGER) - (priorRank.get(rightId) ?? Number.MAX_SAFE_INTEGER) || String(leftId).localeCompare(String(rightId));
++			const leftTime = groupRank.get(logicalWorkspacePath(left.path)) ?? Date.parse(left.createdAt);
++			return (groupRank.get(logicalWorkspacePath(right.path)) ?? Date.parse(right.createdAt)) - leftTime || (priorRank.get(leftId) ?? Number.MAX_SAFE_INTEGER) - (priorRank.get(rightId) ?? Number.MAX_SAFE_INTEGER) || String(leftId).localeCompare(String(rightId));
+ 		}).map(([id]) => id);
+ 		if (!sameIds(state.workspaceIds, workspaceIds)) await this.setState({
+ 			initialized: false,
+--- a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
+@@ -393,7 +393,12 @@
+ 	/** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
+ 	async [Service.init]() {
+ 		const domain = await this.ctx.storageDomain.open(workspaceDomainSpec);
+-		this.ctx.effect(() => () => domain.close(), "workspace.domainClose");
++		try {
++			this.ctx.effect(() => () => domain.close(), "workspace.domainClose");
++		} catch (error) {
++			await domain.close();
++			throw error;
++		}
+ 		this.table = domain.table("workspaces");
+ 		this.global = domain.global;
+ 		this.state = domain.global.get();

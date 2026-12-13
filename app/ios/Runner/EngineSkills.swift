@@ -1,6 +1,6 @@
 import Foundation
 
-/// Installs the app's four own skills into the engine's home, only while the engine that
+/// Installs the app's own skills into the engine's home, only while the engine that
 /// asked is actually ready and the Flutter engine that asked is still attached. Files are
 /// replaced one by one with SKILL.md last, so a cancelled install can be repaired by the
 /// next one; there is no rollback. Same contract as Android and HarmonyOS.
@@ -54,7 +54,7 @@ final class EngineSkills {
 
   private struct Retired: Error {}
 
-  private static let names: Set<String> = ["dsh-go-ui", "dsh-go-plugin", "dsh-go-guide", "dsh-go-support"]
+  private static let names: Set<String> = ["dsh-go-ui", "dsh-go-plugin", "dsh-go-guide", "dsh-go-support", "dsh-go-visual"]
   private static let maxFiles = 64
   private static let maxFileBytes = 512 * 1024
   private static let maxBytes = 1024 * 1024

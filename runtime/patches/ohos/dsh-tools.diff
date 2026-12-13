@@ -1,0 +1,79 @@
+# OHOS: preserve prepare/dispatch/finalize/outcome/ordered-commit lifecycle barriers.
+# The 0.3 public pipeline facade shares this scheduler chunk with the native tool registry.
+# Preserve Companion result validation before durable outcome snapshots and commit callbacks.
+--- a/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
++++ b/node_modules/@deepseek-ai/dsh-tools/lib/shared-DQyaYz78.js
+@@ -5,4 +5,8 @@
+ import { assertNever, deepFreeze, isJsonValue, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+ import { errorMessage } from "@deepseek-ai/dsh-error";
++function ohosLifecycle() {
++	if (process.platform !== "openharmony" && globalThis[Symbol.for("dsh.go.ohos.sim")] !== true) return;
++	return globalThis[Symbol.for("dsh.go.ohos.lifecycle")];
++}
+ //#region lib/types/registry.js
+ /** Composable tool registries and the batches `ctx.tools.execute()` runs. @module */
+@@ -984,4 +988,8 @@
+ */
+ async function runGroup(pipeline, settlement, maxParallelToolCalls, group, mode, signal) {
++	const { agent, log } = settlement.input;
++	const lifecycle = log !== void 0 && agent?.session ? ohosLifecycle() : void 0;
++	const session = lifecycle ? agent.session : void 0;
++	const metaFor = (index) => ({ session, block: group[index].block, callSeq: callSeqs[index], turn: log.turn, step: log.step, signal });
+ 	const slots = group.map(() => void 0);
+ 	const callSeqs = group.map(() => void 0);
+@@ -1000,7 +1008,11 @@
+ 			if (slot === void 0) break;
+ 			const call = group[committed];
+-			const result = await pipeline.complete(slot.exec, slot);
+-			settlement.commit(call.block, result, callSeqs[committed]);
++			const finish = () => pipeline.complete(slot.exec, slot);
++			let result = await (lifecycle ? lifecycle.withinCall(metaFor(committed), finish) : finish());
++			if (lifecycle) result = settlement.companionResults?.beforeCommit(agent, session, call.block, result) ?? result;
++			const durableSessionData = lifecycle ? await lifecycle.outcome(metaFor(committed), result) : void 0;
++			settlement.commit(call.block, result, callSeqs[committed], durableSessionData);
+ 			concluded ||= result.concludesTurn === true;
++			if (lifecycle) await lifecycle.committed(metaFor(committed));
+ 			committed++;
+ 		}
+@@ -1008,4 +1020,7 @@
+ 	const inFlight = /* @__PURE__ */ new Map();
+ 	const startCall = async (index) => {
++		if (lifecycle) {
++			do { await lifecycle.gate(session.id, signal); } while (!lifecycle.admit(session.id, signal));
++		}
+ 		const call = group[index];
+ 		callSeqs[index] = settlement.start(call.block);
+@@ -1014,9 +1029,12 @@
+ 			call.exec = { ...call.exec, phoneCaller: Object.freeze({ ...call.exec.phoneCaller, dispatchSeq: callSeqs[index] }) };
+ 		}
+-		const prepared = await pipeline.prepare(call.exec);
++		if (lifecycle) await lifecycle.prepared(metaFor(index));
++		const prepare = () => pipeline.prepare(call.exec);
++		const prepared = await (lifecycle ? lifecycle.withinCall(metaFor(index), prepare) : prepare());
+ 		throwSchedulerFailure();
+ 		switch (prepared.kind) {
+ 			case "dispatch": {
+-				const promise = pipeline.dispatch(prepared.exec).then((outcome) => {
++				const dispatch = () => pipeline.dispatch(prepared.exec);
++				const promise = (lifecycle ? lifecycle.run(metaFor(index), dispatch) : dispatch()).then((outcome) => {
+ 					slots[index] = {
+ 						...outcome,
+@@ -1065,4 +1083,5 @@
+ 		schedulerFailure ??= { error };
+ 		await Promise.allSettled(inFlight.values());
++		if (lifecycle) lifecycle.failedGroup(session.id, callSeqs);
+ 		throw schedulerFailure.error;
+ 	}
+@@ -1105,10 +1124,10 @@
+ 		}).seq;
+ 	}
+-	commit(block, result, callSeq) {
++	commit(block, result, callSeq, durableSessionData) {
+ 		if (this.input.log !== void 0) {
+ 			const { agent, log: { turn, step } } = this.input;
+ 			const session = agent.session;
+ 			result = this.companionResults?.beforeCommit(agent, session, block, result) ?? result;
+-			const event = session.append("tool/result", {
++			const event = session.append("tool/result", durableSessionData !== void 0 ? durableSessionData : {
+ 				turn,
+ 				step,

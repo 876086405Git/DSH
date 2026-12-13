@@ -1,0 +1,12 @@
+# Preserve caller and service-lifetime abort reasons; upstream reclassifies body-read cancellation as network failure (plugin-detail-body-cancel.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-plugin-detail/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-plugin-detail/lib/index.js
+@@ -175,6 +175,8 @@
+ 			chunks.push(chunk);
+ 		}
+ 	} catch (error) {
++		signal.throwIfAborted();
++		options.lifetime.throwIfAborted();
+ 		if (error instanceof DetailFailure) throw error;
+ 		throw new DetailFailure("network", `Could not read ${url}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+ 	}

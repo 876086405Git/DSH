@@ -41,6 +41,8 @@ class _Probe {
       HeldReplyCarrier(DshHttpCarrier(connection), hold),
       muxOptions: const MuxOptions(retryCaps: [Duration(milliseconds: 20)]),
     );
+    // The App's connection dials the link as it is made; the panels follow it.
+    await client.mux.ready();
     final p = _Probe(raw, host, client, hold);
     if (delayFirst) hold.arm('session/projections');
     if (emptyInitial) {

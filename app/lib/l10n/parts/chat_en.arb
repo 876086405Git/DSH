@@ -22,6 +22,7 @@
   "chatReadOriginalImageFailed": "Couldn’t read the original image. Try again.",
   "chatRegenerateFailed": "Couldn’t regenerate",
   "chatRegeneratedInNewChat": "Regenerating reply",
+  "chatRegenerateQueueUnknown": "Couldn’t check the new chat for carried-over queued messages, so your prompt is back in the box to send when ready",
   "chatOpenedInNewChatReattach": "Sending saves a new version. Add attachments again.",
   "chatOpenedInNewChat": "Editing. Send to save a new version.",
   "chatForkQueuedLeft": "{left, plural, =1{{message} (1 queued message stayed behind)} other{{message} ({left} queued messages stayed behind)}}",
@@ -207,6 +208,13 @@
   "chatCommandFeedbackSubmitted": "Feedback submitted",
   "chatCommandNothingToCompact": "Nothing to compact yet",
   "chatCommandCompactionCancelled": "Compaction cancelled",
+  "chatCommandCompactionRunning": "Compacting context…",
+  "chatCommandCompactionCancelling": "Cancelling compaction. Waiting for the host…",
+  "chatCommandCompactionUnconfirmed": "Can’t confirm compaction status right now.",
+  "chatCommandCompactionPrevious": "Last result unconfirmed. Check the chat first.",
+  "chatCommandCompactionCheck": "Check status",
+  "chatCommandCompactionResume": "Resume",
+  "chatCommandCompactionStorage": "Couldn’t save the compaction request. Nothing was submitted.",
   "chatCommandCompactionBusy": "Busy. Try compacting later.",
   "chatCommandCompactedSaveFailed": "Compacted, but couldn’t save",
   "chatCommandCompactUsage": "/compact takes no arguments",
@@ -288,6 +296,7 @@
   "chatChanges": "Changes",
   "chatContent": "Content",
   "chatNoOutput": "No output",
+  "chatSearchIncomplete": "Some folders couldn’t be read, so results may be incomplete",
   "chatToolDeclined": "This tool call was declined",
   "chatToolRunning": "Running…",
   "chatNoDetails": "No details yet",
@@ -324,6 +333,266 @@
   "chatTodoItemSemantics": "{content}, {state}",
   "chatMentionSemantics": "{kind}: {label}",
   "chatArtifactSemantics": "{name}, {description}",
+  "chatTimeline": "Timeline",
+  "chatTimelineSemantics": "Timeline: {title}, {percent} done",
+  "@chatTimelineSemantics": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineTasks": "Tasks",
+  "chatTimelineReports": "Reports",
+  "chatTimelineEmpty": "No task tree yet",
+  "chatTimelineBlockedBy": "Blocked: {reason}",
+  "@chatTimelineBlockedBy": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineUncertain": "Still uncertain",
+  "chatTimelineForYou": "For you to do",
+  "chatTimelineDone": "Done",
+  "chatTimelineActive": "In progress",
+  "chatTimelinePending": "Not started",
+  "chatTimelineBlocked": "Blocked",
+  "chatTimelineReportMinutes": "{minutes} min",
+  "@chatTimelineReportMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineReportHours": "{hours, plural, =1{1 hour} other{{hours} hours}}",
+  "@chatTimelineReportHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineNow": "Now",
+  "chatTimelineUpdated": "updated {when}",
+  "@chatTimelineUpdated": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineShare": "{percent} of its group",
+  "@chatTimelineShare": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineTaskCount": "{count, plural, =1{1 task} other{{count} tasks}}",
+  "@chatTimelineTaskCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineAsk": "For you",
+  "chatTimelinePaused": "Paused",
+  "chatTimelinePause": "Pause",
+  "chatTimelineResume": "Resume",
+  "chatTimelinePausePlan": "Pause the whole plan",
+  "chatTimelineResumePlan": "Resume the whole plan",
+  "chatTimelinePauseHint": "DSH stops at a safe point and keeps the progress made",
+  "chatTimelineResumeHint": "DSH picks up where it stopped",
+  "chatTimelineDiscuss": "Note",
+  "chatTimelineDiscussHint": "Saved on the timeline; DSH reads and replies at a safe point",
+  "chatTimelinePriority": "Priority",
+  "chatTimelinePriorityNone": "None",
+  "chatTimelineActions": "More actions",
+  "chatTimelineAbout": "About “{title}”",
+  "chatTimelineNoteHint": "What should DSH know…",
+  "chatTimelineNoteSend": "Send",
+  "chatTimelineYou": "You",
+  "chatTimelineAsked": "DSH will act on it at a safe point",
+  "chatTimelineNoted": "Note sent to DSH",
+  "chatTimelineSavedOnly": "Saved on the timeline, but DSH wasn’t told. You can tell it again later",
+  "chatTimelineUnavailable": "This host can’t change the timeline from the phone",
+  "chatTimelineEditFailed": "That didn’t go through. Try again",
+  "chatTimelineReceiptWaiting": "Waiting for DSH",
+  "chatTimelineReceiptSending": "Sending",
+  "chatTimelineReceiptUnknown": "May not have arrived",
+  "chatTimelineOutcomeApplied": "Done",
+  "chatTimelineOutcomeCompleted": "Completed",
+  "chatTimelineOutcomeAnswered": "Answered",
+  "chatTimelineOutcomeUnavailable": "Couldn’t be done",
+  "chatTimelineOutcomeSuperseded": "Replaced by a newer request",
+  "chatTimelineMsgControls": "Work controls",
+  "chatTimelineMsgNotes": "Discussion",
+  "chatTimelineMsgTask": "Task",
+  "chatTimelineMsgPlan": "Plan",
+  "chatTimelineMsgLatest": "Latest update",
+  "chatTimelineMsgDetails": "Details",
+  "chatTimelineMsgReference": "Reply reference",
+  "chatTimelineMsgPause": "At a safe checkpoint, pause active and pending tasks in this scope and record why. Keep saved progress and existing blockers. Continue other requested work if any, or finish the turn.",
+  "chatTimelineMsgResume": "Continue the selected work, preserving progress. Check blocked dependencies and activate an eligible leaf before working.",
+  "chatTimelineMsgControlReply": "Record any task state changes. Use the reply reference with timeline_reply to report the outcome or blocker.",
+  "chatTimelineMsgNoteRequest": "At a safe checkpoint, address the user’s message. Save the outcome with timeline_reply using the reply reference, then continue ongoing work.",
+  "chatTimelineMsgUserNote": "User message",
+  "chatTimelineChronicle": "Chronicle",
+  "chatTimelineChronicleAll": "All",
+  "chatTimelineChronicleReports": "Reports",
+  "chatTimelineChronicleMilestones": "Task updates",
+  "chatTimelineChronicleDiscussions": "Discussions",
+  "chatTimelineChronicleEmpty": "Nothing here yet",
+  "chatTimelineCalls": "{count, plural, =1{1 call} other{{count} calls}}",
+  "@chatTimelineCalls": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineMoved": "{count, plural, =1{1 task moved} other{{count} tasks moved}}",
+  "@chatTimelineMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineHiatus": "Idle {span}",
+  "@chatTimelineHiatus": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineShowMore": "{count} more",
+  "@chatTimelineShowMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineShowLess": "Show less",
+  "chatTimelineReadMore": "Read all",
+  "chatTimelineChildReports": "Child reports",
+  "chatTimelineInspectRollup": "Child reports ({levels})",
+  "@chatTimelineInspectRollup": {
+    "placeholders": {
+      "levels": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineAwaitingReply": "Waiting for DSH",
+  "chatTimelineOpenDetails": "Details",
+  "chatTimelineHistory": "History",
+  "chatTimelineRelatedReports": "Related reports",
+  "chatTimelineSubtasks": "Subtasks",
+  "chatTimelineDescription": "Description",
+  "chatTimelineDetailsText": "Details",
+  "chatTimelineLatestNote": "Latest note",
+  "chatTimelineUnits": "Done",
+  "chatTimelineWeight": "Weight",
+  "chatTimelineMode": "Order",
+  "chatTimelineSerial": "One by one",
+  "chatTimelineParallel": "In parallel",
+  "chatTimelineCreated": "Created",
+  "chatTimelineLastUpdate": "Updated",
+  "chatTimelineActiveWindow": "Active",
+  "chatTimelineCoverage": "Covers",
+  "chatTimelineWorked": "Worked",
+  "chatTimelineWorkedFor": "worked {span}",
+  "@chatTimelineWorkedFor": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineToolCalls": "Tool calls",
+  "chatTimelineCadence": "Cadence",
+  "chatTimelineProgressLines": "Progress",
+  "chatTimelineWindowTasks": "Tasks moved in this period",
+  "chatTimelineAllNotes": "All {count} discussions",
+  "@chatTimelineAllNotes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineReportError": "The latest report failed: {error}",
+  "@chatTimelineReportError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineGone": "This is no longer in the Timeline",
+  "chatTimelineRenamed": "Then called “{title}”",
+  "@chatTimelineRenamed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTimelineMsgReport": "Report",
+  "chatTimelineMsgProgress": "Progress",
+  "chatTimelineMsgUncertain": "Open questions",
+  "chatTimelineMsgUserActions": "Things you can do",
+  "chatTimelineSpanDays": "{days}d {hours}h",
+  "@chatTimelineSpanDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "chatTimelineSpanDaysOnly": "{days, plural, =1{1 day} other{{days} days}}",
+  "@chatTimelineSpanDaysOnly": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatTimelineAbout": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "chatRetrying": "Retrying…",
+  "chatContinuing": "Continuing…",
+  "chatHtmlPage": "Web page",
+  "chatHtmlFixMessage": "The page “{title}” hit errors:\n{errors}\nPlease fix them and give the complete HTML again.",
+  "@chatHtmlFixMessage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "errors": {
+        "type": "String"
+      }
+    }
+  },
   "chatEnhanceAction": "Enhance prompt",
   "chatEnhanceUndoAction": "Restore original",
   "chatEnhanceCancelAction": "Cancel enhance",

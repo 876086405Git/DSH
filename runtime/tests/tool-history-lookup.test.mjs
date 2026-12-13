@@ -1,21 +1,15 @@
+// 0.3 pooled tool history; admission and restore use the real Session.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const prefix = process.env.DSH_PREFIX;
-if (!prefix) throw Error('Set DSH_PREFIX to the b4-patched rc.4 runtime');
-const require = createRequire(resolve(prefix, 'package.json'));
-const { Session } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')));
-const { createDeveloperMessage } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm')));
+import { createSession, createDeveloperMessage } from './fixtures/session-header-runtime.mjs';
 const tools = n => Array.from({ length: n }, (_, i) => ({ name: `tool_${i}`, description: `Tool ${i}`, parameters: { type: 'object', properties: {} } }));
-function setup(definitions, addedNames = definitions.map(x => x.name)) {
-  const s = Session.create('tool-history-lookup');
+async function setup(t, definitions, addedNames = definitions.map(x => x.name)) {
+  const { s, restore } = await createSession(t);
   s.append('request/header', { reason: 'initial', header: { config: { provider: 'p', model: 'm' }, ...(definitions.some(x => !addedNames.includes(x.name)) ? { tools: definitions.filter(x => !addedNames.includes(x.name)) } : {}) } });
   s.toolHistory();
   const headerSeq = s.append('request/header', { reason: 'change', header: { config: { provider: 'p', model: 'm' }, ...(definitions.length ? { tools: definitions } : {}) } }).seq;
   s.toolHistory();
-  return { s, headerSeq };
+  return { s, headerSeq, restore };
 }
 function message(s, headerSeq, blocks) {
   const m = createDeveloperMessage({ source: { kind: 'tool-registry' }, content: blocks });
@@ -34,18 +28,18 @@ function comparisons(t, action) {
   return { value, comparisons };
 }
 
-test('one message resolves many additions without repeated linear searches', t => {
+test('one message resolves many additions without repeated linear searches', async t => {
   const defs = tools(64), names = defs.map(x => x.name);
-  const { s, headerSeq } = setup(defs);
+  const { s, headerSeq } = await setup(t, defs);
   const m = message(s, headerSeq, additions(names));
   const result = comparisons(t, () => s.toolHistory());
   assert.deepEqual(result.value.updates.at(-1), { messageId: m.id, additions: defs });
   assert.equal(result.comparisons, 0, 'multi-addition lookup no longer repeats Array.find predicates');
 });
 
-test('single first/last addition and text/removal-only keep exact history', t => {
+test('single first/last addition and text/removal-only keep exact history', async t => {
   for (const name of ['tool_0', 'tool_63']) {
-    const defs = tools(64), { s, headerSeq } = setup(defs, [name]);
+    const defs = tools(64), { s, headerSeq } = await setup(t, defs, [name]);
     const m = message(s, headerSeq, [{ type: 'text', text: 'context' }, ...additions([name])]);
     const result = comparisons(t, () => s.toolHistory());
     assert.deepEqual(result.value.updates.at(-1), { messageId: m.id, additions: [defs.find(x => x.name === name)] });
@@ -57,8 +51,8 @@ test('single first/last addition and text/removal-only keep exact history', t =>
   }
 });
 
-test('repeated additions preserve content order and do not mutate prior snapshots', () => {
-  const defs = tools(3), { s, headerSeq } = setup(defs);
+test('repeated additions preserve content order and do not mutate prior snapshots', async t => {
+  const defs = tools(3), { s, headerSeq } = await setup(t, defs);
   message(s, headerSeq, additions(['tool_2','tool_0','tool_2','tool_1']));
   const first = s.toolHistory();
   assert.deepEqual(first.updates.at(-1).additions, [defs[2],defs[0],defs[2],defs[1]]);
@@ -69,8 +63,8 @@ test('repeated additions preserve content order and do not mutate prior snapshot
   assert.ok(Object.isFrozen(first.updates[0].additions));
 });
 
-test('historical headers retain their own definitions across later replacement', () => {
-  const defs = tools(2), { s, headerSeq } = setup(defs);
+test('historical headers retain their own definitions across later replacement', async t => {
+  const defs = tools(2), { s, headerSeq } = await setup(t, defs);
   message(s, headerSeq, additions(defs.map(x => x.name)));
   s.toolHistory();
   const changed = defs.map(x => ({ ...x, description: 'replacement' }));
@@ -80,9 +74,9 @@ test('historical headers retain their own definitions across later replacement',
   assert.equal(s.toolHistory().updates.at(-1).additions[0].description, 'Tool 1');
 });
 
-test('missing and duplicate definitions are rejected by real Session admission', () => {
+test('missing and duplicate definitions are rejected by real Session admission', async t => {
   for (const defs of [[], [...tools(1), ...tools(1)]]) {
-    const { s, headerSeq } = setup(defs);
+    const { s, headerSeq } = await setup(t, defs);
     const seq = s.seq, before = s.toolHistory();
     assert.throws(() => message(s, headerSeq, additions(['tool_0'])), /exactly one tool/);
     assert.equal(s.seq, seq);
@@ -90,13 +84,13 @@ test('missing and duplicate definitions are rejected by real Session admission',
   }
 });
 
-test('restored multiple messages and empty content retain the same fold', () => {
-  const defs = tools(4), { s, headerSeq } = setup(defs);
+test('restored multiple messages and empty content retain the same fold', async t => {
+  const defs = tools(4), { s, headerSeq, restore } = await setup(t, defs);
   message(s, headerSeq, additions(['tool_0','tool_1']));
   message(s, headerSeq, additions(['tool_3','tool_2']));
   message(s, headerSeq, []);
   const expected = s.toolHistory();
-  const restored = Session.fromRestore(s.id, JSON.parse(JSON.stringify(s.snapshotEvents())), JSON.parse(JSON.stringify(s.header)), 0, 'detached');
+  const restored = await restore(JSON.parse(JSON.stringify(s.snapshotEvents())), JSON.parse(JSON.stringify(s.header)));
   assert.deepEqual(restored.toolHistory(), expected);
   assert.equal(expected.updates.length, 3);
   assert.deepEqual(expected.updates.at(-1).additions, []);

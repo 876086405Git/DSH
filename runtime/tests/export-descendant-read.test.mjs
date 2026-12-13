@@ -61,7 +61,7 @@ function fixture(children, n, { failure, real } = {}) {
       async traceSession() {
         return {
           descendants: ids.slice(1).map(id => ({
-            session: { header: { id } }, descendants: [],
+            session: { header: { id, origin: 'subagent' } }, descendants: [],
           })),
         };
       },
@@ -170,7 +170,8 @@ test('public text reader still closes on serialization error', async () => {
 
 test('real JSONL persistence and Session events export root and child through registered route', async (t) => {
   const { Context } = await load('cordis'),
-    { Session } = await load('dsh-session'),
+    { Session } = await load('dsh-session-store'),
+    { default: PersistedSessionDataService } = await load('dsh-session-data-persisted'),
     { createUserMessage } = await load('dsh-llm'),
     { apply } = await load('dsh-session-persistence-jsonl');
   const dir = await mkdtemp(join(tmpdir(), 'export-read-'));
@@ -182,18 +183,20 @@ test('real JSONL persistence and Session events export root and child through re
   await apply(ctx, {
     root: dir, compression: 'none', listConcurrency: 1
   });
+  await ctx.plugin(PersistedSessionDataService);
   for (const id of ['root', 'child-0']) {
-    const s = Session.create(id);
-    s.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'real 中文🙂' }],
-      source: { kind: 'user', rpcId: `own-${id}` },
-    }), { surfaceOp: 'append' });
-    const h = await ctx.sessionPersistence.create(s.header);
+    const data = await ctx.sessionData.create(id, id === 'root' ? {} : {
+      origin: 'subagent', parentSession: 'root',
+    });
     try {
-      await h.append(s.snapshotEvents());
-      await h.flush();
+      const s = Session.fromData(data, { mode: 'create' });
+      s.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'real 中文🙂' }],
+        source: { kind: 'user', rpcId: `own-${id}` },
+      }), { surfaceOp: 'append' });
+      await data.flush();
     } finally {
-      await h.close();
+      await data.close();
     }
   }
   const f = fixture(1, 1, { real: ctx.sessionPersistence });
@@ -203,6 +206,21 @@ test('real JSONL persistence and Session events export root and child through re
   assert.equal(f.counts.closes, 2);
   for (const data of Object.values(entries))
     assert.match(strFromU8(data), /real 中文🙂/);
+});
+
+test('export keeps the current subagent-only lineage filter', async () => {
+  const f = fixture(3, 1);
+  const lineage = await f.deps.sessionQuery.traceSession();
+  lineage.descendants[1].session.header.origin = 'side';
+  lineage.descendants[2].session.header.origin = 'rewind';
+  f.deps.sessionQuery.traceSession = async () => lineage;
+  const entries = unzipSync(await route(current, f));
+  assert.ok(`subagents/child-0/${current.SESSION_LOG_FILENAME}` in entries);
+  assert.ok(!Object.keys(entries).some(path => path.startsWith('subagents/child-1/')));
+  assert.ok(!Object.keys(entries).some(path => path.startsWith('subagents/child-2/')));
+  assert.deepEqual(f.counts.flush, ['root', 'child-0']);
+  assert.equal(f.counts.opens, 2);
+  assert.equal(f.counts.closes, 2);
 });
 
 test('declared carriers retain JSON attachment names, last-ref wins and opaque payloads stay opaque', async (t) => {

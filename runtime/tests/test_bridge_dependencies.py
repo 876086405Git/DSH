@@ -101,20 +101,20 @@ class BridgeDependencyTests(unittest.TestCase):
     def test_android_recipe_identity_ignores_installed_dependency_files(self):
         recipe = load('bridge_android_recipe', ROOT / 'runtime/lib/android_recipe.py')
         runtime = self.root / 'runtime'
-        for name in ['build-runtime.sh', 'locks/android-recipe-compat.json']:
+        for name in ['build-runtime.sh']:
             target = runtime / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / 'runtime' / name, target)
         for name in ['lib', 'patches', 'bridge', 'boot', 'direct', 'session-deletion']:
             shutil.copytree(ROOT / 'runtime' / name, runtime / name, symlinks=True,
                             ignore=shutil.ignore_patterns('node_modules', '__pycache__'))
-        before = recipe.recipe_inputs(runtime, '0.2.2-rc.1')
+        before = recipe.recipe_inputs(runtime, '0.3.0-rc.1')
         bridge = runtime / 'bridge/dsh-go-bridge'
         shutil.copytree(self.prefix / 'node_modules', bridge / 'node_modules')
-        self.assertEqual(recipe.recipe_inputs(runtime, '0.2.2-rc.1'), before)
+        self.assertEqual(recipe.recipe_inputs(runtime, '0.3.0-rc.1'), before)
         with (bridge / 'package-lock.json').open('a') as lock:
             lock.write('\n')
-        self.assertNotEqual(recipe.recipe_inputs(runtime, '0.2.2-rc.1'), before)
+        self.assertNotEqual(recipe.recipe_inputs(runtime, '0.3.0-rc.1'), before)
 
     def test_different_lock_and_incomplete_resource_installation_are_rejected(self):
         prefix = self.root / 'incomplete'

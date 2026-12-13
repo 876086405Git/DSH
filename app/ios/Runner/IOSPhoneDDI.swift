@@ -79,9 +79,35 @@ final class IOSPhoneDDICache {
     return URL(string: "https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/\(sourceCommit)/PersonalizedImages/\(directory)/\(asset.filename)")!
   }
 
-  func status() -> [String: Any] {
-    ["catalogId": Self.catalogID, "downloading": busy,
-     "verifiedThisProcess": verified.map(\.rawValue).sorted()]
+  static func defaultVariant(majorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> Variant {
+    majorVersion >= 27 ? .cryptex : .personalized
+  }
+
+  func hasCachedFiles(_ variant: Variant) -> Bool {
+    let directory = root.appendingPathComponent(variant.rawValue, isDirectory: true)
+    return Self.assets(variant).allSatisfy {
+      FileManager.default.fileExists(atPath: directory.appendingPathComponent($0.filename).path)
+    }
+  }
+
+  func status(preferredVariant: Variant? = nil) -> [String: Any] {
+    let target = preferredVariant ?? Self.defaultVariant()
+    let cached = Variant.allCases.filter { hasCachedFiles($0) }
+    return [
+      "catalogId": Self.catalogID,
+      "downloading": busy,
+      "verifiedThisProcess": verified.map(\.rawValue).sorted(),
+      "cachedVariants": cached.map(\.rawValue).sorted(),
+      "readyToMount": cached.contains(target),
+    ]
+  }
+
+  func discardCached(_ variant: Variant) {
+    verified.remove(variant)
+    guard let directory = try? IOSPhoneDDIDirectory.openPath(anchor: anchor, components: components + [variant.rawValue], create: false) else {
+      return
+    }
+    for asset in Self.assets(variant) { directory.remove(asset.filename) }
   }
 
   /// Internal FFI input. Rust independently opens anchored, no-follow FDs and
@@ -89,8 +115,7 @@ final class IOSPhoneDDICache {
   func nativeConfiguration() -> [String: Any] {
     var result: [String: Any] = ["catalogId": Self.catalogID, "directory": root.path]
     for variant in Variant.allCases {
-      let directory = root.appendingPathComponent(variant.rawValue, isDirectory: true)
-      if Self.assets(variant).allSatisfy({ FileManager.default.fileExists(atPath: directory.appendingPathComponent($0.filename).path) }) {
+      if hasCachedFiles(variant) {
         result[variant.rawValue] = Dictionary(uniqueKeysWithValues: Self.assets(variant).map { ($0.key, $0.sha256) })
       }
     }
@@ -215,7 +240,7 @@ private final class IOSPhoneDDIDirectory: @unchecked Sendable {
   private init(_ descriptor: Int32) { self.descriptor = descriptor }
   deinit { close(descriptor) }
 
-  static func openPath(anchor: URL, components: [String]) throws -> IOSPhoneDDIDirectory {
+  static func openPath(anchor: URL, components: [String], create: Bool = true) throws -> IOSPhoneDDIDirectory {
     guard anchor.isFileURL, anchor.path.hasPrefix("/"), !components.isEmpty,
       components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") && !$0.contains("\0") }) else {
       throw IOSPhoneDDIError.cache
@@ -227,7 +252,7 @@ private final class IOSPhoneDDIDirectory: @unchecked Sendable {
     do {
       for name in components {
         var child = openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-        if child < 0, errno == ENOENT {
+        if child < 0, errno == ENOENT, create {
           guard mkdirat(parent, name, 0o700) == 0 || errno == EEXIST else { throw IOSPhoneDDIError.cache }
           child = openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         }

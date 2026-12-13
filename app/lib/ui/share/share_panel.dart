@@ -21,6 +21,7 @@ import '../../share_code/conversation_export.dart';
 import '../../share_code/conversation_html.dart';
 import '../../share_code/conversation_redact.dart' show markdownWithoutImages, redactText;
 import '../../share_code/conversation_share.dart';
+import '../../share_code/share_codec.dart' show maxConversationBodyBytes;
 import '../../share_hosted/hosted_client.dart' show HostedShareException;
 import '../../share_hosted/hosted_links_state.dart' show HostedStorageException;
 import '../../state/app_info.dart';
@@ -217,9 +218,11 @@ typedef ShareFileText = ({String text, int bytes});
 
 /// What the panel has made of the current scope and privacy.
 class ShareBuild {
-  ShareBuild(this.share, this.file, {this.assets = const {}});
+  ShareBuild(this.share, this.file, {this.assets = const {}})
+    : _bodyBytes = utf8.encode(jsonEncode(share.toJson())).length;
 
   final ConversationShare share;
+  final int _bodyBytes;
 
   /// The pictures the file carries, by asset id (for its replay preview).
   final Map<String, ConversationAsset> assets;
@@ -236,8 +239,11 @@ class ShareBuild {
     ConversationFormat.markdown => _markdown ??= _sized(conversationMarkdown(share)),
   };
 
-  /// Over what a file can carry (`maxConversationFileBytes`).
-  bool get tooLarge => file.bytes > maxConversationFileBytes;
+  /// Over what a reader can inflate or a file can carry.
+  bool get tooLarge => _bodyBytes > maxConversationBodyBytes || file.bytes > maxConversationFileBytes;
+
+  /// The limit to name in the panel's too-large notice.
+  int get sizeLimit => _bodyBytes > maxConversationBodyBytes ? maxConversationBodyBytes : maxConversationFileBytes;
 
   static ShareFileText _sized(String text) => (text: text, bytes: utf8.encode(text).length);
 }
@@ -509,6 +515,7 @@ class SharePanelModel extends ChangeNotifier {
   Future<ShareBuild> prepare() => _building ??= _build();
 
   Future<ShareBuild> _build() async {
+    await _loadHistory();
     final key = _contentKey;
     final export = await (_export ??= _makeExport());
     final whole = _scope == ShareScope.whole;
@@ -786,6 +793,7 @@ class SharePanelModel extends ChangeNotifier {
       } else {
         final out = _ref.read(conversationOutProvider);
         final built = await prepare();
+        if (_format.carriesFile && built.tooLarge) return;
         final content = built.of(_format).text;
         await out.save(ConversationOut.fileName(built.share.title, _format), content, _format);
       }
@@ -812,6 +820,7 @@ class SharePanelModel extends ChangeNotifier {
       } else {
         final out = _ref.read(conversationOutProvider);
         final built = await prepare();
+        if (_format.carriesFile && built.tooLarge) return;
         final content = built.of(_format).text;
         final file = await out.write(ConversationOut.fileName(built.share.title, _format), content);
         await out.shareFile(file, _format);

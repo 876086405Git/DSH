@@ -80,6 +80,22 @@ void main() {
       ]);
     });
 
+    test('schedules and funnels are bars; a sideways box plot too', () {
+      final shape = guessDshUiShape(
+        '{"type":"stack","children":['
+        '{"type":"chart","kind":"gantt","tasks":[{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"},{"name":"e"}]},'
+        '{"type":"chart","kind":"funnel","stages":[{"label":"x"}]},'
+        '{"type":"chart","kind":"boxplot","horizontal":true,"series":[]},'
+        '{"type":"chart","kind":"candlestick","candles":[',
+      );
+      expect(shape.parts, const [
+        DshUiGhostPart(DshUiGhost.hbar, 5),
+        DshUiGhostPart(DshUiGhost.hbar, 3),
+        DshUiGhostPart(DshUiGhost.hbar, 4),
+        DshUiGhostPart(DshUiGhost.chart),
+      ]);
+    });
+
     test('nothing yet is one block; a child title is not the root title', () {
       expect(guessDshUiShape('{"ty').parts, const [DshUiGhostPart(DshUiGhost.block)]);
       final shape = guessDshUiShape('{"type":"stack","children":[{"type":"compare","items":[{"title":"方案 A"');

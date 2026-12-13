@@ -202,8 +202,10 @@
     return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  async function inflate(bytes, limit) {
-    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  async function inflate(bytes, limit, format) {
+    var decoder;
+    try { decoder = new DecompressionStream(format || 'deflate-raw'); } catch (e) { throw new Error('browser'); }
+    var stream = new Blob([bytes]).stream().pipeThrough(decoder);
     var reader = stream.getReader();
     var chunks = [];
     var total = 0;
@@ -401,12 +403,10 @@
     }
     var text;
     try {
-      var stream = new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
-      text = await new Response(stream).text();
+      text = new TextDecoder().decode(await inflate(plain, 64 * 1024 * 1024, 'gzip'));
     } catch (e) {
       throw new Error('format');
     }
-    if (text.length > 64 * 1024 * 1024) throw new Error('format');
     return text;
   }
 
@@ -422,7 +422,9 @@
     }
     if (res.status === 404 || res.status === 410) throw new Error('gone');
     if (!res.ok) throw new Error('network');
-    var text = await decryptHosted(await res.arrayBuffer(), keyText);
+    var bytes;
+    try { bytes = await res.arrayBuffer(); } catch (e) { throw new Error('network'); }
+    var text = await decryptHosted(bytes, keyText);
     var opened = await openFile(text);
     opened.fileText = text;
     return opened;
@@ -440,7 +442,11 @@
   };
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
-  function chars(s) { return s ? Array.from(s).length : 0; }
+  function chars(s) {
+    var n = 0;
+    for (var i = 0; s && i < s.length; n++) i += s.codePointAt(i) > 0xffff ? 2 : 1;
+    return n;
+  }
 
   function gap(g, cap) {
     if (g <= 0) return 0;
@@ -559,7 +565,8 @@
 
   function inline(text, parent) {
     // Code spans first, then emphasis / links in the rest.
-    var re = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|\*([^*\s][^*\n]*?)\*|(?:^|(?<=[\s(]))_([^_\s][^_\n]*?)_(?=$|[\s).,!?;:])|\[([^\]\n]+)\]\(([^()\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\$([^$\n]+)\$/g;
+    // Avoid lookbehind so older browsers can reach the compatibility message.
+    var re = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|\*([^*\s][^*\n]*?)\*|(?:^|[\s(])_([^_\s][^_\n]*?)_(?=$|[\s).,!?;:])|\[([^\]\n]+)\]\(([^()\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\$([^$\n]+)\$/g;
     var at = 0;
     var m;
     while ((m = re.exec(text))) {
@@ -567,7 +574,10 @@
       if (m[1]) parent.appendChild(el('code', null, m[2]));
       else if (m[3] || m[4]) { var b = el('strong'); inline(m[3] || m[4], b); parent.appendChild(b); }
       else if (m[5]) { var s = el('del'); inline(m[5], s); parent.appendChild(s); }
-      else if (m[6] || m[7]) { var i = el('em'); inline(m[6] || m[7], i); parent.appendChild(i); }
+      else if (m[6] || m[7]) {
+        if (m[7] && m[0].charAt(0) !== '_') parent.appendChild(document.createTextNode(m[0].charAt(0)));
+        var i = el('em'); inline(m[6] || m[7], i); parent.appendChild(i);
+      }
       else if (m[8]) {
         if (SAFE_URL.test(m[9])) {
           var a = el('a');
@@ -594,15 +604,26 @@
   function paragraph(lines, parent) {
     var p = el('p');
     lines.forEach(function (l, i) {
-      if (i > 0) p.appendChild(/ {2,}$|\\$/.test(lines[i - 1]) ? el('br') : document.createTextNode('\n'));
-      inline(l.replace(/\\$/, '').replace(/ {2,}$/, ''), p);
+      if (i > 0) p.appendChild(/ {2}$|\\$/.test(lines[i - 1]) ? el('br') : document.createTextNode('\n'));
+      if (i + 1 < lines.length) l = l.replace(/\\$/, '');
+      var end = l.length;
+      while (end > 0 && l.charAt(end - 1) === ' ') end--;
+      inline(l.length - end > 1 ? l.slice(0, end) : l, p);
     });
     parent.appendChild(p);
   }
 
   function splitRow(row) {
     var t = row.trim().replace(/^\|/, '').replace(/\|$/, '');
-    return t.split(/(?<!\\)\|/).map(function (c) { return c.trim().replace(/\\\|/g, '|'); });
+    var cells = [], at = 0;
+    for (var i = 0; i < t.length; i++) {
+      if (t.charAt(i) === '|' && t.charAt(i - 1) !== '\\') {
+        cells.push(t.slice(at, i));
+        at = i + 1;
+      }
+    }
+    cells.push(t.slice(at));
+    return cells.map(function (c) { return c.trim().replace(/\\\|/g, '|'); });
   }
 
   function table(rows, parent) {
@@ -628,9 +649,13 @@
     lines.forEach(function (item) {
       while (stack.length && item.indent < stack[stack.length - 1].indent) stack.pop();
       var top = stack[stack.length - 1];
+      if (top && item.indent === top.indent && (top.el.tagName === 'OL') !== item.ordered) {
+        stack.pop();
+        top = stack[stack.length - 1];
+      }
       if (!top || item.indent > top.indent) {
         var listEl = el(item.ordered ? 'ol' : 'ul');
-        if (item.ordered && item.start > 1) listEl.start = item.start;
+        if (item.ordered && item.start !== 1) listEl.start = item.start;
         if (top && top.lastLi) top.lastLi.appendChild(listEl); else parent.appendChild(listEl);
         top = { indent: item.indent, el: listEl, lastLi: null };
         stack.push(top);
@@ -642,6 +667,39 @@
     });
   }
 
+  function indentWidth(line) {
+    var width = 0;
+    for (var i = 0; i < line.length; i++) {
+      if (line.charAt(i) === ' ') width++;
+      else if (line.charAt(i) === '\t') width += 4 - width % 4; // tab stops
+      else break;
+    }
+    return width;
+  }
+
+  /** What closes the code fence [line] opens (marker, length and indentation), or null. */
+  function fenceCloser(line) {
+    var fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (!fence || (fence[1].charAt(0) === '`' && line.indexOf('`', fence[0].length) !== -1)) return null;
+    var closing = new RegExp('^' + fence[1].charAt(0) + '{' + fence[1].length + ',}$');
+    var maxIndent = Math.max(3, indentWidth(line));
+    return function (candidate) { return closing.test(candidate.trim()) && indentWidth(candidate) <= maxIndent; };
+  }
+
+  /** A heading's text without its closing run of #s, which needs a space before it. */
+  function headingText(s) {
+    var t = s.trim(), k = t.length;
+    while (k && t.charAt(k - 1) === '#') k--;
+    return k === 0 || /\s/.test(t.charAt(k - 1)) ? t.slice(0, k).trim() : t;
+  }
+
+  function tableSeparator(line) {
+    var s = line.trim();
+    if (s.charAt(0) === '|') s = s.slice(1);
+    if (s.charAt(s.length - 1) === '|') s = s.slice(0, -1);
+    return s.split('|').every(function (cell) { return /^:?-{2,}:?$/.test(cell.trim()); });
+  }
+
   function markdown(src, parent) {
     var lines = String(src).replace(/\r\n?/g, '\n').split('\n');
     var i = 0;
@@ -650,13 +708,13 @@
     while (i < lines.length) {
       var l = lines[i];
       var fence = /^\s{0,3}(`{3,}|~{3,})\s*([^`\s]*)?.*$/.exec(l);
-      if (fence) {
+      var closing = fence && fenceCloser(l);
+      if (closing) {
         flush();
-        var mark = fence[1];
         var lang = (fence[2] || '').toLowerCase();
         var body = [];
         i++;
-        while (i < lines.length && !(lines[i].trim().indexOf(mark.charAt(0) === '`' ? '```' : '~~~') === 0 && lines[i].trim().replace(/[`~]/g, '') === '')) {
+        while (i < lines.length && !closing(lines[i])) {
           body.push(lines[i]);
           i++;
         }
@@ -677,8 +735,8 @@
         continue;
       }
       if (!l.trim()) { flush(); i++; continue; }
-      var h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l);
-      if (h) { flush(); var he = el('h' + h[1].length); inline(h[2], he); parent.appendChild(he); i++; continue; }
+      var h = /^\s{0,3}(#{1,6})\s(.*)$/.exec(l);
+      if (h) { flush(); var he = el('h' + h[1].length); inline(headingText(h[2]), he); parent.appendChild(he); i++; continue; }
       if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); parent.appendChild(el('hr')); i++; continue; }
       if (/^\s{0,3}>/.test(l)) {
         flush();
@@ -689,9 +747,10 @@
         parent.appendChild(bq);
         continue;
       }
-      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && tableSeparator(lines[i + 1])) {
         flush();
-        var rows = [];
+        var rows = [l, lines[i + 1]];
+        i += 2;
         while (i < lines.length && /^\s*\|.*\|?\s*$/.test(lines[i]) && lines[i].trim()) { rows.push(lines[i]); i++; }
         table(rows, parent);
         continue;
@@ -722,9 +781,11 @@
   /** Text cut mid-stream, closed for display: an open code span or bold. */
   function repairStream(text) {
     var lines = text.split('\n');
-    var fences = 0;
-    lines.forEach(function (l) { if (/^\s{0,3}(```|~~~)/.test(l)) fences++; });
-    if (fences % 2) return text; // inside a code block: shown as code already
+    var closing = null;
+    lines.forEach(function (l) {
+      if (closing) { if (closing(l)) closing = null; } else closing = fenceCloser(l);
+    });
+    if (closing) return text; // inside a code block: shown as code already
     var last = lines[lines.length - 1];
     var ticks = (last.match(/`/g) || []).length;
     if (ticks % 2) last += '`';
@@ -760,13 +821,13 @@
     css: 'important',
     yaml: 'true false null yes no on off'
   };
-  var LIT = { 'true': 1, 'false': 1, 'null': 1, 'undefined': 1, 'None': 1, 'True': 1, 'False': 1, 'nil': 1 };
-  var ALIAS = {
+  var LIT = Object.assign(Object.create(null), { 'true': 1, 'false': 1, 'null': 1, 'undefined': 1, 'None': 1, 'True': 1, 'False': 1, 'nil': 1 });
+  var ALIAS = Object.assign(Object.create(null), {
     javascript: 'js', jsx: 'js', ts: 'js', typescript: 'js', tsx: 'js', mjs: 'js', cjs: 'js', json: 'js', jsonc: 'js',
     python: 'py', py3: 'py', bash: 'sh', shell: 'sh', zsh: 'sh', console: 'sh', sh: 'sh', fish: 'sh', ps1: 'sh', powershell: 'sh',
     golang: 'go', rs: 'rust', cpp: 'c', 'c++': 'c', h: 'c', hpp: 'c', cs: 'c', csharp: 'c', java: 'c', kotlin: 'c', kt: 'c', swift: 'c', scala: 'c', php: 'c',
     yml: 'yaml', scss: 'css', less: 'css', postgres: 'sql', mysql: 'sql', sqlite: 'sql', dart: 'dart', go: 'go', rust: 'rust', c: 'c', sql: 'sql', css: 'css', yaml: 'yaml', js: 'js'
-  };
+  });
 
   function highlight(code, lang, parent) {
     var family = ALIAS[lang] || null;
@@ -781,7 +842,7 @@
     if (!family || code.length > 60000) { parent.textContent = code; return; }
     var hash = family === 'py' || family === 'sh' || family === 'yaml';
     var slash = family !== 'py' && family !== 'sh' && family !== 'yaml' && family !== 'sql';
-    var words = {};
+    var words = Object.create(null);
     (KW[family] || '').split(' ').forEach(function (w) { words[w] = 1; });
     var ci = family === 'sql';
     var re = new RegExp([
@@ -880,8 +941,10 @@
   function prefix(text, f) {
     if (f >= 1) return text;
     if (f <= 0 || !text) return '';
-    var a = Array.from(text);
-    return a.slice(0, Math.floor(a.length * f)).join('');
+    var n = Math.floor(chars(text) * f);
+    var end = 0;
+    for (var i = 0; i < n; i++) end += text.codePointAt(end) > 0xffff ? 2 : 1;
+    return text.slice(0, end);
   }
 
   function modelName(id) {
@@ -1001,6 +1064,7 @@
     var now = 0;
     var speed = 1;
     var playing = false;
+    var autoplayTimer = 0;
     var raf = 0;
     var lastTick = 0;
     var follow = true;
@@ -1073,7 +1137,7 @@
       g.appendChild(icon('think'));
       ln.appendChild(g);
       ln.appendChild(el('span', 'dv-label', active ? tr('thinkingActive') : tr('thinking')));
-      ln.appendChild(el('span', 'dv-detail', text.replace(/\s+/g, ' ').slice(0, 160)));
+      ln.appendChild(el('span', 'dv-detail', textPrefix(text.replace(/\s+/g, ' '), 160)));
       if (active) ln.appendChild(el('span', 'dv-spin'));
       ln.appendChild(icon('chevron', 'dv-chev'));
       row.appendChild(ln);
@@ -1141,10 +1205,13 @@
       return row;
     }
 
-    function toggle(ln, row, body, key) {
+    function toggle(ln, row, body, key, onOpen) {
+      ln.setAttribute('aria-expanded', String(!body.hidden));
       function flip() {
         var open = body.hidden;
+        if (open && onOpen) onOpen();
         body.hidden = !open;
+        ln.setAttribute('aria-expanded', String(open));
         row.classList.toggle('dv-open', open);
         if (open) { openKeys[key] = 1; delete closedKeys[key]; } else { delete openKeys[key]; closedKeys[key] = 1; }
       }
@@ -1178,7 +1245,7 @@
       return parts.join(' · ');
     }
 
-    function foldRow(key, tools, messages, thoughts, children) {
+    function foldRow(key, tools, messages, thoughts, buildChildren) {
       var row = el('div', 'dv-row dv-proc' + (openKeys[key] ? ' dv-open' : ''));
       var ln = el('div', 'dv-line');
       ln.setAttribute('role', 'button');
@@ -1194,9 +1261,14 @@
       row.appendChild(ln);
       var body = el('div', 'dv-body');
       body.hidden = !openKeys[key];
-      children.forEach(function (c) { c.classList.add('dv-quiet'); body.appendChild(c); });
+      function fill() {
+        if (!buildChildren) return;
+        buildChildren().forEach(function (c) { c.classList.add('dv-quiet'); body.appendChild(c); });
+        buildChildren = null;
+      }
+      if (!body.hidden) fill();
       row.appendChild(body);
-      toggle(ln, row, body, key);
+      toggle(ln, row, body, key, fill);
       return row;
     }
 
@@ -1307,6 +1379,7 @@
         if (answer >= 0) {
           if (answerThink) out.push(thinkPart(answer));
           out.push(answerPart(answer, foot));
+          liveRange(out, answer + 1, to);
         } else if (foot) out.push(footPart(ti, foot));
         return;
       }
@@ -1315,12 +1388,16 @@
       var sig = 'f' + procParts.length + (openKeys[key] ? 'o' : '') + procParts.map(function (p) { return p.key + p.sig; }).join(',');
       out.push({
         key: key, sig: sig, build: function () {
-          return foldRow(key, tools, messages, thoughts, procParts.map(function (p) { return p.build(); }));
+          return foldRow(key, tools, messages, thoughts, function () {
+            return procParts.map(function (p) { return p.build(); });
+          });
         }
       });
       keptParts.forEach(function (x) { out.push(x); });
-      if (answer >= 0) out.push(answerPart(answer, foot));
-      else if (foot) out.push(footPart(ti, foot));
+      if (answer >= 0) {
+        out.push(answerPart(answer, foot));
+        liveRange(out, answer + 1, to);
+      } else if (foot) out.push(footPart(ti, foot));
     }
 
     function thinkPart(i) {
@@ -1350,6 +1427,7 @@
       }
       var sig = JSON.stringify([todos, goal && goal.text, goal && goal.phase, running, todoOpen]);
       if (dock.dataset.sig === sig) return;
+      var refocus = document.activeElement === dock.firstChild;
       dock.dataset.sig = sig;
       dock.textContent = '';
       dock.hidden = !(todos && todos.length) && !goal;
@@ -1359,6 +1437,7 @@
         var row = el('div', 'dv-dock-row');
         row.setAttribute('role', 'button');
         row.tabIndex = 0;
+        row.setAttribute('aria-expanded', String(todoOpen));
         var g = el('span', 'dv-glyph');
         g.style.background = 'var(--dv-t6)';
         g.style.color = 'var(--dv-o6)';
@@ -1367,8 +1446,14 @@
         row.appendChild(el('b', null, done + '/' + todos.length));
         row.appendChild(el('span', 'dv-detail', done === todos.length ? tr('allDone') : ((running && cur.status === 'in_progress') ? tr('now') : tr('next')) + cur.text));
         row.appendChild(icon('chevron', 'dv-chev'));
-        row.addEventListener('click', function () { todoOpen = !todoOpen; renderDock(); });
+        function flip() { todoOpen = !todoOpen; renderDock(); }
+        row.addEventListener('click', flip);
+        row.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); flip(); }
+        });
         dock.appendChild(row);
+        // A redraw during playback keeps keyboard focus on the row.
+        if (refocus) row.focus({ preventScroll: true });
         if (todoOpen) {
           var ul = el('ul', 'dv-todos');
           todos.forEach(function (t) {
@@ -1430,6 +1515,8 @@
     }
 
     function play() {
+      clearTimeout(autoplayTimer);
+      autoplayTimer = 0;
       if (now >= duration) { now = 0; follow = true; window.scrollTo(0, 0); }
       playing = true;
       lastTick = 0;
@@ -1438,6 +1525,8 @@
     }
 
     function pause() {
+      clearTimeout(autoplayTimer);
+      autoplayTimer = 0;
       playing = false;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
@@ -1463,13 +1552,19 @@
       speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
       speedBtn.textContent = speed + '×';
     });
-    seek.addEventListener('input', function () { follow = true; seekTo(Number(seek.value)); });
+    seek.addEventListener('input', function () {
+      follow = true;
+      var value = Number(seek.value);
+      seekTo(value === Number(seek.max) ? duration : value);
+    });
     allBtn.addEventListener('click', function () { showAll(); window.scrollTo(0, 0); });
-    window.addEventListener('scroll', function () {
+    function onScroll() {
       var gapPx = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
       follow = gapPx < 80;
-    }, { passive: true });
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
     function onKey(ev) {
+      if (ev.defaultPrevented) return;
       if (ev.target && /INPUT|TEXTAREA|BUTTON|A/.test(ev.target.tagName)) return;
       if (ev.key === ' ') { ev.preventDefault(); if (playing) pause(); else play(); }
     }
@@ -1477,13 +1572,18 @@
 
     setPlayIcon();
     render();
-    if (opts.autoplay !== false && duration > 0) setTimeout(play, 500);
+    if (opts.autoplay !== false && duration > 0) autoplayTimer = setTimeout(play, 500);
     else if (duration <= 0) showAll();
 
     return {
       play: play, pause: pause, seek: seekTo, showAll: showAll,
       get time() { return now; }, get duration() { return duration; },
-      destroy: function () { pause(); document.removeEventListener('keydown', onKey); host.textContent = ''; }
+      destroy: function () {
+        pause();
+        window.removeEventListener('scroll', onScroll);
+        document.removeEventListener('keydown', onKey);
+        host.textContent = '';
+      }
     };
   }
 
@@ -1493,8 +1593,10 @@
     im.src = url;
     im.alt = '';
     box.appendChild(im);
-    box.addEventListener('click', function () { box.remove(); });
-    document.addEventListener('keydown', function esc(ev) { if (ev.key === 'Escape') { box.remove(); document.removeEventListener('keydown', esc); } });
+    function close() { box.remove(); document.removeEventListener('keydown', esc); }
+    function esc(ev) { if (ev.key === 'Escape') close(); }
+    box.addEventListener('click', close);
+    document.addEventListener('keydown', esc);
     (document.querySelector('.dv') || document.body).appendChild(box);
   }
 
@@ -1519,6 +1621,7 @@
   /** 「查看对话」: pick a `.dshgo` file or drop one anywhere on the page. */
   function opener(host, opts) {
     opts = opts || {};
+    var selection = 0;
     var input = el('input');
     input.type = 'file';
     input.accept = '.dshgo,application/vnd.dshgo+json,application/json';
@@ -1533,14 +1636,17 @@
     c.appendChild(error);
     async function take(file) {
       if (!file) return;
+      var selected = ++selection;
       if (file.size > 32 * 1024 * 1024) { error.textContent = tr('fileTooLarge'); error.hidden = false; return; }
       try {
         var text = await file.text();
         var opened = await openFile(text);
+        if (selected !== selection) return;
         mount(host, opened.conversation, { assets: opened.assets, fileText: text, download: opts.download });
         document.title = opened.conversation.title + ' · dsh-go';
         detachDrop();
       } catch (e) {
+        if (selected !== selection) return;
         error.textContent = errorText(e);
         error.hidden = false;
       }
@@ -1634,6 +1740,7 @@
     timeline: timeline,
     mount: mount,
     markdown: markdown,
+    repairStream: repairStream,
     errorText: errorText,
     PACE: PACE
   };

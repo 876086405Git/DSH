@@ -1,0 +1,52 @@
+# Refresh the requested checkpoint before cold reads; upstream exposes only the already loaded record (title-projection-refresh.test.mjs).
+# Session deletion: Forget checkpoints and fence stale reads/writes; upstream has no delete lifecycle (session-deletion-core, live).
+--- a/node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-projection-cache/lib/index.js
+@@ -159,6 +159,10 @@
+ 		this.table = domain.table("sessions");
+ 		this.installWritePath();
+ 	}
++	/** Refresh only the requested checkpoint; alternate backends retain their read contract. */
++	async refresh(id) {
++		await this.requireTable().refresh(id);
++	}
+ 	/**
+ 	* The stored record for one session, accepted only when its bound log
+ 	* identity matches `expected`. A session id names a slot, not a lifecycle:
+@@ -172,6 +176,7 @@
+ 	* @returns the identity-matching record, or `undefined` (absent or unrelated).
+ 	*/
+ 	recordFor(id, expected) {
++		if (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(id)) return void 0;
+ 		const record = this.requireTable().get(id);
+ 		if (record === void 0) return void 0;
+ 		return identityMatches(record.identity, expected) ? record : void 0;
+@@ -204,6 +209,7 @@
+ 	* @returns the record's rows, or `undefined` when no record exists or its identity differs.
+ 	*/
+ 	checkpointRowsForHeader(header, options) {
++		if (this.ctx.get("sessionPersistence")?.dshGoDeletion?.deleted(header.id)) return void 0;
+ 		const record = this.requireTable().get(header.id);
+ 		if (record === void 0) return void 0;
+ 		const expected = lifecycleIdentityOf(header);
+@@ -295,7 +301,20 @@
+ 		}
+ 	}
+ 	/** Replace one session's stored record with its log identity and a detached snapshot of `rows`. */
++	dshGoDeletionVersion = 1;
++	async dshGoForget(id) {
++		for (const session of this.dirty.keys()) if (session.id === id) {
++			this.markClean(session);
++			this.dirty.delete(session);
++		}
++		await this.requireTable().delete(id);
++	}
+ 	async put(id, identity, rows) {
++		const seam = this.ctx.get("sessionPersistence")?.dshGoDeletion;
++		if (seam !== void 0) return seam.cacheWrite(id, () => this.dshGoPut(id, identity, rows));
++		return this.dshGoPut(id, identity, rows);
++	}
++	async dshGoPut(id, identity, rows) {
+ 		const detached = snapshotJsonValue(rows);
+ 		if (detached === void 0) throw new TypeError("projection checkpoint is not losslessly JSON-serializable (a unit state violates the plain-JSON contract)");
+ 		await this.requireTable().put(id, {

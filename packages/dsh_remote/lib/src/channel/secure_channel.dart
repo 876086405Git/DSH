@@ -11,6 +11,7 @@ import '../crypto/noise_ik.dart';
 import '../protocol/control.dart';
 import '../protocol/messages.dart';
 import '../transport/transport.dart';
+import '../transport/webrtc_transport.dart';
 
 /// Why a secure channel ended.
 class SecureChannelClosed {
@@ -41,7 +42,7 @@ class SecureChannelException implements Exception {
 ///
 /// * Handshake: client = initiator, both payloads empty, 10 s deadline; the
 ///   Host's static key must equal the pinned [hostIdentityKey].
-/// * Sending: Remote message bytes (≤ 4 MiB) → DSHF fragments (> 48 KiB)
+/// * Sending: Remote message bytes (4 MiB, negotiated 16 MiB) → DSHF fragments (> 48 KiB)
 ///   → one Noise message each, sent strictly in nonce order.
 /// * Receiving: the Relay `counter` must equal the next Noise receive nonce;
 ///   any duplicate, gap, reorder, forgery or framing error closes the
@@ -99,11 +100,24 @@ class SecureChannel {
 
   RemoteTransportMode get mode => _transport.mode;
 
+  /// A selected P2P label alone is not proof of a direct ICE path.
+  RemoteTransportMode? get verifiedMode {
+    final transport = _transport;
+    return transport is WebRtcTransport ? transport.actualMode : transport.mode;
+  }
+
   RemoteConnectionInfo get info => _transport.info;
 
   bool get isClosed => _closed;
 
   SecureChannelClosed? get closedReason => _closedReason;
+
+  int get maxMessageBytes => _outgoing.maxMessageBytes;
+
+  void enableLargeMessages() {
+    _incoming.enableLargeMessages();
+    _outgoing.enableLargeMessages();
+  }
 
   /// Checks Control liveness without replacing this channel or its RPCs.
   void checkControlHealth() {
@@ -220,9 +234,18 @@ class SecureChannel {
       throw SecureChannelException(_closedReason?.code ?? 'SECURE_CHANNEL_FAILED', 'The secure channel is closed.');
     }
     try {
-      for (final fragment in _outgoing.encode(message)) {
+      final frames = _outgoing.encode(message);
+      final paced = message.length > maxSecureMessageBytes && mode == RemoteTransportMode.relay;
+      final timer = paced ? (Stopwatch()..start()) : null;
+      for (final fragment in frames) {
+        timer?.reset();
         final counter = _noise.sendingCounter;
         await _transport.send(_noise.encrypt(fragment), counter: counter);
+        // Relay: target 1 MiB/s for negotiated large messages, including send time.
+        if (timer != null && fragment != frames.last) {
+          final delay = (fragment.length * 1000 / (1024 * 1024)).ceil() - timer.elapsedMilliseconds;
+          if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+        }
       }
     } on ProtocolError catch (error) {
       // Oversized message: the channel is still intact, refuse just this one.

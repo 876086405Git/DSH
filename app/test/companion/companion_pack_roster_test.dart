@@ -131,6 +131,36 @@ void main() {
     expect(note().existsSync(), isFalse);
   });
 
+  test('display names are repaired on every read while raw bytes and identity survive a switch', () async {
+    const metadata = r'{"schema":1,"name":"Fin\ud800","model":"m.model3.json"}';
+    await store.install(
+      workshopZip(temp, {
+        ...workshopRuntime(),
+        ...workshopCharacter(),
+        'character/character.json': utf8.encode(metadata),
+      }).path,
+    );
+    final key = (await store.characterKey())!;
+    final bytes = _bytes(store.pack);
+    final identity = await store.characterIdentity();
+    expect(identity.key, key);
+    expect(identity.character.name, 'Fin\uFFFD');
+    expect(await names(), [('Fin\uFFFD', true)]);
+
+    await add('Bea');
+    final next = restarted();
+    expect(await names(next), [('Bea', true), ('Fin\uFFFD', false)]);
+    await next.activate(key);
+    final restored = await next.characterIdentity();
+    expect(restored.key, key);
+    expect(restored.character.name, 'Fin\uFFFD');
+    expect((await next.character()).name, 'Fin\uFFFD');
+    expect(await names(next), [('Fin\uFFFD', true), ('Bea', false)]);
+    expect(await next.unavailableReason(), 'companion_bad_json');
+    expect(_bytes(next.pack), bytes);
+    expect(File('${next.pack.path}/character/character.json').readAsStringSync(), metadata);
+  });
+
   test('activate refuses a key that is not on the shelf', () async {
     final ann = await add('Ann');
     for (final key in [ann, 'local:${'x' * 24}']) {

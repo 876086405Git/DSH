@@ -12,6 +12,8 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createCompanionPromptContext } from '../../bridge/dsh-go-bridge/lib/companion/prompt-context.js';
 import { auxiliarySse, piAiSourceFixture } from './companion-auxiliary-source.mjs';
+import { legacyLlmSourcePins } from './companion-legacy-llm-pins.mjs';
+import { legacyDeepseekSourcePins } from './companion-legacy-deepseek-pins.mjs';
 
 export { auxiliarySse, piAiSourceFixture };
 const between = (source, start, end) => {
@@ -23,11 +25,10 @@ const region = (source, name) => between(source, `//#region lib/types/${name}.js
 
 export async function loadChatSource(root, fetch, lookupWindow = false) {
   const sourceFile = lookupWindow ? 'index.lookup-window.js' : 'index.chat-usage.js';
-  const [llm, deepseek, agent, pins, values, timeouts, sse] = await Promise.all([
+  const [llm, deepseek, agent, values, timeouts, sse] = await Promise.all([
     readFile(join(root, 'dsh-llm', sourceFile), 'utf8'),
     readFile(join(root, 'dsh-llm-deepseek', sourceFile), 'utf8'),
     readFile(join(root, 'dsh-agent/index.js'), 'utf8'),
-    readFile(new URL('../../patches/pins.json', import.meta.url), 'utf8').then(JSON.parse),
     import(pathToFileURL(join(root, 'dsh-util-values/lib/index.js')).href),
     import(pathToFileURL(join(root, 'dsh-timeout/lib/index.js')).href),
     import(pathToFileURL(join(root, 'eventsource-parser/dist/stream.js')).href),
@@ -35,15 +36,10 @@ export async function loadChatSource(root, fetch, lookupWindow = false) {
   // The lookup-window copy is the file at the end of the Android chain (later
   // patches, such as the screen-image ones, keep changing it); the chat-usage
   // copy is the file right after its own patch.
-  const chainEnd = (file) => {
-    let after;
-    for (const patch of pins.targetSets.android) after = pins.patches[patch]?.['0.2.2-rc.1']?.[file]?.after ?? after;
-    return after;
-  };
   for (const [name, value] of [['dsh-llm', llm], ['dsh-llm-deepseek', deepseek]]) {
-    const file = `node_modules/@deepseek-ai/${name}/lib/index.js`;
     assert.equal(createHash('sha256').update(value).digest('hex'),
-      lookupWindow ? chainEnd(file) : pins.patches['companion-chat-usage-receipts.diff']['0.2.2-rc.1'][file].after);
+      name === 'dsh-llm' ? legacyLlmSourcePins[sourceFile]
+        : legacyDeepseekSourcePins[sourceFile]);
   }
   // The original lock package provenance is recorded in A03-upstream-provenance.
   assert.equal(createHash('sha256').update(agent).digest('hex'), '8673b5cfadfbb6e6ce0bcb341d0ea2877adc2986eab1c2b6c8baf32726534c92');

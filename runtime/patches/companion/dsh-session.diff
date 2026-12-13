@@ -1,0 +1,11 @@
+# Recall forks: upstream seed construction accepts companion recall history without its non-inheritance boundary (companion-history-runtime.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-session/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session/lib/index.js
+@@ -877,6 +877,7 @@
+ *   closers outside the inherited prefix counted by `inheritedEventCount`.
+ */
+ function buildForkSeed(events, boundary) {
++	if (Array.isArray(events) && events.some((event) => event?.type === "plugin:dsh-go/companion-recall")) throw new SessionForkError("Automatic recall history cannot be forked", "COMPANION_RECALL_HISTORY_PROTECTED");
+ 	const prefix = events.slice(0, boundary + 1);
+ 	prefix.push({
+ 		type: "session/end-seed",

@@ -1,0 +1,87 @@
+{
+  "viewUiTimerStart": "Start",
+  "viewUiTimerPause": "Pause",
+  "viewUiTimerResume": "Resume",
+  "viewUiTimerReset": "Reset",
+  "viewUiTimerPaused": "Paused",
+  "viewUiTimerDone": "Time's up",
+  "viewUiTimerDays": "{count, plural, =1{day} other{days}}",
+  "@viewUiTimerDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiTimerLeftTitle": "Countdown",
+  "viewUiTimerSinceTitle": "Since",
+  "viewUiTimerLeft": "{days, plural, =1{1 day} other{{days} days}} {rest} left",
+  "@viewUiTimerLeft": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerSince": "{days, plural, =1{1 day} other{{days} days}} {rest} ago",
+  "@viewUiTimerSince": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "rest": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiTimerUntil": "A countdown needs a time it can read (such as 2026-12-31T00:00:00+08:00)",
+  "viewUiTimerSeconds": "A timer runs from 1 second to 1 day",
+  "viewUiSummaryTimer": "Timer: {value}",
+  "@viewUiSummaryTimer": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiChecklistFirst": "Showing the first {limit} items",
+  "@viewUiChecklistFirst": {
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistProgress": "{done}/{total}",
+  "@viewUiChecklistProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "viewUiChecklistAllDone": "All done",
+  "viewUiChecklistClear": "Clear ticks",
+  "viewUiSummaryChecklist": "Checklist: {value}",
+  "@viewUiSummaryChecklist": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryApp": "[Mini app] {value}",
+  "@viewUiSummaryApp": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  }
+}

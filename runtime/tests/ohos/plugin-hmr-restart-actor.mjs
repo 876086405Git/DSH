@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { installMemorySessions } from './session-fixture.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -31,8 +32,11 @@ if (mode === 'update') {
   const resolution = await createRuntimeResolution({ installAnchor, home: state.home, profile });
   const listeners = new Set(); let ready = false;
   const ctx = await boot('dsh', join(state.dir, 'cordis.yml'), [...profile.layers.flatMap(layer => layer.patches), ...profile.patches], async c => {
-    c.provide('profileContext', { dir: state.dir, home: state.home, installAnchor, patchPath: profile.patchPath,
-      overlays: [], startedBundles: profile.layers.map(layer => layer.packageName), telemetryDisabledEnv: '1' });
+    const load = name => import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai', name, 'lib/index.js')));
+    await installMemorySessions(c, load);
+    await c.plugin((await load('dsh-session-projection')).SessionProjectionRegistry);
+    c.provide('profileContext', { name: profile.name, cwd: state.dir, dir: state.dir, home: state.home, installAnchor, patchPath: profile.patchPath,
+      overlayPaths: [], startedBundles: profile.layers.map(layer => layer.packageName), telemetryDisabledEnv: '1' });
     c.provide('appReady', { onReady(listener) { if (ready) listener(); else listeners.add(listener); return () => listeners.delete(listener); } });
     await c.plugin(PluginPackages, { resolution });
   });

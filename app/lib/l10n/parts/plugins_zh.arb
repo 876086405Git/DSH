@@ -874,5 +874,49 @@
   "pluginsWorkshopKindPet": "像素宠物",
   "pluginsWorkshopKindCompanion": "伙伴",
   "pluginsWorkshopKindTheme": "主题包",
-  "pluginsWorkshopInstallFailed": "没能从工坊安装"
+  "pluginsWorkshopInstallFailed": "没能从工坊安装",
+  "connectorsTitle": "连接器与 MCP",
+  "connectorsEntrySubtitle": "官方连接器的账号，和主机上的 MCP 服务器",
+  "connectorsHint": "官方连接器登录的账号，和主机上运行的 MCP 服务器。连接器的开关在「DSH 官方」插件里。",
+  "connectorsAccounts": "账号",
+  "connectorsServers": "MCP 服务器",
+  "connectorsEmpty": "还没有连接器或 MCP 服务器",
+  "connectorsEmptyHint": "在插件里打开飞书、钉钉、Notion 这类官方连接器，或在主机配置里加 MCP 服务器",
+  "connectorsFailed": "没成功，请重试",
+  "connectorsActions": "更多操作",
+  "connectorsProbe": "测试连接",
+  "connectorsRestart": "重启",
+  "connectorsStateConnected": "已连接",
+  "connectorsStateConnecting": "连接中",
+  "connectorsStateAuthorize": "需要授权",
+  "connectorsStateFailed": "出错了",
+  "connectorsStateStopped": "已停止",
+  "connectorsRemoved": "已从配置里删除，清理没完成",
+  "connectorsProbeOk": "连通了，用了 {ms} 毫秒",
+  "@connectorsProbeOk": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsProbeFailed": "没连通",
+  "connectorsTools": "提供 {count} 个工具",
+  "@connectorsTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsToolsTruncated": "工具太多，只列出了一部分",
+  "connectorsStateTools": "已连接 · {count} 个工具",
+  "connectorsStateCredentials": "缺少凭据",
+  "@connectorsStateTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

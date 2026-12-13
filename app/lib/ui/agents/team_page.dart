@@ -3,12 +3,14 @@
 // the roster and the shared task board in a header popover; here they are a
 // page with the team's messages added (what members received in their
 // inboxes), reachable from the chat header and the feature hub. With the
-// bundle off the page offers to switch it on.
+// bundle off (DSH 0.2) the page offers to switch it on; on DSH 0.3, where
+// every conversation has a team, it switches team mode for this one.
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agents_state.dart';
 import '../../state/connection_state.dart';
@@ -18,6 +20,7 @@ import '../../state/sessions_state.dart';
 import '../chat/model_sheet.dart' show modelShortName;
 import '../chat/widgets/live_clock.dart' show runClock;
 import '../common/app_sheet.dart';
+import '../common/brief_notice.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
@@ -52,6 +55,33 @@ class TeamPage extends ConsumerStatefulWidget {
 class _TeamPageState extends ConsumerState<TeamPage> {
   _TeamTab _tab = _TeamTab.members;
   bool _enabling = false;
+  bool _switching = false;
+
+  /// DSH 0.3: team mode for the conversation [leadId] roots.
+  Future<void> _teamMode(String leadId, {required bool enabled}) async {
+    final client = ref.read(activeConnectionProvider).value?.client;
+    if (client == null) return;
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Feel.tick();
+    setState(() => _switching = true);
+    try {
+      if (!await setTeamMode(client, leadId, enabled: enabled)) {
+        messenger?.showBriefNotice(l10n.botsTeamModeUnsupported);
+        return;
+      }
+      if (enabled) {
+        Feel.moment(Haptic.success);
+      } else {
+        messenger?.showBriefNotice(l10n.botsTeamModeOffDone);
+      }
+      ref.read(teamProvider(leadId).notifier).refresh();
+    } catch (_) {
+      messenger?.showBriefNotice(l10n.botsTeamModeFailed);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
 
   Future<void> _enable(PluginBundle bundle) async {
     setState(() => _enabling = true);
@@ -89,14 +119,16 @@ class _TeamPageState extends ConsumerState<TeamPage> {
       );
     }
     final leadId = ref.watch(subagentParentProvider(sessionId))?.address.parentSessionId ?? sessionId;
-    final async = ref.watch(teamProvider(leadId));
+    final async = ref.watch(teamPanelProvider(leadId));
     final team = async.value;
-    if (team == null) {
+    if (team == null || team.enabled == false) {
       return AppPage.list(
         title: l10n.botsAgentTeam,
         children: [
-          if (async.isLoading)
+          if (async.isLoading && team == null)
             const QuietSpinner()
+          else if (team != null)
+            _TeamModeOff(team: team, switching: _switching, onEnable: () => _teamMode(leadId, enabled: true))
           else
             _TeamOff(
               enabling: _enabling,
@@ -113,6 +145,48 @@ class _TeamPageState extends ConsumerState<TeamPage> {
       tab: _tab,
       onTab: (tab) => setState(() => _tab = tab),
       onOpen: (member) => _open(leadId, member),
+      onModeOff: team.enabled == true && !_switching ? () => _teamMode(leadId, enabled: false) : null,
+    );
+  }
+}
+
+/// DSH 0.3: this conversation has team mode off. What it is, what is kept
+/// from before, and the switch.
+class _TeamModeOff extends StatelessWidget {
+  const _TeamModeOff({required this.team, required this.switching, required this.onEnable});
+
+  final TeamSnapshot team;
+  final bool switching;
+  final VoidCallback onEnable;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final kept = team.tasks.isNotEmpty || team.members.any((m) => !m.lead);
+    return EmptyView(
+      icon: AppIcons.team,
+      title: l10n.botsTeamModeOff,
+      message: kept ? '${l10n.botsTeamModeHint}\n${l10n.botsTeamModeKept}' : l10n.botsTeamModeHint,
+      padding: const EdgeInsets.fromLTRB(32, 40, 32, 24),
+      action: FilledButton.icon(
+        onPressed: switching ? null : onEnable,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+        ),
+        icon: AnimatedSwitcher(
+          duration: AppMotion.of(context, AppMotion.quick),
+          child: switching
+              ? SizedBox.square(
+                  key: const ValueKey('busy'),
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: colors.onPrimary),
+                )
+              : const Icon(AppIcons.team, key: ValueKey('icon'), size: 18),
+        ),
+        label: Text(l10n.botsTeamModeOn),
+      ),
     );
   }
 }
@@ -169,6 +243,7 @@ class _TeamView extends ConsumerWidget {
     required this.tab,
     required this.onTab,
     required this.onOpen,
+    this.onModeOff,
   });
 
   final String leadId;
@@ -177,6 +252,9 @@ class _TeamView extends ConsumerWidget {
   final _TeamTab tab;
   final ValueChanged<_TeamTab> onTab;
   final ValueChanged<TeamMember> onOpen;
+
+  /// DSH 0.3: switch team mode off for this conversation.
+  final VoidCallback? onModeOff;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -196,6 +274,15 @@ class _TeamView extends ConsumerWidget {
 
     return AppPage(
       title: l10n.botsAgentTeam,
+      actions: [
+        if (onModeOff case final off?)
+          PopupMenuButton<VoidCallback>(
+            icon: const Icon(AppIcons.more),
+            tooltip: l10n.botsTeamModeTurnOff,
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [PopupMenuItem(value: off, child: Text(l10n.botsTeamModeTurnOff))],
+          ),
+      ],
       hero: PageHero(
         leading: _AvatarStack(names: [for (final m in members) m.member.name]),
         title: leadTitle == null || leadTitle.isEmpty ? l10n.botsAgentTeam : leadTitle,
@@ -335,7 +422,7 @@ class _MembersTab extends ConsumerWidget {
                       title: m.name,
                       badge: current ? const _CurrentTag() : null,
                       subtitle: Text(
-                        failed ? m.error! : [?duty, ?model].join(' · '),
+                        failed ? m.error! : [if (duty != m.name) ?duty, ?model].join(' · '),
                         style: failed ? TextStyle(color: colors.danger) : null,
                       ),
                       tone: agentTone(view.state),

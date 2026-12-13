@@ -94,7 +94,7 @@ void main() {
     final signed = await const SocialCardCodec().sign(draft, identity, updatedAtMs: 1);
     expect(signed.card.tags.take(2), ['seed •••', 'seed 55501A']);
     expect(signed.card.tags[2], startsWith('Hi'));
-    expect(budgets, [384]);
+    expect(budgets, [3000]);
   });
 
   test('a newly masked-only return gift keeps the existing visibility failure', () async {

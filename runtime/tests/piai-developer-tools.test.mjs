@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { mountPiAi } from '../tools/llm-protocol-fixture.mjs';
 const prefix = path.resolve(process.env.DSH_PREFIX);
 const require = createRequire(path.join(prefix, 'package.json'));
 const pi = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm-pi-ai')));
@@ -28,7 +29,7 @@ function fixture() {
   const profile = { provider: 'fixture', displayName: 'Fixture', piProvider, modelErrors: new Map(), configuredMaxTokens: new Map(), streamIdleTimeoutMs: 60000, maxRequestImageBytes: 1000000, requestImagePixelBudget: 1000000, requestImageMaxBytes: 1000000, retryPolicy: {} };
   const profiles = new Map([['fixture', profile]]);
   const adapter = new PiAiAdapter({ profiles: () => profiles, resolveApiKey: async () => undefined, auth: {} });
-  return { captured, async run(tools, messages) {
+  return { adapter, captured, async run(tools, messages) {
     const chunks = await Array.fromAsync(adapter.stream({ provider: 'fixture', model: 'fixture', tools, messages }));
     assert.equal(chunks.at(-1).reason.kind, 'stop');
     return captured.at(-1);
@@ -71,7 +72,7 @@ test('preserves duplicate first declaration, repeated additions, removal and tex
   const tools = [declaration('a', 'first'), declaration('b'), declaration('a', 'second')];
   const copy = structuredClone(tools), f = fixture();
   const result = await f.run(tools, [developer([{ type: 'text', text: 'before' }, addition('a'), addition('b'), addition('a'), { type: 'tool-removal', toolName: 'b' }, { type: 'text', text: 'after' }])]);
-  assert.deepEqual(result.messages[1], { role: 'system', timestamp: 0, content: [{ type: 'text', text: 'before' }, { type: 'text', text: 'after' }], toolsAdded: [tools[0], tools[1], tools[0]], toolsRemoved: [{ name: 'b' }] });
+  assert.deepEqual(result.messages[1], { role: 'system', timestamp: 0, content: 'before\n\nafter', toolsAdded: [tools[0], tools[1], tools[0]], toolsRemoved: [{ name: 'b' }] });
   assert.deepEqual(tools, copy);
 });
 test('missing first and later declarations reject before invoking provider', async () => {
@@ -121,10 +122,38 @@ test('a partially indexed prefix can extend later and revisit its cached names',
   assert.deepEqual(result.messages[1].toolsAdded, names.map(name => tools.find(tool => tool.name === name)));
 });
 
+test('configured collection retains no refresh state for unrelated builtin providers', async t => {
+  const f = fixture();
+  await f.run([], [{ role: 'user', content: [{ type: 'text', text: 'Capture only.' }] }]);
+  const models = f.adapter.snapshot.models;
+  const owned = models.getProviders().map(provider => provider.id);
+  const generations = [...models.refreshGenerations.keys()];
+  t.diagnostic(JSON.stringify({ owned, refreshGenerationEntries: generations.length }));
+  assert.deepEqual(owned, ['fixture']);
+  assert.deepEqual(generations, owned, 'only registered providers may retain refresh generations');
+  assert.equal(models.refreshControllers.size, 0);
+  assert.equal(models.publicationChains.size, 0);
+});
+
+test('actual registration retains its builtin route and the configurable provider directory', async t => {
+  const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')));
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  await mountPiAi(ctx, { deepseek: { displayName: 'Configured DeepSeek' } });
+  assert.deepEqual(ctx.llm.listProviders(), [{ id: 'deepseek', name: 'Configured DeepSeek' }]);
+  const adapter = ctx.llm.adapters.get('deepseek').adapter;
+  assert(adapter instanceof PiAiAdapter);
+  const models = adapter.snapshot.models;
+  assert(models.getModels('deepseek').length > 0, 'the selected builtin catalog remains available');
+  assert.deepEqual([...models.refreshGenerations.keys()], ['deepseek']);
+  const directory = ctx.llm.listConfigurableProviders();
+  assert(directory.some(entry => entry.provider === 'deepseek'));
+  assert(directory.some(entry => entry.provider === 'openai'), 'other builtin routes remain configurable');
+});
+
 
 test('model discovery closes a rejected HTTP body before the next probe', { timeout: 5000 }, async t => {
   const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')));
-  const { LlmRuntime } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm')));
   const ctx = new Context();
   const caller = new AbortController();
   let refused;
@@ -147,8 +176,7 @@ test('model discovery closes a rejected HTTP body before the next probe', { time
     await ctx.fiber.dispose();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  await ctx.plugin(LlmRuntime).await();
-  await ctx.plugin(pi, { providers: {} }).await();
+  await mountPiAi(ctx);
   const baseURL = `http://127.0.0.1:${server.address().port}`;
   await assert.rejects(ctx.llm.remoteDiscoverModels('llm-pi-ai', { baseURL }, caller.signal),
     error => error.code === 'llm/model-discovery-rejected' && error.message === `${baseURL}/models answered 404`);

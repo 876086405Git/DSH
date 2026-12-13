@@ -15,13 +15,14 @@
 | `clearPairing` | 无 | 前台执行；先失效当前连接并关闭开关，再清除 App 持有记录（不删外部原文件） |
 | `setEnabled` / `setXCTestEnabled` | `{enabled}` | 独立持久化开关，默认 false；开启需前台原生确认 |
 | `setAppBackend` | `{app, backend}` | `automatic`（删规则）/ `coredevice` / `xctest`，最多 512 条；`xctest` 需先开启增强 |
-| `checkConnection` | 无 | 只读探活，不自动下载或挂载 DDI，不启屏幕/输入会话 |
-| `mountDDI` | 无 | 前台确认；按设备选择固定镜像，校验 SHA-256 后个性化挂载，不抢占已有镜像 |
+| `checkConnection` | 无 | 只读探活，不自动下载或挂载 DDI，不启屏幕/输入会话；设备已有可用 DDI 时同样上报 `checks.ddiMounted = true` |
+| `downloadDDI` | 无 | 前台确认；不连 LocalDevVPN，按本机系统版本（或上次挂载所需变体）下载固定 SHA-256 镜像到缓存目录 |
+| `mountDDI` | 无 | 前台确认；已有可用 DDI 时直接复用并上报 `ddiMounted = true`；否则校验缓存（缺失时下载）并个性化挂载，不抢占已有不兼容镜像 |
 | `cancelPreparation` | 无 | 取消当前设置操作对应的 native owner |
 
 ## 2. 状态字段与连接语义
 
-- 关键状态：`enabled`、`xctestEnabled`、`buildAvailable`（含 native 且 iOS 17+）、`defaultBackend`（固定 `coredevice`）、`appRoutes`、`pairing.{present, storage, code}`、`legacyPairingNeedsMigration`、`connection.{phase, stage, checks, capabilities, code, variant}`、`connected`、`lastCheck`、`ddiCache`、`operationPending`、`progress`、`clipboard`、`consent`。
+- 关键状态：`enabled`、`xctestEnabled`、`buildAvailable`（含 native 且 iOS 17+）、`defaultBackend`（固定 `coredevice`）、`appRoutes`、`pairing.{present, storage, code}`、`legacyPairingNeedsMigration`、`connection.{phase, stage, checks, capabilities, code, variant}`、`connected`、`lastCheck`、`ddiCache.{catalogId, downloading, verifiedThisProcess, cachedVariants, readyToMount}`、`operationPending`、`progress`、`clipboard`、`consent`。
 - `connection.phase` ∈ `idle | starting | ready | stopping | failed | faulted`；`stage` 白名单：`pairing | tunnel | services | verifyingAssets | personalizing | uploading | mounting | refreshingServices`。
 - `pairing.present` 与旧 `dsh/phone.bridgeListening` 仅表示存在性查询成功，**不等于配对内容可读或连接已就绪**；读取/校验失败报 `.setup` 且不自动转向 Mac runner。
 - **停止与故障区分**：CoreDevice 停止等待 45 秒仅累计 App 活跃前台时间；清理未确认进入 `faulted`，同进程不启动第二后端抢占或重放；迟到清理确认只更新状态不复原失败调用。

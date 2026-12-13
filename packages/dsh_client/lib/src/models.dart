@@ -562,6 +562,12 @@ class SessionProjections {
   String? get title => asString(values['title']);
   String? get agentPreset => asString(values['agentPreset']);
 
+  /// Eligible failed turn/end sequence, or null on Hosts without the capability.
+  int? get conversationContinuation {
+    final ending = asInt(values['conversationContinuation']);
+    return ending != null && ending >= 0 ? ending : null;
+  }
+
   /// Current permission preset (`read-only`, `workspace-write`,
   /// `danger-full-access`, `auto`, or `custom`).
   String? get permissionPreset => asString(asMap(values['permissions'])?['currentValue']);
@@ -780,7 +786,7 @@ class ProviderGroup {
   final List<ModelInfo> models;
 }
 
-/// `session/modelCatalog`.
+/// `models/catalog` (older Hosts: `session/modelCatalog`).
 ///
 /// 0.2.1-rc.2 only lists providers that have a usable credential: with no
 /// DeepSeek key both [ModelCatalog] lists are empty (0.2.0-rc.2 still listed
@@ -1399,6 +1405,7 @@ sealed class SessionLogEvent extends DshEvent {
           turn: turn(),
           step: step(),
           message: message,
+          isSurfaceReplacement: asMap(map['surfaceOp'])?['op'] == 'replace',
           callSeq: switch (map['sourceEventSeqs']) {
             [final int seq] when seq >= 0 => seq,
             _ => null,
@@ -1647,6 +1654,7 @@ final class ToolResultEvent extends SessionLogEvent {
     required this.message,
     this.callSeq,
     this.failure,
+    this.isSurfaceReplacement = false,
   }) : super(seq, time, 'tool/result', data);
   final int turn;
   final int step;
@@ -1655,7 +1663,12 @@ final class ToolResultEvent extends SessionLogEvent {
   final Message message;
   final ToolFailure? failure;
 
-  /// The durable start explicitly referenced by this tool result.
+  /// Model-only copies must not replace the human transcript's original result.
+  /// Hosts without surface metadata retain their existing result behavior.
+  final bool isSurfaceReplacement;
+
+  /// The referenced call for append-origin results; a surface replacement
+  /// instead references the older result it shadows.
   final int? callSeq;
 
   String get callId => message.toolCallId ?? '';

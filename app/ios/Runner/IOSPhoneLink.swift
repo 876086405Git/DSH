@@ -26,6 +26,7 @@ final class IOSPhoneLink: NSObject, FlutterStreamHandler, @preconcurrency UIDocu
   private var pickedFile: CheckedContinuation<URL?, Never>?
   private var progress: [String: Any] = [:]
   private var lastCheck: [String: Any] = [:]
+  private var neededDDIVariant: IOSPhoneDDICache.Variant?
   private var observing = false
   private(set) var generation = UUID()
 
@@ -75,7 +76,7 @@ final class IOSPhoneLink: NSObject, FlutterStreamHandler, @preconcurrency UIDocu
       "defaultBackend": "coredevice", "xctestEnabled": xctestEnabled, "appRoutes": appRoutes,
       "pairing": pairing.status(), "legacyPairingNeedsMigration": legacyPresent,
       "connection": core.state, "connected": core.isReady, "lastCheck": lastCheck,
-      "ddiCache": cache.status(), "operationPending": operationID != nil, "progress": progress,
+      "ddiCache": cache.status(preferredVariant: neededDDIVariant), "operationPending": operationID != nil, "progress": progress,
       "clipboard": IOSPhoneClipboard.shared.status(),
       "consent": ["foregroundGrantMinutes": 30, "perCallRequired": false, "notificationTapApproves": false],
     ]
@@ -184,6 +185,27 @@ final class IOSPhoneLink: NSObject, FlutterStreamHandler, @preconcurrency UIDocu
           return self.answer(true)
         } catch { return self.answer(false, code: self.safeCode(error)) }
       }
+    case "downloadDDI":
+      begin(reply) { [weak self] id in
+        guard let self else { return ["ok": false, "code": "ERR_PHONE_CANCELLED"] }
+        guard self.enabled, self.pairing.hasRecord, !self.legacyPresent else { return self.answer(false, code: "ERR_PHONE_LINK_DISABLED") }
+        guard !IOSPhoneControl.shared.hasActivePhoneTask else { return self.answer(false, code: "ERR_PHONE_BUSY") }
+        let allowed = await self.ask(title: "下载本机开发者镜像？",
+          message: "将从第三方 DeveloperDiskImage 镜像仓库下载约 17 MB 的固定校验镜像并缓存在本机。此步骤不需要 LocalDevVPN，可先在可访问 GitHub 的网络下完成，随后再切换 LocalDevVPN 挂载。",
+          choices: [("download", "下载"), ("cancel", "取消")])
+        guard allowed == "download", self.current(id), self.foreground else { return self.answer(false, code: "ERR_PHONE_CANCELLED") }
+        let variant = self.neededDDIVariant ?? IOSPhoneDDICache.defaultVariant()
+        do {
+          try await self.cache.prepare(variant) { [weak self] done, total in
+            guard let self, self.current(id) else { return }
+            self.progress = ["stage": "downloading", "completedBytes": done, "totalBytes": total]
+            self.emit()
+          }
+          self.progress = [:]
+          guard self.current(id) else { return self.answer(false, code: "ERR_PHONE_CANCELLED") }
+          return self.answer(true)
+        } catch { return self.answer(false, code: self.safeCode(error)) }
+      }
     case "checkConnection", "mountDDI":
       let mount = call.method == "mountDDI"
       begin(reply) { [weak self] id in
@@ -191,27 +213,46 @@ final class IOSPhoneLink: NSObject, FlutterStreamHandler, @preconcurrency UIDocu
         let coreOwner = "settings:" + id.uuidString
         guard self.enabled, self.pairing.hasRecord, !self.legacyPresent else { return self.answer(false, code: "ERR_PHONE_LINK_DISABLED") }
         guard !IOSPhoneControl.shared.hasActivePhoneTask else { return self.answer(false, code: "ERR_PHONE_BUSY") }
+        let targetVariant = self.neededDDIVariant ?? IOSPhoneDDICache.defaultVariant()
+        var allowInlineDownload = false
         if mount {
-          let allowed = await self.ask(title: "准备本机开发者镜像？",
-            message: "需要时会下载约 17 MB 的固定校验镜像，并向 Apple 请求本机个性化，再挂载到这台手机。镜像来自 DeveloperDiskImage 镜像仓库；不会卸载或替换其他正在使用的镜像。",
-            choices: [("mount", "下载并挂载"), ("cancel", "取消")])
+          let cached = self.cache.hasCachedFiles(targetVariant)
+          allowInlineDownload = !cached
+          let allowed = await self.ask(
+            title: cached ? "挂载本机开发者镜像？" : "准备本机开发者镜像？",
+            message: cached
+              ? "将校验本机已缓存的固定镜像，向 Apple 请求本机个性化，再经 LocalDevVPN 挂载到这台手机。不会卸载或替换其他正在使用的镜像。"
+              : "需要时会下载约 17 MB 的固定校验镜像，并向 Apple 请求本机个性化，再挂载到这台手机。镜像来自 DeveloperDiskImage 镜像仓库；不会卸载或替换其他正在使用的镜像。",
+            choices: [("mount", cached ? "挂载" : "下载并挂载"), ("cancel", "取消")])
           guard allowed == "mount", self.current(id), self.foreground else { return self.answer(false, code: "ERR_PHONE_CANCELLED") }
         }
         let live = { [weak self] in self?.current(id) == true && self?.enabled == true }
         var checked = await self.core.prepare(ownerID: coreOwner, allowDDIMount: mount, current: live)
-        if mount, case .failure(let failure) = checked, failure.code == "ERR_PHONE_DDI_CACHE_REQUIRED",
-          let name = failure.variant, let variant = IOSPhoneDDICache.Variant(rawValue: name), live() {
-          do {
-            try await self.cache.prepare(variant) { [weak self] done, total in
-              guard let self, self.current(id) else { return }
-              self.progress = ["stage": "downloading", "completedBytes": done, "totalBytes": total]
+        if case .failure(let failure) = checked,
+          (failure.code == "ERR_PHONE_DDI_REQUIRED" || failure.code == "ERR_PHONE_DDI_CACHE_REQUIRED"),
+          let name = failure.variant, let variant = IOSPhoneDDICache.Variant(rawValue: name) {
+          self.neededDDIVariant = variant
+          // Only fetch over the network when the user explicitly confirmed the
+          // download-and-mount disclosure, never after a cache-only confirmation.
+          if mount, allowInlineDownload, failure.code == "ERR_PHONE_DDI_CACHE_REQUIRED", live() {
+            do {
+              try await self.cache.prepare(variant) { [weak self] done, total in
+                guard let self, self.current(id) else { return }
+                self.progress = ["stage": "downloading", "completedBytes": done, "totalBytes": total]
+                self.emit()
+              }
+              self.progress = [:]
               self.emit()
-            }
-            guard live() else { return self.answer(false, code: "ERR_PHONE_CANCELLED") }
-            checked = await self.core.prepare(ownerID: coreOwner, allowDDIMount: true, current: live)
-          } catch { self.core.stop(ownerID: coreOwner); return self.answer(false, code: self.safeCode(error)) }
+              guard live() else { return self.answer(false, code: "ERR_PHONE_CANCELLED") }
+              checked = await self.core.prepare(ownerID: coreOwner, allowDDIMount: true, current: live)
+            } catch { self.core.stop(ownerID: coreOwner); return self.answer(false, code: self.safeCode(error)) }
+          }
         }
         guard live() else { self.core.stop(ownerID: coreOwner); return self.answer(false, code: "ERR_PHONE_CANCELLED") }
+        if mount, case .failure(let failure) = checked, failure.code == "ERR_PHONE_DDI_INTEGRITY" {
+          for variant in IOSPhoneDDICache.Variant.allCases { self.cache.discardCached(variant) }
+        }
+        if case .success = checked { self.neededDDIVariant = nil }
         let snapshot = self.core.state
         self.lastCheck = ["time": Date().timeIntervalSince1970, "connection": snapshot]
         self.core.stop(ownerID: coreOwner)
@@ -259,7 +300,7 @@ final class IOSPhoneLink: NSObject, FlutterStreamHandler, @preconcurrency UIDocu
   }
 
   private func invalidate() {
-    generation = UUID(); lastCheck = [:]
+    generation = UUID(); lastCheck = [:]; neededDDIVariant = nil
     core.stop(); IOSPhoneSelfRunner.shared.stop()
     IOSPhoneControl.shared.revokePhoneTask()
   }
@@ -270,11 +311,15 @@ final class IOSPhoneLink: NSObject, FlutterStreamHandler, @preconcurrency UIDocu
       let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
       for (id, label) in choices {
         alert.addAction(UIAlertAction(title: label, style: id == "cancel" ? .cancel : .default) { [weak self, weak alert] _ in
-          guard let self, self.modal === alert else { return }
+          guard let self, let currentAlert = alert, self.modal === currentAlert else { return }
           let callback = self.choice; self.choice = nil; self.modal = nil
           // The following step may present Files. Wait until this alert is
           // actually gone instead of presenting from a dismissing controller.
-          alert?.dismiss(animated: true) { callback?.resume(returning: id) }
+          if currentAlert.presentingViewController != nil {
+            currentAlert.dismiss(animated: true) { callback?.resume(returning: id) }
+          } else {
+            callback?.resume(returning: id)
+          }
         })
       }
       choice = continuation; modal = alert

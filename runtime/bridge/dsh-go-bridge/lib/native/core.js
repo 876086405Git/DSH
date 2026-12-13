@@ -84,7 +84,7 @@ export class NativeCore {
     }
   }
 
-  /** Package of a loader entry, resolved like dsh-client-modules does. Cached. */
+  /** Package owning a loader entry, using the Host package registry when available. Cached. */
   locate(entry) {
     const name = entry?.options?.name;
     if (typeof name !== "string" || name.startsWith("cordis:") || name.startsWith("@deepseek-ai/")) return undefined;
@@ -95,7 +95,11 @@ export class NativeCore {
     try {
       const pathLike = name.startsWith(".") || name.startsWith("file:") || isAbsolute(name);
       const expected = !pathLike && PKG.test(name) ? name : undefined;
-      if (pathLike || expected !== undefined) {
+      const packages = !pathLike && baseUrl !== undefined ? this.ctx.get("pluginPackages") : undefined;
+      if (typeof packages?.packageOf === "function") {
+        const pkg = packages.packageOf(name, baseUrl);
+        if (pkg) found = { pkg: pkg.name, pkgJsonPath: pkg.manifestPath, dir: pkg.dir };
+      } else if (pathLike || expected !== undefined) {
         const internal = this.#loader()?.internal;
         let url;
         if (internal && typeof Reflect.get(internal, "resolveSync") === "function" && baseUrl !== undefined) {
@@ -261,8 +265,7 @@ export class NativeCore {
       if (stateKey === this.lastBroadcast) return;
       const first = this.lastBroadcast === undefined;
       this.lastBroadcast = stateKey;
-      // Ending feeds of plugins that disappeared.
-      for (const feed of [...this.feeds.values()]) if (!s.plugins.has(feed.pkg)) feed.stop("not-found");
+      for (const feed of [...this.feeds.values()]) feed.checkCurrent();
       if (first && this.changedListeners.size === 0) return;
       for (const l of this.changedListeners) {
         try {
@@ -464,14 +467,16 @@ export class NativeCore {
     const loc = typeof locale === "string" ? locale.toLowerCase().replaceAll("_", "-") : "";
     const key = `${pkg}\0${id}\0${scope.key}\0${loc}`;
     let feed = this.feeds.get(key);
-    if (feed !== undefined) return feed;
+    if (feed !== undefined && feed.checkCurrent()) return feed;
+    const rec = this.plugin(pkg);
+    if (rec === undefined) return undefined;
     if (this.feeds.size >= LIMITS.feeds) {
       const idle = [...this.feeds.values()].filter((f) => f.subs.size === 0 && f.pins === 0).sort((a, b) => a.lastUsed - b.lastUsed);
       if (idle.length === 0) return undefined;
       idle[0].stop();
     }
     const reg = this.registration(pkg, kind === "strip" ? "strips" : kind === "note" ? "notes" : "panels", id);
-    feed = new Feed(this, key, pkg, id, kind, scope.scope, reg?.def.data, typeof locale === "string" ? locale : "");
+    feed = new Feed(this, key, rec, id, kind, scope.scope, reg?.def.data, typeof locale === "string" ? locale : "");
     this.feeds.set(key, feed);
     feed.start();
     return feed;
@@ -510,10 +515,12 @@ function sanitizeStrip(d) {
 
 /** One `{pkg, id, scope}` data source: plugin data function, rev sequence, subscribers. */
 export class Feed {
-  constructor(core, key, pkg, id, kind, scope, dataFn, locale = "") {
+  constructor(core, key, rec, id, kind, scope, dataFn, locale = "") {
     this.core = core;
     this.key = key;
-    this.pkg = pkg;
+    this.pkg = rec.pkg;
+    this.uid = rec.uid;
+    this.stamp = rec.stamp;
     this.id = id;
     this.kind = kind;
     this.scope = scope;
@@ -556,14 +563,23 @@ export class Feed {
         try { Promise.resolve(cancel()).catch(() => {}); } catch {}
       } else this.cancel = cancel;
     }, (error) => {
-      if (this.stopped) return;
+      if (!this.checkCurrent()) return;
       this.core.violation(this.pkg, "plugin-error", `data(${this.id}) failed: ${errorText(error)}`);
       this.stop("error");
     });
   }
 
+  // A manifest update need not restart its Loader entry or registered callbacks.
+  checkCurrent() {
+    if (this.stopped) return false;
+    const rec = this.core.plugin(this.pkg);
+    if (rec && this.core.stateOf(rec) === "ok" && rec.uid === this.uid && rec.stamp === this.stamp) return true;
+    this.stop(this.core.health.get(this.pkg)?.degraded ? "degraded" : "not-found");
+    return false;
+  }
+
   #emit(d) {
-    if (this.stopped) return;
+    if (!this.checkCurrent()) return;
     let value;
     if (this.kind === "strip") {
       value = sanitizeStrip(d);
@@ -595,7 +611,7 @@ export class Feed {
 
   #flush() {
     this.timer = undefined;
-    if (this.stopped || this.pending === undefined) return;
+    if (!this.checkCurrent() || this.pending === undefined) return;
     const next = this.pending.value;
     this.pending = undefined;
     this.lastFlush = performance.now();

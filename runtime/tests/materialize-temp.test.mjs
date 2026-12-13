@@ -4,42 +4,52 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 if (!process.env.DSH_PREFIX) throw Error('Set DSH_PREFIX to the locked, patched JSONL candidate');
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { Session } = await load('dsh-session');
+const { Session } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
 const { createUserMessage } = await load('dsh-llm');
 const { apply } = await load('dsh-session-persistence-jsonl');
 async function fixture(t) {
   const root = await fs.mkdtemp(join(tmpdir(), 'dsh-materialize-'));
   const ctx = new Context();
-  t.after(async () => { await ctx.fiber.dispose(); await fs.rm(root, { recursive: true, force: true }); });
-  await apply(ctx, { root, compression: 'none', listConcurrency: 1 });
+  let data;
+  t.after(async () => { await data?.close(); await ctx.fiber.dispose(); await fs.rm(root, { recursive: true, force: true }); });
+  await ctx.plugin(PersistedSessionDataService).await();
   const id = 'materialize-fixture';
-  const session = Session.create(id);
+  data = await ctx.sessionData.create(id, { delegationDepth: 0 });
+  const session = Session.fromData(data, { mode: 'create' });
+  await apply(ctx, { root, compression: 'none', listConcurrency: 1 });
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'only once' }], source: { kind: 'user', rpcId: 'fixture-request' } }), { surfaceOp: 'append' });
   const handle = await ctx.sessionPersistence.create(session.header);
-  const directory = join(root, '_no-cwd', id);
+  const path = ctx.sessionPersistence.locate(session.header).path;
+  const directory = dirname(path), fileName = basename(path);
   await fs.mkdir(directory, { recursive: true });
-  const foreign = join(directory, 'session.v4.jsonl.000000000000.tmp');
+  const foreign = `${path}.000000000000.tmp`;
   await fs.writeFile(foreign, 'unrelated previous temporary');
   const sentinel = await fs.readFile(foreign);
-  return { ctx, root, id, handle, directory, foreign, sentinel, events: session.snapshotEvents() };
+  return { ctx, root, id, handle, path, fileName, directory, foreign, sentinel, events: session.snapshotEvents() };
 }
 function inject(t, f, { stage = 'sync', closeFailure = false, cleanupFailure = false } = {}) {
   const originalOpen = fs.open, originalRm = fs.rm;
   const primary = Object.assign(Error(`controlled ${stage} EIO`), { code: 'EIO' });
   const closing = Object.assign(Error('controlled close EIO'), { code: 'EIO' });
   const cleanup = Object.assign(Error('controlled cleanup EIO'), { code: 'EIO' });
-  const state = { path: undefined, opened: 0, closed: 0, removals: [], faulted: false };
+  const state = { path: undefined, attemptedPath: undefined, unowned: Buffer.from('another owner at the exact attempted path'), opened: 0, closed: 0, removals: [], faulted: false };
   fs.open = async function (path, flags, ...args) {
     const target = String(path);
-    const matches = target.startsWith(join(f.directory, 'session.v4.jsonl.')) && target.endsWith('.tmp') && flags === 'wx' && !state.faulted;
-    if (matches && stage === 'open') { state.faulted = true; throw primary; }
+    const matches = target.startsWith(`${f.path}.`) && target.endsWith('.tmp') && flags === 'wx' && !state.faulted;
+    if (matches) state.attemptedPath = target;
+    if (matches && stage === 'open') {
+      // A real competing file makes the following exclusive open fail.
+      await fs.writeFile(target, state.unowned, { flag: 'wx' });
+      state.faulted = true;
+    }
     const handle = await originalOpen.call(this, path, flags, ...args);
     if (!matches) return handle;
     state.path = target; state.opened++;
@@ -68,7 +78,7 @@ function inject(t, f, { stage = 'sync', closeFailure = false, cleanupFailure = f
     return handle;
   };
   fs.rm = async function (path, ...args) {
-    if (String(path) === state.path) {
+    if (String(path) === state.attemptedPath) {
       state.removals.push(String(path));
       if (cleanupFailure) throw cleanup;
     }
@@ -86,11 +96,11 @@ for (const stage of ['write', 'sync']) test(`${stage} failure removes only the o
   assert.equal(fault.state.opened, 1); assert.equal(fault.state.closed, 1);
   assert.deepEqual(fault.state.removals, [fault.state.path]);
   assert.deepEqual(await fs.readFile(f.foreign), f.sentinel);
-  assert(!(await fs.readdir(f.directory)).includes('session.v4.jsonl'));
+  assert(!(await fs.readdir(f.directory)).includes(f.fileName));
   await persist();
   const read = await f.handle.read();
   assert.equal(read.events.length, stage === 'write' ? 0 : 1);
-  assert.deepEqual((await fs.readdir(f.directory)).filter(name => name.endsWith('.tmp')), ['session.v4.jsonl.000000000000.tmp']);
+  assert.deepEqual((await fs.readdir(f.directory)).filter(name => name.endsWith('.tmp')), [`${f.fileName}.000000000000.tmp`]);
   await f.handle.close();
 });
 test('a simultaneous close failure keeps the existing close-error precedence while cleaning its temp', async t => {
@@ -115,9 +125,11 @@ for (const closeFailure of [false, true]) test(`cleanup failure preserves ${clos
 });
 test('failure to acquire the exclusive temp does not run cleanup for an unowned path', async t => {
   const f = await fixture(t), fault = inject(t, f, { stage: 'open' });
-  await assert.rejects(f.handle.flush(), error => error === fault.primary);
+  await assert.rejects(f.handle.flush(), error => error.code === 'EEXIST' && error.path === fault.state.attemptedPath);
   assert.equal(fault.state.opened, 0);
+  assert.equal(fault.state.path, undefined);
   assert.deepEqual(fault.state.removals, []);
+  assert.deepEqual(await fs.readFile(fault.state.attemptedPath), fault.state.unowned);
   assert.deepEqual(await fs.readFile(f.foreign), f.sentinel);
   await f.handle.flush();
   await f.handle.close();
@@ -134,7 +146,7 @@ for (const code of ['EACCES', 'EPERM']) test(code + ': first publish falls back 
   syncBuiltinESMExports();
   t.after(() => { fs.link = originalLink; syncBuiltinESMExports(); });
   await f.handle.append(f.events);
-  const path = join(f.directory, 'session.v4.jsonl');
+  const path = f.path;
   const committed = await fs.readFile(path);
   await assert.rejects(contender.flush(), { name: 'SessionAlreadyOwnedError' });
   await f.handle.close();
@@ -145,7 +157,7 @@ for (const code of ['EACCES', 'EPERM']) test(code + ': first publish falls back 
   assert.deepEqual((await reader.read()).events, f.events);
   await reader.close();
   assert.deepEqual(await fs.readFile(f.foreign), f.sentinel);
-  assert.deepEqual((await fs.readdir(f.directory)).filter(name => name.endsWith('.tmp')), ['session.v4.jsonl.000000000000.tmp']);
+  assert.deepEqual((await fs.readdir(f.directory)).filter(name => name.endsWith('.tmp')), [`${f.fileName}.000000000000.tmp`]);
 });
 
 test('ordinary first publish keeps link and never calls rename', async t => {
@@ -164,7 +176,7 @@ test('ordinary first publish keeps link and never calls rename', async t => {
 
 for (const collision of ['EEXIST', 'EACCES']) test(collision + ': publication cannot replace an already present target', async t => {
   const f = await fixture(t);
-  const path = join(f.directory, 'session.v4.jsonl'), foreign = Buffer.from('another publication');
+  const path = f.path, foreign = Buffer.from('another publication');
   const originalLink = fs.link, originalRename = fs.rename;
   let renames = 0;
   fs.link = async (...args) => {
@@ -179,7 +191,7 @@ for (const collision of ['EEXIST', 'EACCES']) test(collision + ': publication ca
   await assert.rejects(f.handle.flush(), { code: collision });
   assert.equal(renames, 0);
   assert.deepEqual(await fs.readFile(path), foreign);
-  assert.deepEqual((await fs.readdir(f.directory)).filter(name => name.endsWith('.tmp')), ['session.v4.jsonl.000000000000.tmp']);
+  assert.deepEqual((await fs.readdir(f.directory)).filter(name => name.endsWith('.tmp')), [`${f.fileName}.000000000000.tmp`]);
   await f.handle.close();
 });
 
@@ -195,7 +207,7 @@ test('an ENOSPC publication error is not converted into a rename attempt', async
   t.after(restore);
   await assert.rejects(f.handle.flush(), error => error === failure);
   assert.equal(renames, 0);
-  assert(!(await fs.readdir(f.directory)).includes('session.v4.jsonl'));
+  assert(!(await fs.readdir(f.directory)).includes(f.fileName));
   restore();
   await f.handle.flush();
   await f.handle.close();

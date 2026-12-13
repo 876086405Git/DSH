@@ -1,0 +1,9 @@
+# Use the existing unavailable route before upstream starts an inspector Worker on a build without Inspector; inspector-compat.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-experimental-inspector/lib/index.js
+@@ -2050,4 +2050,5 @@
+ async function startInspector(options = {}) {
+ 	const spec = resolveInspectorOptions(options);
++	if (!process.features.inspector) throw Object.assign(new Error("Node.js was built without Inspector support"), { code: FEATURE_UNAVAILABLE_ON_PLATFORM });
+ 	const channel = new MessageChannel();
+ 	const clientProtocol = `dsh-inspector-v${String(0)}-${randomBytes(32).toString("base64url")}`;

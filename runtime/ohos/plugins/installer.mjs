@@ -31,7 +31,8 @@ async function download(node, path, options, budget) {
   }
   if (!response.ok || response.status >= 300 && response.status < 400) {
     await response.body?.cancel();
-    throw registryError(`Package download failed (HTTP ${response.status})`, 'ERR_PNPM_META_FETCH_FAIL');
+    throw registryError(`Package download failed (HTTP ${response.status})`,
+      response.status === 401 || response.status === 403 ? `ERR_PNPM_FETCH_${response.status}` : 'ERR_PNPM_META_FETCH_FAIL');
   }
   const reader = response.body?.getReader();
   if (!reader) throw registryError('Package download returned an empty body');
@@ -40,7 +41,13 @@ async function download(node, path, options, budget) {
     file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     for (;;) {
       signal.throwIfAborted();
-      const { value, done } = await reader.read();
+      let chunk;
+      try { chunk = await reader.read(); }
+      catch {
+        signal.throwIfAborted();
+        throw registryError('Package download stream failed', 'ERR_PNPM_META_FETCH_FAIL');
+      }
+      const { value, done } = chunk;
       if (done) break;
       bytes += value.byteLength; budget.downloaded += value.byteLength;
       if (bytes > ARCHIVE_LIMITS.compressedBytes || budget.downloaded > generationBytes)
@@ -49,8 +56,7 @@ async function download(node, path, options, budget) {
     }
   } catch (error) {
     signal.throwIfAborted();
-    if (error.code?.startsWith('ERR_OHOS_PLUGIN_') || ['ENOSPC', 'EACCES', 'EPERM', 'EIO', 'EMFILE'].includes(error.code)) throw error;
-    throw registryError('Package download stream failed', 'ERR_PNPM_META_FETCH_FAIL');
+    throw error;
   } finally {
     await reader.cancel().catch(() => {}); reader.releaseLock(); await file?.close();
   }
@@ -96,7 +102,7 @@ export async function runProfileOperation(context, args, options) {
     output = bytes.subarray(Math.max(0, bytes.length - limit));
     options.onOutput?.(message, stream);
   };
-  let timedOut = false;
+  let timedOut = false, unmet;
   try {
     options.signal?.throwIfAborted();
     const [action, spec, ...flags] = args;
@@ -108,7 +114,7 @@ export async function runProfileOperation(context, args, options) {
     if (registryFlags.length > 1) throw registryError('Multiple registry arguments are unsupported');
     const registry = registryFlags[0]?.slice(registryFlags[0].indexOf('=') + 1);
     if (registry !== undefined) secureUrl(registry);
-    const manifest = JSON.parse(await readFile(join(context.dir, 'package.json'), 'utf8'));
+    const manifest = JSON.parse((await readFile(join(context.dir, 'package.json'), 'utf8')).replace(/^\uFEFF/, ''));
     const dependencies = { ...manifest.dependencies };
     if (action === 'remove') {
       if (spec !== parsed.name) throw registryError('Removal requires a package name');
@@ -121,6 +127,17 @@ export async function runProfileOperation(context, args, options) {
         signal: options.signal, timeoutMs: options.lookupTimeoutMs ?? 30000 });
       const graph = await resolveGraph({ spec, registryClient: client, hostPackages: options.hostPackages,
         signal: options.signal });
+      const root = graph.nodes.find(node => node.id === graph.root);
+      if (options.expected !== undefined) {
+        if (root.name !== options.expected.name || root.version !== options.expected.version) {
+          unmet = 'unexpected-package';
+          throw registryError(`${root.id} is installed where ${options.expected.name}@${options.expected.version} was expected`);
+        }
+        if (root.manifest.dsh?.bundle === undefined) {
+          unmet = 'not-bundle';
+          throw registryError(`${root.id} declares no bundle`);
+        }
+      }
       const generation = tx.newGeneration();
       const directories = new Map();
       const budget = { downloaded: 0, expanded: 0 };
@@ -144,7 +161,6 @@ export async function runProfileOperation(context, args, options) {
       await syncTree(join(generation, 'lock.json'), budget);
       await syncTree(generation, budget, true);
       options.signal?.throwIfAborted();
-      const root = graph.nodes.find(node => node.id === graph.root);
       tx.publish(root.name, directories.get(root.id));
       Object.defineProperty(dependencies, root.name, { value: root.version, enumerable: true, configurable: true });
       tx.writeManifest({ ...manifest, dependencies });
@@ -156,10 +172,12 @@ export async function runProfileOperation(context, args, options) {
     tx.rollbackAttempt();
     timedOut = error.name === 'TimeoutError';
     const controlled = /^ERR_(?:OHOS_PLUGIN_|PNPM_)/.test(error.code ?? '');
-    const message = controlled ? `${error.code}: ${error.message}` :
+    const code = error.code === 'ERR_OHOS_PLUGIN_INTEGRITY' ? 'EINTEGRITY' : error.code;
+    const message = controlled ? `${code}: ${error.message}` :
       timedOut ? 'ERR_PNPM_META_FETCH_FAIL: Package operation timed out' :
       error.name === 'AbortError' ? 'Package operation cancelled' : `Package operation failed (${error.code ?? 'invalid-data'})`;
     await emit(message + '\n', 'stderr');
-    return { exitCode: 1, output: output.toString('utf8'), truncated, logPath, ...(timedOut ? { timedOut: true } : {}) };
+    return { exitCode: 1, output: output.toString('utf8'), truncated, logPath,
+      ...(timedOut ? { timedOut: true } : {}), ...(unmet === undefined ? {} : { unmet }) };
   } finally { await log.close(); }
 }

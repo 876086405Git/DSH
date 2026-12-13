@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import { rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
 import { phoneMemoryRules } from '../bridge/dsh-go-bridge/lib/companion/full-context.js';
@@ -32,8 +33,8 @@ async function http(t, f) {
     send(res, status, value) { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); },
   });
   const server = createServer((req, res) => {
-    // Connection/Host authentication itself has a separate actual-index route
-    // regression. Here the synthetic credential gates the real route boundary.
+    // Only this fixture's synthetic credential gates the route boundary.
+    // This does not exercise the actual WebServer/Connection authentication.
     if (req.headers.authorization !== AUTH) { req.resume(); res.writeHead(401); res.end('{}'); return; }
     void routes.handle(req, res, new URL(req.url, 'http://fixture.invalid').pathname);
   });
@@ -77,6 +78,9 @@ integration('real HTTP binding reaches only its actual full Agent and retains th
   assert.equal(diagnostic.sections.filter((section) => section.name === 'dsh-go:confirmed-memory').length, 0);
   assert.equal(f.requests.length, 0, 'Diagnostic assembly neither prepares memory nor starts a model');
   await f.send(bound.agent, 'synthetic user turn');
+  const afterPreparation = await f.assemble(bound.agent);
+  assert.equal(afterPreparation.sections.filter((section) => section.name === 'dsh-go:confirmed-memory').length, 0,
+    'Diagnostic assembly cannot borrow an already prepared turn');
   await f.send(samePreset.agent, 'ordinary full-preset user turn');
   await f.send(ordinary.agent, 'ordinary user turn');
   assert.equal(f.requests.length, 3);
@@ -164,7 +168,7 @@ integration('actual full-context disposal and same-scope remount cannot revive a
 integration('an identical session id cannot substitute another actual Session object', { timeout: 15000 }, async (t) => {
   const f = await fixture(t), { agent } = await f.createAgent('SESSION_OBJECT');
   const binding = await f.bind(agent.id), original = agent.session;
-  const replacement = f.engine.session.Session.create(agent.id);
+  const replacement = f.detachedSession(agent.id);
   // Explicit controlled swap boundary; both values are actual pinned Sessions.
   agent.session = replacement;
   try {
@@ -184,11 +188,20 @@ integration('v1 clean checkpoints are refolded before a legacy persona record ca
   const key = 'dshGoCompanionRecallClean';
   const old = { [key]: { ver: 1, seq: events.at(-1).seq,
     val: { v: 1, sessionId: agent.id, eligible: true } } };
-  const registry = f.ctx.sessionProjections;
-  assert.equal(registry.restoreFloor(old), 0);
-  const restored = registry.restore(old, events, 0, agent.session.header, agent.session.inheritedEventCount);
-  assert.equal(restored.checkpoint[key].ver, 2);
-  assert.equal(restored.checkpoint[key].val.eligible, false);
+  // Actual SessionData reads and restores the checkpoint. Only persistence
+  // bytes and the stale cache row are controlled; no replacement fold runs.
+  let closes = 0;
+  f.ctx.provide('sessionPersistence', { async open() { return {
+    header: agent.session.header, inheritedEventCount: agent.session.inheritedEventCount,
+    async read() { return { events, eventState: 'shared-frozen' }; },
+    async close() { closes++; },
+  }; } });
+  f.ctx.provide('sessionProjectionCache', { checkpointRowsFor: () => old });
+  const data = await f.ctx.sessionData.open(agent.id, { mode: 'read' });
+  const restored = data.getState(key);
+  assert.equal(restored.meta.stateVersion, 2);
+  assert.equal(restored.value.eligible, false);
+  assert.equal(closes, 1);
   await assert.rejects(f.bind(agent.id), (error) => error.code === 'companion/recall-session-not-clean');
   assert.equal(f.requests.length, 0);
 });
@@ -201,6 +214,42 @@ integration('an unavailable recall adapter leaves ordinary full context and user
   assert.equal(f.requests.length, 1);
   assert(requestSystemText(f.requests[0]).includes(f.personaText));
   assert(requestSystemText(f.requests[0]).includes('dsh-go'));
+});
+
+integration('actual native root replacement retires an existing binding and fresh pipelines retain exact method identity', { timeout: 15000 }, async (t) => {
+  const f = await fixture(t), { agent } = await f.createAgent('NATIVE_ROOT');
+  const target = { agent, scope: agent };
+  assert.equal(f.adapter.capability(target).supported, true);
+  const binding = await f.bind(agent.id);
+  const before = agent.ctx.tools.dshGoRecallRoot(agent);
+  await agent.ctx.plugin(f.engine.native);
+  const after = agent.ctx.tools.dshGoRecallRoot(agent);
+  assert.notEqual(after, before, 'same registry class still represents a different selected root');
+  assert.equal((await f.coordinator.status(binding.bindingId)).status, 'retired');
+  assert.throws(() => agent.followup(f.input('old root cannot retain the binding')), { code: 'companion/recall-retired' });
+
+  const { agent: fresh } = await f.createAgent('PIPELINE_IDENTITY');
+  assert.equal(f.adapter.capability({ agent: fresh, scope: fresh }).supported, true);
+  const { ToolExecutionPipeline } = await import(pathToFileURL(`${f.engine.base}/dsh-tools/lib/pipeline.js`).href);
+  const original = ToolExecutionPipeline.prototype.dispatchToolBody;
+  try {
+    ToolExecutionPipeline.prototype.dispatchToolBody = function (...args) { return original.apply(this, args); };
+    assert.deepEqual(f.adapter.capability({ agent: fresh, scope: fresh }),
+      { supported: false, reason: 'executor-unsupported' });
+  } finally { ToolExecutionPipeline.prototype.dispatchToolBody = original; }
+  assert.equal(f.adapter.capability({ agent: fresh, scope: fresh }).supported, true);
+  assert.equal(f.requests.length, 0);
+});
+
+integration('actual PTC root is unavailable for recall while an ordinary full-mode turn remains usable', { timeout: 15000 }, async (t) => {
+  const f = await fixture(t, { rootExecutor: 'ptc' });
+  const { agent } = await f.createAgent('PTC_ROOT');
+  assert.deepEqual(f.adapter.capability({ agent, scope: agent }),
+    { supported: false, reason: 'executor-unsupported' });
+  await assert.rejects(f.bind(agent.id), { code: 'companion/recall-adapter-unavailable' });
+  await f.send(agent, 'ordinary full mode with a PTC registry');
+  assert.equal(f.requests.length, 1);
+  assert(requestSystemText(f.requests[0]).includes(f.personaText));
 });
 
 integration('HTTP memory clear retires the actual driver; a new clean session sees the empty current library', { timeout: 15000 }, async (t) => {

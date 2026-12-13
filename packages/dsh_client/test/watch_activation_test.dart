@@ -42,8 +42,8 @@ void main() {
     }).timeout(const Duration(seconds: 5));
   }
 
-  for (final version in ['0.2.1-rc.2', '0.2.1-rc.4', null, 'bogus', '0.2.2-alpha.3']) {
-    test('interactive watch omits activation for unconfirmed release $version', () async {
+  for (final version in ['0.2.1-rc.2', '0.2.1-rc.4', null, 'bogus', '0.2.2-alpha.1']) {
+    test('interactive watch omits activation for unsupported release $version', () async {
       final (host, client, requests) = await setup(version);
       final checked = Completer<bool>();
       final sub = client
@@ -64,7 +64,18 @@ void main() {
     });
   }
 
-  for (final (version, found) in [('0.2.1-rc.4', false), (null, false), ('0.2.2-alpha.2', true)]) {
+  for (final (version, found) in [
+    ('0.2.1-rc.4', false),
+    (null, false),
+    ('0.2.2-alpha.2', true),
+    ('0.2.2-alpha.3', true),
+    ('0.2.2-rc.1', true),
+    ('0.2.2-rc.5', true),
+    ('0.2.2', true),
+    ('0.2.3-alpha.4', true),
+    ('0.3.0-alpha.1', true),
+    ('0.3.0-alpha.1+local.1', true),
+  ]) {
     test('each release check is reported ($version: $found); a refused check is not made', () async {
       final (host, client, requests) = await setup(version);
       final checks = <bool>[];

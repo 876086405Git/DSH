@@ -1,0 +1,116 @@
+# Keep a complete surrogate pair at the display-name limit; upstream can split Unicode filenames (image-display-name.test.mjs).
+# Classify staging-directory failures with attachment writes; upstream performs that setup outside cleanup (attachment-staging-error.test.mjs).
+# Publish verified bytes when Android denies hard links; upstream only recovers an existing-target race (attachment-link-fallback.test.mjs).
+# Stop durability traversal at the installed Direct root; upstream ascends into inaccessible host parents (attachment-direct-boundary.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -279,7 +279,14 @@
+ }
+ function displayName(value) {
+ 	if (value === void 0) return void 0;
+-	const clean = value.slice(Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\")) + 1).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 255);
++	let clean = value.slice(Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\")) + 1).replace(/[\u0000-\u001f\u007f]/g, "").trim();
++	if (clean.length > 255) {
++		let end = 255;
++		const high = clean.charCodeAt(end - 1);
++		const low = clean.charCodeAt(end);
++		if (high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF) end--;
++		clean = clean.slice(0, end);
++	}
+ 	return clean === "" ? void 0 : clean;
+ }
+ function ensureReference(ref) {
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -497,11 +497,13 @@
+ }
+ async function stageImmutableObject(root, data, signal) {
+ 	const staging = join(root, "tmp");
+-	const boundary = await ensureDurableHome(dirname(dirname(resolve(root))));
+-	await ensureDurableDirectory(staging, boundary);
+-	const temporary = join(staging, randomUUID());
++	let boundary;
++	let temporary;
+ 	let handle;
+ 	try {
++		boundary = await ensureDurableHome(dirname(dirname(resolve(root))));
++		await ensureDurableDirectory(staging, boundary);
++		temporary = join(staging, randomUUID());
+ 		handle = await open(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 384);
+ 		const hash = createHash("sha256");
+ 		let bytes = 0;
+@@ -528,7 +530,7 @@
+ 			/* v8 ignore next -- Close failure is superseded by the storage operation that entered cleanup. */
+ 			() => {}
+ 		);
+-		await removeTemporary(temporary);
++		if (temporary !== void 0) await removeTemporary(temporary);
+ 		if (error instanceof AttachmentError || signal?.aborted === true) throw error;
+ 		throw new AttachmentError("Unable to persist attachment.", "ATTACHMENT_WRITE_FAILED", { cause: error });
+ 	}
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -486,6 +486,17 @@
+-		try {
+-			await link(source, target);
+-		} catch (error) {
+-			/* v8 ignore next -- Private same-filesystem directories make EEXIST the only recoverable link race. */
+-			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+-			if (await digestFile(target) !== sha256) throw new AttachmentError("Stored attachment failed integrity verification.", "ATTACHMENT_CORRUPT");
++		try {
++			await link(source, target);
++		} catch (error) {
++			if (error?.code === "EACCES" || error?.code === "EPERM") {
++				const staged = await stageImmutableObject(root, (async function* () {
++					yield* createReadStream(source);
++				})());
++				if (staged.sha256 !== sha256) {
++					await removeTemporary(staged.path);
++					throw new AttachmentError("Stored attachment failed integrity verification.", "ATTACHMENT_CORRUPT");
++				}
++				await publishStagedObject(root, target, staged);
++				return;
++			}
++			/* v8 ignore next -- Private same-filesystem directories make EEXIST the only recoverable link race. */
++			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
++			if (await digestFile(target) !== sha256) throw new AttachmentError("Stored attachment failed integrity verification.", "ATTACHMENT_CORRUPT");
+@@ -549,11 +560,16 @@
+-		try {
+-			await link(staged.path, target);
+-		} catch (error) {
+-			/* v8 ignore next -- Private same-filesystem directories make EEXIST the only recoverable link race. */
+-			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+-			if (await digestFile(target) !== staged.sha256) throw new AttachmentError("Stored attachment failed integrity verification.", "ATTACHMENT_CORRUPT");
+-		}
+-		await unlink(staged.path);
+-		await chmod(target, 256);
+-		const stop = resolve(root);
+-		for (let level = parent; level !== stop; level = dirname(level)) {
++		try {
++			await link(staged.path, target);
++		} catch (error) {
++			if (!(error instanceof Error && ["EEXIST", "EACCES", "EPERM"].includes(error.code))) throw error;
++			try {
++				if (await digestFile(target) !== staged.sha256) throw new AttachmentError("Stored attachment failed integrity verification.", "ATTACHMENT_CORRUPT");
++			} catch (existingError) {
++				if (error.code === "EEXIST" || existingError?.code !== "ENOENT") throw existingError;
++				// Every publisher of this content-addressed name has the same bytes.
++				await rename(staged.path, target);
++			}
++		}
++		await removeTemporary(staged.path);
++		await chmod(target, 256);
++		const stop = resolve(root);
++		for (let level = parent; level !== stop; level = dirname(level)) {
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -406,2 +406,2 @@
+-* below the filesystem root are durable. Mere existence is insufficient: a
+-* concurrent process may have created the directory but not synced its parent.
++* below the filesystem root (or installed Direct root) are durable. Existence
++* alone is insufficient: another creator may not have synced the parent yet.
+@@ -412 +412,3 @@
+-		await ensureDurableDirectory(home, parse(home).root);
++		const directRoot = globalThis[Symbol.for("dsh.go.direct")]?.root;
++		const boundary = typeof directRoot === "string" && (home === directRoot || home.startsWith(directRoot + "/")) ? directRoot : parse(home).root;
++		await ensureDurableDirectory(home, boundary);

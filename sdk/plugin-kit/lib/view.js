@@ -4,6 +4,8 @@
 // Zero dependencies; validation is `check`'s job, not the builders'.
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isFormula = (v) => isObject(v) && Object.keys(v).length === 1
+  && Object.prototype.hasOwnProperty.call(v, '=') && typeof v['='] === 'string'
 
 /** True for a binding `{ "$": "data.path" }` (exactly one key). */
 export const isBinding = (v) => isObject(v) && Object.keys(v).length === 1 && typeof v.$ === 'string'
@@ -30,7 +32,7 @@ const listOr = (type, field) => (a, b) =>
 
 /** `(value)` or `(props)` for components with one obvious leading value. */
 const valueOr = (type, field) => (a, b) =>
-  isObject(a) && !isBinding(a) ? node(type, a) : node(type, { ...b, [field]: a })
+  isObject(a) && !isBinding(a) && !isFormula(a) ? node(type, a) : node(type, { ...b, [field]: a })
 
 // ── layout ────────────────────────────────────────────────────────────────
 

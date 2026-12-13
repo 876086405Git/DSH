@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'endpoint_compat.dart';
 import 'errors.dart';
 import 'json.dart';
 import 'session_api.dart';
@@ -52,7 +53,7 @@ class SpeechProviderView {
   final List<String> languages;
 
   /// `unprepared`, `ready`, `standby`, `downloading`, `checking`, `loading`,
-  /// `waking`, `cancelling`, `cancelled` or `failed`.
+  /// `waking`, `cancelling`, `cancelled`, `unavailable` or `failed`.
   final String phase;
 
   /// The Host-owned preparation state behind [phase].
@@ -63,6 +64,8 @@ class SpeechProviderView {
 
   /// Recording now works: ready, or prepared and woken on demand.
   bool get usable => phase == 'ready' || phase == 'standby' || phase == 'waking';
+
+  bool get preparing => const {'checking', 'downloading', 'loading', 'cancelling'}.contains(phase);
 }
 
 /// `SpeechPreparationState`: one provider's resource preparation.
@@ -75,6 +78,7 @@ class SpeechPreparation {
     this.totalBytes,
     this.message,
     this.failure,
+    this.reason,
   });
 
   factory SpeechPreparation.fromJson(Object? json) {
@@ -87,10 +91,14 @@ class SpeechPreparation {
       totalBytes: asInt(map?['totalBytes']),
       message: asString(map?['message']),
       failure: SpeechDownloadFailure.fromJson(map?['download']),
+      reason: asString(map?['reason']),
     );
   }
 
   final String phase;
+
+  /// `sign-in-required` for an unavailable DeepSeek provider, not a download failure.
+  final String? reason;
 
   /// `check`, `model`, `vad`, `verify` or `load`.
   final String? step;
@@ -143,6 +151,7 @@ class SpeechCatalog {
     required this.language,
     required this.maxAudioBytes,
     required this.maxDurationSeconds,
+    this.selectionMode,
   });
 
   static SpeechCatalog? fromJson(Object? json) {
@@ -153,6 +162,7 @@ class SpeechCatalog {
       providers: [for (final p in asListOrEmpty(map['providers'])) ?SpeechProviderView.fromJson(p)],
       providerId: asString(selection?['providerId']),
       language: asString(selection?['language']),
+      selectionMode: asString(selection?['mode']),
       maxAudioBytes: asInt(map['maxAudioBytes']) ?? 4 * 1024 * 1024,
       maxDurationSeconds: asNum(map['maxDurationSeconds'])?.toDouble() ?? 120,
     );
@@ -161,6 +171,9 @@ class SpeechCatalog {
   final List<SpeechProviderView> providers;
   final String? providerId;
   final String? language;
+
+  /// `auto` or `explicit`; null on Hosts predating automatic provider choice.
+  final String? selectionMode;
   final int maxAudioBytes;
   final double maxDurationSeconds;
 
@@ -185,20 +198,22 @@ class SpeechTranscript {
 }
 
 extension SpeechApi on DshClient {
-  /// Whether the carrier lets `speech/*` through (remote tunnels do not).
+  /// Local routing only; [speechCatalog] checks the connected Host.
   bool get canTranscribe => supportsEndpoint('speech/catalog') && supportsEndpoint('speech/transcribe');
 
-  /// `speech/catalog`; null when the Host does not serve speech (bundle off,
-  /// older Host, tunnel).
+  /// `speech/catalog`; null when this endpoint is absent or the carrier cannot
+  /// reach speech. Service lifecycle, permission and protocol failures stay visible.
   Future<SpeechCatalog?> speechCatalog() async {
+    const endpoint = 'speech/catalog';
     if (!canTranscribe) return null;
     try {
-      return SpeechCatalog.fromJson(await rpc.call('speech/catalog'));
-    } on DshHttpException catch (e) {
-      if (e.statusCode == 404) return null;
-      rethrow;
-    } on DshRemoteException catch (e) {
-      if (e.isGatewayError) return null;
+      return SpeechCatalog.fromJson(await rpc.call(endpoint));
+    } on DshException catch (error) {
+      if (isOptionalEndpointAbsent(error, endpoint)) return null;
+      if (carrier.kind == 'remote-relay' && error is DshRemoteException && error.code == 'gateway/lookup-not-found') {
+        final missing = error.details['endpoint'];
+        if (missing == null || missing == endpoint) return null;
+      }
       rethrow;
     }
   }

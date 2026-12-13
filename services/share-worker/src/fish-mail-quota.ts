@@ -37,7 +37,10 @@ export class FishMailQuota {
       this.state.storage.kv.put('deliveries', live);
       if (pruned || live.length === 1) await this.state.storage.setAlarm(live[0]!.at + HOUR);
     }
-    return allowed ? new Response(null, { status: 204 }) : json(429, { error: 'rate_limited' });
+    if (allowed) return new Response(null, { status: 204 });
+    // Backoff is relative to wall time, not the clamped admission clock.
+    const retryAfter = Math.max(1, Math.ceil((live[0]!.at + HOUR - this.now()) / 1000));
+    return json(429, { error: 'rate_limited' }, { 'Retry-After': String(retryAfter) });
   }
 
   async alarm(): Promise<void> {

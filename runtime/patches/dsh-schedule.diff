@@ -1,0 +1,304 @@
+# Read durable task references for deletion; the cached catalog misses unloaded references (schedule-native-lifecycle.test.mjs).
+# Fence task targets and writes during deletion; upstream has no deletion mutation lease (schedule-native-lifecycle.test.mjs).
+# Require one-use consent for agent create/edit; upstream commits without asking and 0.3 borrows controller leases (schedule-authorization.test.mjs, schedule-native-lifecycle.test.mjs).
+# Check cancellation after target activation; upstream may dispatch after the caller cancels (schedule-native-lifecycle.test.mjs).
+# Preserve unavailable/rejected authorization outcomes; upstream has no independent task confirmation (schedule-authorization.test.mjs).
+# Defer private task schemas until parse; upstream constructs them during module import (schedule-authorization.test.mjs).
+# Keep asynchronous schedule notices outside management leases and fence first live writes before queue publication (session-first-write.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-schedule/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-schedule/lib/index.js
+@@ -12,6 +12,7 @@
+ import { Temporal } from "@js-temporal/polyfill";
+ import { Cron, MAX_FOUR_DIGIT_YEAR_MS, MIN_FOUR_DIGIT_YEAR_MS, RRule, canonicalizeTimeZone, formatFourDigitYearInstant, fourDigitYearEpoch, isFourDigitYearInstant, parseLocalCalendar, parseOffsetInstant, resolveLocalInstant } from "@deepseek-ai/dsh-util-time";
+ import { z as z$1 } from "zod";
++import { readFile } from "node:fs/promises";
+ import { defineDomain, domainTable } from "@deepseek-ai/dsh-storage-domain";
+ //#region lib/types/source-error.js
+ /** Structured failures for observation submission and automation-task delivery. */
+@@ -1312,6 +1313,7 @@
+ 				};
+ 			}
+ 			const target = await this.resolveTarget(task);
++			signal?.throwIfAborted();
+ 			if (this.stopping) throw new SourceError("The Schedule runtime is stopping.", "SOURCE_CLOSED");
+ 			const occurrenceAt = new Date(Date.now()).toISOString();
+ 			const held = task.target.kind !== "new" ? [id] : [];
+@@ -1645,6 +1647,7 @@
+ //#endregion
+ //#region lib/types/storage.js
+ /** Durable Host-wide Schedule tasks, independently of Session activation. */
++const scheduleTaskSchema = z$1.lazy(() => {
+ const recordSchema = z$1.unknown().transform((value, context) => {
+ 	try {
+ 		return decodeScheduleRecord(value);
+@@ -1701,7 +1704,7 @@
+ * ignores the former Session binding; a missing target uses that binding or a stable create-once destination.
+ * Normal decoding does not write. The next edit or delivery writes this current shape without `sessionId`.
+ */
+-const scheduleTaskSchema = z$1.object({
++return z$1.object({
+ 	record: recordSchema,
+ 	sessionId: z$1.unknown().optional(),
+ 	target: targetSchema.optional(),
+@@ -1782,6 +1785,7 @@
+ 	const { prompt: _prompt, ...receipt } = latest;
+ 	return isDeepStrictEqual(receipt, task.lastDelivery);
+ }, { message: "Last delivery must match the latest saved delivery receipt" });
++});
+ /** Authoritative Host tasks retain their domain, backend routing, and envelope; v2 also reads v1 without startup writes. */
+ const scheduleDomain = defineDomain({
+ 	name: "schedule",
+@@ -2224,6 +2228,7 @@
+ 		controllerChild;
+ 		operation;
+ 		stopping = false;
++		dshGoAuthorizationAbort = new AbortController();
+ 		/**
+ 		* @param ctx - Host services owning storage, dispatch, and Session restoration.
+ 		* @param config - Validated delivery-history retention and new-Session admission configuration.
+@@ -2266,6 +2271,7 @@
+ 				const domain = await this.ready;
+ 				const cleanup = async () => {
+ 					this.stopping = true;
++					this.dshGoAuthorizationAbort.abort();
+ 					await this.chain;
+ 					await this.runtime?.dispose();
+ 					await this.notifications;
+@@ -2369,29 +2375,33 @@
+ 		* @returns The stored task. Cancellation does not roll back an in-flight write.
+ 		*/
+ 		async create(request, actorSessionId, signal) {
++			request = structuredClone(request);
+ 			const id = brandString(`schedule-${randomUUID()}`);
+ 			const now = Date.now();
+ 			const record = createScheduleRecord(id, request.title, request.prompt, request.timing, now);
+ 			const target = await this.resolveTarget(request.target ?? { kind: "new_once" }, signal);
++			const createdAt = new Date(now).toISOString();
++			const task = scheduleTaskSchema.parse({
++				record,
++				target,
++				involvedSessionIds: involved(actorSessionId, target, []),
++				status: "active",
++				createdAt,
++				updatedAt: createdAt,
++				deliveryHistory: {
++					records: [],
++					earlierRecordsUnavailable: false,
++					earlierRecordsPruned: false
++				}
++			});
++			await this.dshGoAuthorize(task, actorSessionId, "create", signal);
+ 			return this.serialize(async () => {
+ 				const domain = await this.getDomain();
+ 				signal?.throwIfAborted();
+ 				await this.validateTarget(target, signal);
+ 				signal?.throwIfAborted();
+-				const createdAt = new Date(now).toISOString();
+-				const task = scheduleTaskSchema.parse({
+-					record,
+-					target,
+-					involvedSessionIds: involved(actorSessionId, target, []),
+-					status: "active",
+-					createdAt,
+-					updatedAt: createdAt,
+-					deliveryHistory: {
+-						records: [],
+-						earlierRecordsUnavailable: false,
+-						earlierRecordsPruned: false
+-					}
+-				});
++				for (const sessionId of task.involvedSessionIds) this.ctx.sessionPersistence.dshGoDeletion?.assertAdmit(sessionId);
++				this.dshGoAssertFuture(task);
+ 				await domain.table("tasks").put(id, task);
+ 				this.emitChanged();
+ 				this.runtime?.requestDrive();
+@@ -2540,36 +2550,41 @@
+ 		* @returns The updated task, the deletion outcome, or a non-mutating miss or conflict.
+ 		*/
+ 		async edit(request, actorSessionId, signal) {
++			request = structuredClone(request);
+ 			if (request.action === "update" && Object.keys(request.patch).length === 0) throw new ScheduleInputError("invalid_rule", "An update patch requires at least one field.");
+ 			const target = request.action === "update" && request.patch.target !== void 0 ? await this.resolveTarget(request.patch.target, signal) : void 0;
+-			return this.serialize(async () => {
++			const prepared = await this.serialize(async () => {
+ 				const tasks = (await this.getDomain()).table("tasks");
+ 				signal?.throwIfAborted();
+ 				const current = tasks.get(request.id);
+-				if (current === void 0) return {
+-					id: request.id,
+-					code: "schedule_not_found"
+-				};
+-				if (request.expectedUpdatedAt !== void 0 && request.expectedUpdatedAt !== (current.updatedAt ?? null)) return {
+-					id: request.id,
+-					code: "schedule_conflict"
+-				};
++				if (current === void 0) return { result: { id: request.id, code: "schedule_not_found" } };
++				if (request.expectedUpdatedAt !== void 0 && request.expectedUpdatedAt !== (current.updatedAt ?? null)) return { result: { id: request.id, code: "schedule_conflict" } };
+ 				if (request.action === "delete") {
+ 					await tasks.delete(request.id);
+ 					this.emitChanged();
+ 					this.runtime?.requestDrive();
+ 					this.queueNotification(current, actorSessionId, "deleted");
+-					return {
++					return { result: {
+ 						id: request.id,
+ 						deleted: true
+-					};
+-				}
+-				const effectiveTarget = target ?? current.target;
+-				if (target !== void 0 || request.patch.timing !== void 0 || request.patch.active === true) {
+-					await this.validateTarget(effectiveTarget, signal);
+-					signal?.throwIfAborted();
++					} };
+ 				}
+ 				const task = revisedTask(current, request.patch, target, actorSessionId, Date.now());
++				return { task, expected: structuredClone(current) };
++			});
++			if (prepared.result !== void 0) return prepared.result;
++			const { task, expected } = prepared;
++			await this.dshGoAuthorize(task, actorSessionId, "update", signal);
++			return this.serialize(async () => {
++				const tasks = (await this.getDomain()).table("tasks");
++				signal?.throwIfAborted();
++				const current = tasks.get(request.id);
++				if (current === void 0) return { id: request.id, code: "schedule_not_found" };
++				if (!isDeepStrictEqual(current, expected)) return { id: request.id, code: "schedule_conflict" };
++				if (target !== void 0 || request.patch.timing !== void 0 || request.patch.active === true) await this.validateTarget(task.target, signal);
++				signal?.throwIfAborted();
++				for (const sessionId of task.involvedSessionIds) this.ctx.sessionPersistence.dshGoDeletion?.assertAdmit(sessionId);
++				this.dshGoAssertFuture(task);
+ 				await tasks.put(request.id, task);
+ 				this.emitChanged();
+ 				this.runtime?.requestDrive();
+@@ -2577,6 +2592,78 @@
+ 				return this.entry(task);
+ 			});
+ 		}
++		dshGoAssertFuture(task) {
++			if (this.stopping || this.dshGoAuthorizationAbort.signal.aborted) throw new RemoteError("schedule-authorization-required", "The schedule service stopped. Authorize the task again after reconnecting.");
++			if (task.status === "active" && Date.parse(task.record.scheduledAt) <= Date.now()) throw new RemoteError("schedule-authorization-required", "The reviewed task time has passed. Propose a future time and confirm again.");
++		}
++		async dshGoAuthorize(task, actorSessionId, operation, signal) {
++			const denied = () => new RemoteError("schedule-authorization-required", "This task requires a separate, explicit user authorization. Rejection, cancellation, timeout, or an unavailable confirmation interface does not authorize it.");
++			const rejected = () => new RemoteError("schedule-authorization-rejected", "The user rejected this task. No schedule was created or updated.");
++			if (this.stopping || signal?.aborted) throw denied();
++			// The Remote form: a person acting on a page, as upstream has it. Whoever can call it as
++			// the owner can answer this question too, so asking would only fail the page.
++			if (actorSessionId === void 0) return;
++			const questions = this.ctx.get("userQuestions");
++			if (questions === void 0) throw denied();
++			const sessionId = actorSessionId;
++			this.ctx.sessionPersistence.dshGoDeletion?.assertAdmit(sessionId);
++			let agent = this.ctx.agents.get(sessionId);
++			if (agent === void 0) agent = await this.serialize(async () => {
++				const controller = await this.borrowSessionController();
++				if (controller === void 0) throw denied();
++				const resolved = await controller.resolveAgent(sessionId);
++				if ("error" in resolved) throw denied();
++				return resolved.agent;
++			});
++			if (delegationDepthOf(agent) > 0) throw denied();
++			const deadline = new AbortController();
++			const combined = AbortSignal.any([deadline.signal, this.dshGoAuthorizationAbort.signal, ...signal === void 0 ? [] : [signal]]);
++			if (combined.aborted) throw denied();
++			const timer = setTimeout(() => deadline.abort(), 120000);
++			let onAbort;
++			const cancelled = new Promise((_, reject) => {
++				onAbort = () => reject(denied());
++				combined.addEventListener("abort", onAbort, { once: true });
++			});
++			const id = `dsh-go-schedule-authorization-${randomUUID()}`;
++			const approve = "授权 / Authorize";
++			// Plain text, not Markdown; escape invisible formatting controls in untrusted fields.
++			const details = JSON.stringify({ operation, sessionId, task }, null, 2).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
++			try {
++				// Questions have no auto-approve path, including on older clients. Do not use
++				// approval/request: full-access sessions and allow-all clients bypass that gate.
++				const answer = await Promise.race([questions.ask({
++					agent,
++					signal: combined,
++					purpose: "schedule-authorization",
++					questions: [{
++						id,
++						header: "定时任务授权 / Schedule authorization",
++						question: "是否授权以下完整任务？到点会唤醒助手并按会话权限执行，不只是通知。仅本次创建或修改有效。\nAuthorize this complete task? It will wake an agent and run with the session's permissions, not just display a notification. This confirmation covers only this creation or edit.\n\n" + details,
++						options: [{ label: approve }, { label: "拒绝 / Reject" }],
++						multiSelect: false
++					}]
++				}), cancelled]);
++				const accepted = answer?.answers;
++				if (combined.aborted || this.stopping || !Array.isArray(accepted) || accepted.length !== 1 || accepted[0].id !== id || !Array.isArray(accepted[0].selected) || accepted[0].selected.length !== 1 || accepted[0].custom !== void 0) throw denied();
++				if (accepted[0].selected[0] === "拒绝 / Reject") throw rejected();
++				if (accepted[0].selected[0] !== approve) throw denied();
++				this.dshGoAssertFuture(task);
++			} catch (error) {
++				if (error instanceof RemoteError) throw error;
++				if (combined.aborted || this.stopping) throw denied();
++				if (error?.name === "UserQuestionError") {
++					if (error.code === "NO_PROVIDER") throw new RemoteError("schedule-authorization-unavailable", "确认界面暂时不可用，请解锁手机或恢复连接后重试。 The confirmation interface is temporarily unavailable. Unlock the phone or restore the connection, then retry. No schedule was created or updated.");
++					if (error.code === "ASK_CANCELLED") throw rejected();
++				}
++				throw denied();
++			} finally {
++				clearTimeout(timer);
++				combined.removeEventListener("abort", onAbort);
++				deadline.abort();
++			}
++		}
++
+ 		/**
+ 		* Dispatch one post-commit `schedule/changed` notification, containing
+ 		* synchronous listener failures: every call site emits only after its durable
+@@ -2634,6 +2721,7 @@
+ 		}
+ 		/** Check arming prerequisites without activating a Session; repeated inside the mutation FIFO. */
+ 		async validateTarget(target, signal) {
++			if (target.kind !== "new") this.ctx.sessionPersistence.dshGoDeletion?.assertAdmit(target.sessionId);
+ 			if (target.kind === "new") {
+ 				this.requireSessionCreation();
+ 				return;
+@@ -2711,7 +2799,9 @@
+ 		* Callers queue inside the serialized operation, so teardown, which drains that queue first, cannot overtake it.
+ 		*/
+ 		queueNotification(task, actorSessionId, change) {
+-			this.notifications = this.notifications.then(() => this.notify(task, actorSessionId, change));
++			const notify = () => this.notify(task, actorSessionId, change);
++			const seam = this.ctx.sessionPersistence.dshGoDeletion;
++			this.notifications = seam === void 0 ? this.notifications.then(notify) : seam.queueScheduleNotification(this.notifications, notify);
+ 		}
+ 		/**
+ 		* Remove every active task that delivers to one Session, inside the queue the tools
+@@ -2766,6 +2856,23 @@
+ 			await this.controllerChild.await();
+ 			return operation.controller = this.webController;
+ 		}
++		dshGoDeletionVersion = 1;
++		async dshGoInspectDeletion(id) {
++			const domain = await this.getDomain();
++			const unit = domain.unit;
++			if (unit?.descriptor?.name !== "schedule" || typeof unit.path !== "string")
++				throw Object.assign(new Error("unsupported schedule backend"), { code: "unavailable" });
++			let document;
++			try { document = JSON.parse(await readFile(unit.path, "utf8")); }
++			catch (error) { if (error.code === "ENOENT") return false; throw error; }
++			if (document.unit?.name !== "schedule" || ![1, 2].includes(document.unit.version) || !document.tables?.tasks)
++				throw Object.assign(new Error("invalid schedule storage"), { code: "unavailable" });
++			return Object.values(document.tables.tasks).some((task) => task.sessionId === id || task.target?.sessionId === id || task.involvedSessionIds?.includes(id));
++		}
++		async dshGoCanDelete() {
++			const unit = (await this.getDomain()).unit;
++			return unit?.descriptor?.name === "schedule" && typeof unit.path === "string";
++		}
+ 		serialize(work) {
+ 			if (this.stopping) return Promise.reject(new SourceError("The Schedule service is stopping.", "SOURCE_CLOSED"));
+ 			const pending = this.chain.then(async () => {
+@@ -2775,7 +2882,8 @@
+ 					controller: void 0
+ 				};
+ 				try {
+-					return await work();
++					const seam = this.ctx.sessionPersistence.dshGoDeletion;
++					return seam === void 0 ? await work() : await seam.withMutation(work);
+ 				} finally {
+ 					this.operation = void 0;
+ 					settled.resolve();

@@ -373,6 +373,7 @@ class CodeBlock extends StatefulWidget {
     this.embedded = false,
     this.replyActions = false,
     this.dense = false,
+    this.onPreview,
   });
 
   final String code;
@@ -390,6 +391,9 @@ class CodeBlock extends StatefulWidget {
 
   /// 工具详情里的代码:12 号字,上边贴着小标题,左右与小标题对齐。
   final bool dense;
+
+  /// 回复里能看成网页的代码(```html):标题条多一个「预览」,点了换成网页。
+  final VoidCallback? onPreview;
 
   @override
   State<CodeBlock> createState() => _CodeBlockState();
@@ -674,6 +678,8 @@ class _CodeBlockState extends State<CodeBlock> {
                               : AppType.monoLabel(color: colors.onSurfaceVariant),
                         ),
                       ),
+                      if (widget.replyActions && widget.onPreview != null)
+                        _HeaderButton(icon: AppIcons.preview, label: l10n.chatPreview, onTap: widget.onPreview!),
                       if (widget.replyActions && _mermaid)
                         _HeaderButton(
                           icon: AppIcons.preview,

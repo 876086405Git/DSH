@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "dsh-go example: the newer native places: plus panel tools, chat actions, turn notes, a panel on the plugin page, a panel as a sheet.",
   "engines": {
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
   },
   "author": "DSH-TUI (ccch1mneyyy)",
   "license": "MIT",

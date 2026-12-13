@@ -5,6 +5,14 @@
   "backupHint": "把对话存到手机，换台主机也能恢复到已有工作区。恢复时会新建对话，不含附件、源码和关联关系。",
   "backupCancelled": "已取消，此前存好的备份照常可用。",
   "backupUnknown": "恢复结果未知，不会自动重导。请连回目标主机查询，或直接去目标端确认。",
+  "backupPartial": "目标主机已创建对话（ID：{id}），但历史可能不完整。请先核对，别重复导入。",
+  "@backupPartial": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "backupFailed": "操作失败（{code}），请检查网络和存储空间后重试。",
   "@backupFailed": {
     "placeholders": {

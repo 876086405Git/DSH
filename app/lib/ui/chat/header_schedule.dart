@@ -376,11 +376,13 @@ class _ScheduleTaskSheetPageState extends ConsumerState<ScheduleTaskSheetPage> w
       Feel.tick();
       // The instruction lands in this conversation, right under the sheet.
       Navigator.of(context).pop();
-    } on Object {
+    } on Object catch (error) {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _error = appL10n.viewScheduleSendFailed;
+        _error = _task.usesTargetProtocol && client.isOptionalEndpointAbsent(error, 'schedule/run')
+            ? appL10n.remoteWorkspaceErrUnsupported
+            : appL10n.viewScheduleSendFailed;
       });
     }
   }

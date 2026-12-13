@@ -533,7 +533,7 @@ async fn run_session(
     };
     let ddi_submitted = AtomicBool::new(false);
     let preparation = ddi::ensure(&mut tunnel, config.ddi_cache.as_ref(),
-        config.allow_ddi_mount, &[TEST_SERVICE, DVT_SERVICE],
+        config.allow_ddi_mount, None, &[TEST_SERVICE, DVT_SERVICE],
         |progress| emit(callback, &config.run_id, 0, &format!("DDI_{}", progress.stage)),
         &ddi_submitted);
     let prepared_image = tokio::select! {

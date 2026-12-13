@@ -1407,5 +1407,56 @@
   "viewZipEncrypted": "已加密",
   "viewAudioBack": "后退 15 秒",
   "viewAudioForward": "前进 15 秒",
-  "viewPlaybackSpeed": "播放速度"
+  "viewPlaybackSpeed": "播放速度",
+  "viewUiPlotRange": "范围要写成 [最小, 最大]",
+  "viewUiPlotEmpty": "没有能画的函数、点或标记",
+  "viewUiQuizAnswer": "answer 要指向一个选项：从 0 数的序号，或选项原文",
+  "viewUiSummaryPlot": "函数图：{value}",
+  "@viewUiSummaryPlot": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSummaryQuiz": "测验：{value}",
+  "@viewUiSummaryQuiz": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiReplyForm": "提交：{value}",
+  "@viewUiReplyForm": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSubmitted": "已提交",
+  "viewUiSubmittedValue": "已提交：{value}",
+  "@viewUiSubmittedValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiSubmitAfterEnd": "回复结束后可以提交",
+  "viewUiQuizCorrect": "答对了",
+  "viewUiQuizWrong": "再想想",
+  "viewUiQuizAnswerIs": "正确答案：{value}",
+  "@viewUiQuizAnswerIs": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewUiQuizCheck": "核对答案",
+  "viewUiQuizRetry": "再试一次",
+  "viewUiQuizPickAll": "选出所有正确的",
+  "viewChartArea": "面积图"
 }

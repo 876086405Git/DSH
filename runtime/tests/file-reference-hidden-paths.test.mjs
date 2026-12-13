@@ -2,21 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { createFileSearch } from '../tools/file-reference-fixture.mjs';
 
 test('bare file mentions filter hidden segments without splitting indexed paths', {
   skip: !process.env.DSH_PREFIX && 'requires a prepared DSH_PREFIX',
 }, async t => {
-  const backend = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai/dsh-file-reference-local/lib/index.js');
-  const { WorkspaceFileSearch } = await import(pathToFileURL(backend));
   const root = await mkdtemp(join(tmpdir(), 'dsh-hidden-paths-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const files = ['needle.txt', '.needle.txt', 'src/needle.mjs', 'src/mid.needle', 'src/.dot/needle.md', '.d/needle.log'];
   const directories = ['src', 'src/.dot', '.d'];
   for (const path of directories) await mkdir(join(root, path));
   for (const path of files) await writeFile(join(root, path), '');
-  const search = new WorkspaceFileSearch(root, { maxResults: 20, maxEntries: 50_000, excludedDirectories: [] });
+  const search = await createFileSearch(root, { maxResults: 20, maxEntries: 50_000, excludedDirectories: [] });
   t.after(() => search.dispose());
   const signal = new AbortController().signal;
   await search.list('warm-index', signal);

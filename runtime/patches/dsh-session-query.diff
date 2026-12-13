@@ -1,0 +1,28 @@
+# Use one per-call ID membership set; upstream repeatedly scans the filter array (session-id-filter).
+# Session deletion: Forget observations; upstream cache does not consume deletion events (session-deletion-route, live).
+--- a/node_modules/@deepseek-ai/dsh-session-query/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-query/lib/index.js
+@@ -793,7 +793,11 @@
+ }
+ function sessionPredicate(filter) {
+ 	switch (filter.kind) {
+-		case "id": return (record) => filter.values.includes(record.header.id);
++		case "id": {
++			if (filter.values.length < 2) return (record) => filter.values.includes(record.header.id);
++			let values;
++			return (record) => (values ??= new Set(filter.values)).has(record.header.id);
++		}
+ 		case "cwd": return (record) => filter.values.includes(record.header.cwd ?? null);
+ 		case "created-at": {
+ 			const range = validateRange(filter.kind, filter);
+@@ -1115,6 +1119,10 @@
+ 	* @param options - cancellation and projection selection for this read.
+ 	* @returns a caller-owned observation lease.
+ 	*/
++	dshGoDeletionVersion = 1;
++	dshGoForget(id) {
++		this._observations.cache.delete(id);
++	}
+ 	observeSession(sessionId, options = {}) {
+ 		return this._observations.read(sessionId, options);
+ 	}

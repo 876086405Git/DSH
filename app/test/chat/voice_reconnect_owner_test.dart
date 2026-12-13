@@ -153,6 +153,25 @@ class _Scene {
 void main() {
   setUpAll(loadTestFonts);
 
+  testWidgets('a held dictation still stops on release after the same host reconnects', (tester) async {
+    final scene = await _Scene.mount(tester);
+    final hold = await tester.startGesture(tester.getCenter(find.byType(TextField)));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(scene.voice(tester).holding, isTrue);
+    scene.bridge.emit(const VoicePartial('spoken'));
+    await tester.pump();
+    await scene.reconnect(tester);
+    expect(scene.voice(tester).phase, VoicePhase.listening);
+    await hold.up();
+    await tester.pump();
+    expect(scene.bridge.calls.where((call) => call == 'stop'), hasLength(1));
+    expect(scene.voice(tester).holding, isFalse);
+    scene.bridge.emit(const VoiceFinal('spoken words'));
+    await tester.pump();
+    expect(scene.composer(tester).controller.text, 'spoken words');
+    expect(scene.voice(tester).phase, VoicePhase.idle);
+  });
+
   for (final mode in [VoiceMode.system, VoiceMode.auto]) {
     testWidgets('${mode.name} phone dictation keeps its draft through a real same-host client replacement', (
       tester,

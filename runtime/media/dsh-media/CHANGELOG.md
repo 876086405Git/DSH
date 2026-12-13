@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3 — 2026-12-13
+
+- 修正持久化失败被归类为预算错误的情况，并统一启动和恢复时的存储错误提示。
+
+## 0.3.2 — 2026-12-12
+
+- Accept DSH `0.3.0-alpha.1` and later `0.3.x` hosts while preserving the two existing old-host baselines. Include the matching Cordis and Schemastery versions.
+- Prepare headless tests from the pinned 0.3 runtime lock and select its public native tool registry. Keep the old host preparation and lifecycle paths.
+- Keep the existing media runtime source and protocol. Package publication and market updates follow the verified release process.
+
 ## 0.3.0 — unreleased (updated 2026-11-07)
 
 - Support the exact DSH `0.2.1-rc.4` and `0.2.2-rc.1` versions, with the matching Cordis/Schemastery versions. Preserve upstream job ownership and storage cleanup fixes.

@@ -66,7 +66,9 @@ Variation $variant is for the writer only. Keep this number off the card.''';
         final text = await model(
           system: attempt == 0 ? system : '$system\nReturn the complete JSON object with the specified field types.',
           input: input,
-          maxTokens: 384,
+          // Reasoning models think first, and the cap counts that too. 3000 is
+          // the most a Host's auxiliary call accepts.
+          maxTokens: 3000,
         );
         final fields = socialJson(text);
         final tags = fields['tags'];
@@ -76,17 +78,17 @@ Variation $variant is for the writer only. Keep this number off the card.''';
           ownerAlias: alias.isEmpty ? _field(fields['ownerAlias'], 24) : alias,
           publicPersona: _field(fields['publicPersona'], 60),
           tags: List.unmodifiable(
-            tags.take(3).where((tag) => tag is! String || tag.trim().isNotEmpty).map((tag) => _field(tag, 12)),
+            tags.take(3).where((tag) => tag is! String || tag.trim().isNotEmpty).map((tag) => _field(tag, 12)).toSet(),
           ),
           greetingLine: _field(fields['greetingLine'], 30),
         );
       } on SocialReplyUnavailable {
-        throw const SocialException(SocialFailure.noModel);
+        throw const SocialException(SocialFailure.draftFailed);
       } on FormatException {
         // The first malformed reply is discarded; it is never added to the next request.
       }
     }
-    throw const SocialException(SocialFailure.noModel);
+    throw const SocialException(SocialFailure.draftFailed);
   }
 }
 

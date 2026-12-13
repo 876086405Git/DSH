@@ -119,6 +119,8 @@ function fixture(t, { directory, hooks = {}, launchWant = {} } = {}) {
       if (name === '@ohos.util') return { default: { generateRandomUUID: randomUUID, TextEncoder: class { encodeInto(text) { return new TextEncoder().encode(text); } } } };
       if (name === '@ohos.hilog') return { default: { warn(...args) { warnings.push(args); } } };
       if (name === '@ohos/flutter_ohos') return { MethodChannel: Channel, EventChannel: Channel };
+      // Countdown reminders are covered by notify-channel.test.mjs.
+      if (name === './TimerReminders') return { TimerReminders: {} };
       throw new Error('Unexpected runtime import ' + name);
     },
   });

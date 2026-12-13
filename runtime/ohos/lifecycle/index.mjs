@@ -49,9 +49,6 @@ export function registerLifecycleRoutes(ctx, coordinator, transport) {
       res.writeHead(status, headers); res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
     };
     try {
-      const connection = ctx.get('connection');
-      const rejected = connection === undefined ? 503 : connection.requestRejection(req);
-      if (rejected !== undefined) { reply(rejected, { error: STATUS_CODES[rejected] ?? 'Request rejected' }); return; }
       const allowed = resultRoute ? ['GET'] : ['GET', 'POST'];
       if (!allowed.includes(req.method)) { headers.allow = allowed.join(', '); reply(405, { error: 'Method Not Allowed' }); return; }
       const url = new URL(req.url, 'http://localhost');
@@ -104,17 +101,17 @@ export function registerLifecycleRoutes(ctx, coordinator, transport) {
     }
   };
   for (const [path, result] of [['/dsh-go/v1/lifecycle', false], ['/dsh-go/v1/lifecycle/result', true]]) {
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path, handler: handler(result) }), 'ohos lifecycle ' + path);
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path, auth: 'required', handler: handler(result) }), 'ohos lifecycle ' + path);
   }
 }
 
 export async function apply(ctx, config = {}) {
   if (process.platform !== 'openharmony' && globalThis[simulationSymbol] !== true) return;
   if (Object.hasOwn(globalThis, lifecycleSymbol)) throw fail('ERR_OHOS_LIFECYCLE_DUPLICATE', 'One lifecycle owner is allowed for this engine process');
-  const [{ ohosLifecycleProtocol, ohosLifecycleAdmissionProtocol }, { ohosLifecycleBudgetProtocol }, { openBoundaryJournal }, { BoundaryCoordinator }, { createLifecycleTransport }] = await Promise.all([
-    import('@deepseek-ai/dsh-agent-loop'), import('@deepseek-ai/dsh-timeout'), import('./journal.mjs'), import('./coordinator.mjs'), import('./transport.mjs'),
+  const [{ ohosLifecycleProtocol, ohosLifecycleAdmissionProtocol }, { ohosLifecycleBudgetProtocol }, { ohosLifecycleRecoveryProtocol }, { openBoundaryJournal }, { BoundaryCoordinator }, { createLifecycleTransport }] = await Promise.all([
+    import('@deepseek-ai/dsh-agent-loop'), import('@deepseek-ai/dsh-timeout'), import('@deepseek-ai/dsh-session-data-persisted'), import('./journal.mjs'), import('./coordinator.mjs'), import('./transport.mjs'),
   ]);
-  if (ohosLifecycleProtocol !== 1 || ohosLifecycleAdmissionProtocol !== 1 || ohosLifecycleBudgetProtocol !== 1) throw fail('ERR_OHOS_LIFECYCLE_PROTOCOL', 'Pinned engine scheduler and timeout lifecycle seams are required');
+  if (ohosLifecycleProtocol !== 1 || ohosLifecycleAdmissionProtocol !== 1 || ohosLifecycleBudgetProtocol !== 1 || ohosLifecycleRecoveryProtocol !== 1) throw fail('ERR_OHOS_LIFECYCLE_PROTOCOL', 'Pinned engine scheduler, timeout and cold recovery lifecycle seams are required');
   const jobs = ctx.jobs;
   if (typeof jobs.hasActiveJobs !== 'function') throw fail('ERR_OHOS_LIFECYCLE_PROTOCOL', 'Pinned job activity is required');
   const publication = globalThis[publicationSymbol];

@@ -505,6 +505,7 @@ export function createNativeRoutes(core, { beginUsage = () => () => {} } = {}) {
   });
 
   function upgrade(req, socket, head) {
+    if (disposed) { socket.destroy(); return; }
     const ws = acceptUpgrade(req, socket, head, { maxMessage: L.streamInboundFrameBytes });
     if (ws === undefined) return;
     const openedAt = performance.now();

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import semver from 'semver';
 import { startMockLlmServer } from '@deepseek-ai/dsh-llm-mock-server';
 import { formatGenerationMessage } from '../../src/header.js';
 const PRODUCT = fileURLToPath(new URL('../../', import.meta.url));
@@ -16,7 +17,9 @@ const PLUGIN = fileURLToPath(new URL('./plugin.mjs', import.meta.url));
 const require = createRequire(import.meta.url);
 const cliPackage = require.resolve('@deepseek-ai/dsh/package.json');
 const dshVersion = JSON.parse(await readFile(cliPackage)).version;
-assert.ok(['0.2.1-rc.4', '0.2.2-rc.1'].includes(dshVersion), 'unsupported test DSH version');
+assert.ok(['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-rc.1'].includes(dshVersion), 'unsupported test DSH version');
+const legacyToolMode = semver.lt(dshVersion, '0.2.2-0');
+const toolProvider = semver.gte(dshVersion, '0.3.0-alpha.1') ? 'tool-registry' : 'tool-executor';
 const cli = join(dirname(cliPackage), 'lib/bin.js');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ6sAAAAASUVORK5CYII=', 'base64');
 const MP4 = Buffer.from((await readFile(new URL('../fixtures/video.base64', import.meta.url), 'utf8')).trim(), 'base64');
@@ -100,14 +103,14 @@ async function runCase(root, kind) {
       { id: 'session-persistence-jsonl', config: { root: join(home, 'sessions'), compression: 'none' } },
       { id: 'sandbox-policy', config: { mode: 'workspace-write', workspaceRoot: workspace } },
       { id: 'fs-sandbox', config: { cwd: workspace } },
-      ...(dshVersion === '0.2.1-rc.4' ? [{ id: 'tools', config: { mode: 'native' } }]
-        : [{ id: 'tool-executor-native', disabled: false }, { id: 'tool-executor-ptc', disabled: true }]),
+      ...(legacyToolMode ? [{ id: 'tools', config: { mode: 'native' } }]
+        : [{ id: `${toolProvider}-native`, disabled: false }, { id: `${toolProvider}-ptc`, disabled: true }]),
       { insert: [{ id: 'media-v2-headless-probe', name: PLUGIN, config: { dshHome: home, services: [{ id: 'probe', enabled: true, provider: 'test-only',
         baseUrl: kind === 'image' ? 'https://api.openai.com/v1' : 'https://ark.cn-beijing.volces.com', profile: kind === 'image' ? 'openai-gpt-image' : 'ark-video', models: model, keyRef: 'DSH_MEDIA_SLOT_1_API_KEY' }] } }] },
     ];
     const patchPath = join(directory, 'probe.patch.json'); await json(patchPath, patch);
     const env = Object.fromEntries(['PATH', 'LANG', 'LC_ALL', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
-    Object.assign(env, { TZ: 'Asia/Shanghai', DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', ...(dshVersion === '0.2.1-rc.4' ? { DSH_TOOLS_MODE: 'native' } : {}), DSH_MEDIA_HEADLESS_PROBE: '1', DSH_MEDIA_PROBE_CAPTURE_DIR: capture,
+    Object.assign(env, { TZ: 'Asia/Shanghai', DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', ...(legacyToolMode ? { DSH_TOOLS_MODE: 'native' } : {}), DSH_MEDIA_HEADLESS_PROBE: '1', DSH_MEDIA_PROBE_CAPTURE_DIR: capture,
       DSH_MEDIA_PROBE_IMAGE_ORIGIN: providerOrigin, DSH_MEDIA_SLOT_1_API_KEY: KEY, DSH_MEDIA_PROBE_LLM_KEY: LLMKEY });
     const task = formatGenerationMessage({ kind, prompt: '一个蓝色圆形。', ...(kind === 'image' ? { n: 1 } : {}), model: { label: kind === 'image' ? 'GPT Image 2.5 Flare' : 'Seedance 2.5', serviceId: 'probe', id: model } });
     const processResult = await runProcess(['headless', '--patch', patchPath, '--json', task], workspace, env);

@@ -1,5 +1,5 @@
 // One public card and one bounded queue of opaque ciphertext per fishId.
-import { json, jsonText, readCapped } from './api';
+import { failureCategory, json, jsonText, readCapped } from './api';
 import type { Env } from './env';
 import { FISH_CARD_LIMIT, canonicalJson, decodeFishBase64, fishIdFromKey, verifyFishCard } from './fish-canonical';
 import { burstAllowed, clientKey } from './limits';
@@ -17,7 +17,7 @@ const METHODS: Record<string, string[]> = { card: ['GET', 'PUT', 'DELETE'], mail
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-const error = (status: number, code: string) => json(status, { error: code });
+const error = (status: number, code: string, extra?: Record<string, string>) => json(status, { error: code }, extra);
 const done = () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 
 function parse(bytes: Uint8Array): unknown {
@@ -54,21 +54,27 @@ export async function fishMailbox(request: Request, env: Env): Promise<Response>
   const ns = env.BLIND_MAILBOX;
   if (!ns) return error(503, 'internal');
   const url = 'https://mailbox/' + action;
+  let stage = 'request';
   try {
-    if (action === 'card' && method === 'GET') return await ns.get(ns.idFromName(fishId)).fetch(url);
+    if (action === 'card' && method === 'GET') {
+      stage = 'mailbox';
+      return await ns.get(ns.idFromName(fishId)).fetch(url);
+    }
 
     if (action === 'mail' && method === 'POST') {
       const client = await sha256('dsh.fish.mail.quota.v1\n' + clientKey(request));
-      if (!await burstAllowed(env.FISH_MAIL_LIMIT, client)) return error(429, 'rate_limited');
+      if (!await burstAllowed(env.FISH_MAIL_LIMIT, client)) return error(429, 'rate_limited', { 'Retry-After': '60' });
       const bytes = await readCapped(request, FRAME_LIMIT);
       if (!bytes) return error(413, 'too_large');
       if (!bytes.length) return error(400, 'bad_request');
       const quotas = env.FISH_MAIL_QUOTA;
       if (!quotas) return error(503, 'internal');
+      stage = 'quota';
       const quota = await quotas.get(quotas.idFromName(client)).fetch('https://quota/reserve', {
         method, body: String(bytes.length),
       });
       if (!quota.ok) return quota;
+      stage = 'mailbox';
       return await ns.get(ns.idFromName(fishId)).fetch(url, { method, headers: { 'X-Fish-Source': client }, body: bytes });
     }
 
@@ -94,9 +100,11 @@ export async function fishMailbox(request: Request, env: Env): Promise<Response>
       if (!Array.isArray(ack?.ids) || !ack.ids.every(id => typeof id === 'string')) return error(400, 'bad_request');
       body = JSON.stringify(ack.ids.filter(id => id.length === 36));
     }
+    stage = 'mailbox';
     return await ns.get(ns.idFromName(fishId)).fetch(url, { method, headers, body });
-  } catch {
-    // Binding or runtime failures are opaque. Do not log bodies, headers or IPs.
+  } catch (cause) {
+    // Keep only bounded runtime flags; exception text can contain request data.
+    console.error('fish mailbox failed', { method, action, stage, category: failureCategory(cause) });
     return error(503, 'internal');
   }
 }
@@ -214,9 +222,9 @@ export class BlindMailbox {
           'SELECT COUNT(*) AS frames, COALESCE(SUM(f.bytes), 0) AS bytes FROM frame_sources AS s JOIN frames AS f ON f.id = s.id WHERE s.source = ?',
           source,
         ).one();
-        if (pending.frames >= SOURCE_FRAMES || pending.bytes + body.length > SOURCE_BYTES) return error(429, 'mailbox_full');
+        if (pending.frames >= SOURCE_FRAMES || pending.bytes + body.length > SOURCE_BYTES) return error(429, 'mailbox_full', { 'Retry-After': '300' });
         const used = this.usedBytes();
-        if (used + body.length > MAILBOX_LIMIT) return error(413, 'mailbox_full');
+        if (used + body.length > MAILBOX_LIMIT) return error(413, 'mailbox_full', { 'Retry-After': '300' });
         const encoded = btoa(String.fromCharCode(...body)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
         const id = crypto.randomUUID();
         sql.exec('INSERT INTO frames VALUES (?, ?, ?, ?)', id, now, encoded, body.length);

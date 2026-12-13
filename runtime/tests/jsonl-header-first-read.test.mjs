@@ -11,13 +11,13 @@ test('listing a complete Zstandard header in the first file read avoids copying 
 }, async t => {
   const packages = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
   const load = name => import(pathToFileURL(join(packages, name, 'lib/index.js')));
-  const [{ Context }, { Session }, { sessionFormatCatalog }, jsonl] = await Promise.all(
+  const [{ Context }, { buildSessionHeader }, { sessionFormatCatalog }, jsonl] = await Promise.all(
     ['cordis', 'dsh-session', 'dsh-session-format-catalog', 'dsh-session-persistence-jsonl'].map(load));
   const ctx = new Context();
   const root = await mkdtemp(join(tmpdir(), 'dsh-header-first-'));
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   await jsonl.apply(ctx, { root, compression: 'zstd' });
-  const header = Session.create('header-first').header;
+  const header = buildSessionHeader('header-first');
   const path = ctx.sessionPersistence.locate(header).path;
   const row = sessionFormatCatalog.encodeCurrentHeader({ ...header, delegationDepth: header.delegationDepth ?? 0 }, 0);
   const frame = zstdCompressSync(JSON.stringify(row) + '\n');

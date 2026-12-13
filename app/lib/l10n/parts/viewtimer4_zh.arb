@@ -1,0 +1,37 @@
+{
+  "viewTimerAlarmText": "{length}到了",
+  "@viewTimerAlarmText": {
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "viewTimerAlarmHours": "{count} 小时",
+  "@viewTimerAlarmHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmMinutes": "{count} 分钟",
+  "@viewTimerAlarmMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmSeconds": "{count} 秒",
+  "@viewTimerAlarmSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmChannel": "计时器",
+  "viewTimerAlarmOff": "通知没开，App 在后台时计时到点不会提醒你",
+  "viewTimerAlarmSettings": "去打开"
+}

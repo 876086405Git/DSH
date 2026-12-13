@@ -124,7 +124,7 @@ Code highlighting retains the existing lexer and cache and corrects each text co
 
 ## Bounded arithmetic
 
-A display value can be `{ '=': 'data.form.price * data.form.count' }`. Allowed: decimal numbers, read-only numeric `data` paths, parentheses, unary signs, `+ - * / %`, and `abs(x)`, `min(a,b)`, `max(a,b)`, `clamp(x,lo,hi)`. Paths accept dot fields and nonnegative array indexes, with letters/digits/underscores in names; hyphenated field names are not formula identifiers. Decimal strings held by numeric drafts may participate.
+A display value can be `{ '=': 'data.form.price * data.form.count' }`. Allowed: decimal numbers, read-only numeric `data` paths, parentheses, unary signs, `+ - * / %`, and `abs(x)`, `min(a,b)`, `max(a,b)`, `clamp(x,lo,hi)`. Paths accept dot fields and nonnegative array indexes, with letters/digits/underscores in names; hyphenated field names are not formula identifiers. Decimal strings held by numeric drafts may participate. Live cards the model writes in chat use a superset of this language (adding `^`, comparisons, `if` and math functions); plugin views are unaffected. See the [live card design](../../design/dsh-ui-live-cards.md) (Chinese).
 
 Limits: 256 UTF-16 units, 128 tokens, parse recursion depth 16, path segments 16. Results must be finite. Missing fields, division by zero, overflow, invalid functions and exceeded limits produce a missing value and a diagnostic. `%` has nonnegative modulo semantics. There are no assignments, loops, object calls or external code. `type` cannot be computed, and data returned by `$` is not reinterpreted as a formula.
 

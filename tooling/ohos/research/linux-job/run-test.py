@@ -84,6 +84,12 @@ try:
  check('EOF without sink ACK does not complete',not late)
  send('cancel',job=job);until('cancel-requested',job,ack=False);ack_stream(job,'stdout');ack_stream(job,'stderr');done=until('complete',job)
  check('cancel after namespace exit preserves valid reap',done['cancelled'] and done['exitCode']==0)
+ # A Host cancellation can cross the completion frame already in flight.
+ job=start(['python3','-c','pass']);done=until('complete',job)
+ send('cancel',job=job)
+ out,err=run(['python3','-c','print("after-late-cancel")'])
+ check('same-job cancel after complete keeps the guest lane reusable',
+       done['exitCode']==0 and out==b'after-late-cancel\n' and not err)
  # No ACK keeps output bounded; control cancellation still makes progress.
  job=start(['python3','-c','import os,time; os.write(1,b"x"*65535);time.sleep(.2);os.write(1,b"y"*16384);time.sleep(60)']);maxout=0
  while sent.get((job,'stdout'),0)<65536:

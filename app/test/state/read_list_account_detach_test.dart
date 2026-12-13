@@ -24,7 +24,7 @@ import 'read_list_refresh_test.dart' show FixedHost, ListHost;
 // connection, account API/controller, mux, catalog and cache stay production.
 class _Carrier extends FakePluginCarrier {
   _Carrier() {
-    handlers['session/modelCatalog'] = (_) => holdModels ? _hold(models) : ListHost.models(label);
+    handlers['models/catalog'] = (_) => holdModels ? _hold(models) : ListHost.models(label);
     handlers['account/getProfile'] = (_) => holdProfile ? _hold(profiles) : profile(account);
     handlers['account/getState'] = (_) => _hold(states);
     handlers['account/signOut'] = (_) => _hold(signOuts);

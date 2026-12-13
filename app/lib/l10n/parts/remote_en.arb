@@ -477,5 +477,190 @@
   "remoteCompactHistory": "Compact history",
   "remoteErrHistoryModeChanged": "This host no longer supports compact history. Switch hosts and back, or restart the app to reload.",
   "remoteCompactHistoryHint": "Trims tool details in older messages while keeping live replies and approvals intact.\n\nApplies after switching hosts or restarting the app; older hosts still send full history.",
-  "searchKwRemoteCompactHistory": "compact slim lite history tools transfer bandwidth remote"
+  "searchKwRemoteCompactHistory": "compact slim lite history tools transfer bandwidth remote",
+  "devicesTitle": "Signed-in devices",
+  "devicesHint": "Phones, computers and browsers signed in to this host. Sign out any you don’t recognize.",
+  "devicesEntryHint": "See which devices are connected to this host",
+  "devicesLoadFailed": "Couldn’t load the device list",
+  "devicesUnavailable": "This host doesn’t provide a device list",
+  "devicesThisDevice": "This device",
+  "devicesOnline": "Online",
+  "devicesLastSignIn": "Signed in {when}",
+  "@devicesLastSignIn": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesInsecure": "Not encrypted",
+  "devicesKindPhone": "Phone",
+  "devicesKindDesktop": "Desktop app",
+  "devicesKindBrowser": "Browser",
+  "devicesKindOther": "Other device",
+  "devicesSignOut": "Sign out",
+  "devicesSignOutTitle": "Sign out “{name}”?",
+  "@devicesSignOutTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutBody": "It will have to sign in again to connect to this host.",
+  "devicesSignedOut": "“{name}” has been signed out",
+  "@devicesSignedOut": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutUnconfirmed": "Couldn’t confirm “{name}” is fully signed out. Some sign-ins may already be revoked; check again shortly.",
+  "@devicesSignOutUnconfirmed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesSignOutNotFound": "That device couldn’t be found. It may have signed out already.",
+  "devicesSignOutInProgress": "Signing out. Check again in a moment.",
+  "devicesSignOutUnsupported": "This device’s sign-in can’t be revoked remotely",
+  "devicesSignOutFailed": "Couldn’t sign out. Try again.",
+  "dsImportTitle": "Import DeepSeek chats",
+  "dsImportHint": "Your DeepSeek chat history comes into this workspace, one session per chat, up to {max} at a time.",
+  "@dsImportHint": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportUnavailable": "This host can’t import DeepSeek chats",
+  "dsImportFromAccount": "From the host’s DeepSeek account",
+  "dsImportFromAccountHint": "The host asks DeepSeek for an export, then downloads and imports it. This can take a few minutes.",
+  "dsImportFromArchive": "Choose an export ZIP",
+  "dsImportFromArchiveHint": "The file from “Export all chats” in DeepSeek’s settings",
+  "dsImportStarting": "Starting…",
+  "dsImportExporting": "DeepSeek is preparing the export…",
+  "dsImportDownloading": "Downloading the export {received} / {total} MB",
+  "@dsImportDownloading": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "dsImportProgress": "Importing {done} / {total}",
+  "@dsImportProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportKeepsWritten": "If you cancel or the connection drops, chats already imported are kept",
+  "dsImportDone": "Imported {count, plural, =1{1 chat} other{{count} chats}}",
+  "@dsImportDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportSkipped": "{count, plural, =1{1 chat couldn’t be imported} other{{count} chats couldn’t be imported}}",
+  "@dsImportSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportOmitted": "{count, plural, =1{1 more chat is over the limit and wasn’t imported} other{{count} more chats are over the limit and weren’t imported}}",
+  "@dsImportOmitted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dsImportOpen": "Open the first one",
+  "dsImportCancelled": "Cancelled. Chats already imported are kept.",
+  "dsImportInterrupted": "The connection dropped. Chats already imported are kept; you can import again.",
+  "dsImportFailed": "Import failed. Try again.",
+  "dsImportBusy": "Another import is running on the host. Try again later.",
+  "dsImportSignedOut": "The host isn’t signed in to DeepSeek, or the account has no chats",
+  "dsImportExportTimeout": "DeepSeek took too long to export. Try again later.",
+  "dsImportExportFailed": "Couldn’t get the export from DeepSeek. Try again later.",
+  "dsImportTooLarge": "The file is larger than the host allows",
+  "dsImportNotExport": "This isn’t a DeepSeek export ZIP, or it’s damaged",
+  "dsImportEmpty": "The export has no chats",
+  "dsImportNoWorkspace": "This workspace no longer exists",
+  "dsImportPhaseExport": "Export",
+  "dsImportPhaseDownload": "Download",
+  "dsImportPhaseWrite": "Write",
+  "dsImportWriting": "Writing sessions",
+  "devicesSignOutShort": "Sign out",
+  "execHostTitle": "Runs on",
+  "execHostLocal": "This host",
+  "execHostLocalHint": "Commands and files stay on the machine DSH runs on",
+  "execHostHint": "Where this session’s commands and file reads and writes happen. Other computers connect over SSH: pick one, then a folder.",
+  "execHostPickFolder": "Pick a folder",
+  "execHostFailed": "That didn’t change. Try again",
+  "execHostListFailed": "Couldn’t read this computer’s folders",
+  "execHostNoFolders": "No folders in here",
+  "execHostTruncated": "Too many folders; only some are listed",
+  "execHostRunHere": "Run in “{folder}”",
+  "execHostRunHereEmpty": "Run here",
+  "execHostLocalPhone": "This phone",
+  "execHostLocalPhoneHint": "Commands and files stay on this phone",
+  "execHostEmptyTitle": "No computers to run on yet",
+  "execHostEmptyRemote": "Add a Host to ~/.ssh/config on the computer DSH runs on, and it shows up here.",
+  "execHostEmptyLocal": "Computers you add under Remote show up here. Pick one and commands run there while the conversation stays on your phone.",
+  "execHostAdd": "Add a computer",
+  "execHostConnecting": "Connecting to {host}…",
+  "execHostPreparing": "The first connection sets up a place to run on this computer. It can take half a minute",
+  "execHostHome": "Home",
+  "execHostEnterPath": "Enter a path",
+  "execHostPathHint": "Full path",
+  "execHostHiddenCount": "{count, plural, =1{1 more hidden folder} other{{count} more hidden folders}}",
+  "execHostShowHidden": "Show",
+  "execHostErrNoFolder": "That folder isn’t on this computer",
+  "execHostErrUnknownHost": "This computer is no longer on the list",
+  "execHostErrRefused": "This session can’t change where it runs right now",
+  "execHostErrHostKey": "This computer’s host key doesn’t match the one on record, so it wasn’t connected",
+  "execHostErrAuth": "Sign-in was refused. Check the user name and key",
+  "execHostErrNoHost": "Couldn’t find this computer. Check the address",
+  "execHostErrConnRefused": "This computer refused the connection. Make sure SSH is on",
+  "execHostErrNetwork": "Couldn’t reach this computer. Check the network",
+  "execHostErrPrepare": "Couldn’t set up a place to run on this computer",
+  "execHostErrUnavailable": "Couldn’t reach this computer",
+  "@execHostConnecting": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "@execHostHiddenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@execHostRunHere": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -27,7 +27,4 @@ process.kill = function(pid, signal) {
   }
   return originalKill(pid, signal);
 };
-const {runCli} = await import(pathToFileURL(join(prefix, 'node_modules/@deepseek-ai/dsh/lib/bin.js')));
-process.argv = [process.execPath, join(prefix, 'node_modules/@deepseek-ai/dsh/lib/bin.js'), 'web', '--no-open', '--host', '127.0.0.1', '--port', process.env.TREE_FIXTURE_PORT];
-await runCli({packageManager: {command: process.execPath, args: [process.env.TREE_FIXTURE_PM],
-  env: {TREE_FIXTURE_CONTROL: control, TREE_FIXTURE_CASE: process.env.TREE_FIXTURE_CASE}}});
+await import('../fixtures/plugin-manager-host.mjs');

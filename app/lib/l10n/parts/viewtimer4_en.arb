@@ -1,0 +1,37 @@
+{
+  "viewTimerAlarmText": "{length} done",
+  "@viewTimerAlarmText": {
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "viewTimerAlarmHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@viewTimerAlarmHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@viewTimerAlarmMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmSeconds": "{count, plural, =1{1 second} other{{count} seconds}}",
+  "@viewTimerAlarmSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewTimerAlarmChannel": "Timers",
+  "viewTimerAlarmOff": "Notifications are off, so a timer can't tell you it's done while DSH Go is in the background",
+  "viewTimerAlarmSettings": "Turn on"
+}

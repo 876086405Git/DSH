@@ -140,6 +140,7 @@ class _ToolStep extends StatelessWidget {
         view.phoneResult!.word,
         view.phoneResult!.isFault ? dsh.danger : dsh.textTertiary,
       ),
+      ToolStatus.succeeded when view.searchIncomplete => (l10n.activityStepIncomplete, dsh.warning),
       ToolStatus.succeeded => (l10n.activityStepSuccess, dsh.success),
       ToolStatus.failed when view.sandboxBlocked => (l10n.activityStepNeedsPermission, dsh.textTertiary),
       ToolStatus.failed => (l10n.commonFailed, dsh.danger),
@@ -257,7 +258,7 @@ class _ToolStep extends StatelessWidget {
         );
       }
     }
-    final result = tool.resultText.trimRight();
+    final result = view.shownResultText.trimRight();
     if (result.isNotEmpty) {
       // A phone tool's reported outcome that isn't a fault (HarmonyOS) isn't an error.
       final fault = view.phoneResult?.isFault ?? true;

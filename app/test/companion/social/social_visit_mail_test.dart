@@ -88,6 +88,16 @@ void main() {
     }
   });
 
+  test('a decline contains only its visit identity and the first host turn', () async {
+    final body = <String, Object?>{'id': id, 'turn': 1};
+    final frame = seal('visit_decline', body, hostSends: true);
+    final opened = await openSocialMail(guest, frame);
+    expect(opened.kind, 'visit_decline');
+    expect(opened.body, body);
+    expect(opened.from.canonical, hostCard.canonical);
+    expect(frame.length, lessThanOrEqualTo(maxSocialMailBytes));
+  });
+
   test('the remaining three slots carry only their newly selected gift', () async {
     for (final turn in [1, 2, 3]) {
       final body = <String, Object?>{'id': id, 'turn': turn, 'text': '屋檐的雨点很轻。', 'giftName': turn == 1 ? '小贝壳' : null};
@@ -126,6 +136,11 @@ void main() {
       ('visit_open', {...opening(), 'guestGift': ''}),
       ('visit_open', {...opening(emptyHanded: true), 'guestGift': '擅自带礼物'}),
       ('visit_open', {...opening(), 'text': '邮箱 river@example.org'}),
+      ('visit_decline', {'id': id}),
+      ('visit_decline', {'id': id, 'turn': 1.0}),
+      ('visit_decline', {'id': id, 'turn': 3}),
+      ('visit_decline', {'id': id, 'turn': 1, 'reason': 'private'}),
+      ('visit_decline', {'id': 'not-a-session', 'turn': 1}),
       ('visit_reply', {'id': id, 'turn': 0, 'text': '重演开场', 'giftName': null}),
       ('visit_reply', {'id': id, 'turn': 4, 'text': '第五句', 'giftName': null}),
       ('visit_reply', {'id': id, 'turn': 1, 'text': '欢迎', 'giftName': null}),

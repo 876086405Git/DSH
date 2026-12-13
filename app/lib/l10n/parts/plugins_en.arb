@@ -396,5 +396,49 @@
   "pluginsWorkshopKindPet": "Pixel pet",
   "pluginsWorkshopKindCompanion": "Companion",
   "pluginsWorkshopKindTheme": "Theme",
-  "pluginsWorkshopInstallFailed": "Couldn’t install from Workshop"
+  "pluginsWorkshopInstallFailed": "Couldn’t install from Workshop",
+  "connectorsTitle": "Connectors & MCP",
+  "connectorsEntrySubtitle": "Connector accounts and the Host's MCP servers",
+  "connectorsHint": "Accounts official connectors sign in to, and the MCP servers the host runs. Connectors are switched on in DSH Official plugins.",
+  "connectorsAccounts": "Accounts",
+  "connectorsServers": "MCP servers",
+  "connectorsEmpty": "No connectors or MCP servers yet",
+  "connectorsEmptyHint": "Switch on an official connector such as Feishu, DingTalk or Notion in plugins, or add an MCP server in the host’s config",
+  "connectorsFailed": "That didn’t work. Try again",
+  "connectorsActions": "More actions",
+  "connectorsProbe": "Test connection",
+  "connectorsRestart": "Restart",
+  "connectorsStateConnected": "Connected",
+  "connectorsStateConnecting": "Connecting",
+  "connectorsStateAuthorize": "Needs authorization",
+  "connectorsStateFailed": "Error",
+  "connectorsStateStopped": "Stopped",
+  "connectorsRemoved": "Removed from config; cleanup not finished",
+  "connectorsProbeOk": "Reached in {ms} ms",
+  "@connectorsProbeOk": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsProbeFailed": "Couldn’t reach it",
+  "connectorsTools": "{count, plural, =1{1 tool} other{{count} tools}}",
+  "@connectorsTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectorsToolsTruncated": "Too many tools; only some are listed",
+  "connectorsStateTools": "{count, plural, =1{Connected · 1 tool} other{Connected · {count} tools}}",
+  "connectorsStateCredentials": "Missing credentials",
+  "@connectorsStateTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

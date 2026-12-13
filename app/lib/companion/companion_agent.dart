@@ -24,6 +24,7 @@ import '../state/models_state.dart';
 import '../state/read_list_identity.dart';
 import '../state/run_pulse.dart' show estimateTokens;
 import '../state/settings_state.dart';
+import '../state/talk_days_state.dart';
 import 'companion_agent_loop.dart';
 import 'companion_agent_phone_tools.dart';
 import 'companion_agent_photo_tools.dart';

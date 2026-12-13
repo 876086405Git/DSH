@@ -1,0 +1,90 @@
+# OHOS: use the checked native workspace IO under the existing shared file algorithm.
+# Opaque grant versions, bounded FD diff reads, native commit shield and cleanup ambiguity are retained.
+# No workspace hooks are selected on non-OH platforms; common BOM/publication fixes remain separate.
+--- a/node_modules/@deepseek-ai/dsh-util-file-operations/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-util-file-operations/lib/index.js
+@@ -13,4 +13,5 @@
+ 	const { fs, path: P } = env;
+ 	const hooks = env.hooks ?? {};
++	const workspace = env.platform === "openharmony" ? hooks.ohosWorkspace : void 0;
+ 	const result = (_op, value) => value;
+ 	const fail = (code, message, cause) => Object.assign(new Error(message), cause === void 0 ? { code } : {
+@@ -42,5 +43,5 @@
+ 	const tooLarge = (verb, display) => fail("FS_TOO_LARGE", `cannot ${verb} "${display}": larger than the execution host connection carries`);
+ 	const changed = (verb, display) => fail("FS_STALE_VERSION", `cannot ${verb} "${display}": file changed since it was read`);
+-	const versionOf = (info) => `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
++	const versionOf = (info) => workspace ? info.version : `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+ 	/** The entry type one metadata read reports, most specific classification first. */
+ 	const typeOfEntry = (info) => {
+@@ -57,4 +58,5 @@
+ 	});
+ 	const probe = async (path, follow = true) => {
++		if (workspace) return workspace.probe(path);
+ 		try {
+ 			return await (follow ? fs.stat(path, { bigint: true }) : fs.lstat(path, { bigint: true }));
+@@ -136,5 +138,5 @@
+ 		checkAborted(verb);
+ 		try {
+-			return await fs.readFile(path, env.signal === void 0 ? {} : { signal: env.signal });
++			return workspace ? await workspace.read(path) : await fs.readFile(path, env.signal === void 0 ? {} : { signal: env.signal });
+ 		} catch (error) {
+ 			/* v8 ignore next -- a mid-read abort needs cancellation racing an active read; earlier checkpoints catch a prior abort. */
+@@ -177,5 +179,5 @@
+ 		checkAborted("read");
+ 		try {
+-			const handle = await fs.open(path, "r");
++			const handle = workspace ? await workspace.openDiffInput(path) : await fs.open(path, "r");
+ 			let buffer;
+ 			let total = 0;
+@@ -186,5 +188,5 @@
+ 				checkAborted("read");
+ 				if (!info.isFile() || info.size >= maxBytes) return null;
+-				openedSize = info.size;
++				openedSize = workspace ? Number(info.size) : info.size;
+ 				buffer = Buffer.allocUnsafe(openedSize + 1);
+ 				while (total < buffer.length) {
+@@ -205,4 +207,6 @@
+ 			}
+ 		} catch (error) {
++			if (workspace && error?.workspaceEditCleanupFailed) throw error;
++			if (workspace && abortError(error)) throw fail("FS_ABORTED", "read aborted", error);
+ 			if (coded(error)) throw error;
+ 			if (typeof codeOf(error) === "string") return null;
+@@ -235,5 +239,5 @@
+ 		let existing;
+ 		try {
+-			existing = await (hooks.inspectPublicationTarget ?? ((target) => fs.lstat(target, { bigint: true })))(path);
++			existing = workspace ? await workspace.probe(path) ?? void 0 : await (hooks.inspectPublicationTarget ?? ((target) => fs.lstat(target, { bigint: true })))(path);
+ 		} catch (metadataError) {
+ 			if (!absent(metadataError)) throw fail("FS_IO_ERROR", `cannot write "${display}": ${messageOf(metadataError)}`, metadataError);
+@@ -255,4 +259,13 @@
+ 		const platform = hooks.platform ?? env.platform;
+ 		check();
++		if (workspace) {
++			try { return await workspace.publish(path, content, mode, options); }
++			catch (error) {
++				const effect = error.workspaceWholeEffect ?? error.workspaceMoveEffect;
++				if (effect === 1) throw fail(abortError(error) ? "FS_ABORTED" : "FS_IO_ERROR", `cannot finish creating "${display}": ${messageOf(error)}; file may be incomplete`, error);
++				if (effect === 0 && options.createIfAbsent === true) await guardedCreateFailure(error, path, display);
++				throw writeFailure(display, error);
++			}
++		}
+ 		const directory = P.dirname(path);
+ 		try {
+@@ -343,7 +356,9 @@
+ 	const remove = async (path, display) => {
+ 		try {
+-			await (hooks.removeFile ?? fs.rm)(path);
++			if (workspace) await workspace.remove(path);
++			else await (hooks.removeFile ?? fs.rm)(path);
+ 			return null;
+ 		} catch (error) {
++			if (workspace && request.op === "move" && !error.workspaceMoveSourceUnchanged) throw error;
+ 			if (codeOf(error) === "SANDBOX_DENIED") return {
+ 				code: "FS_SANDBOX_DENIED",
+@@ -605,4 +620,5 @@
+ 			await hooks.inspectBeforeMutation?.(source);
+ 			checkAborted("move");
++			workspace?.beginCommit();
+ 			await publish(destination, destinationDisplay, stored, Number(sourceInfo.mode & 511n), {
+ 				createIfAbsent: expected?.kind === "createIfAbsent",

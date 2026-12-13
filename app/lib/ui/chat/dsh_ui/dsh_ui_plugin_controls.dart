@@ -12,6 +12,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../render/code_block.dart';
 import 'dsh_ui_blocks.dart';
+import 'dsh_ui_live_controls.dart';
 import 'dsh_ui_model.dart';
 import 'dsh_ui_plugin_choice.dart';
 import 'dsh_ui_plugin_controls_state.dart';
@@ -265,7 +266,7 @@ class _DshUiInputViewState extends State<DshUiInputView> {
     final colors = theme.colorScheme;
     final controller = PluginControlsScope.maybeOf(context);
     final value = controller == null ? node.value : controller.value(node);
-    final enabled = controller?.enabled == true && !node.readOnly;
+    final enabled = controller?.editable(node) ?? false;
     void change(Object? next) => controller?.edit(node, next);
     final error = node.bind == null ? null : controller?.errors[node.bind];
     final label = node.required ? '${node.label} *' : node.label;
@@ -381,7 +382,7 @@ class _DshUiInputViewState extends State<DshUiInputView> {
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
-              formatDshUiNumber(current),
+              dshUiInputShown(node, formatDshUiNumber(current)),
               textAlign: TextAlign.center,
               style: AppType.tabular(theme.textTheme.bodyLarge!.copyWith(color: tones.ink)),
             ),
@@ -436,7 +437,7 @@ class _DshUiInputViewState extends State<DshUiInputView> {
           final values = value is List ? value : const [];
           final a = _number(values.isEmpty ? null : values[0], node.min).clamp(node.min, node.max);
           final b = _number(values.length < 2 ? null : values[1], node.max).clamp(a, node.max);
-          shown = '${formatDshUiNumber(a)} – ${formatDshUiNumber(b)}';
+          shown = dshUiInputShown(node, '${formatDshUiNumber(a)} – ${formatDshUiNumber(b)}');
           slider = RangeSlider(
             values: RangeValues(a, b),
             min: node.min,
@@ -445,20 +446,20 @@ class _DshUiInputViewState extends State<DshUiInputView> {
             // The range track already insets by the (thumb-sized) overlay.
             padding: EdgeInsets.symmetric(vertical: _sliderPadding.vertical / 2),
             labels: RangeLabels(formatDshUiNumber(a), formatDshUiNumber(b)),
-            semanticFormatterCallback: (v) => '${node.label}: ${formatDshUiNumber(v)}',
+            semanticFormatterCallback: (v) => '${node.label}: ${dshUiInputShown(node, formatDshUiNumber(v))}',
             onChanged: enabled ? (v) => change([v.start, v.end]) : null,
           );
         } else {
           final n = _number(value, node.min).clamp(node.min, node.max);
-          shown = formatDshUiNumber(n);
+          shown = dshUiInputShown(node, formatDshUiNumber(n));
           slider = Slider(
             value: n,
             min: node.min,
             max: node.max,
             divisions: divisions,
             padding: _sliderPadding,
-            label: formatDshUiNumber(n),
-            semanticFormatterCallback: (v) => '${node.label}: ${formatDshUiNumber(v)}',
+            label: dshUiInputShown(node, formatDshUiNumber(n)),
+            semanticFormatterCallback: (v) => '${node.label}: ${dshUiInputShown(node, formatDshUiNumber(v))}',
             onChanged: enabled ? change : null,
           );
         }
@@ -1035,8 +1036,13 @@ class _FieldLabel extends StatelessWidget {
   const _FieldLabel(this.text);
   final String text;
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500));
+  Widget build(BuildContext context) => Text(
+    text,
+    // In a live chat card every field is titled alike, quietly.
+    style: DshUiLiveMarker.of(context)
+        ? Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)
+        : Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+  );
 }
 
 class DshUiControlContainerView extends StatefulWidget {
@@ -1089,15 +1095,26 @@ class _DshUiControlContainerViewState extends State<DshUiControlContainerView> {
               const SizedBox(height: 8),
               _ControlError(error),
             ],
-            if (controller?.enabled == true) ...[
+            if (controller?.enabled == true && controller!.submits && DshUiLiveMarker.of(context)) ...[
+              const SizedBox(height: 20),
+              DshUiLiveSubmit(
+                key: ValueKey('submit:${node.path}'),
+                label: node.submitLabel ?? context.l10n.plugInputSubmit,
+                busy: controller.busy(node.path),
+                onPressed: () => controller.submit(node),
+              ),
+            ] else if (controller?.enabled == true && controller!.submits) ...[
               const SizedBox(height: 20),
               DshUiControlButton(
                 key: ValueKey('submit:${node.path}'),
                 label: node.submitLabel ?? context.l10n.plugInputSubmit,
                 tone: DshUiButtonTone.primary,
-                busy: controller!.busy(node.path),
+                busy: controller.busy(node.path),
                 onPressed: () => controller.submit(node),
               ),
+            ] else if (controller?.submitNote case final note?) ...[
+              const SizedBox(height: 12),
+              DshUiNote(note),
             ],
           ],
         );

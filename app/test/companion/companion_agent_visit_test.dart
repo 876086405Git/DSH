@@ -1027,6 +1027,7 @@ class _ScreenClockAgent extends CompanionAgent {
     required ({HostRef host, DshClient? client})? Function() host,
     required super.apiKey,
     required super.client,
+    super.onUsageSettled,
     this.elapsedMilliseconds,
   }) : super(ref: ref, memoryTransport: memoryTransport, host: host);
 
@@ -1046,6 +1047,7 @@ class _Visit {
   final List<http.Response> replies;
   final requests = <Map<String, Object?>>[];
   final native = <MethodCall>[];
+  final settlements = <({Map<String, Object?> counts, bool partial})>[];
   final _RoomUi ui;
   ProviderContainer? _container;
   ProviderSubscription<CompanionAgent>? _keep;
@@ -1117,6 +1119,7 @@ class _Visit {
         memoryTransport: memoryTransport ?? (() => background),
         host: () => null,
         apiKey: () => apiKey,
+        onUsageSettled: (counts, {required partial}) => visit.settlements.add((counts: counts, partial: partial)),
         client: () => MockClient((request) async {
           if (auxiliary?.call(request) case final response?) return response;
           visit.requests.add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
@@ -1574,6 +1577,12 @@ void main() {
       if (!classifier && !aside) expect(shutdownErrors, isNotEmpty);
       expect(visit.requests, hasLength(1));
       expect(primaryError, SqlError.SQLITE_READONLY);
+      expect(visit.settlements, hasLength(1));
+      expect(visit.settlements.single.partial, rejected);
+      expect(
+        visit.settlements.single.counts,
+        rejected ? isEmpty : {'inputTokens': 12, 'cacheReadTokens': 0, 'cacheWriteTokens': 0, 'outputTokens': 8},
+      );
 
       final side = File('$path.screen-usage.sqlite');
       final saved = <Map<String, Object?>>[];

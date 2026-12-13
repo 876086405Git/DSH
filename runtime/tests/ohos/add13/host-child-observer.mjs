@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 export const name = 'add13-owned-child-observer';
-export const inject = ['webServer', 'connection'];
+export const inject = ['webServer', 'connection', 'connection.authentication'];
 const named = { spawn: spawnAlias, spawnSync: spawnSyncAlias, exec: execAlias, execSync: execSyncAlias,
   execFile: execFileAlias, execFileSync: execFileSyncAlias, fork: forkAlias };
 const cjs = createRequire(import.meta.url)('node:child_process');
@@ -114,8 +114,8 @@ export async function apply(ctx, config) {
     return report;
   })();
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/__add13_cp/run', handler: async (request, response) => {
-    const rejection = ctx.connection.requestRejection(request);
-    if (rejection !== undefined) { response.writeHead(rejection); response.end(); return; }
+    const admission = ctx.connection.admit(request);
+    if ('rejection' in admission) { response.writeHead(admission.rejection); response.end(); return; }
     if (request.method !== 'POST') { response.writeHead(405); response.end(); return; }
     const result = await run();
     const body = Buffer.from(JSON.stringify(result));

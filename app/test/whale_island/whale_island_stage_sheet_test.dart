@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:dsh_app/feel/feel.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/remote/secret_store.dart' show MemorySecretStore;
 import 'package:dsh_app/state/easter_egg_state.dart';
@@ -15,6 +15,7 @@ import 'package:dsh_app/whale_island/whale_island_dna.dart';
 import 'package:dsh_app/whale_island/whale_island_preview_cache.dart';
 import 'package:dsh_app/ui/whale_island/whale_island_stage_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -201,7 +202,19 @@ void main() {
       await tester.pump();
       expect(commands.last, ('setCamera', 'overview'));
 
-      // Bridge events dispatch cleanly for whale pet (single & combo=3), letter, furniture taps, star unlock.
+      // Disabling haptics must not swallow bridge events.
+      final prefs = Feel.prefs.value;
+      final vibrations = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') vibrations.add(call.arguments);
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        Feel.prefs.value = prefs;
+      });
+      Feel.prefs.value = prefs.copyWith(haptics: false);
       stageEvents.onEvent('whale_pet', 1);
       stageEvents.onEvent('whale_pet', 3);
       stageEvents.onEvent('letter_open', 1);
@@ -219,6 +232,21 @@ void main() {
         ('lamp_toggle', 1),
         ('star_unlocked', 1),
       ]);
+      expect(vibrations, isEmpty);
+
+      Feel.prefs.value = prefs.copyWith(haptics: true);
+      stageEvents.onEvent('whale_pet', 1);
+      stageEvents.onEvent('whale_pet', 3);
+      stageEvents.onEvent('letter_open', 1);
+      await tester.pump();
+      expect(
+        vibrations,
+        containsAllInOrder([
+          'HapticFeedbackType.lightImpact',
+          'HapticFeedbackType.mediumImpact',
+          'HapticFeedbackType.selectionClick',
+        ]),
+      );
 
       // The caption under the room's name: number, handle, days together.
       expect(find.byKey(const ValueKey('stargazer-certificate-plate')), findsOneWidget);

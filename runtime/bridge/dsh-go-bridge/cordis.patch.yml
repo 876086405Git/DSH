@@ -92,6 +92,13 @@
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              # Public package lookup also covers runtime packages outside the profile tree.
+              customSkillDirs: !!js >-
+                (() => {
+                  const dir = ctx.get('pluginPackages')?.packageOf('@deepseek-ai/dsh-agent-preset', baseUrl)?.dir;
+                  return dir ? [process.getBuiltinModule('node:path').join(dir, 'skills')] : [];
+                })()
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: command-goal

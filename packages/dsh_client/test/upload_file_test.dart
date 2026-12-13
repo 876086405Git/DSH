@@ -62,6 +62,22 @@ void main() {
     expect(host.rpcCalls.map((call) => call['method']), contains('fileUploads/upload'));
   });
 
+  test('a missing or blank inline receipt is an unknown upload result, never a prompt file', () async {
+    final client = await connect();
+    addTearDown(client.close);
+    for (final id in [null, '', '   ', 1]) {
+      host.handlers['fileUploads/upload'] = (_) => {
+        'ok': true,
+        'value': {'receiptId': ?id},
+      };
+      await expectLater(
+        client.tryStagePromptFile('s1', [1], name: 'notes.md'),
+        throwsA(isA<DshProtocolException>()),
+      );
+    }
+    expect(host.rpcCalls, hasLength(4));
+  });
+
   test('a streamed-route refusal keeps its Host code and does not fall back', () async {
     host.uploadFileBinary = (sessionId, name, bytes) => {
       'ok': false,

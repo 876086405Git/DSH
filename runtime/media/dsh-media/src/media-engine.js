@@ -85,8 +85,8 @@ export async function generateMedia(request, context) {
     let refs = context.resumeTaskId ? [] : context.references?.sources ?? await readReferences(request.refs, { ...context, signal });
     secret = await context.resolveCredential();
     if (typeof secret !== 'string' || secret.length < 1 || secret.length > 8192 || /[\r\n]/.test(secret)) fail('credential');
-    // Reject a secret deliberately echoed through any public metadata/input field.
-    if (containsSecret({ request, cwd: store.cwd }, secret)) fail('credential');
+    // Request fields and the private index identity must not repeat credential bytes.
+    if (containsSecret({ request, sessionId: context.sessionId, cwd: store.cwd }, secret)) fail('credential');
     await store.recheck();
     await validateReferencePins(context.references?.pins);
     checkAbort(signal);

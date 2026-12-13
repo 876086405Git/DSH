@@ -21,7 +21,7 @@ void main() {
   test('a stale task without an operator model does not query the caller or catalog', () async {
     final carrier = FakePluginCarrier();
     carrier.handlers['session/projections'] = (_) => {'values': <String, Object?>{}};
-    carrier.handlers['session/modelCatalog'] = (_) => {'groups': <Object?>[]};
+    carrier.handlers['models/catalog'] = (_) => {'groups': <Object?>[]};
     final client = DshClient.withCarrier(carrier);
     addTearDown(client.close);
     final container = ProviderContainer(
@@ -37,12 +37,12 @@ void main() {
     final selected = FutureProvider((ref) => loadPhoneOperatorModel(ref, 'session'));
     expect(await container.read(selected.future), isNull);
     expect(carrier.argsOf('session/projections'), isEmpty);
-    expect(carrier.argsOf('session/modelCatalog'), isEmpty);
+    expect(carrier.argsOf('models/catalog'), isEmpty);
   });
 
   testWidgets('failed routes keep a verified model or report the aggregate if none are available', (tester) async {
     final carrier = FakePluginCarrier();
-    carrier.handlers['session/modelCatalog'] = (_) => {
+    carrier.handlers['models/catalog'] = (_) => {
       'groups': [
         for (final route in ['broken', 'deepseek-official'])
           {
@@ -127,7 +127,7 @@ void main() {
 
   testWidgets('official verification exposes manual retry after the first credential failure', (tester) async {
     final carrier = FakePluginCarrier();
-    carrier.handlers['session/modelCatalog'] = (_) => {
+    carrier.handlers['models/catalog'] = (_) => {
       'groups': [
         {
           'id': 'deepseek-official',

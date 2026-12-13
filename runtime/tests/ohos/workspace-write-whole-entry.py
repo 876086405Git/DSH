@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import runpy
 import argparse, datetime, hashlib, json, os, stat, subprocess, sys, time
 
 HERE = Path(__file__).resolve().parent
+workspace_inputs = runpy.run_path(str(HERE / 'workspace_payload_inputs.py'))
+workspace_payload_inputs = workspace_inputs['workspace_payload_inputs']
+workspace_provider_pins = workspace_inputs['workspace_provider_pins']
 parser = argparse.ArgumentParser(description='Four ordinary whole-write after cases; formal authority build or exact component inputs')
 for name in ['source', 'payload', 'node', 'typescript-prefix', 'native-directory', 'publication-fixture', 'out', 'manifest']:
     parser.add_argument('--' + name, required=True, type=Path)
@@ -12,7 +16,7 @@ parser.add_argument('--native-build-receipt', type=Path, help='Original same-sou
 parser.add_argument('--authority-build-directory', type=Path, help='Formal workspace-authority-entry output with BUILD.json and INPUTS.json')
 parser.add_argument('--jitless', action='store_true')
 parser.add_argument('--component-prefix', action='store_true',
-    help='Private validation prefix only: two final OH provider pins, source writer and the source-derived deletion companion; all other selected files match the actual historical manifest. Never a new compose/runtimeVersion.')
+    help='Private validation prefix only: three final OH provider pins, source writer and the source-derived deletion companion; all other selected files match the actual historical manifest. Never a new compose/runtimeVersion.')
 args = parser.parse_args()
 source, payload, node, native, O, manifest_path, typescript, publication = [p.resolve() for p in [
     args.source, args.payload, args.node, args.native_directory, args.out, args.manifest,
@@ -20,11 +24,11 @@ source, payload, node, native, O, manifest_path, typescript, publication = [p.re
 if O.exists():
     raise SystemExit('--out must be fresh; existing evidence is never overwritten')
 O.mkdir(mode=0o700, parents=True)
-TESTS = ['workspace-write-whole-entry.py', 'workspace-write-whole-entry.mjs', 'workspace-write-whole-instrumentation.mjs']
+TESTS = ['workspace_payload_inputs.py', 'session-fixture.mjs', 'workspace-write-whole-entry.py', 'workspace-write-whole-entry.mjs', 'workspace-write-whole-instrumentation.mjs']
 NATIVE = ['libdsh_host.so', 'libdsh_workspace_grants.so', 'workspace-publisher.node', 'libdsh_flock.so', 'libdsh_require_builtin.so']
 SOURCE = [
     'runtime/ohos/sim/preload.mjs', 'runtime/ohos/sim/marker.mjs',
-    'runtime/patches/pins.json', 'runtime/patches/ohos-workspace-edit.diff',
+    'runtime/patches/pins.json', 'runtime/patches/series', 'runtime/lib/rtbuild.py',
     'runtime/ohos/process/files/workspace-edit.mjs',
     'runtime/session-deletion/core.mjs', 'runtime/ohos/package/compose-runtime.py',
     'runtime/ohos/package/session-deletion-ohos.diff', 'runtime/ohos/package/dynamic-omissions.json',
@@ -50,11 +54,11 @@ PAYLOAD = [
     'node_modules/@dsh-go/ohos-native/package.json', 'node_modules/@dsh-go/ohos-native/index.cjs',
     'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/dsh-go-deletion.mjs',
 ] + ['node_modules/@deepseek-ai/' + name + '/lib/index.js' for name in [
-    'cordis', 'dsh-session', 'dsh-system-prompt', 'dsh-session-projection', 'dsh-sandbox-policy',
+    'cordis', 'dsh-session', 'dsh-session-data', 'dsh-session-store', 'dsh-system-prompt', 'dsh-session-projection', 'dsh-sandbox-policy',
     'dsh-sandbox', 'dsh-fs-sandbox', 'dsh-fs-local', 'dsh-fs', 'dsh-llm', 'dsh-home-paths',
-    'dsh-lazy-require', 'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs',
+    'dsh-lazy-require', 'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs',
 ]] + ['node_modules/@deepseek-ai/' + name + '/package.json' for name in [
-    'dsh-working-directory', 'dsh-tools', 'dsh-tool-executor-native', 'dsh-tool-fs',
+    'dsh-working-directory', 'dsh-tools', 'dsh-tool-registry-native', 'dsh-tool-fs',
 ]]
 
 def utc(): return datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -206,13 +210,11 @@ def prepare_inputs():
         raise PreparationBlocked('An actual Node24.22.1 composer manifest with runtimeVersion is required')
     records = {item['path']:item for item in manifest['files']}
     if len(records) != len(manifest['files']): raise PreparationBlocked('Duplicate manifest paths')
-    pins_path = source/'runtime/patches/pins.json'; pins=json.loads(pins_path.read_text())
+    pins_path = source/'runtime/patches/pins.json'
     dsh_version=json.loads((payload/'node_modules/@deepseek-ai/dsh/package.json').read_text())['version']
     if manifest.get('dshVersion') != dsh_version: raise PreparationBlocked('Manifest DSH version mismatch')
-    final_pins={}
-    for patch in pins['targetSets']['ohos']:
-        for name,value in pins['patches'][patch][dsh_version].items(): final_pins[name]={'sha256':value['after'],'patch':patch}
-    provider_names={'node_modules/@deepseek-ai/dsh-fs-local/lib/index.js','node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js'}
+    final_pins = workspace_provider_pins(source, dsh_version)
+    provider_names = set(final_pins)
     source_overrides={
         'runtime/ohos/process/files/workspace-edit.mjs':'runtime/ohos/process/files/workspace-edit.mjs',
         'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/dsh-go-deletion.mjs':'runtime/session-deletion/core.mjs',
@@ -225,24 +227,6 @@ def prepare_inputs():
     writer_source,writer_payload=ident(source/writer_relative),ident(payload/writer_relative)
     if any(writer_source[k] != writer_payload[k] for k in ['bytes','sha256','mode']):
         raise PreparationBlocked('Writer must equal the current source bytes/mode')
-    local=(payload/'node_modules/@deepseek-ai/dsh-fs-local/lib/index.js').read_text()
-    sandbox=(payload/'node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js').read_text()
-    local_write=local.partition('async writeText(')[2].partition('async editText(')[0]
-    sandbox_write=sandbox.partition('async writeText(')[2].partition('async editText(')[0]
-    writer=(source/writer_relative).read_text(); addon=(source/'runtime/ohos/process/files/addon.cc').read_text()
-    abi=(source/'app/ohos/entry/src/main/cpp/workspace_grants_abi.h').read_text()
-    methods=['beginWholeOutput','writeWholeOutput','closeWholeOutput','stepWholeOutput','abortWholeOutput']
-    symbols=['whole_output_begin_v1','whole_output_write_v1','whole_output_close_v1','whole_output_publish_step_v1','whole_output_abort_v1']
-    closure_checks={
-        'localScopedWrite':'withWorkspace' in local_write and 'io.writeWhole(' in local_write,
-        'sandboxFreshSamePolicy':'const fresh = await this.checkedTarget(target, policy);' in sandbox_write and
-            'super.writeText(fresh, content, expected, signal, ohosWorkspaceEdit?.workspaceEditScope(fresh, policy, signal))' in sandbox_write,
-        'writerFiveMethods':'async function writeWhole(' in writer and all(name in writer for name in methods),
-        'consumerWholeGroup':'WHOLE_METHODS' in addon and 'WholeApi()' in addon and all('"'+name+'"' in addon for name in methods),
-        'nativeWholeDeclarations':all('dsh_workspace_'+name in abi for name in symbols),
-    }
-    if not all(closure_checks.values()):
-        raise PreparationBlocked('New whole-write source closure is absent; no Node process started')
     native_evidence=component_native() if args.component_prefix else formal_native()
     old_primary={'libdsh_host.so':'62a6b557d45d38d80d968ce033c92fcaee03f3d1498beed83bd33192bd0f9793',
         'libdsh_workspace_grants.so':'8fa6047d775f1600c30ba9368cce5e7a11f1d395fdf69a7cc67911ce9dce8af6',
@@ -250,7 +234,8 @@ def prepare_inputs():
     if any(ident(native/name)['sha256']==sha for name,sha in old_primary.items()):
         raise PreparationBlocked('Old297 primary Native artifact cannot stand for the new whole group')
     checked,overrides=[],[]
-    for name in PAYLOAD:
+    payload_files = workspace_payload_inputs(payload, PAYLOAD)
+    for name in payload_files:
         actual,recorded=ident(payload/name),records[name]
         if args.component_prefix and name in provider_names:
             pin=final_pins[name]
@@ -269,10 +254,10 @@ def prepare_inputs():
             checked.append({'path':name,'sha256':actual['sha256'],'bytes':actual['bytes']})
     if args.component_prefix:
         if {x['path'] for x in overrides} != provider_names | set(source_overrides):
-            raise PreparationBlocked('Exactly four component historical differences must be declared')
+            raise PreparationBlocked('All provider and writer differences must be declared')
         if any((x['actual']['sha256'],x['actual']['bytes'])==(x['historicalManifest']['sha256'],x['historicalManifest']['size']) for x in overrides):
             raise PreparationBlocked('Historical manifest must expose each declared component difference')
-    paths=list(dict.fromkeys([HERE/name for name in TESTS]+[source/name for name in SOURCE]+[payload/name for name in PAYLOAD]
+    paths=list(dict.fromkeys([HERE/name for name in TESTS]+[source/name for name in SOURCE + ['runtime/patches/' + pin['patch'] for pin in final_pins.values()]]+[payload/name for name in payload_files]
         +[native/name for name in NATIVE]+[node,publication,manifest_path,typescript/'node_modules/typescript/package.json',
         typescript/'node_modules/typescript/lib/typescript.js',args.oracle.resolve()]))
     files=[ident(path) for path in paths]
@@ -286,13 +271,13 @@ def prepare_inputs():
     files += native_evidence['files'];files=list({row['path']:row for row in files}.values())
     input_receipt=ident(args.candidate_inputs.resolve()) if candidate is not None else {
         'basis':'Current composer manifest, final OH pins/exact writer and actual authority BUILD/INPUTS',
-        'manifest':ident(manifest_path),'pins':ident(pins_path),'writer':writer_source,'closureChecks':closure_checks,
+        'manifest':ident(manifest_path),'pins':ident(pins_path),'writer':writer_source,
         'authorityBuild':native_evidence['buildReceipt'],'authorityInputs':native_evidence['inputReceipt']}
     return {'files':files,'manifest':ident(manifest_path),'runtimeVersion':None if args.component_prefix else manifest['runtimeVersion'],
         'referenceRuntimeVersion':manifest['runtimeVersion'],'componentPrefix':args.component_prefix,
         'selectedManifestReadback':checked,'exactSourceOverrides':overrides,'oracle':oracle,'candidateInputReceipt':input_receipt,
         'sourceSelectionSHA256':hashlib.sha256(json.dumps([x for x in files if Path(x['path']).is_relative_to(source)],sort_keys=True,separators=(',',':')).encode()).hexdigest(),
-        'sourceCanonicalSHA256':None,'sourceClosureChecks':closure_checks,
+        'sourceCanonicalSHA256':None,
         'providers':{'local':ident(payload/'node_modules/@deepseek-ai/dsh-fs-local/lib/index.js'),'sandbox':ident(payload/'node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js')},
         'nativePair':[ident(native/name) for name in NATIVE],'nativeBuildEvidence':native_evidence,
         'scope':'Selected inputs only. Formal: all selected payload bytes match current composer. Component: four explicit historical differences, runtimeVersion null. Native behavior is checked by the actual actor, not by source markers.'}
@@ -355,7 +340,7 @@ def validate_report(report, oracle):
         assert row['session']['type'] == 'Session' and row['session']['store'] == 'actual in-memory SessionStore'
         policy = {'mode': 'workspace-write', 'workspaceRoot': directory, 'sessionId': sid}
         assert row['policy'] == policy and row['ensure'] == directory
-        assert row['services'] == {'fs': 'SandboxedFileSystem', 'policy': 'SandboxPolicyService', 'executor': 'NativeToolExecutor', 'tools': 'ToolsService',
+        assert row['services'] == {'fs': 'SandboxedFileSystem', 'policy': 'SandboxPolicyService', 'registry': 'NativeToolRegistry', 'tools': 'ToolsService',
                                   'directory': 'WorkingDirectoryService', 'sessions': 'SessionStore', 'projections': 'SessionProjectionRegistry', 'mode': 'workspace-write'}
         grant = row.get('grant')
         if logical: assert grant['mountPoint'] == directory and grant['writable'] is True

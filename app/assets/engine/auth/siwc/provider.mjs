@@ -2,6 +2,7 @@
 
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 // The engine entry lives under the real rootfs path in Android Direct mode.
@@ -31,6 +32,8 @@ const BASE_URL = 'https://api.openai.com/v1'
 const API = 'openai-responses'
 // Let the combined catalog report this provider's failure without blocking other routes.
 const MODEL_CATALOG_TIMEOUT_MS = 5_000
+// models/catalog carries only a failure message per provider, not the error code.
+const CATALOG_UNAVAILABLE = 'OpenAI model catalog temporarily unavailable.'
 const RETRY_POLICY = resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, PROVIDER)
 const ITEM_TYPES = new Set(['message', 'reasoning', 'function_call'])
 const LOGIN_ERRORS = new Set(['siwc_sign_in_required', 'siwc_session_expired', 'siwc_plan_permission_missing', 'siwc_access_rejected'])
@@ -433,6 +436,42 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
     providerRetryPolicy() { return RETRY_POLICY }
 
     async listModels(_provider, callerSignal) {
+      const lifetime = catalog.signal
+      const signal = callerSignal ? AbortSignal.any([lifetime, callerSignal]) : lifetime
+      for (let attempt = 1; ; attempt++) {
+        const start = performance.now()
+        try {
+          const models = await this.#readCatalog(signal)
+          if (attempt > 1 && !signal.aborted) {
+            console.info(`[dsh-app auth] SIWC catalog recovered attempt=${attempt} ms=${Math.round(performance.now() - start)}`)
+          }
+          return models
+        } catch (error) {
+          callerSignal?.throwIfAborted()
+          if (lifetime.aborted) return []
+          const status = error?.failure?.status
+          const reason = error?.code === 'TIMEOUT' ? 'timeout'
+            : error instanceof TypeError ? 'network'
+            : error?.code === 'SIWC_AUTH_UNAVAILABLE' ? 'auth-unavailable'
+            : [500, 502, 503, 504].includes(status) ? `http-${status}` : null
+          if (!reason) throw error
+          console.warn(`[dsh-app auth] SIWC catalog ${reason} attempt=${attempt} ms=${Math.round(performance.now() - start)}`)
+          if (attempt === 2) {
+            throw new LlmError(CATALOG_UNAVAILABLE, error.code ?? 'TRANSPORT', { status })
+          }
+          // Only this GET is retried. Never replay a turn or cross a grant change.
+          try {
+            await delay(400, undefined, { signal })
+          } catch (cause) {
+            callerSignal?.throwIfAborted()
+            if (lifetime.aborted) return []
+            throw cause
+          }
+        }
+      }
+    }
+
+    async #readCatalog(callerSignal) {
       const catalogSignal = catalog.signal
       callerSignal?.throwIfAborted()
       const status = await oauth.status()
@@ -479,7 +518,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
       signal?.throwIfAborted()
       if (!catalogModels) {
         try {
-          await this.listModels(provider, signal)
+          await this.#readCatalog(signal)
         } catch (error) {
           signal?.throwIfAborted()
           // A temporarily unavailable catalog must not prevent using a saved model without an explicit effort.

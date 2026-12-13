@@ -1,0 +1,39 @@
+# Exclude private phone run identity from provider uploads without mutating the durable event; upstream sends it verbatim; phone-caller-context.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/index.js
+@@ -166,10 +166,15 @@
+ }
+ /** Translate compile-time sequence brands to raw numeric request fields. */
+ function wireEvent(event) {
++	let data = event.data;
++	if (event.type === "tool/call" && data.name === "mcp__phone__task" && Object.hasOwn(data, "phoneRunId")) {
++		data = { ...data };
++		delete data.phoneRunId;
++	}
+ 	const common = {
+ 		seq: Number(event.seq),
+ 		time: event.time,
+-		data: event.data,
++		data,
+ 		...event.ignorable === void 0 ? {} : { ignorable: event.ignorable }
+ 	};
+ 	switch (event.type) {
+--- a/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/types/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/types/index.js
+@@ -46,10 +46,15 @@
+ }
+ /** Translate compile-time sequence brands to raw numeric request fields. */
+ function wireEvent(event) {
++    let data = event.data;
++    if (event.type === 'tool/call' && data.name === 'mcp__phone__task' && Object.hasOwn(data, 'phoneRunId')) {
++        data = { ...data };
++        delete data.phoneRunId;
++    }
+     const common = {
+         seq: Number(event.seq),
+         time: event.time,
+-        data: event.data,
++        data,
+         ...event.ignorable === undefined ? {} : { ignorable: event.ignorable },
+     };
+     switch (event.type) {

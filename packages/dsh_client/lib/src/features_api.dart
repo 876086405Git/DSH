@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'errors.dart';
 import 'json.dart';
+import 'mux.dart';
 import 'session_api.dart';
 
 // -----------------------------------------------------------------------------
@@ -38,6 +39,7 @@ class ScheduleTask {
     this.weekdays = const [],
     this.expression,
     this.lastDeliveredAt,
+    this.lastDeliveryTargetSessionId,
     this.target,
     this.involvedSessionIds = const [],
     this.status,
@@ -88,6 +90,7 @@ class ScheduleTask {
       weekdays: [for (final d in asListOrEmpty(map['weekdays'])) ?asInt(d)],
       expression: asString(map['expression']),
       lastDeliveredAt: DateTime.tryParse(asString(last?['deliveredAt']) ?? ''),
+      lastDeliveryTargetSessionId: asString(last?['targetSessionId']),
     );
   }
 
@@ -127,6 +130,9 @@ class ScheduleTask {
   /// Five-field cron expression in [timeZone].
   final String? expression;
   final DateTime? lastDeliveredAt;
+
+  /// Actual recipient of the latest inbox delivery; absent on legacy receipts.
+  final String? lastDeliveryTargetSessionId;
 
   /// The stored record as returned (for `schedule/update`'s `expected`).
   final Map<String, Object?> record;
@@ -520,10 +526,11 @@ extension FeaturesApi on DshClient {
   }
 
   /// Run through the Host's target semantics on 0.2.2; retain legacy queued prompts.
-  Future<void> runScheduledTask(ScheduleTask task, {String? timeZone}) async {
+  /// Returns the updated task and its last delivery, or null for a legacy prompt.
+  Future<ScheduleTask?> runScheduledTask(ScheduleTask task, {String? timeZone}) async {
     if (!task.usesTargetProtocol) {
       await prompt(task.sessionId!, task.prompt, mode: PromptMode.queue, timeZone: timeZone);
-      return;
+      return null;
     }
     final value = asMapOrEmpty(
       await rpc.call('schedule/run', {
@@ -532,6 +539,7 @@ extension FeaturesApi on DshClient {
     );
     final code = asString(value['code']);
     if (code != null) throw DshRemoteException(code, code);
+    return ScheduleTask.fromJson(value);
   }
 
   // ── jobs ─────────────────────────────────────────────────────────────────
@@ -556,7 +564,11 @@ extension FeaturesApi on DshClient {
         'request': {'sessionId': sessionId, 'jobId': jobId},
       }),
     );
-    return value['outcome'] == 'requested';
+    return switch (value['outcome']) {
+      'requested' => true,
+      'already-finished' => false,
+      _ => throw const DshProtocolException('job/kill: invalid outcome'),
+    };
   }
 
   // ── skills ───────────────────────────────────────────────────────────────
@@ -662,22 +674,30 @@ extension FeaturesApi on DshClient {
   Stream<Object?> _items(String endpoint, Map<String, Object?> args) {
     late final StreamController<Object?> out;
     StreamSubscription<Object?>? sub;
+    MuxReadyWait? readyWait;
     var cancelled = false;
     out = StreamController<Object?>(
       onListen: () async {
         try {
-          await mux.ready();
-          if (cancelled || out.isClosed) return;
+          final waiting = readyWait = mux.waitReady();
+          // Starting the carrier can synchronously cancel this owner.
+          if (cancelled) waiting.cancel();
+          final generation = await waiting.future;
+          if (generation == null || cancelled || out.isClosed) return;
           final stream = mux.open(endpoint, args);
           sub = stream.items.listen(out.add, onError: out.addError, onDone: out.close);
         } on Object catch (error) {
           if (!cancelled && !out.isClosed) out.addError(error);
           await out.close();
           return;
+        } finally {
+          readyWait = null;
         }
       },
       onCancel: () async {
         cancelled = true;
+        readyWait?.cancel();
+        readyWait = null;
         await sub?.cancel();
       },
     );

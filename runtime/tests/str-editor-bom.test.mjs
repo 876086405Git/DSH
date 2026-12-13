@@ -22,16 +22,21 @@ for (const [name, before, args, expected, failure = false] of cases) {
     const require = createRequire(join(resolve(prefix), 'package.json'));
     const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
     const [{Context}, {SystemPrompt}, {ToolRuntime}, {LocalFileSystem}, editor, native] =
-      await Promise.all(['cordis','dsh-system-prompt','dsh-tools','dsh-fs-local','dsh-tool-str-replace-editor','dsh-tool-executor-native'].map(load));
+      await Promise.all(['cordis','dsh-system-prompt','dsh-tools','dsh-fs-local','dsh-tool-str-replace-editor','dsh-tool-registry-native'].map(load));
+    const [{PersistedSessionDataService}, {SessionProjectionRegistry}] = await Promise.all([
+      'dsh-session-data-persisted', 'dsh-session-projection',
+    ].map(load));
     const root = await mkdtemp(join(tmpdir(), 'own-editor-bom-'));
     const path = join(root, 'ordinary.txt');
     const ctx = new Context();
     try {
-      await ctx.plugin(SystemPrompt, {});
-      await ctx.plugin(ToolRuntime, {});
-      await ctx.plugin(native);
-      await ctx.plugin(LocalFileSystem, {cwd: root});
-      await ctx.plugin(editor, {});
+      await ctx.plugin(PersistedSessionDataService).await();
+      await ctx.plugin(SessionProjectionRegistry).await();
+      await ctx.plugin(SystemPrompt, {}).await();
+      await ctx.plugin(ToolRuntime, {}).await();
+      await ctx.plugin(native).await();
+      await ctx.plugin(LocalFileSystem, {cwd: root}).await();
+      await ctx.plugin(editor, {}).await();
       await writeFile(path, before, 'utf8');
       const batch = await ctx.tools.execute({
         calls: [{id:'ordinary-edit',name:'str_replace_editor',arguments:JSON.stringify({...args,path})}],

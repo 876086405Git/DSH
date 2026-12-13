@@ -92,6 +92,7 @@ void main() {
       expect(info.state, TerminalProcessState.exited);
       expect(info.exitCode, 3);
       expect(info.running, isFalse);
+      expect((info.origin, info.control, info.agentReleased, info.sandboxMode), (null, null, null, null));
       expect(TerminalInfo.fromJson({'title': 'x'}), isNull);
 
       final env = TerminalEnvironment.fromJson({
@@ -110,6 +111,22 @@ void main() {
       expect(snapshot.window!.frameOverheadBytes, 74);
       expect(TerminalFrame.fromJson({'type': 'ack', 'sequence': 2, 'refusal': 'read-only'}), isA<TerminalAck>());
       expect(newTerminalId(), matches(RegExp(r'^[\w-]{1,128}$')));
+    });
+
+    test('agent terminal ownership survives decoding and a local rename', () {
+      final info = TerminalInfo.fromJson({
+        ...infoJson(),
+        'origin': 'agent',
+        'control': 'user',
+        'agentReleased': true,
+        'sandboxMode': 'workspace-write',
+      })!;
+      final renamed = info.copyWith(title: 'Build output');
+      expect(renamed.title, 'Build output');
+      expect(
+        (renamed.origin, renamed.control, renamed.agentReleased, renamed.sandboxMode),
+        ('agent', 'user', true, 'workspace-write'),
+      );
     });
   });
 

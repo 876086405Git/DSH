@@ -1,0 +1,165 @@
+# Await asynchronous config authorizers and recheck entry identity: 0.3 treats a Promise as config; config-editor-async-change covers rejection, Loader replacement and active/inactive rows.
+# Take profile and shared-home file locks before HMR: 0.3 reverses the manager lock order; plugin-config-lock-order and config-editor-async-change exercise actual install/save and shared-home contention.
+# Read configuration without rewriting bundle manifests and probe profile write ownership: 0.3 lacks the bridge capability; config-editor-writable covers higher layers, duplicate ids and missing bundles.
+# Anchor profile insert paths when validating edits: 0.3 reparses raw paths against the host base; config-editor-path-regression covers relative and absolute names.
+# Return fresh empty configs without cloning undefined columns: 0.3 allocates redundant clones; config-editor-writable measures clone count and result isolation.
+--- a/node_modules/@deepseek-ai/dsh-config-editor/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-config-editor/lib/index.js
+@@ -4,11 +4,14 @@
+ import { isDeepStrictEqual } from "node:util";
+ import { Context, Service } from "@deepseek-ai/cordis";
+ import { applyEntryPatches, parseEntryYaml } from "@deepseek-ai/cordis-plugin-include";
+-import { PROFILE_PATCH_FILENAME, composeEntries, loadOptionalPatches, loadProfileDirectory, readProfilePatches, reconcileProfilePatches } from "@deepseek-ai/dsh-app-boot";
++import { PROFILE_PATCH_FILENAME, composeEntries, loadOptionalPatches, loadProfileDirectory, parsePatchList, readProfilePatches, reconcileProfilePatches } from "@deepseek-ai/dsh-app-boot";
+ import { withFileLock, writeFileAtomic } from "@deepseek-ai/dsh-atomic-write";
+ import { Scalar, isMap, isNode, isSeq, parseDocument, visit } from "yaml";
+ //#region lib/types/index.js
+ /** Profile and home patch configuration edits, serialized with Loader hot reload. */
++function cloneConfig(value) {
++	return value == null ? {} : structuredClone(value);
++}
+ function flatten(rows) {
+ 	return rows.flatMap((row) => [row, ...row.group && Array.isArray(row.config) ? flatten(row.config) : []]);
+ }
+@@ -26,6 +29,7 @@
+ /** Persist complete raw configs and profile rows, and apply them through the normal Loader path. */
+ var ConfigEditor = class extends Service {
+ 	ownerContext;
++	dshGoAsyncChange = true;
+ 	static inject = ["loader", "profileContext"];
+ 	constructor(ownerContext) {
+ 		super(ownerContext, "configEditor");
+@@ -53,7 +57,7 @@
+ 	* the profile patch lists directly; `remove()` accepts only such a row.
+ 	*/
+ 	configuration() {
+-		const loaded = this.load();
++		const loaded = this.load(true);
+ 		const entries = this.entries();
+ 		const inserted = new Set(loaded.profile.patches.flatMap((patch) => patch.insert ?? []).map((row) => row.id));
+ 		const targets = entries.map((entry) => {
+@@ -71,15 +75,38 @@
+ 		return targets.map(({ entry, target, override }) => {
+ 			return {
+ 				entry,
+-				inherited: override !== void 0 ? inherited(entry, target) : structuredClone(composed.get(entry.options.id)?.config ?? {}),
+-				override: structuredClone(override?.config ?? {}),
++				inherited: override !== void 0 ? inherited(entry, target) : cloneConfig(composed.get(entry.options.id)?.config),
++				override: cloneConfig(override?.config),
+ 				inserted: inserted.has(entry.options.id)
+ 			};
+ 		});
+ 	}
+-	load() {
++	/** Read-only ownership probe; edit validates again under the write locks. */
++	canWrite(entry) {
++		try {
++			if (!this.entries().includes(entry)) return false;
++			const profile = this.ownerContext.profileContext;
++			const loaded = loadProfileDirectory("dsh", profile.dir, profile.installAnchor, { readOnly: true });
++			const layers = loaded.layers.map((layer) => layer.patches);
++			const higher = readProfilePatches("dsh", profile, loaded).slice(layers.reduce((n, rows) => n + rows.length, 0) + loaded.patches.length);
++			// Two complete configs distinguish ownership from an equal-valued higher override.
++			for (const value of [0, 1]) {
++				const config = { __dsh_go_write_probe__: value };
++				const patches = structuredClone(loaded.patches);
++				const index = patches.findLastIndex((row) => matchesOverride(row, entry));
++				if (index < 0) patches.push({ id: entry.options.id, name: entry.options.name, config });
++				else patches[index] = { ...patches[index], config };
++				const composed = flatten(composeEntries([...layers, patches, higher])).filter((row) => row.id === entry.options.id);
++				if (composed.length !== 1 || composed[0].name !== entry.options.name || !isDeepStrictEqual(composed[0].config, config)) return false;
++			}
++			return true;
++		} catch {
++			return false;
++		}
++	}
++	load(readOnly = false) {
+ 		const context = this.ownerContext.profileContext;
+-		const profile = loadProfileDirectory("dsh", context.dir, context.installAnchor);
++		const profile = loadProfileDirectory("dsh", context.dir, context.installAnchor, { readOnly });
+ 		const home = loadOptionalPatches("dsh", this.homePatchPath) ?? [];
+ 		const prefix = [...profile.layers.flatMap((layer) => layer.patches), ...profile.patches];
+ 		const { index } = applyEntryPatches([], structuredClone([...prefix, ...home]));
+@@ -197,8 +224,9 @@
+ 			const target = this.target(entry, loaded);
+ 			if (target.layer === loaded.home && config.type === "patch" && config.index >= loaded.prefix.length + loaded.home.length) throw overridden(id);
+ 			const base = inherited(entry, target);
+-			const next = change(current, base);
+ 			const fiber = entry.fiber;
++			const next = await change(current, base);
++			if (!this.entries().includes(entry) || entry.fiber !== fiber) throw new Error("Configuration entry changed during the edit");
+ 			if (fiber?.state === 2) fiber.resolveConfig(next);
+ 			else if (requireActive) throw new Error("Configuration plugin is no longer active");
+ 			const home = target.layer === loaded.home ? {
+@@ -230,11 +258,10 @@
+ 	/** Run one profile write under the profile lock and the lock of the home patch, which every profile shares, alone
+ 	* with respect to hot reloads. */
+ 	async exclusive(run) {
+-		const locked = async () => {
+-			await withFileLock(join(this.ownerContext.profileContext.dir, "package.json"), () => withFileLock(this.homePatchPath, run));
+-		};
+-		const hmr = this.ownerContext.get("hmr");
+-		await (hmr === void 0 ? locked() : hmr.runExclusive(locked));
++		await withFileLock(join(this.ownerContext.profileContext.dir, "package.json"), () => withFileLock(this.homePatchPath, async () => {
++			const hmr = this.ownerContext.get("hmr");
++			await (hmr === void 0 ? run() : hmr.runExclusive(run));
++		}));
+ 	}
+ 	/** Reconcile the Loader with the patch files as they are; `entry` must exist before and after.
+ 	* @returns The composed patches a rejected write restores.
+@@ -285,7 +312,7 @@
+ 			return expression;
+ 		} });
+ 		const text = String(document);
+-		const edited = parseEntryYaml(text);
++		const edited = home === void 0 ? parsePatchList("dsh", target, text, "patches") : parseEntryYaml(text);
+ 		const profile = this.ownerContext.profileContext;
+ 		let patches;
+ 		if (home === void 0) patches = readProfilePatches("dsh", profile, {
+@@ -345,7 +372,7 @@
+ 		return rest;
+ 	});
+ 	const row = flatten(composeEntries([...target.below, layer])).find((row) => row.id === entry.options.id);
+-	return structuredClone(row?.config ?? {});
++	return cloneConfig(row?.config);
+ }
+ function overridden(id) {
+ 	return /* @__PURE__ */ new Error(`Configuration for "${id}" is overridden by a home patch or command-line overlay`);
+--- a/node_modules/@deepseek-ai/dsh-config-editor/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-config-editor/lib/types/index.d.ts
+@@ -8,6 +8,7 @@
+ }
+ /** Persist complete raw configs and profile rows, and apply them through the normal Loader path. */
+ export declare class ConfigEditor extends Service {
++    readonly dshGoAsyncChange = true;
+     private readonly ownerContext;
+     static inject: string[];
+     constructor(ownerContext: Context);
+@@ -29,6 +30,8 @@
+         override: Record<string, unknown>;
+         inserted: boolean;
+     }>;
++    /** Probe whether this entry can be edited in the profile layer without writing files. */
++    canWrite(entry: Entry): boolean;
+     private load;
+     /** Select the home patch only when Loader records that it overrides an entry declared below it. */
+     private target;
+@@ -37,7 +40,7 @@
+      * @param change Derive a raw config from the current entry and its inherited layer.
+      * @returns Fulfillment after Loader reconciliation completes.
+      */
+-    edit(entry: Entry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>): Promise<void>;
++    edit(entry: Entry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>): Promise<void>;
+     /** Persist and reconcile a row's next config whether or not its plugin runs. An active plugin validates the config
+      * as {@link edit} requires. A row that is switched off or failed stores the config as given, and its plugin
+      * validates it when the row next starts. A row that is switched on must be active after the reconciliation, so a
+@@ -49,7 +52,7 @@
+      * a row that is switched on does not start. In the last case the file gets its prior content back, and the Loader is
+      * reconciled with the prior patches.
+      */
+-    editRow(entry: Entry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>): Promise<void>;
++    editRow(entry: Entry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>): Promise<void>;
+     /** Add a row at the end of the profile patch, where no existing profile patch item applies to it, and start it.
+      * @param row Row id, module name of the row's plugin, and the row's complete raw config.
+      * @returns Fulfillment after Loader reconciliation completes with the row active, or switched off by a higher layer.

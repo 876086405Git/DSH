@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const prefix = process.env.OHOS_TYPESCRIPT_PREFIX;
@@ -81,11 +82,32 @@ function fixture(t, { directory, hooks = {}, launchWant = {} } = {}) {
       } };
     },
   };
+  const reminders = { valid: [], published: [], cancelled: [], next: 7 };
+  const reminderAgent = {
+    ReminderType: { REMINDER_TYPE_TIMER: 0 },
+    async getAllValidReminders() { return reminders.valid; },
+    async publishReminder(request) { reminders.published.push(clone(request)); return reminders.next++; },
+    async cancelReminder(id) { reminders.cancelled.push(id); },
+  };
+  let timers;
   const module = { exports: {} };
   vm.runInNewContext(compiled.outputText, {
     module, exports: module.exports,
     require(name) {
       if (name === '@ohos.notificationManager') return { default: notification };
+      if (name === './TimerReminders') {
+        if (!timers) {
+          timers = { exports: {} };
+          const file = new URL('TimerReminders.ets', typeof source === 'string' ? pathToFileURL(source) : source);
+          vm.runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
+            target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
+          } }).outputText, { module: timers, exports: timers.exports, require(api) {
+            if (api === '@ohos.notificationManager') return { default: notification };
+            assert.equal(api, '@ohos.reminderAgentManager'); return { default: reminderAgent };
+          } });
+        }
+        return timers.exports;
+      }
       if (name === '@ohos.app.ability.wantAgent') return { default: {
         OperationType: { START_ABILITY: 1, SEND_COMMON_EVENT: 4 }, WantAgentFlags: { CONSTANT_FLAG: 4 },
         async getWantAgent(info) { calls.push('wantAgent'); agents.push(info); await hooks.agent?.(info); return { agentId: agents.length }; },
@@ -136,7 +158,7 @@ function fixture(t, { directory, hooks = {}, launchWant = {} } = {}) {
     channel(name).stream.onListen(null, { success: x => result.values.push(plain(x)), error: (...x) => result.errors.push(x), endOfStream: () => result.ended++ });
     return result;
   }
-  return { root, storeFile, state, hooks, channels, calls, agents, published, active, listeners, warnings, Plugin,
+  return { root, storeFile, state, hooks, channels, calls, agents, published, active, listeners, warnings, Plugin, reminders,
     plugin, make, engine, messenger, ability, binding, call, listen, channel, subscribers,
     async broadcast(data) {
       for (const subscriber of subscribers) if (subscriber.active) subscriber.callback(data);
@@ -595,4 +617,24 @@ test('late subscription after Dart cancellation is released and the pending post
   await f.plugin.actionTask;
   assert.deepEqual(f.published[0].actionButtons.map(button => button.title), ['打开应用处理']);
   assert.equal(f.subscribers[0].active, false); assert.equal(f.actions.values.length, 0);
+});
+
+test('a countdown hands its end to a system timer reminder, replaced or taken back by id', async t => {
+  const f = fixture(t); f.attach();
+  const at = Date.now() + 90_000;
+  f.reminders.valid.push({ reminderReq: { notificationId: 1400000000 } });
+  assert.deepEqual(await f.call('scheduleTimer', { id: 'r-1', atMs: at, title: '泡茶', text: '1 分钟 30 秒到了' }), { value: null });
+  const [request] = f.reminders.published;
+  assert.equal(request.reminderType, 0); assert.equal(request.title, '泡茶'); assert.equal(request.content, '1 分钟 30 秒到了');
+  assert(Math.abs(request.triggerTimeInSeconds - 90) <= 1, String(request.triggerTimeInSeconds));
+  assert.equal(request.notificationId, 1400000001, 'an earlier process keeps its notification id');
+  assert.deepEqual(request.wantAgent, { pkgName: 'io.github.ccch1mneyyy.dsh_app', abilityName: 'EntryAbility' });
+  assert.deepEqual(await f.call('scheduleTimer', { id: 'r-1', atMs: at + 1000, title: '泡茶', text: '' }), { value: null });
+  assert.deepEqual(f.reminders.cancelled, [7]);
+  assert.equal(f.reminders.published[1].content, '泡茶', 'content may not be empty');
+  assert.deepEqual(await f.call('cancelTimer', { id: 'r-1' }), { value: null });
+  assert.deepEqual(await f.call('cancelTimer', { id: 'r-1' }), { value: null });
+  assert.deepEqual(f.reminders.cancelled, [7, 8]);
+  assert.equal((await f.call('scheduleTimer', { id: 'r-2', title: 'x', text: 'y' })).error, 'bad_args');
+  assert.equal(f.published.length, 0);
 });

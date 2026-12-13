@@ -1,0 +1,29 @@
+# OHOS: retain lifecycle admission before inbox claim and model-step preparation.
+# Cold interrupted-turn recovery moved upstream to dsh-session-data-persisted.
+--- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -12,4 +12,8 @@
+ import { z as z$1 } from "zod";
+ import { brandString } from "@deepseek-ai/dsh-brand";
++function ohosLifecycle() {
++	if (process.platform !== "openharmony" && globalThis[Symbol.for("dsh.go.ohos.sim")] !== true) return;
++	return globalThis[Symbol.for("dsh.go.ohos.lifecycle")];
++}
+ //#region lib/types/inbox.js
+ /**
+@@ -890,4 +894,8 @@
+ 		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": pre-step outside running phase`);
+ 		const signal = this.phase.abort.signal;
++		const lifecycle = ohosLifecycle();
++		if (lifecycle) {
++			do { await lifecycle.gate(this.session.id, signal); } while (!lifecycle.admit(this.session.id, signal));
++		}
+ 		const claimed = this.inbox.claim(target, position.turn);
+ 		const claimedIds = claimed.map((message) => message.id);
+@@ -1853,3 +1861,5 @@
+ };
+ //#endregion
+-export { AgentLoop, AgentLoop as default, DEFAULT_MAX_PARALLEL_TOOL_CALLS };
++const ohosLifecycleProtocol = 1;
++const ohosLifecycleAdmissionProtocol = 1;
++export { ohosLifecycleProtocol, ohosLifecycleAdmissionProtocol, AgentLoop, AgentLoop as default, DEFAULT_MAX_PARALLEL_TOOL_CALLS };

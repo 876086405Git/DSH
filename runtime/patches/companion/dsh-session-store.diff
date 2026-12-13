@@ -1,0 +1,34 @@
+# Recall history: upstream does not retain companion provenance through replay, live append and message extraction or reject protected creation before publication (companion-history-runtime.test.mjs, companion-recall-engine.test.mjs).
+--- a/node_modules/@deepseek-ai/dsh-session-store/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-store/lib/index.js
+@@ -6,3 +6,3 @@
+ import { SESSION_STATE_UNREGISTERED } from "@deepseek-ai/dsh-session-data";
+-import { callConfigEquals } from "@deepseek-ai/dsh-llm";
++import { dshGoRecall, callConfigEquals } from "@deepseek-ai/dsh-llm";
+ //#region lib/types/surface.js
+@@ -910,2 +910,4 @@
+ var Session = class Session {
++	#dshGoRecallHistory = false;
++	get dshGoRecallHistory() { return this.#dshGoRecallHistory; }
+ 	/**
+@@ -948,2 +950,3 @@
+ 		replaySurfaceEvents(data.snapshotEvents(), this.log, this.surfaceManager);
++		this.#dshGoRecallHistory = dshGoRecall.hasHistory(this.log);
+ 		this.firstLiveSeq = SessionLogOffset(this.log.length);
+@@ -1058,2 +1061,3 @@
+ 			for (const event of events) this.log.push(event);
++			this.#dshGoRecallHistory ||= dshGoRecall.hasHistory(events);
+ 			this.data.append(events);
+@@ -1126,2 +1130,3 @@
+ 			this.log.push(event);
++			if (event.type === dshGoRecall.historyType) this.#dshGoRecallHistory = true;
+ 			this.data.append([event]);
+@@ -1206,3 +1211,3 @@
+ 		this.derivedNodes = nodes.length;
+-		return [...this.derived];
++		return dshGoRecall.tagHistory(this, [...this.derived]);
+ 	}
+@@ -1276,2 +1281,3 @@
+ 		const carrier = scopeTarget(session, scopeOf(this.ctx));
++		dshGoRecall.guardSession(this.ctx, { sessionId: id, operation: "create", recallHistory: session.dshGoRecallHistory });
+ 		if (this.store.has(id)) throw new Error(`session "${id}" already exists`);

@@ -1,0 +1,117 @@
+# Normalize each nonempty query once: upstream lowercases per candidate; file-reference-query-cost.test.mjs.
+# Retired providers release searches and tolerate already-disposed prompts: upstream recreates caches after await; file-reference-owner-dispose.test.mjs.
+# Reject retired Agent scopes after working-directory access listeners finish; file-reference-agent-retire.test.mjs.
+# Scan hidden path segments without per-candidate arrays: upstream splits indexed paths on every query; file-reference-hidden-paths.test.mjs.
+# Score basenames by offset: upstream slices every candidate name; file-reference-basename-match.test.mjs.
+# Bound ranking batches to two result pages: upstream sorts every match; file-reference-ranked-page.test.mjs.
+# Skip losing subsequence scores using their upper bound: upstream scans paths after the page is full; file-reference-score-upper-bound.test.mjs.
+# Filter hidden paths while ranking instead of copying the full index; file-reference-filter-allocation.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-file-reference-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-file-reference-local/lib/index.js
+@@ -82,7 +82,8 @@
+ 			const fragment = slash < 0 ? "" : query.slice(slash + 1);
+ 			return this.listDirectory(directory, fragment, signal);
+ 		}
+-		return rankCandidates((await this.indexFor(signal)).filter((candidate) => visibleForGlobalQuery(candidate.path, query)), query, this.config.maxResults);
++		const indexed = await this.indexFor(signal);
++		return rankCandidates(indexed, query, this.config.maxResults, !query.startsWith("."));
+ 	}
+ 	/**
+ 	* Mark the index stale so a later bare query observes a fresh tree.
+@@ -239,32 +240,41 @@
+ 		return [];
+ 	}
+ }
+-function visibleForGlobalQuery(path, query) {
+-	if (query.startsWith(".") || query.includes("/.")) return true;
+-	return !path.split("/").some((segment) => segment.startsWith("."));
+-}
+-function rankCandidates(candidates, query, limit) {
++function rankCandidates(candidates, query, limit, hideHidden = false) {
++	const needle = query === "" ? "" : query.toLowerCase();
++	const compare = (left, right) => right.score - left.score
++		|| kindRank(left.candidate.kind) - kindRank(right.candidate.kind)
++		|| (query === "" ? 0 : left.candidate.path.length - right.candidate.path.length)
++		|| compareText(left.candidate.path, right.candidate.path);
+ 	const ranked = [];
++	let cutoff;
+ 	for (const candidate of candidates) {
+-		const score = scoreCandidate(candidate, query);
+-		if (score !== void 0) ranked.push({
+-			candidate,
+-			score
+-		});
+-	}
+-	ranked.sort((left, right) => right.score - left.score || kindRank(left.candidate.kind) - kindRank(right.candidate.kind) || (query === "" ? 0 : left.candidate.path.length - right.candidate.path.length) || compareText(left.candidate.path, right.candidate.path));
++		if (hideHidden && (candidate.path.startsWith(".") || candidate.path.includes("/."))) continue;
++		const score = scoreCandidate(candidate, needle, cutoff?.score);
++		if (score === void 0 || (cutoff && score < cutoff.score)) continue;
++		const entry = { candidate, score };
++		if (cutoff && compare(entry, cutoff) >= 0) continue;
++		ranked.push(entry);
++		// Keep the first page of each batch. Later ties cannot displace its last entry.
++		if (ranked.length === limit * 2) {
++			ranked.sort(compare);
++			ranked.length = limit;
++			cutoff = ranked[limit - 1];
++		}
++	}
++	ranked.sort(compare);
+ 	return ranked.slice(0, limit).map((entry) => entry.candidate);
+ }
+-function scoreCandidate(candidate, query) {
+-	if (query === "") return 0;
++function scoreCandidate(candidate, needle, cutoffScore) {
++	if (needle === "") return 0;
+ 	const path = candidate.path.toLowerCase();
+-	const name = path.slice(path.lastIndexOf("/") + 1);
+-	const needle = query.toLowerCase();
++	const nameStart = path.lastIndexOf("/") + 1;
+ 	const directoryBonus = candidate.kind === "directory" ? 25 : 0;
+-	if (name === needle) return 1e3 + directoryBonus;
+-	if (name.startsWith(needle)) return 900 + directoryBonus;
+-	if (name.includes(needle)) return 700 + directoryBonus;
++	const match = path.indexOf(needle, nameStart);
++	if (match === nameStart) return (nameStart + needle.length === path.length ? 1e3 : 900) + directoryBonus;
++	if (match !== -1) return 700 + directoryBonus;
+ 	if (path.includes(needle)) return 500 + directoryBonus;
++	if (cutoffScore > 400 + directoryBonus) return void 0;
+ 	const subsequence = subsequenceScore(path, needle);
+ 	return subsequence === void 0 ? void 0 : 300 + subsequence + directoryBonus;
+ }
+@@ -323,6 +333,7 @@
+ 		excludedDirectories: z.array(z.string()).default([...DEFAULT_FILE_SEARCH_EXCLUDED_DIRECTORIES])
+ 	});
+ 	config;
++	disposed = false;
+ 	searches = /* @__PURE__ */ new Map();
+ 	promptFibers = /* @__PURE__ */ new Map();
+ 	promptDisposals = /* @__PURE__ */ new Set();
+@@ -352,7 +363,7 @@
+ 			const fiber = this.promptFibers.get(agent);
+ 			if (fiber === void 0) return;
+ 			this.promptFibers.delete(agent);
+-			const task = fiber.dispose().catch((error) => {
++			const task = Promise.resolve(fiber.dispose()).catch((error) => {
+ 				ctx.logger.warn(`file-reference-local: prompt cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+ 			});
+ 			this.promptDisposals.add(task);
+@@ -375,6 +386,7 @@
+ 			if (agent !== void 0) this.searches.get(agent)?.search.invalidate();
+ 		});
+ 		ctx.effect(() => async () => {
++			this.disposed = true;
+ 			for (const { search } of this.searches.values()) search.dispose();
+ 			this.searches.clear();
+ 			const promptFibers = [...this.promptFibers.values()];
+@@ -384,6 +396,10 @@
+ 	}
+ 	async list(agent, query, signal) {
+ 		const cwd = await this.ctx.workingDirectory.ensure(agent, signal);
++		// The provider can retire while working-directory inspection is pending.
++		if (this.disposed) return [];
++		// Access listeners may finish after this Agent scope has retired.
++		agent.ctx.fiber.assertActive();
+ 		let cached = this.searches.get(agent);
+ 		if (cached?.cwd !== cwd) {
+ 			cached?.search.dispose();

@@ -1,4 +1,5 @@
 import 'package:dsh_app/state/chat_state.dart';
+import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/goal_dock_state.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/dock/chat_dock.dart';
@@ -141,6 +142,8 @@ class DockHarness {
         overrides: [
           goalBackendProvider.overrideWithValue(backend),
           chatProvider.overrideWith2((id) => controllers[id] = FakeChatController(id, initial)),
+          // No Host: the dock's session panels (the timeline bar) stay empty.
+          activeConnectionProvider.overrideWithValue(const AsyncData<HostConnection?>(null)),
         ],
       ),
     );

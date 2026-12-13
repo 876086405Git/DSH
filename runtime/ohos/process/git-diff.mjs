@@ -3,14 +3,14 @@ import { diffLines, createTwoFilesPatch } from 'diff';
 const binary = bytes => bytes.subarray(0, 8000).includes(0);
 const order = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
-export async function treeEntries(git, options, ref) {
+export async function treeEntries(git, options, ref, recursive = true) {
   const entries = new Map();
   await git.walk({ ...options, trees: [git.TREE({ ref })], map: async (path, [entry]) => {
     if (!entry || path === '.') return;
     const type = await entry.type();
-    if (type === 'tree') return;
+    if (type === 'tree' && recursive) return;
     entries.set(path, { path, type, mode: await entry.mode(), oid: await entry.oid() });
-    if (type === 'commit') return null;
+    if (type === 'tree' || type === 'commit') return null;
   } });
   return entries;
 }
@@ -24,7 +24,7 @@ export async function objectBytes(git, options, entry) {
 
 function counts(before, after) {
   if (binary(before) || binary(after)) return { added: '-', deleted: '-' };
-  const parts = diffLines(before.toString('utf8'), after.toString('utf8'), { timeout: 1000 });
+  const parts = diffLines(before.toString('latin1'), after.toString('latin1'), { timeout: 1000 });
   if (!parts) throw Object.assign(new Error('Git line diff exceeded its computation budget'), { code: 'E2BIG' });
   return {
     added: parts.reduce((sum, part) => sum + (part.added ? part.count : 0), 0),
@@ -108,7 +108,7 @@ export function quoteGitPath(path, highBytes = true, spaces = false) {
 export function formatChanges(rows, { numstat = false, nul = false, nameOnly = false, quoteHighBytes = true } = {}) {
   if (nameOnly) return rows.map(row => (nul ? row.path : quoteGitPath(row.path, quoteHighBytes)) + (nul ? '\0' : '\n')).join('');
   if (numstat) return rows.map(row => {
-    const name = row.oldPath ? (nul ? `\0${row.oldPath}\0${row.path}` : `${row.oldPath} => ${row.path}`) : (nul ? row.path : quoteGitPath(row.path, quoteHighBytes));
+    const name = row.oldPath ? (nul ? `\0${row.oldPath}\0${row.path}` : `${quoteGitPath(row.oldPath, quoteHighBytes)} => ${quoteGitPath(row.path, quoteHighBytes)}`) : (nul ? row.path : quoteGitPath(row.path, quoteHighBytes));
     return `${row.added}\t${row.deleted}\t${name}${nul ? '\0' : '\n'}`;
   }).join('');
   return rows.map(row => {
@@ -118,9 +118,9 @@ export function formatChanges(rows, { numstat = false, nul = false, nameOnly = f
     if (!row.before) header += `new file mode ${row.after.mode.toString(8)}\n`;
     else if (!row.after) header += `deleted file mode ${row.before.mode.toString(8)}\n`;
     else if (row.before.mode !== row.after.mode) header += `old mode ${row.before.mode.toString(8)}\nnew mode ${row.after.mode.toString(8)}\n`;
-    if (row.oldPath) header += `rename from ${row.oldPath}\nrename to ${row.path}\n`;
-    if (row.added === '-') return header + `Binary files ${oldName} and ${newName} differ\n`;
+    if (row.oldPath) header += `rename from ${quoteGitPath(row.oldPath, quoteHighBytes)}\nrename to ${quoteGitPath(row.path, quoteHighBytes)}\n`;
     if (row.oldBytes.equals(row.newBytes)) return header;
+    if (row.added === '-') return header + `Binary files ${quoteGitPath(oldName, quoteHighBytes)} and ${quoteGitPath(newName, quoteHighBytes)} differ\n`;
     const patch = createTwoFilesPatch(quoteGitPath(oldName, quoteHighBytes), quoteGitPath(newName, quoteHighBytes), row.oldBytes.toString('utf8'), row.newBytes.toString('utf8'), '', '', { context: 3 });
     return header + patch.replace(/^(?:Index:.*\n)?={3,}\n/, '');
   }).join('');

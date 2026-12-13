@@ -8,7 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 const base = join(resolve(process.env.DSH_PREFIX), 'node_modules/@deepseek-ai');
 const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')));
 const { Context } = await load('cordis');
-const { SessionStore } = await load('dsh-session');
+const { SessionStore } = await load('dsh-session-store');
+const { PersistedSessionDataService } = await load('dsh-session-data-persisted');
+const { SessionProjectionRegistry } = await load('dsh-session-projection');
 const { SqliteSessionQueryEngine } = await load('dsh-session-query-sqlite');
 async function fixture(t, { blocked = false, openAt = 'first-search' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'query-open-retry-'));
@@ -18,6 +20,8 @@ async function fixture(t, { blocked = false, openAt = 'first-search' } = {}) {
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }); });
   await ctx.plugin(SessionStore);
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
   await ctx.plugin(SqliteSessionQueryEngine, { path, openAt });
   return { ctx, query: ctx.sessionQuery, root, parent, path };
 }

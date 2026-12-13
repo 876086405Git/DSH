@@ -1,0 +1,346 @@
+# Negotiate caller metadata only on the managed stdio phone connection; upstream has no private metadata hook; phone-caller-context.test.mjs.
+# Deliver idempotent run ends through supervised generations, retaining only unacknowledged ends and cancelling on disposal; upstream lacks phone retirement; phone-caller-context.test.mjs.
+# Keep managed phone tools on their own stdio endpoint under execution-host selection; phone-mcp-exec-host.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js
+@@ -1,3 +1,4 @@
++import { PhoneRuns } from "./phone-runs.js";
+ import { Context, Service } from "@deepseek-ai/cordis";
+ import z from "@deepseek-ai/schemastery";
+ import { createScope, scopeOf } from "@deepseek-ai/dsh-scope";
+@@ -679,11 +680,17 @@
+ 		const send = async (args, execution) => {
+ 			if (opts.signal.aborted) throw new McpToolError(`mcp-client(${opts.serverName}): server is disconnected`, "MCP_SERVER_UNAVAILABLE");
+ 			if (outputCheck !== void 0 && "compileError" in outputCheck) throw invalidResult(`its output schema cannot be compiled: ${outputCheck.compileError}`);
++			const capability = client.getServerCapabilities()?.experimental?.["dsh-go/phone-caller"];
++			const caller = opts.dshGoPhoneCaller && capability?.v === 1 ? execution.phoneCaller : void 0;
++			// Let the generation start retained end requests before this metadata-bearing call.
++			if (caller !== void 0) await opts.onPhoneCall?.(client, caller);
+ 			let result;
+ 			try {
+ 				result = await client.callTool({
+ 					name: tool.name,
+-					arguments: args
++					arguments: args,
++					...caller !== void 0 ? { _meta: { ["dsh-go/phone-caller"]: { v: 1, ...caller, callId: execution.callId,
++						...capability.runLifecycle === 1 ? { runLifecycle: 1 } : {} } } } : {}
+ 				}, {
+ 					signal: AbortSignal.any([execution.signal, opts.signal]),
+ 					timeout: opts.toolCallTimeoutMs,
+@@ -709,24 +716,25 @@
+ 			};
+ 		};
+ 		sends.set(tool.name, send);
++		const definition = createMcpToolDefinition(ctx, {
++			name: publicName,
++			rawName: tool.name,
++			description: tool.description ?? "",
++			inputSchema: tool.inputSchema,
++			outputSchema: tool.outputSchema,
++			taskRequired: tool.execution?.taskSupport === "required",
++			call: async (args, execution) => {
++				try {
++					return await send(args, execution);
++				} catch (error) {
++					if (!(error instanceof McpSessionRefused)) throw error;
++					return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
++				}
++			}
++		});
+ 		definitions.set(publicName, {
+ 			rawName: tool.name,
+-			definition: createMcpToolDefinition(ctx, {
+-				name: publicName,
+-				rawName: tool.name,
+-				description: tool.description ?? "",
+-				inputSchema: tool.inputSchema,
+-				outputSchema: tool.outputSchema,
+-				taskRequired: tool.execution?.taskSupport === "required",
+-				call: async (args, execution) => {
+-					try {
+-						return await send(args, execution);
+-					} catch (error) {
+-						if (!(error instanceof McpSessionRefused)) throw error;
+-						return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
+-					}
+-				}
+-			})
++			definition: opts.dshGoPhoneCaller === true ? { ...definition, host: "independent" } : definition
+ 		});
+ 	}
+ 	if (!eligible()) return previous;
+@@ -1313,6 +1321,8 @@
+ 	let checkingCredentials;
+ 	let credentialsDirty = false;
+ 	const isCurrent = (record) => !disposed && current === record && !record.wire.lifetime.signal.aborted;
++	const phoneRuns = config.transport === "stdio" && config.dshGoPhoneCaller === true
++		? new PhoneRuns(ctx, config, () => current) : void 0;
+ 	async function resolveBinding(signal) {
+ 		const resolved = await binding.resolve(signal);
+ 		const grant = oauth !== void 0 && resolved.transport === "streamable-http" ? await oauth.read(new URL(resolved.url).href, signal) : void 0;
+@@ -1379,6 +1389,7 @@
+ 				disposers = await syncTools(record.wire.client, ctx, {
+ 					serverName: config.serverName,
+ 					toolCallTimeoutMs: config.toolCallTimeoutMs,
++					...phoneRuns === void 0 ? {} : { dshGoPhoneCaller: true, onPhoneCall: (client, caller) => phoneRuns.observe(client, caller) },
+ 					signal,
+ 					recovery: {
+ 						refusal: (error) => refusal(record, error),
+@@ -1624,6 +1635,7 @@
+ 			record.wire.assertOpen();
+ 			serverInstructions = instructions;
+ 			record.connectedAt = Date.now();
++			phoneRuns?.flush();
+ 			status.update({
+ 				state: "connected",
+ 				toolCount: loader?.size ?? disposers.size,
+@@ -1690,6 +1702,7 @@
+ 		} },
+ 		async dispose() {
+ 			disposed = true;
++			phoneRuns?.dispose();
+ 			readiness.resolve({ error: /* @__PURE__ */ new Error("MCP client disposed") });
+ 			lifetime.abort(/* @__PURE__ */ new Error("MCP client disposed"));
+ 			stopTimers();
+@@ -1756,6 +1769,7 @@
+ /** Schema of {@link StdioConfig}. */
+ const StdioSchema = z.object({
+ 	transport: z.const("stdio"),
++	dshGoPhoneCaller: z.boolean().default(false),
+ 	serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+ 	command: z.string().required(),
+ 	args: z.array(String).default([]),
+--- /dev/null
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/phone-runs.js
+@@ -0,0 +1,82 @@
++import { ProtocolError, SdkError, SdkErrorCode, specTypeSchemas } from '@modelcontextprotocol/client';
++
++const undelivered = new Set([SdkErrorCode.NotConnected, SdkErrorCode.ConnectionClosed,
++  SdkErrorCode.SendFailed, SdkErrorCode.RequestTimeout]);
++const keyOf = ({ sessionId, runId }) => JSON.stringify([sessionId, runId]);
++
++// Ends are idempotent native requests. Tool calls are never retained or replayed here.
++export class PhoneRuns {
++  runs = new Map();
++  timer;
++  disposed = false;
++
++  constructor(ctx, config, current) {
++    this.ctx = ctx;
++    this.config = config;
++    this.current = current;
++    this.removeEnd = ctx.on('dsh-go/phone-run-end', ({ sessionId, runId, completion }) => {
++      const run = this.runs.get(keyOf({ sessionId, runId }));
++      if (run === undefined || run.completion !== undefined) return;
++      run.completion = completion;
++      this.flush();
++    });
++  }
++
++  observe(client, caller) {
++    if (client.getServerCapabilities()?.experimental?.['dsh-go/phone-caller']?.runLifecycle !== 1) return;
++    this.flush();
++    const key = keyOf(caller);
++    if (!this.runs.has(key)) this.runs.set(key, {
++      sessionId: caller.sessionId, runId: caller.runId, completion: undefined, sending: false,
++    });
++  }
++
++  live() {
++    const record = this.current();
++    return !this.disposed && record?.connectedAt !== undefined && !record.wire.lifetime.signal.aborted
++      && record.expired === undefined ? record : undefined;
++  }
++
++  retry() {
++    if (this.timer !== undefined || this.live() === undefined) return;
++    this.timer = setTimeout(() => {
++      this.timer = undefined;
++      this.flush();
++    }, 1000);
++    this.timer.unref();
++  }
++
++  flush() {
++    const record = this.live();
++    if (record?.wire.client.getServerCapabilities()?.experimental?.['dsh-go/phone-caller']?.runLifecycle !== 1) return;
++    for (const [key, run] of this.runs) {
++      if (run.completion === undefined || run.sending) continue;
++      run.sending = true;
++      // The generation owns cleanup; a cancelled caller must still retire its native work.
++      record.wire.run(signal => record.wire.client.request({ method: 'dsh-go/phone-run-end',
++        params: { v: 1, sessionId: run.sessionId, runId: run.runId, completion: run.completion },
++      }, specTypeSchemas.EmptyResult, { signal, timeout: this.config.toolCallTimeoutMs })).then(() => {
++        if (this.runs.get(key) === run) this.runs.delete(key);
++      }, error => {
++        run.sending = false;
++        if (this.runs.get(key) !== run) return;
++        if (ProtocolError.isInstance(error) || SdkError.isInstance(error) && !undelivered.has(error.code)) {
++          this.runs.delete(key);
++          this.ctx.logger.warn(`mcp-client(${this.config.serverName}): phone run end refused: ${String(error)}`);
++          return;
++        }
++        this.ctx.logger.warn(`mcp-client(${this.config.serverName}): phone run end unacknowledged (${String(error)}); retained for retry`);
++        if (this.current() !== record) this.flush();
++        else this.retry();
++      });
++    }
++  }
++
++  dispose() {
++    this.disposed = true;
++    this.removeEnd();
++    clearTimeout(this.timer);
++    this.timer = undefined;
++    this.runs.clear();
++  }
++}
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/config.d.ts
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/config.d.ts
+@@ -11,7 +11,7 @@
+ /** Valid `serverName`, kept below the public tool-name budget. */
+ export declare const SERVER_NAME_PATTERN: RegExp;
+ /** {@link StdioConfig} before defaults. */
+-type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'> & Partial<Pick<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>;
++type StdioConfigInput = Omit<StdioConfig, 'dshGoPhoneCaller' | 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'> & Partial<Pick<StdioConfig, 'dshGoPhoneCaller' | 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>;
+ /** {@link StreamableHttpConfig} before defaults. */
+ type StreamableHttpConfigInput = Omit<StreamableHttpConfig, 'oauth' | 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'> & Partial<Pick<StreamableHttpConfig, 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>> & {
+     oauth?: McpOAuthConfigInput;
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/config.js
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/config.js
+@@ -29,6 +29,7 @@
+ /** Schema of {@link StdioConfig}. */
+ export const StdioSchema = z.object({
+     transport: z.const('stdio'),
++    dshGoPhoneCaller: z.boolean().default(false),
+     serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+     command: z.string().required(),
+     args: z.array(String).default([]),
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/connection.js
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/connection.js
+@@ -1,3 +1,4 @@
++import { PhoneRuns } from "../phone-runs.js";
+ /**
+  * Connection supervisor: owns the MCP client/transport generations for one
+  * plugin instance, keeps the harness tool registry in sync with the live
+@@ -111,6 +112,8 @@
+     let checkingCredentials;
+     let credentialsDirty = false;
+     const isCurrent = (record) => !disposed && current === record && !record.wire.lifetime.signal.aborted;
++    const phoneRuns = config.transport === "stdio" && config.dshGoPhoneCaller === true
++        ? new PhoneRuns(ctx, config, () => current) : undefined;
+     async function resolveBinding(signal) {
+         const resolved = await binding.resolve(signal);
+         const grant = oauth !== undefined && resolved.transport === 'streamable-http'
+@@ -174,6 +177,7 @@
+                 disposers = await syncTools(record.wire.client, ctx, {
+                     serverName: config.serverName,
+                     toolCallTimeoutMs: config.toolCallTimeoutMs,
++                    ...phoneRuns === undefined ? {} : { dshGoPhoneCaller: true, onPhoneCall: (client, caller) => phoneRuns.observe(client, caller) },
+                     signal,
+                     recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next; } },
+                     ...binding.redacting ? { redact: (text) => binding.redact(text) } : {},
+@@ -423,6 +427,7 @@
+             record.wire.assertOpen();
+             serverInstructions = instructions;
+             record.connectedAt = Date.now();
++            phoneRuns?.flush();
+             status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt });
+             readiness.resolve({});
+             if (failedAttempts > 0)
+@@ -492,6 +497,7 @@
+         },
+         async dispose() {
+             disposed = true;
++            phoneRuns?.dispose();
+             readiness.resolve({ error: new Error('MCP client disposed') });
+             lifetime.abort(new Error('MCP client disposed'));
+             stopTimers();
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts
+@@ -40,6 +40,8 @@
+ export interface StdioConfig {
+     /** Selects child-process stdio transport. */
+     transport: 'stdio';
++    /** Managed local phone only; caller metadata requires server negotiation. */
++    dshGoPhoneCaller: boolean;
+     /**
+      * Stable local namespace for this server's model-facing tool names
+      * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/tools.d.ts
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/tools.d.ts
+@@ -22,6 +22,10 @@
+ export interface ToolBridgeOptions {
+     serverName: string;
+     toolCallTimeoutMs: number;
++    /** Explicitly enabled only for the managed local phone server. */
++    dshGoPhoneCaller?: boolean;
++    /** Observes the actual host-attributed dispatch; never model arguments. */
++    onPhoneCall?: (client: Client, caller: Readonly<{ sessionId: string; runId: string }>) => Promise<void> | void;
+     /** Generation cancellation combined with each tool execution's signal. */
+     signal: AbortSignal;
+     /**
+--- a/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/tools.js
++++ b/node_modules/@deepseek-ai/dsh-mcp-client/lib/types/tools.js
+@@ -148,9 +148,15 @@
+             if (outputCheck !== undefined && 'compileError' in outputCheck) {
+                 throw invalidResult(`its output schema cannot be compiled: ${outputCheck.compileError}`);
+             }
++            const capability = client.getServerCapabilities()?.experimental?.["dsh-go/phone-caller"];
++            const caller = opts.dshGoPhoneCaller && capability?.v === 1 ? execution.phoneCaller : undefined;
++            // Let the generation start retained end requests before this metadata-bearing call.
++            if (caller !== undefined) await opts.onPhoneCall?.(client, caller);
+             let result;
+             try {
+-                result = await client.callTool({ name: tool.name, arguments: args }, { signal: AbortSignal.any([execution.signal, opts.signal]),
++                result = await client.callTool({ name: tool.name, arguments: args,
++                    ...caller !== undefined ? { _meta: { ["dsh-go/phone-caller"]: { v: 1, ...caller, callId: execution.callId,
++                        ...capability.runLifecycle === 1 ? { runLifecycle: 1 } : {} } } } : {} }, { signal: AbortSignal.any([execution.signal, opts.signal]),
+                     timeout: opts.toolCallTimeoutMs, toolDefinition: callDefinition });
+             }
+             catch (error) {
+@@ -171,24 +177,26 @@
+             return { isError: true, content: [{ type: 'text', text: opts.redact(extractText(result.content, tool.name)) }] };
+         };
+         sends.set(tool.name, send);
+-        definitions.set(publicName, { rawName: tool.name, definition: createMcpToolDefinition(ctx, {
+-                name: publicName,
+-                rawName: tool.name,
+-                description: tool.description ?? '',
+-                inputSchema: tool.inputSchema,
+-                outputSchema: tool.outputSchema,
+-                taskRequired: tool.execution?.taskSupport === 'required',
+-                call: async (args, execution) => {
+-                    try {
+-                        return await send(args, execution);
+-                    }
+-                    catch (error) {
+-                        if (!(error instanceof McpSessionRefused))
+-                            throw error;
+-                        return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
+-                    }
+-                },
+-            }) });
++        const definition = createMcpToolDefinition(ctx, {
++            name: publicName,
++            rawName: tool.name,
++            description: tool.description ?? '',
++            inputSchema: tool.inputSchema,
++            outputSchema: tool.outputSchema,
++            taskRequired: tool.execution?.taskSupport === 'required',
++            call: async (args, execution) => {
++                try {
++                    return await send(args, execution);
++                }
++                catch (error) {
++                    if (!(error instanceof McpSessionRefused))
++                        throw error;
++                    return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs);
++                }
++            },
++        });
++        definitions.set(publicName, { rawName: tool.name,
++            definition: opts.dshGoPhoneCaller === true ? { ...definition, host: 'independent' } : definition });
+     }
+     // Phase 2: swap generations — but only for a generation still entitled to
+     // publish. The listing above is the slow await an abandonment can overtake;

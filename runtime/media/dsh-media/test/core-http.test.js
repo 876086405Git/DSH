@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateImage } from '../src/core.js';
+import { generateMedia } from '../src/media-engine.js';
+import { CATALOG, Config, HARD_LIMITS, runtimeSnapshot } from '../src/config.js';
+import { selectedRequest } from '../src/index.js';
 import { createHttpTransport, isPublicAddress } from '../src/http.js';
 
 // Synthetic one-pixel PNG fixture; not a live DSH or paid-provider recording.
@@ -56,18 +58,29 @@ async function fixture(t, handler) {
   });
   const origin = 'http://127.0.0.1:' + server.address().port;
   const controller = new AbortController();
+  const local = createHttpTransport({ allowLoopback: true });
   const context = {
     hostStateDir, sessionId: 'media-test-session', signal: controller.signal,
+    limits: { ...HARD_LIMITS },
     resolveCredential: async () => KEY,
     authorizeWorkspace: async () => ({ cwd, workspaceRoot: cwd, mode: 'workspace-write' }),
-    transport: createHttpTransport({ allowLoopback: true }),
+    transport(url, options) {
+      const parsed = new URL(url);
+      // The real adapter validates the configured HTTPS prefix before this local routing seam.
+      if (parsed.origin === 'https://image.example.invalid') {
+        return local(origin + parsed.pathname + parsed.search, options);
+      }
+      assert.equal(parsed.origin, origin);
+      return local(url, options);
+    },
   };
-  const request = {
-    prompt: '一只猫', n: 1, aspect: '1:1',
-    service: { id: 'mock', provider: 'mock', baseUrl: origin + '/v1', profile: 'openai-gpt-image' },
-    model: { id: 'mock-image', label: 'Mock image', sizes: ['1024x1024'], aspectSizes: { '1:1': '1024x1024' } },
-  };
-  return { root, cwd, hostStateDir, origin, context, request, controller };
+  const config = Config({ dshHome: root, services: [{
+    id: 'mock', enabled: true, keyRef: 'MOCK_MEDIA_KEY', provider: 'mock',
+    baseUrl: 'https://image.example.invalid/v1', profile: 'openai-gpt-image', models: 'gpt-image-2',
+  }] });
+  const snapshot = runtimeSnapshot(config);
+  const request = selectedRequest({ prompt: '一只猫', aspect: '1:1' }, snapshot, snapshot.services).request;
+  return { root, cwd, hostStateDir, origin, context, request, controller, snapshot };
 }
 
 test('base64 bytes, actual dimensions, v1 meta, private index and safe output', { timeout: 10000 }, async t => {
@@ -80,8 +93,8 @@ test('base64 bytes, actual dimensions, v1 meta, private index and safe output', 
     sent = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     json(res, { data: [{ b64_json: PNG.toString('base64'), revised_prompt: '猫 ' + KEY + ' https://signed.invalid/a?secret=x' }] });
   });
-  const result = await generateImage(f.request, f.context);
-  assert.deepEqual(sent, { model: 'mock-image', prompt: '一只猫', n: 1, size: '1024x1024' });
+  const result = await generateMedia(f.request, f.context);
+  assert.deepEqual(sent, { model: 'gpt-image-2', prompt: '一只猫', n: 1, size: '1024x1024' });
   assert.equal(result.meta.v, 1);
   assert.equal(result.meta.status, 'done');
   assert.equal(result.meta.items[0].width, 1);
@@ -118,7 +131,7 @@ test('temporary URL redirects never receive generation authorization', { timeout
     }
   });
   origin = f.origin;
-  const value = await generateImage(f.request, f.context);
+  const value = await generateMedia(f.request, f.context);
   assert.equal(downloads.length, 2);
   assert.ok(downloads.every(item => item.auth === undefined));
   const persisted = await readFile((await filesBelow(f.hostStateDir)).find(path => path.endsWith('.json')), 'utf8');
@@ -131,7 +144,7 @@ test('second invalid image rolls back earlier staged bytes without a public inde
   const f = await fixture(t, (_req, res) => json(res, { data: [
     { b64_json: PNG.toString('base64') }, { b64_json: 'not-an-image' },
   ] }));
-  await assert.rejects(generateImage({ ...f.request, n: 2 }, f.context), { code: 'response' });
+  await assert.rejects(generateMedia({ ...f.request, n: 2 }, f.context), { code: 'response' });
   assert.deepEqual(await filesBelow(f.cwd), []);
   assert.deepEqual(await filesBelow(f.hostStateDir), []);
 });
@@ -140,7 +153,7 @@ test('read-only denies before both filesystem writes and HTTP', { timeout: 10000
   let hits = 0;
   const f = await fixture(t, (_req, res) => { hits += 1; json(res, {}); });
   f.context.authorizeWorkspace = async () => ({ cwd: f.cwd, workspaceRoot: f.cwd, mode: 'read-only' });
-  await assert.rejects(generateImage(f.request, f.context), { code: 'permission' });
+  await assert.rejects(generateMedia(f.request, f.context), { code: 'permission' });
   assert.equal(hits, 0);
   assert.deepEqual(await readdir(f.cwd), []);
 });
@@ -149,14 +162,14 @@ test('an unusable index destination fails before a billable request', { timeout:
   let hits = 0;
   const f = await fixture(t, (_req, res) => { hits += 1; json(res, {}); });
   await writeFile(f.hostStateDir, 'occupied');
-  await assert.rejects(generateImage(f.request, f.context), { code: 'storage' });
+  await assert.rejects(generateMedia(f.request, f.context), { code: 'storage' });
   assert.equal(hits, 0);
   assert.equal(await readFile(f.hostStateDir, 'utf8'), 'occupied');
 });
 
 test('plain error responses do not expose credential or provider diagnostics', { timeout: 10000 }, async t => {
   const f = await fixture(t, (_req, res) => { res.writeHead(401); res.end('provider echo ' + KEY); });
-  await assert.rejects(generateImage(f.request, f.context), error => {
+  await assert.rejects(generateMedia(f.request, f.context), error => {
     assert.equal(error.code, 'authentication');
     assert.equal(String(error).includes(KEY), false);
     assert.equal(error.cause, undefined);
@@ -167,18 +180,21 @@ test('plain error responses do not expose credential or provider diagnostics', {
 test('unsupported aspect is rejected instead of silently approximated', { timeout: 10000 }, async t => {
   let hits = 0;
   const f = await fixture(t, (_req, res) => { hits += 1; json(res, {}); });
-  await assert.rejects(generateImage({ ...f.request, aspect: '3:4' }, f.context), { code: 'invalid_request' });
+  await assert.rejects(async () => {
+    const selected = selectedRequest({ prompt: f.request.prompt, aspect: '3:4' }, f.snapshot, f.snapshot.services);
+    return generateMedia(selected.request, f.context);
+  }, { code: 'invalid_request' });
   assert.equal(hits, 0);
 });
 
-test('abort during a pending HTTP response settles and leaves no files', { timeout: 10000 }, async t => {
+test('abort after image submission reports uncertainty and leaves no files', { timeout: 10000 }, async t => {
   let started;
   const received = new Promise(resolve => { started = resolve; });
   const f = await fixture(t, () => { started(); });
-  const running = generateImage(f.request, f.context);
+  const running = generateMedia(f.request, f.context);
   await received;
   f.controller.abort();
-  await assert.rejects(running, { code: 'cancelled' });
+  await assert.rejects(running, { code: 'submission_unknown' });
   assert.deepEqual(await filesBelow(f.cwd), []);
   assert.deepEqual(await filesBelow(f.hostStateDir), []);
 });
@@ -246,7 +262,7 @@ for (const canary of ['MOCK_ONLY_KEY_"_QUOTE', 'MOCK_ONLY_KEY_\\_SLASH']) {
       let hits = 0;
       const f = await fixture(t, (_req, res) => { hits += 1; json(res, {}); });
       f.context.resolveCredential = async () => canary;
-      await assert.rejects(generateImage({ ...f.request, prompt: 'draw ' + canary }, f.context),
+      await assert.rejects(generateMedia({ ...f.request, prompt: 'draw ' + canary }, f.context),
         { code: 'credential' });
       assert.equal(hits, 0);
       assert.deepEqual(await filesBelow(f.hostStateDir), []);
@@ -258,7 +274,7 @@ for (const canary of ['MOCK_ONLY_KEY_"_QUOTE', 'MOCK_ONLY_KEY_\\_SLASH']) {
       const f = await fixture(t, (_req, res) => { hits += 1; json(res, {}); });
       f.context.resolveCredential = async () => canary;
       f.context.sessionId = 'session-' + canary;
-      await assert.rejects(generateImage(f.request, f.context), { code: 'credential' });
+      await assert.rejects(generateMedia(f.request, f.context), { code: 'credential' });
       assert.equal(hits, 0);
       assert.deepEqual(await filesBelow(f.hostStateDir), []);
     });
@@ -275,15 +291,14 @@ test('documented Gemini-compatible request uses its exact prefix and base64 resp
       sent = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       json(res, { data: [{ b64_json: PNG.toString('base64') }] });
     });
-    const result = await generateImage({
+    const result = await generateMedia({
       prompt: '一只猫', n: 1,
       service: {
         id: 'google_fixture', provider: 'google',
-        baseUrl: f.origin + '/v1beta/openai', profile: 'openai-compatible',
+        baseUrl: 'https://image.example.invalid/v1beta/openai', profile: 'openai-compatible',
         responseFormat: 'b64_json',
       },
-      model: { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image',
-        sizes: [], qualities: [], aspectSizes: {} },
+      model: CATALOG.models.find(model => model.id === 'gemini-2.5-flash-image'),
     }, f.context);
     assert.deepEqual(sent, {
       model: 'gemini-2.5-flash-image', prompt: '一只猫', n: 1, response_format: 'b64_json',

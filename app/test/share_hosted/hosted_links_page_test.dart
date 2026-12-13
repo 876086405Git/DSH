@@ -50,8 +50,10 @@ Future<(FakeHost, MemoryStore)> _pump(
   WidgetTester tester, {
   List<HostedLink>? links,
   Brightness brightness = Brightness.light,
+  DateTime Function()? clock,
 }) async {
   usePhoneView(tester);
+  final readClock = clock ?? () => _now;
   final host = FakeHost();
   for (final l in links ?? _links) {
     host.blobs[l.id] = Uint8List(40);
@@ -60,11 +62,11 @@ Future<(FakeHost, MemoryStore)> _pump(
   final store = MemoryStore(links ?? _links);
   await tester.pumpWidget(
     testApp(
-      HostedLinksPage(clock: () => _now),
+      HostedLinksPage(clock: readClock),
       brightness: brightness,
       overrides: [
         hostedLinkStoreProvider.overrideWithValue(store),
-        hostedLinksClockProvider.overrideWithValue(() => _now),
+        hostedLinksClockProvider.overrideWithValue(readClock),
         hostedShareClientProvider.overrideWithValue(
           HostedShareClient(client: host.client, origin: 'https://go.example'),
         ),
@@ -239,6 +241,34 @@ void main() {
     expect(copied, _links[0].url);
     expect(copied, contains('#k='));
     expect(find.text('已复制链接'), findsOneWidget);
+  });
+
+  testWidgets('copy rechecks expiry after the page stays open', (tester) async {
+    var now = _now;
+    final expires = now.add(const Duration(minutes: 1));
+    final link = _link('A000000005', '驻留后过期的链接', expires: expires, ttl: HostedTtl.week);
+    var clipboardWrites = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clipboardWrites++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await _pump(tester, links: [link], clock: () => now);
+    final copy = find.byKey(ValueKey('hosted-copy-${link.id}'));
+    expect(find.text(appL10n.remoteHostedExpiresToday), findsOneWidget);
+    expect(tester.widget<IconButton>(copy).onPressed, isNotNull);
+
+    // Changing the clock alone leaves the displayed row at its old time.
+    now = expires;
+    expect(find.text(appL10n.remoteHostedExpired), findsNothing);
+    expect(tester.widget<IconButton>(copy).onPressed, isNotNull);
+    await tester.tap(copy);
+    await tester.pump();
+    expect(clipboardWrites, 0);
+    expect(find.text(appL10n.remoteLinkCopied), findsNothing);
+    expect(find.text(appL10n.remoteHostedExpired), findsOneWidget);
+    expect(tester.widget<IconButton>(copy).onPressed, isNull);
   });
 
   testWidgets('delete asks, can be undone, then removes it from the host', (tester) async {

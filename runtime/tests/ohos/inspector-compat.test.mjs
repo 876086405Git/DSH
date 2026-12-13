@@ -36,6 +36,7 @@ test('an enabled Inspector on Node without inspector publishes no debugging endp
   let dispose;
   const fetchBefore = globalThis.fetch;
   await inspector.apply({
+    inject() {},
     async effect(setup) { dispose = await setup(); },
     connection: { fetch: { register(route) {
       routes.set(route.path, route);
@@ -45,7 +46,7 @@ test('an enabled Inspector on Node without inspector publishes no debugging endp
     logger: { warn },
     provide,
     on,
-  }, { captureFetch: true });
+  }, inspector.Config({ captureFetch: true }));
 
   assert.deepEqual([...routes.keys()], [BOOTSTRAP_PATH]);
   const route = routes.get(BOOTSTRAP_PATH);
@@ -56,7 +57,8 @@ test('an enabled Inspector on Node without inspector publishes no debugging endp
   assert.equal(await response.text(), '');
   assert.equal(warn.mock.callCount(), 1);
   assert.match(warn.mock.calls[0].arguments[0], /Inspector is unavailable/);
-  for (const absent of [spawn, register, registerUpgrade, provide, on]) {
+  assert.equal(on.mock.calls[0].arguments[0], 'internal/config');
+  for (const absent of [spawn, register, registerUpgrade, provide]) {
     assert.equal(absent.mock.callCount(), 0);
   }
   assert.equal(globalThis.fetch, fetchBefore);
