@@ -10,6 +10,29 @@ import 'shapes.dart';
 import 'surfaces.dart';
 import 'theme_style.dart';
 
+/// Shared by the normal surface and cropped glass that samples its backdrop separately.
+typedef GlassFinish = ({
+  ShapeBorder shape,
+  GlassStyle style,
+  TextDirection? direction,
+  Color fill,
+  ImageFilterConfig? filter,
+});
+
+extension GlassFinishPainters on GlassFinish {
+  CustomPainter get edge => _GlassEdgePainter(
+    shape: shape,
+    hairline: style.hairline,
+    hairlineWidth: style.hairlineWidth,
+    rim: style.rim,
+    textDirection: direction,
+  );
+
+  CustomPainter? get shadow => style.shadows.isEmpty
+      ? null
+      : _GlassShadowPainter(shape: shape, shadows: style.shadows, textDirection: direction);
+}
+
 /// 玻璃表面:**模糊背后的内容 → 叠半透明填充 → 发丝描边 + 顶边高光 → 外投影**。
 ///
 /// ```dart
@@ -110,8 +133,7 @@ class GlassSurface extends StatelessWidget {
     return themeStyle.shapeFor(scaled);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  GlassFinish resolveFinish(BuildContext context) {
     final surfaces = DshSurfaces.of(context);
     final themeStyle = DshThemeStyle.of(context);
     final s = style ?? surfaces.glass(tier);
@@ -125,7 +147,21 @@ class GlassSurface extends StatelessWidget {
         ? Color.lerp(s.fallbackFill, s.fill, settled ?? 1)!
         : (reduce || s.blurs ? s.fallbackFill : s.fill);
     final textDirection = Directionality.maybeOf(context);
-    final shape = _shapeFor(themeStyle, textDirection);
+    return (
+      shape: _shapeFor(themeStyle, textDirection),
+      style: s,
+      direction: textDirection,
+      fill: fill,
+      filter: useBlur ? _filterFor(s.blurs ? s.blurSigma : 14, s.saturation) : null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final finish = resolveFinish(context);
+    final shape = finish.shape;
+    final config = finish.filter;
+    final useBlur = config != null;
     final tappable = onTap != null || onLongPress != null;
 
     Widget content = child ?? const SizedBox.shrink();
@@ -146,21 +182,14 @@ class GlassSurface extends StatelessWidget {
     }
 
     content = CustomPaint(
-      foregroundPainter: _GlassEdgePainter(
-        shape: shape,
-        hairline: s.hairline,
-        hairlineWidth: s.hairlineWidth,
-        rim: s.rim,
-        textDirection: textDirection,
-      ),
+      foregroundPainter: finish.edge,
       child: DecoratedBox(
-        decoration: ShapeDecoration(shape: shape, color: fill),
+        decoration: ShapeDecoration(shape: shape, color: finish.fill),
         child: content,
       ),
     );
 
-    if (useBlur) {
-      final config = _filterFor(s.blurs ? s.blurSigma : 14, s.saturation);
+    if (config != null) {
       final sampling = settled != 0;
       content = grouped
           ? BackdropFilter.grouped(filterConfig: config, enabled: sampling, child: content)
@@ -168,11 +197,8 @@ class GlassSurface extends StatelessWidget {
       content = _clip(content, shape);
     }
 
-    if (s.shadows.isNotEmpty) {
-      content = CustomPaint(
-        painter: _GlassShadowPainter(shape: shape, shadows: s.shadows, textDirection: textDirection),
-        child: content,
-      );
+    if (finish.shadow case final painter?) {
+      content = CustomPaint(painter: painter, child: content);
     }
     if (tappable && !useBlur) {
       content = Pressable(behavior: HitTestBehavior.translucent, child: content);
