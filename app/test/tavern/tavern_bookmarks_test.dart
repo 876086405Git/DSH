@@ -129,7 +129,8 @@ void main() {
     await _frames(tester);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(TavernBookmarksPage), findsNothing);
-    expect(felt, ['HapticFeedbackType.selectionClick']);
+    // The row's tap as it is touched, then the jump's tick as the story moves there.
+    expect(felt, ['HapticFeedbackType.lightImpact', 'HapticFeedbackType.selectionClick']);
     expect(_line(3), findsOneWidget);
     final rect = tester.getRect(_line(3));
     expect(rect.top, greaterThan(0));
@@ -206,7 +207,7 @@ void main() {
     await _frames(tester, 10);
     await tester.pumpAndSettle();
     expect(find.byType(TavernBookmarksPage), findsOneWidget);
-    expect(felt, isEmpty); // went nowhere: nothing felt
+    expect(felt, ['HapticFeedbackType.lightImpact']); // went nowhere: only the row's tap
     expect(find.textContaining('已经不在了'), findsOneWidget);
     expect(find.byKey(const ValueKey('tavern-bookmarks-empty')), findsOneWidget);
   });

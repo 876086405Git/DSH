@@ -202,6 +202,7 @@ class _OrderSheetState extends ConsumerState<_OrderSheet> {
   Future<void> _saving = Future.value();
 
   void _move(int from, int to) {
+    Feel.tick();
     setState(() {
       final moved = _rows.removeAt(from);
       _rows.insert(to.clamp(0, _rows.length), moved);
@@ -255,6 +256,7 @@ class _OrderSheetState extends ConsumerState<_OrderSheet> {
                       buildDefaultDragHandles: false,
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       itemCount: _rows.length,
+                      onReorderStart: (_) => Feel.press(),
                       onReorderItem: _move,
                       itemBuilder: (context, i) => ListPageRow(
                         key: ValueKey('tavern-scripts-order-${_rows[i].id}'),

@@ -10959,6 +10959,9 @@ class L10nZh extends L10n {
   String get feelStreamHapticsHint => '回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下';
 
   @override
+  String get feelStreamHapticsCoarse => '这台手机的振动马达不够细腻，连着的轻震会糊成一片嗡嗡声，所以只保留点按、切换和完成这类震动';
+
+  @override
   String get feelSounds => '界面音效';
 
   @override

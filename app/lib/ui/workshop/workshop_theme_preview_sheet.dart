@@ -213,7 +213,7 @@ class _WorkshopThemePreviewSheetState extends ConsumerState<WorkshopThemePreview
   void _toggleApplyAcrossApp(bool value) {
     final session = _session;
     if (session == null || _cleaned) return;
-    Feel.tick();
+    Feel.toggle(value);
     setState(() => _applyAcrossApp = value);
     if (value) {
       _ownsOverride = true;

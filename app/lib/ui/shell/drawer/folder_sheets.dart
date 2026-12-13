@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/drawer_view_state.dart';
 import '../../common/app_sheet.dart';
@@ -511,7 +512,11 @@ class ManageFoldersSheet extends ConsumerWidget {
                         ),
                         child: child,
                       ),
-                      onReorderItem: (from, to) => ref.read(drawerViewProvider.notifier).reorderFolders(from, to),
+                      onReorderStart: (_) => Feel.press(),
+                      onReorderItem: (from, to) {
+                        Feel.tick();
+                        ref.read(drawerViewProvider.notifier).reorderFolders(from, to);
+                      },
                       itemBuilder: (context, i) => row(folders[i], i),
                     ),
                   ),

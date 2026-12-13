@@ -153,6 +153,8 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   bool _jobs = false;
   late List<SessionTab> _tabs;
   late TabController _controller;
+  // The tab last felt, so a swipe and a tap each tick once as the tab changes.
+  int _feltTab = 0;
   final _scroll = ScrollController();
   final _offset = ValueNotifier(0.0);
   final _heroKey = GlobalKey();
@@ -187,6 +189,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
       vsync: this,
       initialIndex: _tabs.contains(initial) ? _tabs.indexOf(initial) : 0,
     )..addListener(_onTab);
+    _feltTab = _controller.index;
     _scroll.addListener(() => _offset.value = _scroll.hasClients ? _scroll.offset : 0);
   }
 
@@ -194,6 +197,10 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
   // opened again, comes back on the same one.
   void _onTab() {
     if (!mounted) return;
+    if (_controller.index != _feltTab) {
+      _feltTab = _controller.index;
+      Feel.tick();
+    }
     ref.read(sessionDetailTabProvider.notifier).select(_tabs[_controller.index]);
   }
 
@@ -221,6 +228,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
       vsync: this,
       initialIndex: next.contains(shown) ? next.indexOf(shown) : 0,
     )..addListener(_onTab);
+    _feltTab = _controller.index;
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
@@ -650,7 +658,6 @@ class GlassSegments extends StatelessWidget {
   final List<String> labels;
 
   void _select(int i) {
-    if (controller.index != i) Feel.tick();
     controller.animateTo(i);
   }
 

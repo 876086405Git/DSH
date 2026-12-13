@@ -168,7 +168,8 @@ class SettingsTile extends StatelessWidget {
     return anchorSpot(
       spot,
       InkWell(
-        onTap: onTap,
+        // Felt as a tap unless the row's own handler feels it (a switch's toggle).
+        onTap: feelTap(onTap),
         splashFactory: rowSplash(context),
         highlightColor: scheme.onSurface.withValues(alpha: 0.05),
         child: ConstrainedBox(
@@ -468,7 +469,7 @@ class SettingsSliderTile extends StatelessWidget {
                 onChanged: (raw) {
                   final next = _snap(raw);
                   if (next == _snap(v)) return;
-                  Feel.tick();
+                  Feel.detent();
                   onChanged(next);
                 },
                 onChangeEnd: (raw) => onChangeEnd(_snap(raw)),

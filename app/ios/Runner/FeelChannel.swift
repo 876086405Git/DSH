@@ -36,7 +36,8 @@ final class FeelChannel {
       guard let self else { return result(nil) }
       switch call.method {
       case "probe":
-        result(["haptics": true, "sounds": true])
+        // Core Haptics is the Taptic Engine: fine enough for the faint, quick beats.
+        result(["haptics": true, "sounds": true, "motor": supportsHaptics ? "composed" : "basic"])
       case "patterns":
         if let raw = call.arguments as? [String: [[NSNumber]]] { self.setPatterns(raw) }
         result(nil)

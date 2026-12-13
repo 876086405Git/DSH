@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/chat_state.dart';
 import '../../common/bleed.dart';
@@ -60,7 +61,12 @@ class _BackgroundTaskNoticeState extends State<BackgroundTaskNotice> {
               expanded: hasDetails ? _expanded : null,
               hint: hasDetails ? (_expanded ? l10n.commonCollapse : l10n.commonDetails) : null,
               child: TextButton(
-                onPressed: hasDetails ? () => setState(() => _expanded = !_expanded) : null,
+                onPressed: hasDetails
+                    ? () {
+                        Feel.tick();
+                        setState(() => _expanded = !_expanded);
+                      }
+                    : null,
                 style: TextButton.styleFrom(
                   foregroundColor: colors.onSurfaceVariant,
                   disabledForegroundColor: colors.onSurfaceVariant,

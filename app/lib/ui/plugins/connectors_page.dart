@@ -154,7 +154,7 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
   }
 
   Future<void> _switch(CustomMcpServer server, bool on) async {
-    Feel.tick();
+    Feel.toggle(on);
     setState(() => _busy.add(server.name));
     try {
       await ref.read(customMcpActionsProvider).setEnabled(server.id, on);

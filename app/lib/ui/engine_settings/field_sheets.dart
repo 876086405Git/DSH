@@ -479,7 +479,7 @@ class _NumberFieldSheetState extends State<NumberFieldSheet> with _AcknowledgedS
                   : (v) {
                       final index = ((v - _min!) / _sliderStep).round();
                       final snapped = decimalStepValue(_min!, _sliderStep, index) ?? v;
-                      if (snapped != stored) Feel.tick();
+                      if (snapped != stored) Feel.detent();
                       _setStored(snapped);
                     },
             ),

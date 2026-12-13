@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/market_stats.dart';
 import '../../state/workshop_catalog_state.dart';
@@ -94,7 +95,7 @@ class _WorkshopScreenState extends ConsumerState<WorkshopScreen> {
     return ScrollConfiguration(
       behavior: scroll.copyWith(physics: AlwaysScrollableScrollPhysics(parent: scroll.getScrollPhysics(context))),
       child: RefreshIndicator(
-        onRefresh: _refresh,
+        onRefresh: feelRefresh(_refresh),
         edgeOffset: MediaQuery.paddingOf(context).top + 56,
         child: AppPage(
           title: l10n.workshopTitle,

@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -59,7 +60,7 @@ class TavernStepper extends StatelessWidget {
         IconButton(
           key: ValueKey('$keyName-down'),
           icon: const Icon(AppIcons.decrement, size: 18),
-          onPressed: value > min ? () => onChanged((value - step).clamp(min, max)) : null,
+          onPressed: value > min ? feelTap(() => onChanged((value - step).clamp(min, max)), Haptic.tick) : null,
         ),
         InkWell(
           borderRadius: BorderRadius.circular(8),
@@ -80,7 +81,7 @@ class TavernStepper extends StatelessWidget {
         IconButton(
           key: ValueKey('$keyName-up'),
           icon: const Icon(AppIcons.increment, size: 18),
-          onPressed: value < max ? () => onChanged((value + step).clamp(min, max)) : null,
+          onPressed: value < max ? feelTap(() => onChanged((value + step).clamp(min, max)), Haptic.tick) : null,
         ),
       ],
     );

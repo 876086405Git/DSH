@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/engine_settings_state.dart';
 import '../common/app_sheet.dart' show groupTitleStyle;
@@ -291,6 +292,7 @@ class _SchemaCollapsedGroupState extends State<SchemaCollapsedGroup> {
   late bool _open = PageStorage.maybeOf(context)?.readState(context) as bool? ?? false;
 
   void _toggle() {
+    Feel.tick();
     setState(() => _open = !_open);
     PageStorage.maybeOf(context)?.writeState(context, _open);
   }

@@ -1,6 +1,7 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/subscriptions_state.dart' show subscriptionLabel;
 import '../../common/expand_reveal.dart';
@@ -125,7 +126,12 @@ class _NoticeRowState extends State<NoticeRow> {
       mainAxisSize: MainAxisSize.min,
       children: [
         StreamRowFrame(
-          onTap: details == null ? null : () => setState(() => _expanded = !_expanded),
+          onTap: details == null
+              ? null
+              : () {
+                  Feel.tick();
+                  setState(() => _expanded = !_expanded);
+                },
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

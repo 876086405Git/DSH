@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../forum/discourse_client.dart';
 import '../../forum/forum_auth.dart';
@@ -172,11 +173,11 @@ class _ForumHomePageState extends ConsumerState<ForumHomePage> {
       },
       child: RefreshIndicator(
         edgeOffset: padding.top + 56,
-        onRefresh: () async {
+        onRefresh: feelRefresh(() async {
           ref.invalidate(forumSiteProvider);
           unawaited(ref.read(forumAuthProvider.notifier).refreshUser());
           await _list.refresh();
-        },
+        }),
         child: AppPage(
           title: l10n.remoteForum,
           actions: [

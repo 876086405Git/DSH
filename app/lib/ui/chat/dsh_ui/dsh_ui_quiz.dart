@@ -61,7 +61,8 @@ class _DshUiQuizViewState extends State<DshUiQuizView> {
     // A Check still on screen while its panel folds away does nothing.
     if (picked.isEmpty) return;
     final right = _same(picked, widget.node.answers);
-    right ? Feel.moment(Haptic.success) : Feel.moment(Haptic.toolFail);
+    // Wrong: one soft low beat, which (unlike a tool's texture) every motor plays.
+    right ? Feel.moment(Haptic.success) : Feel.moment(Haptic.stopped);
     _set(shared, DshUiQuizPick(picked, checked: true));
   }
 

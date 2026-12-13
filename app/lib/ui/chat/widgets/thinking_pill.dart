@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/cot_translation_state.dart';
 import '../../../state/sessions_state.dart';
@@ -183,7 +184,10 @@ class _ThinkingPillState extends State<ThinkingPill> {
     return Semantics(
       button: true,
       expanded: _expanded,
-      child: StreamRowFrame(onTap: () => setState(() => _expanded = !_expanded), child: header),
+      child: StreamRowFrame(onTap: () {
+        Feel.tick();
+        setState(() => _expanded = !_expanded);
+      }, child: header),
     );
   }
 

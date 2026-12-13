@@ -8,6 +8,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_provider.dart';
 import '../../tavern/tavern_settings.dart';
@@ -207,7 +208,10 @@ class _TavernCharacterPageState extends ConsumerState<TavernCharacterPage> with 
                         key: const ValueKey('tavern-greetings'),
                         controller: _greetingsFor(box.maxWidth),
                         itemCount: greetings.length,
-                        onPageChanged: (i) => setState(() => _greeting = i),
+                        onPageChanged: (i) {
+                          Feel.tick();
+                          setState(() => _greeting = i);
+                        },
                         itemBuilder: (context, i) => Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: GlassSurface(

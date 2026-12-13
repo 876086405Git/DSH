@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../common/overview_card.dart' show OverviewChevron;
 import '../common/segmented_pill.dart';
 import '../settings/settings_widgets.dart' show SettingsLineIcon, SettingsMetrics, settingsTitleStyle;
@@ -206,7 +207,7 @@ class EngineFieldRow extends StatelessWidget {
       enabled: enabled,
     );
     final row = InkWell(
-      onTap: enabled ? onTap : null,
+      onTap: enabled ? feelTap(onTap) : null,
       splashFactory: rowSplash(context),
       highlightColor: scheme.onSurface.withValues(alpha: 0.05),
       child: ConstrainedBox(

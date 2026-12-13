@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../forum/discourse_client.dart';
 import '../../forum/forum_auth.dart';
@@ -305,13 +306,13 @@ class _ForumTopicPageState extends ConsumerState<ForumTopicPage> {
       },
       child: RefreshIndicator(
         edgeOffset: MediaQuery.paddingOf(context).top + 56,
-        onRefresh: () async {
+        onRefresh: feelRefresh(() async {
           try {
             await _controller.refresh();
           } on ForumException catch (e) {
             if (mounted) _toast(e.message);
           }
-        },
+        }),
         child: AppPage(
           title: title,
           hero: hero,

@@ -20280,6 +20280,12 @@ abstract class L10n {
   /// **'回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下'**
   String get feelStreamHapticsHint;
 
+  /// No description provided for @feelStreamHapticsCoarse.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台手机的振动马达不够细腻，连着的轻震会糊成一片嗡嗡声，所以只保留点按、切换和完成这类震动'**
+  String get feelStreamHapticsCoarse;
+
   /// No description provided for @feelSounds.
   ///
   /// In zh, this message translates to:

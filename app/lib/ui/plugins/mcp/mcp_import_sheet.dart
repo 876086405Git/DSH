@@ -256,13 +256,20 @@ class _ItemRow extends StatelessWidget {
       if (item.disabled) l10n.mcpImportDisabled,
     ];
     return InkWell(
-      onTap: onTap,
+      // The whole row ticks the box: felt as the box is.
+      onTap: switch (onTap) {
+        final tap? => () {
+          Feel.toggle(!picked);
+          tap();
+        },
+        null => null,
+      },
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 20, 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Checkbox(value: picked, onChanged: onTap == null ? null : (_) => onTap!()),
+            Checkbox(value: picked, onChanged: onTap == null ? null : feelCheck((_) => onTap!())),
             const SizedBox(width: 4),
             Expanded(
               child: Padding(

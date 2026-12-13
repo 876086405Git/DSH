@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../forum/discourse_client.dart';
 import '../../forum/forum_auth.dart';
@@ -113,7 +114,7 @@ class _ForumNotificationsPageState extends ConsumerState<ForumNotificationsPage>
       },
       child: RefreshIndicator(
         edgeOffset: MediaQuery.paddingOf(context).top + 56,
-        onRefresh: () async {
+        onRefresh: feelRefresh(() async {
           try {
             await ref.read(forumNotificationsProvider.notifier).refresh();
           } catch (error) {
@@ -124,7 +125,7 @@ class _ForumNotificationsPageState extends ConsumerState<ForumNotificationsPage>
             }
           }
           if (mounted) unawaited(ref.read(forumAuthProvider.notifier).refreshUser());
-        },
+        }),
         child: AppPage(
           title: l10n.remoteForumNotifications,
           actions: [

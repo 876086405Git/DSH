@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../companion/social/social_models.dart';
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/app_sheet.dart';
 import '../../common/brief_notice.dart';
@@ -954,12 +955,12 @@ class _Stepper extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       IconButton(
-        onPressed: onLess,
+        onPressed: feelTap(onLess, Haptic.tick),
         icon: const Icon(AppIcons.decrement, size: 16),
         visualDensity: VisualDensity.compact,
       ),
       IconButton(
-        onPressed: onMore,
+        onPressed: feelTap(onMore, Haptic.tick),
         icon: const Icon(AppIcons.increment, size: 16),
         visualDensity: VisualDensity.compact,
       ),

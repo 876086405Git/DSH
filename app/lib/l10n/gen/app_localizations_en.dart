@@ -11548,6 +11548,10 @@ class L10nEn extends L10n {
       'Felt as a reply comes in: words faintly, a new paragraph a little firmer, code crisper, a tap as each tool starts and returns';
 
   @override
+  String get feelStreamHapticsCoarse =>
+      'This phone\'s vibration motor can\'t play faint beats in quick succession without them blurring into a buzz, so it keeps to taps, switches and outcomes';
+
+  @override
   String get feelSounds => 'UI sounds';
 
   @override

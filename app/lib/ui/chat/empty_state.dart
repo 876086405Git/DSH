@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petTakesWhaleProvider;
 import '../../state/slim_mode_state.dart' show SlimFeature;
@@ -536,7 +537,10 @@ class _CollapsibleSuggestionsState extends State<_CollapsibleSuggestions> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = DshColors.of(context).textTertiary;
-    void toggle() => setState(() => _open = !_open);
+    void toggle() {
+      Feel.tick();
+      setState(() => _open = !_open);
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

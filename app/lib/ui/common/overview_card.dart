@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pressable.dart';
@@ -113,7 +114,7 @@ class _OverviewCardState extends State<OverviewCard> {
 
     Widget tappable(Widget child, VoidCallback? onTap) => onTap == null
         ? child
-        : InkWell(onTap: onTap, splashFactory: rowSplash(context), highlightColor: highlight, child: child);
+        : InkWell(onTap: feelTap(onTap), splashFactory: rowSplash(context), highlightColor: highlight, child: child);
 
     Widget chevron() => const OverviewChevron();
 

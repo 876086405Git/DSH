@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/balance_state.dart';
 import '../common/app_dialog.dart';
@@ -285,7 +286,10 @@ class _BalanceCardState extends ConsumerState<BalanceCard> {
                   PopupMenuButton<double>(
                     tooltip: l10n.viewBalanceThreshold,
                     initialValue: state.threshold,
-                    onSelected: (value) => ref.read(balanceProvider.notifier).setThreshold(value),
+                    onSelected: (value) {
+                      Feel.tick();
+                      ref.read(balanceProvider.notifier).setThreshold(value);
+                    },
                     itemBuilder: (context) => [
                       for (final value in lowBalanceThresholds)
                         CheckedPopupMenuItem<double>(

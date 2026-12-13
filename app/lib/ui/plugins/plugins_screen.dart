@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_state.dart';
 import '../../runtime/runtime_state.dart';
@@ -205,7 +206,7 @@ class _PluginsScreenState extends ConsumerState<PluginsScreen> {
     return ScrollConfiguration(
       behavior: scroll.copyWith(physics: AlwaysScrollableScrollPhysics(parent: scroll.getScrollPhysics(context))),
       child: RefreshIndicator(
-        onRefresh: _refresh,
+        onRefresh: feelRefresh(_refresh),
         edgeOffset: MediaQuery.paddingOf(context).top + 56,
         child: _page(context, l10n, host),
       ),

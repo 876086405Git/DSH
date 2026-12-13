@@ -10,7 +10,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -35,14 +34,6 @@ import '../theme/theme.dart';
 import '../web/web_view_guard.dart';
 import '../workshop/workshop_sign_in.dart' show showGitHubSignInSheet;
 import 'whale_island_poster.dart';
-
-bool get _inFlutterTest {
-  try {
-    return Platform.environment.containsKey('FLUTTER_TEST');
-  } on Object {
-    return false;
-  }
-}
 
 /// Computes authentic `daysTogether` (>= 1) from earliest known local milestone.
 int computeWhaleIslandDaysTogether(EasterEggState egg, DateTime now) {
@@ -382,7 +373,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     if (triggerUnlockFx) {
       await _controller.playStarUnlockFx();
       if (!mounted) return;
-      unawaited(_playUnlockHaptics());
+      _playUnlockHaptics();
     }
     _schedulePreviewCapture(
       delay: triggerUnlockFx ? const Duration(milliseconds: 1400) : const Duration(milliseconds: 650),
@@ -424,35 +415,31 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     widget.onBridgeEvent?.call(name, combo);
     if (name == 'star_unlocked') {
       // The unlock sound has its own switch.
-      unawaited(_playUnlockHaptics());
+      _playUnlockHaptics();
       return;
     }
     if (!Feel.prefs.value.haptics) return;
     switch (name) {
       case 'whale_pet':
         if (combo >= 3) {
-          unawaited(HapticFeedback.mediumImpact());
           Feel.moment(Haptic.launch);
         } else {
-          unawaited(HapticFeedback.lightImpact());
+          Feel.tap();
         }
       case 'letter_open':
-        unawaited(HapticFeedback.selectionClick());
+        Feel.tick();
       case 'vinyl_toggle':
-        unawaited(HapticFeedback.selectionClick());
         Feel.tick();
       case 'fireplace_stoke':
-        unawaited(HapticFeedback.lightImpact());
         Feel.tap();
       case 'lamp_toggle':
-        unawaited(HapticFeedback.selectionClick());
         Feel.tick();
       default:
         break;
     }
   }
 
-  Future<void> _playUnlockHaptics() async {
+  void _playUnlockHaptics() {
     // Deduplicate when `playStarUnlockFx()` and the engine's `star_unlocked` bridge
     // echo arrive together during the same unlock ceremony.
     final now = DateTime.now();
@@ -460,12 +447,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       return;
     }
     _lastUnlockHapticAt = now;
-    final haptics = Feel.prefs.value.haptics;
-    if (haptics) unawaited(HapticFeedback.mediumImpact());
     Feel.moment(Haptic.launch, Cue.done);
-    if (!haptics || _inFlutterTest) return;
-    await Future<void>.delayed(const Duration(milliseconds: 110));
-    if (mounted && Feel.prefs.value.haptics) unawaited(HapticFeedback.lightImpact());
   }
 
   void _selectMood(WhaleIslandMood mood) {
@@ -520,7 +502,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
           unawaited(_pushConfigToStage(triggerUnlockFx: true));
         } else {
           _pendingUnlockFx = true;
-          unawaited(_playUnlockHaptics());
+          _playUnlockHaptics();
         }
       } else {
         Feel.moment(Haptic.question);

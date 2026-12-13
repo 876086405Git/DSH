@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../../feel/feel.dart';
 import '../theme/motion.dart';
 import 'edge_fade.dart';
 
@@ -81,7 +82,7 @@ class _HoldLiftState extends State<HoldLift> with SingleTickerProviderStateMixin
   void _fire() {
     // A quick kick on top of the sink: it passes its size even from not very deep.
     _settle(velocity: -6);
-    widget.onLongPress?.call();
+    if (widget.onLongPress case final press?) Feel.unlessFelt(press, Haptic.press);
   }
 
   @override
@@ -90,7 +91,7 @@ class _HoldLiftState extends State<HoldLift> with SingleTickerProviderStateMixin
     // The tiers differ by a remount, only ever seen from 设置 → 性能, so that the
     // standard tier's tree is exactly the plain GestureDetector.
     if (onLongPress == null || !AppMotion.fluid(context)) {
-      return GestureDetector(behavior: widget.behavior, onLongPress: onLongPress, child: widget.child);
+      return GestureDetector(behavior: widget.behavior, onLongPress: feelPress(onLongPress), child: widget.child);
     }
     return GestureDetector(
       behavior: widget.behavior,

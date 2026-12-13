@@ -4,6 +4,7 @@
   "feelHapticsHint": "A light tap when you press or switch; done, waiting for your OK, a question and an error each have their own rhythm",
   "feelStreamHaptics": "Haptics while replying",
   "feelStreamHapticsHint": "Felt as a reply comes in: words faintly, a new paragraph a little firmer, code crisper, a tap as each tool starts and returns",
+  "feelStreamHapticsCoarse": "This phone's vibration motor can't play faint beats in quick succession without them blurring into a buzz, so it keeps to taps, switches and outcomes",
   "feelSounds": "UI sounds",
   "feelSoundsHint": "Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. They follow the media volume (the volume keys set it in the app) and stay quiet while the phone is on silent or vibrate",
   "feelSoundsHintIos": "Short sounds when you send, when a reply finishes or you stop it, when something waits for your OK, for questions, errors, switches, long presses, voice and switching modes. They follow the ringer volume and stay quiet in silent mode",

@@ -2,7 +2,8 @@
 // happened. Three things carry it:
 //
 //   strength   how much it matters
-//              texture (a reply coming in, a tool at work) .2–.45
+//              texture (a reply coming in, a tool at work,
+//              a slider's steps)                           .2–.45
 //              touch (a tap, a selection, a switch)         .4–.65
 //              change (a long press, a mode, the launch)    .6–.8
 //              outcome (done, waiting on you, failed)       .7–1
@@ -18,7 +19,9 @@
 //              a swell, then a beat        arriving (the launch, a mode)
 //
 // The sounds keep the same beats (tool/make_feel_sounds.py), so what you hear
-// and what you feel land together. Android plays the beats as composition
+// and what you feel land together. The faint, quick ones ([Haptic.isFine]) play
+// only on a linear motor: on a rotor they blur into a buzz, so there the hand
+// gets the touches and outcomes alone. Android plays the beats as composition
 // primitives or a waveform (feel/FeelPlugin.kt), iOS as a Core Haptics pattern
 // (Runner/FeelChannel.swift); without either, each beat is the nearest of
 // Flutter's own HapticFeedback.
@@ -65,6 +68,14 @@ enum Haptic {
 
   /// The heaviest: a hold that went through, something deleted.
   thud([Beat(0, .95, .20)]),
+
+  /// A slider passing one of its steps, a picker's notch: the faintest crisp click, one per step
+  /// under the finger (a linear motor only: a rotor's would blur into a buzz).
+  detent([Beat(0, .30, .95)]),
+
+  /// A drag crossed the line where letting go acts (pull to refresh, swipe to act, drag to close),
+  /// or back over it: one firm click, so the hand knows before it lets go.
+  threshold([Beat(0, .60, .70)]),
 
   /// A switch on: bright. Off: duller and lighter, so the direction is felt too.
   on([Beat(0, .62, .85)]),
@@ -150,4 +161,7 @@ enum Haptic {
     stream || streamBreak || streamCode || toolStart || toolDone || toolFail => true,
     _ => false,
   };
+
+  /// Faint and quick, many in a row: only a linear motor plays them as beats ([Feel.fineMotor]).
+  bool get isFine => isTexture || this == detent;
 }

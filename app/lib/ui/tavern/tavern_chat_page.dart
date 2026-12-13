@@ -1707,6 +1707,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   }
 
   Future<void> _menu(TavernMessage message, {required bool last}) async {
+    Feel.press();
     final l10n = context.l10n;
     final character = message.role == TavernRole.character;
     final marked = ref.read(tavernBookmarksProvider(widget.chatId).notifier).has(message.nodeId);

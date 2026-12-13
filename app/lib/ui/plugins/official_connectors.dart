@@ -85,7 +85,7 @@ class _OfficialConnectorsCardState extends ConsumerState<OfficialConnectorsCard>
   }
 
   Future<void> _switch(PluginBundle bundle, bool on) async {
-    Feel.tick();
+    Feel.toggle(on);
     setState(() => _switching.add(bundle.name));
     await togglePluginBundle(context, bundle, on);
     if (!mounted) return;

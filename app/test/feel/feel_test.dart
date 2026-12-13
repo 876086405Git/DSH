@@ -372,6 +372,63 @@ void main() {
     expect(native, ['haptic stream', 'haptic streamBreak', 'haptic toolStart', 'haptic toolFail']);
   });
 
+  test("a shared row feels its tap, unless the screen's handler feels the touch its own way", () async {
+    Feel.debugReset(native: true);
+    var opened = 0;
+    feelTap(() => opened++)!();
+    feelTap(() => Feel.haptic(Haptic.thud))!();
+    feelPress(() => opened++)!();
+    feelCheck((_) {})!(true);
+    feelPick<int>((_) {})!(2);
+    await feelRefresh(() async {})();
+    expect(feelTap(null), isNull);
+    await pumpEventQueue();
+    expect(opened, 2);
+    expect(native, [
+      'haptic tap',
+      'haptic thud',
+      'haptic press',
+      'haptic on',
+      'play switch_on',
+      'haptic tick',
+      'haptic threshold',
+    ]);
+  });
+
+  test("a slider's steps: at most every detentGap", () async {
+    Feel.debugReset(native: true);
+    var now = DateTime(2026);
+    withClock(Clock(() => now), () {
+      Feel.detent();
+      now = now.add(const Duration(milliseconds: 20));
+      Feel.detent();
+      now = now.add(Feel.detentGap);
+      Feel.detent();
+      Feel.threshold();
+    });
+    await pumpEventQueue();
+    expect(native, ['haptic detent', 'haptic detent', 'haptic threshold']);
+  });
+
+  for (final (motor, fine) in [('composed', true), ('tuned', true), ('amplitude', false), ('basic', false)]) {
+    test('a $motor motor ${fine ? 'plays' : 'leaves out'} the faint, quick beats', () async {
+      SharedPreferences.setMockInitialValues({});
+      Feel.debugReset();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'haptic') native.add('haptic ${call.arguments}');
+        return call.method == 'probe' ? {'haptics': true, 'sounds': false, 'motor': motor} : null;
+      });
+      await Feel.load();
+      expect(Feel.fineMotor.value, fine);
+      Feel.stream();
+      Feel.detent();
+      Feel.tap();
+      Feel.threshold();
+      await pumpEventQueue();
+      expect(native, [if (fine) ...['haptic stream', 'haptic detent'], 'haptic tap', 'haptic threshold']);
+    });
+  }
+
   group('a streaming reply, piece by piece', () {
     /// The beat of each piece as it arrives.
     List<StreamBeat?> felt(List<String> pieces) {

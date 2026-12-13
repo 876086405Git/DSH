@@ -7,7 +7,6 @@
 
 import 'dart:math' as math;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 import '../../../feel/feel.dart';
@@ -38,17 +37,6 @@ bool dshUiLiveStyled(DshUiInput node) => switch (node.kind) {
   'chips' => node.options.isNotEmpty,
   _ => false,
 };
-
-/// A light tick per step while a finger moves a value, never closer than this.
-const _tickGap = Duration(milliseconds: 40);
-DateTime? _lastTick;
-
-void _tick() {
-  final now = clock.now();
-  if (_lastTick != null && now.difference(_lastTick!) < _tickGap) return;
-  _lastTick = now;
-  Feel.tick();
-}
 
 double _number(Object? v, double fallback) => switch (v) {
   final num n when n.isFinite => n.toDouble(),
@@ -179,7 +167,7 @@ class _LiveSliderState extends State<_LiveSlider> {
               onChanged: widget.onChanged == null
                   ? null
                   : (v) {
-                      if (v != value) _tick();
+                      if (v != value) Feel.detent();
                       widget.onChanged!(v);
                     },
             ),

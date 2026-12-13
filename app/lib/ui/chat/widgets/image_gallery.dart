@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../../feel/feel.dart';
+
 /// A full-resolution picture, optionally read only when its page is built.
 @immutable
 class ViewerImage {
@@ -58,6 +60,7 @@ class _ImagePagerState extends State<ImagePager> {
     physics: _zoomed ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(),
     itemCount: widget.itemCount,
     onPageChanged: (index) {
+      Feel.tick();
       setState(() {
         _index = index;
         _zoomed = false;

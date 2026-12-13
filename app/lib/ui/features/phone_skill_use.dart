@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/phone_skill_use.dart';
 import '../../state/phone_state.dart';
@@ -113,7 +114,7 @@ class _PhoneSkillReplayDialogState extends State<PhoneSkillReplayDialog> {
               onTap: _busy ? null : () => setState(() { _selected = app; _confirmed = false; }),
             ),
             CheckboxListTile(contentPadding: EdgeInsets.zero, value: _confirmed,
-              onChanged: _busy || _selected == null ? null : (value) => setState(() => _confirmed = value == true),
+              onChanged: _busy || _selected == null ? null : feelCheck((value) => setState(() => _confirmed = value == true)),
               title: Text(l10n.phoneSkillReplayConfirm)),
           ],
         ]))),

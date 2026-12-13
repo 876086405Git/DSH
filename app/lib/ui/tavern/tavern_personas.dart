@@ -119,7 +119,7 @@ class TavernPersonasPage extends ConsumerWidget {
                   persona: p,
                   badge: p.id == defaultId ? l10n.commonDefault : null,
                   onTap: () => unawaited(Navigator.of(context).push(TavernPersonaEditPage.route(p))),
-                  onLongPress: () => unawaited(
+                  onLongPress: feelPress(() => unawaited(
                     showTavernActions(context, [
                       if (p.id == defaultId)
                         (
@@ -135,7 +135,7 @@ class TavernPersonasPage extends ConsumerWidget {
                         ),
                       (AppIcons.delete, l10n.commonDelete, () => unawaited(deleteTavernPersona(context, ref, p))),
                     ]),
-                  ),
+                  )),
                 ),
             ],
           ),
@@ -226,8 +226,11 @@ class _AvatarRow extends StatelessWidget {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
     return InkWell(
-      onTap: onTap,
+      // Felt here: InkWell's own feedback is off when the long press feels its own way.
+      onTap: feelTap(onTap),
       onLongPress: onLongPress,
+      // The long press feels its own way; InkWell's would buzz a second time.
+      enableFeedback: onLongPress == null,
       splashFactory: rowSplash(context),
       highlightColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
       child: ConstrainedBox(

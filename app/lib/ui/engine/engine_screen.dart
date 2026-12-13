@@ -535,9 +535,11 @@ class _KeepOption extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    // Row and box alike.
+    final toggle = feelCheck((v) => onChanged(v ?? false))!;
     return MergeSemantics(
       child: InkWell(
-        onTap: () => onChanged(!value),
+        onTap: () => toggle(!value),
         borderRadius: AppShape.radiusXs,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
@@ -551,7 +553,7 @@ class _KeepOption extends StatelessWidget {
                   maxHeight: kMinInteractiveDimension,
                   child: Checkbox(
                     value: value,
-                    onChanged: (v) => onChanged(v ?? false),
+                    onChanged: toggle,
                     fillColor: WidgetStateProperty.resolveWith(
                       (s) => s.contains(WidgetState.selected) ? scheme.onSurface : Colors.transparent,
                     ),

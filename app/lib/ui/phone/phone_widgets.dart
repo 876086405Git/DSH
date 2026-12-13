@@ -437,7 +437,7 @@ class OverlayOpacityRow extends StatelessWidget {
                 onChanged: (v) {
                   final next = v.round();
                   if (next == percent) return;
-                  Feel.tick();
+                  Feel.detent();
                   onChanged(next);
                 },
               ),
