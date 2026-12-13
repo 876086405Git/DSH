@@ -1,6 +1,8 @@
 // The dsh_remote adapter's failure mapping, and RelayHostLink following the
 // relay client's own reconnect states.
 
+import 'dart:async';
+
 import 'package:dsh_app/remote/link_status.dart';
 import 'package:dsh_app/remote/relay/dsh_remote_backend.dart';
 import 'package:dsh_app/remote/relay/relay_backend.dart';
@@ -79,6 +81,15 @@ void main() {
       final e = map('INVALID_MESSAGE');
       expect(e.retryable, isFalse);
       expect(e.message, '远程连接失败');
+    });
+
+    test('a dropped connection is a network problem; sign-in and a removed host are not', () {
+      final dropped = map('CONNECTION_FAILED', retryable: true);
+      expect(dropped.kind, HostLinkErrorKind.unreachable);
+      expect(dropped.retryable, isTrue);
+      for (final code in ['ACCOUNT_AUTH_REQUIRED', 'DEVICE_REVOKED', 'DEVICE_NOT_FOUND']) {
+        expect(map(code).retryable, isFalse, reason: code);
+      }
     });
 
     test('unknown transient codes stay retryable network errors', () {
@@ -224,6 +235,46 @@ void main() {
       link.retry();
       await connected;
       expect(relay.connects, 2);
+    });
+
+    test('a network change reconnects a dropped link; a sign-in failure waits for the person', () async {
+      final network = StreamController<void>();
+      final watched = RelayHostLink(
+        backend: relay,
+        hostId: 'mac',
+        resolveHost: () async => sampleRelayHosts.first,
+        kicks: network.stream,
+      );
+      addTearDown(network.close);
+      addTearDown(watched.close);
+      final client = await watched.open();
+      final dropped = DshRemoteRelayBackend.describe(
+        const remote.RemoteFailure('CONNECTION_FAILED', 'Control channel closed (1002).', retryable: true),
+      );
+
+      // The client is backing off on its own: the new network goes now.
+      relay.onState!(RelayConnectionState.reconnecting, dropped);
+      network.add(null);
+      await pumpEventQueue();
+      expect(relay.reconnected, [client]);
+
+      // Stopped while the phone had no network: the next network restarts it.
+      relay.onState!(RelayConnectionState.failed, dropped);
+      network.add(null);
+      await pumpEventQueue();
+      expect(relay.reconnected, [client, client]);
+      expect(watched.status.phase, HostLinkPhase.reconnecting);
+
+      relay.onState!(
+        RelayConnectionState.failed,
+        DshRemoteRelayBackend.describe(
+          const remote.RemoteFailure('ACCOUNT_AUTH_REQUIRED', 'Sign in again.', retryable: false),
+        ),
+      );
+      network.add(null);
+      await pumpEventQueue();
+      expect(relay.reconnected, hasLength(2), reason: 'a new network does not sign the person in');
+      expect(watched.status.phase, HostLinkPhase.failed);
     });
 
     test('a dropped connection still retries on its own', () async {

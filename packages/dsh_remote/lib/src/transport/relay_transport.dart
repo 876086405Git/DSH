@@ -330,8 +330,12 @@ class RelayTransport implements LeaseAwareTransport {
       _recoverAuthentication();
       return;
     }
-    // dart:io reports an empty Close frame as a synthetic 1005.
-    final semantics = classifyControlClose(code == WebSocketStatus.noStatusReceived ? null : code, socket.closeReason);
+    // dart:io reports an empty Close frame as a synthetic 1005, and a socket
+    // that failed under the WebSocket (Wi-Fi ↔ cellular, a reset) as its own
+    // 1002 with a null reason; a received Close frame always has a reason,
+    // maybe empty. Neither is the Server's verdict: an abnormal closure.
+    final serverCode = socket.closeReason == null || code == WebSocketStatus.noStatusReceived ? null : code;
+    final semantics = classifyControlClose(serverCode, socket.closeReason);
     if (semantics.rediscoverGateway) {
       // A lease can only recover on its own gateway. Retire Noise even if RTC is healthy.
       _onRediscoverGateway?.call();
