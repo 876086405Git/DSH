@@ -104,7 +104,7 @@ class _Tunnel extends RemoteTunnelCarrier {
 }
 
 class _Client extends DshClient {
-  _Client(_Tunnel carrier) : super.withCarrier(carrier);
+  _Client(_Tunnel super.carrier) : super.withCarrier();
 
   @override
   Stream<DshEvent> watch(String sessionId, {WatchOptions options = const WatchOptions()}) => Stream.multi((out) {

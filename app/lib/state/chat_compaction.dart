@@ -6,11 +6,11 @@ class CompactNotice extends CommandNotice {
   CompactNotice(
     String requestId,
     String text, {
-    bool done = false,
-    bool success = false,
+    super.done,
+    super.success = false,
     this.neutral = false,
     this.action,
-  }) : super(id: 'compact-$requestId', name: 'compact', text: text, done: done, success: success);
+  }) : super(id: 'compact-$requestId', name: 'compact', text: text);
 
   final bool neutral;
   final ({String label, void Function() invoke})? action;
