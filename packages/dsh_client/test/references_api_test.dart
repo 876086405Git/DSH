@@ -114,6 +114,33 @@ void main() {
       });
     });
 
+    test('only missing speech or an old tunnel refusal hides the catalog', () async {
+      const endpoint = 'speech/catalog';
+      const missing = DshRemoteException('gateway/invocation-unavailable', 'off', {'endpoint': endpoint});
+      const old = DshRemoteException('METHOD_NOT_ALLOWED', 'old', {'remote': true, 'endpoint': endpoint});
+      Future<SpeechCatalog?> catalog(DshException error, {String kind = 'remote-relay'}) {
+        final client = DshClient.withCarrier(_Carrier({endpoint: (_) => throw error}, kind: kind));
+        addTearDown(client.close);
+        return client.speechCatalog();
+      }
+
+      expect(await catalog(missing), isNull);
+      expect(await catalog(const DshRemoteException('gateway/lookup-not-found', 'off')), isNull);
+      expect(await catalog(const DshRemoteException('gateway/internal', 'off'), kind: 'http'), isNull);
+      expect(await catalog(old), isNull);
+      await expectLater(catalog(old, kind: 'http'), throwsA(same(old)));
+      for (final error in const [
+        DshRemoteException('METHOD_NOT_ALLOWED', 'denied'),
+        DshRemoteException('gateway/lookup-not-found', 'other', {'endpoint': 'speech/prepare'}),
+        DshRemoteException('gateway/invocation-unavailable', 'other', {'endpoint': 'speech/prepare'}),
+        DshRemoteException('gateway/internal', 'failed'),
+        DshHttpException(403, 'denied'),
+        DshTransportException('timeout'),
+      ]) {
+        await expectLater(catalog(error), throwsA(same(error)));
+      }
+    });
+
     test('speech preserves automatic selection and the sign-in requirement', () async {
       final carrier = _Carrier({
         'speech/catalog': (_) => {
@@ -235,12 +262,12 @@ void main() {
 }
 
 class _Carrier extends DshCarrier {
-  _Carrier(this.handlers);
+  _Carrier(this.handlers, {this.kind = 'test'});
   final Map<String, Object? Function(Map<String, Object?>)> handlers;
   final calls = <(String, Map<String, Object?>)>[];
 
   @override
-  String get kind => 'test';
+  final String kind;
 
   @override
   DshTracer? get tracer => null;

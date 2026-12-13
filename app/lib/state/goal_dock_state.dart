@@ -19,7 +19,7 @@ import 'connection_state.dart';
 
 /// The `goals/*` calls the goal bar makes; a seam for tests.
 abstract interface class GoalBackend {
-  /// `goals/get` reaches the Host (the DSH Remote relay refuses it).
+  /// The carrier allows a read; older Hosts may still lack `goals/get`.
   bool get canRead;
 
   /// Edit, pause, resume and clear all reach the Host.

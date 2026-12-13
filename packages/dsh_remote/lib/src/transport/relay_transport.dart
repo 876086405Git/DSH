@@ -86,6 +86,7 @@ class RelayTransport implements LeaseAwareTransport {
     this._accessToken,
     this._clientVersion,
     this._refreshAccessToken,
+    this._onRediscoverGateway,
     this._isCancelled,
   );
 
@@ -113,6 +114,7 @@ class RelayTransport implements LeaseAwareTransport {
     bool offerDirect = false,
     List<RemoteTransportMode>? preferredTransports,
     Future<String> Function(bool forceRefresh)? refreshAccessToken,
+    void Function()? onRediscoverGateway,
   }) async {
     if (isCancelled?.call() == true) {
       throw const RemoteTransportException('CLIENT_CLOSED', 'The connection owner closed.', retryable: false);
@@ -124,7 +126,12 @@ class RelayTransport implements LeaseAwareTransport {
     } on WebSocketException catch (error) {
       final status = error.httpStatusCode;
       throw RemoteTransportException(
-        status == 401 || status == 403 ? 'AUTH_INVALID' : 'CONNECTION_FAILED',
+        switch (status) {
+          401 => 'AUTH_INVALID',
+          403 => 'PERMISSION_DENIED',
+          429 => 'RATE_LIMITED',
+          _ => 'CONNECTION_FAILED',
+        },
         'Control WebSocket failed${status == null ? '' : ' (HTTP $status)'}.',
         retryable: status != 401 && status != 403,
       );
@@ -154,6 +161,7 @@ class RelayTransport implements LeaseAwareTransport {
       accessToken,
       clientVersion,
       refreshAccessToken,
+      onRediscoverGateway,
       isCancelled,
     );
     try {
@@ -170,7 +178,12 @@ class RelayTransport implements LeaseAwareTransport {
     }
   }
 
-  static const List<String> _relayOffered = [relayResumeCapability, 'transport.relay', 'transport.relay.attach'];
+  static const List<String> _relayOffered = [
+    relayResumeCapability,
+    'transport.relay',
+    'transport.relay.attach',
+    gatewayDiscoveryCapability,
+  ];
   static const List<String> _directOffered = [
     webRtcResumeCapability,
     relayResumeCapability,
@@ -179,6 +192,7 @@ class RelayTransport implements LeaseAwareTransport {
     'transport.turn',
     'transport.relay',
     'transport.relay.attach',
+    gatewayDiscoveryCapability,
   ];
 
   WebSocket? _socket;
@@ -186,6 +200,7 @@ class RelayTransport implements LeaseAwareTransport {
   final String _accessToken;
   final String? _clientVersion;
   final Future<String> Function(bool forceRefresh)? _refreshAccessToken;
+  final void Function()? _onRediscoverGateway;
   final bool Function()? _isCancelled;
   final String _deviceId;
   final String _hostDeviceId;
@@ -316,7 +331,13 @@ class RelayTransport implements LeaseAwareTransport {
       return;
     }
     // dart:io reports an empty Close frame as a synthetic 1005.
-    final semantics = classifyControlClose(code == WebSocketStatus.noStatusReceived ? null : code, reason);
+    final semantics = classifyControlClose(code == WebSocketStatus.noStatusReceived ? null : code, socket.closeReason);
+    if (semantics.rediscoverGateway) {
+      // A lease can only recover on its own gateway. Retire Noise even if RTC is healthy.
+      _onRediscoverGateway?.call();
+      _fail(RemoteTransportClosed('CONNECTION_FAILED', 'Gateway rediscovery requested.', closeCode: code));
+      return;
+    }
     final semanticCode = semantics.replaced
         ? 'CONNECTION_REPLACED'
         : semantics.serverShutdown
@@ -383,17 +404,13 @@ class RelayTransport implements LeaseAwareTransport {
     }
   }
 
-  /// [ProtocolError] codes that say the two sides do not speak the same protocol.
+  /// Terminal refusals and incompatible protocol versions never recover a lease.
   static const Set<String> _incompatibleCodes = {
-    'UNSUPPORTED_VERSION',
+    ...terminalConnectCodes,
     'PROTOCOL_MISMATCH',
-    'CAPABILITY_NOT_SUPPORTED',
     'FRAME_TOO_LARGE',
     'AUTH_INVALID',
     'TOKEN_EXPIRED',
-    'DEVICE_REVOKED',
-    'CONNECTION_REPLACED',
-    'PEER_IDENTITY_MISMATCH',
   };
 
   void _handle(ControlFrame frame) {
@@ -786,6 +803,15 @@ class RelayTransport implements LeaseAwareTransport {
       _limits = const ControlFrameLimits();
       _listenControl(socket);
       _sendHello(token);
+    } on WebSocketException catch (error) {
+      if (!current()) return;
+      if (error.httpStatusCode == 403) {
+        _fail(const RemoteTransportClosed('PERMISSION_DENIED', 'Control recovery was refused.', retryable: false));
+      } else if (error.httpStatusCode == 401) {
+        _recoverAuthentication();
+      } else {
+        _controlLost(const RemoteTransportClosed('CONNECTION_FAILED', 'Control recovery unavailable.'));
+      }
     } on RemoteTransportException catch (error) {
       if (current()) {
         _controlLost(

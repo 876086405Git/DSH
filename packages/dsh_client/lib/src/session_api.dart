@@ -21,6 +21,18 @@ import 'rpc.dart';
 import 'rpc_envelope.dart';
 import 'workspace_upload.dart';
 
+/// Optional Host-side narrowing, never part of the Typert arguments.
+enum SessionArchiveFilter {
+  active,
+  archived;
+
+  static const capability = 'remote.session.list.archive-filter.v1';
+}
+
+abstract interface class SessionListCarrier implements DshCarrier {
+  Future<RpcResult> callSessionList(SessionArchiveFilter archivedFilter);
+}
+
 /// `queue` waits for the next turn; `steer` injects into the running turn's
 /// next step.
 enum PromptMode {
@@ -295,14 +307,11 @@ class DshClient {
     ),
   };
 
-  /// Whether [endpoint] is reachable through this client's carrier (remote
-  /// tunnels serve a fixed allow-list; `fileUploads/upload` is not on it).
+  /// Whether the carrier allows [endpoint], not whether the Host exports it.
   bool supportsEndpoint(String endpoint) => carrier.allowsEndpoint(endpoint);
 
   /// Receipt staging or the current connection's workspace upload protocol.
-  bool get supportsFileUpload =>
-      supportsEndpoint('fileUploads/upload') ||
-      (carrier is WorkspaceUploadCarrier && (carrier as WorkspaceUploadCarrier).supportsWorkspaceUpload);
+  bool get supportsFileUpload => supportsEndpoint('fileUploads/upload') || supportsWorkspaceUpload;
 
   /// The live connection carries the workspace upload protocol
   /// (ds-harness-remote `workspace.upload.v1`): [uploadWorkspaceFile] works.
@@ -330,7 +339,22 @@ class DshClient {
   Future<List<SessionSummary>> listSessions() async {
     final read = tryBackgroundListRead(BackgroundListKind.sessions);
     if (read != null) return (await read) as List<SessionSummary>;
-    final value = asMapOrEmpty(await rpc.call('session/list', {'_request': <String, Object?>{}}));
+    return _sessionRows(await rpc.call('session/list', {'_request': <String, Object?>{}}));
+  }
+
+  /// Prefer one side of the archive registry. Older Hosts and HTTP carriers
+  /// still return the full list; callers keep filtering with [watchWorkspaces].
+  Future<List<SessionSummary>> listSessionsFor(SessionArchiveFilter archivedFilter) async {
+    final transport = carrier;
+    if (transport is! SessionListCarrier) return listSessions();
+    return switch (await transport.callSessionList(archivedFilter)) {
+      RpcOk(:final value) => _sessionRows(value),
+      RpcError(:final error) => throw error,
+    };
+  }
+
+  static List<SessionSummary> _sessionRows(Object? result) {
+    final value = asMapOrEmpty(result);
     return asListOrEmpty(value['items']).map(SessionSummary.fromJson).toList(growable: false);
   }
 
@@ -479,6 +503,30 @@ class DshClient {
   /// times the file; the Host's streamed route has no comparable bound.
   static const _maxInlineUploadBytes = 30 * 1024 * 1024;
 
+  static Map<String, Object?> _uploadArgs(String sessionId, String? name, String data) => {
+    'agentId': sessionId,
+    'request': {'data': data, 'name': ?name},
+  };
+
+  /// Null means no file was staged and the caller may publish it to the
+  /// workspace instead. Never guess after a lost or malformed response.
+  Future<FileReceipt?> tryStagePromptFile(String sessionId, List<int> bytes, {required String name}) async {
+    const endpoint = 'fileUploads/upload';
+    if (!supportsEndpoint(endpoint)) return null;
+    if (carrier case final InlineFileUploadCarrier tunnel) {
+      // subagents/prompt takes text and images, not session receipts.
+      if (subagentRoute(sessionId) != null || bytes.length > _maxInlineUploadBytes) return null;
+      final args = _uploadArgs(sessionId, name, '');
+      if (!tunnel.canSendInlineFile(args, ((bytes.length + 2) ~/ 3) * 4)) return null;
+    }
+    try {
+      return await uploadFile(sessionId, bytes, name: name);
+    } on DshRemoteException catch (error) {
+      if (!supportsWorkspaceUpload || !isOptionalEndpointAbsent(error, endpoint)) rethrow;
+      return null;
+    }
+  }
+
   /// The Host's raw-byte upload route (streamed to disk, not buffered).
   static const _fileUploadBinaryPath = '/api/session/uploadFileBinary';
 
@@ -501,13 +549,8 @@ class DshClient {
         'Host has no streaming file upload route; a file this large cannot be staged inline',
       );
     }
-    final value = asMapOrEmpty(
-      await rpc.call('fileUploads/upload', {
-        'agentId': sessionId,
-        'request': {'data': base64Encode(bytes), 'name': ?name},
-      }),
-    );
-    return FileReceipt(asString(value['receiptId']) ?? '', FileAttachment.fromJson(value['file']));
+    final result = await rpc.call('fileUploads/upload', _uploadArgs(sessionId, name, base64Encode(bytes)));
+    return _fileReceipt(result, 'fileUploads/upload');
   }
 
   /// The streamed route's receipt, or null when this carrier or Host lacks it.
@@ -550,10 +593,14 @@ class DshClient {
     final decoded = asMap(tryDecodeJson(response.text));
     if (decoded == null) throw const DshProtocolException('session/uploadFileBinary: invalid response');
     if (decoded['ok'] != true) throw DshRemoteException.fromJson(decoded['error']);
-    final value = asMapOrEmpty(decoded['value']);
+    return _fileReceipt(decoded['value'], 'session/uploadFileBinary');
+  }
+
+  static FileReceipt _fileReceipt(Object? response, String endpoint) {
+    final value = asMapOrEmpty(response);
     final receiptId = asString(value['receiptId']);
-    if (receiptId == null || receiptId.isEmpty) {
-      throw const DshProtocolException('session/uploadFileBinary: no receipt');
+    if (receiptId == null || receiptId.trim().isEmpty) {
+      throw DshProtocolException('$endpoint: no receipt');
     }
     return FileReceipt(receiptId, FileAttachment.fromJson(value['file']));
   }

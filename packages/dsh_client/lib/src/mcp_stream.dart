@@ -12,7 +12,7 @@ Stream<T?> watchMcpRemote<T>(DshClient client, String endpoint, T Function(Objec
       yield read(value);
     }
   } on Object catch (error) {
-    if (!isRemoteEndpointAbsent(error, endpoint)) rethrow;
+    if (!client.isOptionalEndpointAbsent(error, endpoint)) rethrow;
     yield null;
   }
 }

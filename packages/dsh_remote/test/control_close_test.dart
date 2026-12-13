@@ -20,6 +20,13 @@ void main() {
     }
   });
 
+  test('only the exact migration hint supersedes lease recovery', () {
+    expect(classifyControlClose(1013, 'rediscover gateway').rediscoverGateway, isTrue);
+    expect(classifyControlClose(1012, 'rediscover gateway').rediscoverGateway, isFalse);
+    expect(classifyControlClose(1013, 'rediscover gateway ').rediscoverGateway, isFalse);
+    expect(classifyControlClose(1013, 'server shutdown').rediscoverGateway, isFalse);
+  });
+
   test('replacement, auth and unknown application codes do not retain tunnels', () {
     expect(classifyControlClose(4003, 'CONNECTION_REPLACED').replaced, isTrue);
     for (final code in [4001, 4002, 4003, 4004, 4008, 4011, 4012, 4999]) {

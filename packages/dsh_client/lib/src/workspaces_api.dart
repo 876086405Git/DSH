@@ -52,6 +52,7 @@ class DirectoryLevel {
     required this.crumbs,
     required this.entries,
     this.truncated = false,
+    this.canCreateDirectory = false,
   });
 
   factory DirectoryLevel.fromJson(Object? json) {
@@ -64,6 +65,7 @@ class DirectoryLevel {
       crumbs: crumbs.isEmpty && path.isNotEmpty ? [DirectoryEntry(name: path, path: path)] : crumbs,
       entries: asListOrEmpty(map['entries']).map(DirectoryEntry.fromJson).toList(growable: false),
       truncated: map['truncated'] == true,
+      canCreateDirectory: map['canCreateDirectory'] == true,
     );
   }
 
@@ -78,6 +80,9 @@ class DirectoryLevel {
 
   /// The Host cut [entries] at its bound (1,000 by default).
   final bool truncated;
+
+  /// DSH Remote grants creation per listing. Older plugins omit this flag.
+  final bool canCreateDirectory;
 
   /// The folder's own name (its last crumb).
   String get name => crumbs.isEmpty ? path : crumbs.last.name;
@@ -110,8 +115,7 @@ extension WorkspacesApi on DshClient {
   /// Whether this carrier serves the in-app directory browser.
   bool get canBrowseDirectories => supportsEndpoint('directoryPicker/list');
 
-  /// Whether this carrier can create folders (the DSH Remote allow-list
-  /// serves listing only).
+  /// Local routing only. DSH Remote also needs [DirectoryLevel.canCreateDirectory].
   bool get canCreateDirectories => supportsEndpoint('directoryPicker/createDirectory');
 
   /// `directoryPicker/list`: one level; omit [path] for the Host's home.

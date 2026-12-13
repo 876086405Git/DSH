@@ -4860,6 +4860,27 @@ class L10nEn extends L10n {
   String get chatCommandCompactionCancelled => 'Compaction cancelled';
 
   @override
+  String get chatCommandCompactionRunning => 'Compacting context…';
+
+  @override
+  String get chatCommandCompactionCancelling => 'Cancelling compaction. Waiting for the host…';
+
+  @override
+  String get chatCommandCompactionUnconfirmed => 'Can’t confirm compaction status right now.';
+
+  @override
+  String get chatCommandCompactionPrevious => 'Last result unconfirmed. Check the chat first.';
+
+  @override
+  String get chatCommandCompactionCheck => 'Check status';
+
+  @override
+  String get chatCommandCompactionResume => 'Resume';
+
+  @override
+  String get chatCommandCompactionStorage => 'Couldn’t save the compaction request. Nothing was submitted.';
+
+  @override
   String get chatCommandCompactionBusy => 'Busy. Try compacting later.';
 
   @override
@@ -22853,6 +22874,11 @@ class L10nEn extends L10n {
       'Restore outcome unknown (won’t auto-retry). Reconnect to the target host to check, or verify there directly.';
 
   @override
+  String backupPartial(String id) {
+    return 'The host created a chat (ID: $id), but its history may be incomplete. Check it before importing again.';
+  }
+
+  @override
   String backupFailed(String code) {
     return 'Failed ($code). Check your connection or storage and try again.';
   }
@@ -33428,6 +33454,27 @@ class L10nEn extends L10n {
 
   @override
   String get voiceModeEngineHint => 'Recognizes speech with the engine’s voice model';
+
+  @override
+  String get voiceRemoteHint =>
+      'Send recordings to the current remote host for recognition by its model or cloud service';
+
+  @override
+  String get voiceRemoteNotReady =>
+      'Speech recognition isn’t ready on this host. Check voice settings or choose another method.';
+
+  @override
+  String get voiceRemoteUnavailable => 'Speech recognition isn’t supported or enabled on this host';
+
+  @override
+  String get voiceRemoteFooter =>
+      'Downloading a model or changing the host’s default service won’t change the recognition method above.';
+
+  @override
+  String get voiceRemoteCloud => 'Cloud service';
+
+  @override
+  String get voiceRemoteUse => 'Set default';
 
   @override
   String get voiceFallbackStarted => 'Switched to the voice model. Please speak again.';

@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'endpoint_compat.dart';
 import 'errors.dart';
 import 'json.dart';
 import 'session_api.dart';
@@ -63,6 +64,8 @@ class SpeechProviderView {
 
   /// Recording now works: ready, or prepared and woken on demand.
   bool get usable => phase == 'ready' || phase == 'standby' || phase == 'waking';
+
+  bool get preparing => const {'checking', 'downloading', 'loading', 'cancelling'}.contains(phase);
 }
 
 /// `SpeechPreparationState`: one provider's resource preparation.
@@ -195,20 +198,24 @@ class SpeechTranscript {
 }
 
 extension SpeechApi on DshClient {
-  /// Whether the carrier lets `speech/*` through (remote tunnels do not).
+  /// Local routing only; [speechCatalog] checks the connected Host.
   bool get canTranscribe => supportsEndpoint('speech/catalog') && supportsEndpoint('speech/transcribe');
 
-  /// `speech/catalog`; null when the Host does not serve speech (bundle off,
-  /// older Host, tunnel).
+  /// Null if the bundle is off or an older tunnel does not route speech.
   Future<SpeechCatalog?> speechCatalog() async {
+    const endpoint = 'speech/catalog';
     if (!canTranscribe) return null;
     try {
-      return SpeechCatalog.fromJson(await rpc.call('speech/catalog'));
-    } on DshHttpException catch (e) {
-      if (e.statusCode == 404) return null;
-      rethrow;
-    } on DshRemoteException catch (e) {
-      if (e.isGatewayError) return null;
+      return SpeechCatalog.fromJson(await rpc.call(endpoint));
+    } on DshException catch (error) {
+      // Preserve the local/SSH HTTP fallback; tunnels carry structured refusals.
+      if (carrier.kind == 'http' && error is DshRemoteException && error.isGatewayError) return null;
+      if (isOptionalEndpointAbsent(error, endpoint)) return null;
+      // A disabled speech bundle can also fail lookup without naming the export.
+      if (error is DshRemoteException && error.code == 'gateway/lookup-not-found') {
+        final missing = error.details['endpoint'];
+        if (missing == null || missing == endpoint) return null;
+      }
       rethrow;
     }
   }

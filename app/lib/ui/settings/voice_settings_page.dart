@@ -9,6 +9,8 @@ import '../../l10n/l10n.dart';
 import '../../speech/speech_audio.dart';
 import '../../speech/speech_settings.dart';
 import '../../state/android_features.dart';
+import '../../state/connection_state.dart';
+import '../../state/hosts_state.dart';
 import '../../state/streaming_asr_model_state.dart';
 import '../../state/streaming_asr_state.dart' show SystemAsrReadiness, ohosStreamingAsrReadyProvider;
 import '../../state/voice_model_state.dart';
@@ -21,6 +23,7 @@ import '../speech/call/call_backdrop.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'remote_speech_settings.dart';
 import 'settings_widgets.dart';
 
 String voiceModeLabel(L10n l10n, VoiceMode mode) => switch (mode) {
@@ -119,7 +122,9 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
     super.initState();
     // What is on disk may have changed since the controller last looked.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(ref.read(voiceModelProvider.notifier).refresh());
+      if (mounted && ref.read(activeHostProvider).kind != HostKind.relay) {
+        unawaited(ref.read(voiceModelProvider.notifier).refresh());
+      }
     });
   }
 
@@ -127,8 +132,17 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final harmonyLocal = ref.watch(harmonyLocalVoiceProvider);
+    final remote = !wordsForIos && ref.watch(activeHostProvider).kind == HostKind.relay;
+    final host = remote ? ref.watch(activeConnectionProvider).asData?.value : null;
     final stored = ref.watch(voiceSettingsProvider);
-    final selected = harmonyLocal ? voiceModeOnHarmonyLocal(stored) : stored;
+    final settings = ref.read(voiceSettingsProvider.notifier);
+    final catalog = host != null ? ref.watch(remoteSpeechCatalogProvider).asData?.value : null;
+    final ready = catalog?.selected?.usable == true;
+    final selected = remote && stored == VoiceMode.engine && (host == null || !settings.allowsRemote(host.client))
+        ? null
+        : harmonyLocal
+        ? voiceModeOnHarmonyLocal(stored)
+        : stored;
     final ohos = ref.watch(operatingSystemProvider) == 'ohos';
     final languages = ohos ? ref.watch(voiceCapabilitiesProvider).value?.languages : null;
     final chineseOnly = languages != null && languages.isNotEmpty && languages.every((l) => l.startsWith('zh'));
@@ -177,20 +191,24 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
                               : chineseOnly
                               ? l10n.harmonyVoiceSystemHintChinese
                               : l10n.harmonyVoiceSystemHint,
-                        VoiceMode.engine => l10n.voiceModeEngineHint,
+                        VoiceMode.engine => remote ? l10n.voiceRemoteHint : l10n.voiceModeEngineHint,
                         VoiceMode.cloud => l10n.voiceModeCloudHint,
                       },
                       trailing: SizedBox.square(
                         dimension: 32,
                         child: Icon(selected == mode ? AppIcons.radioOn : AppIcons.radioOff, size: 24),
                       ),
-                      onTap: () => unawaited(ref.read(voiceSettingsProvider.notifier).setMode(mode)),
+                      onTap: remote && mode == VoiceMode.engine && !ready
+                          ? null
+                          : () => unawaited(settings.setMode(mode, remote: host?.client)),
                     ),
                   ),
           ],
         ),
         if (!wordsForIos && selected == VoiceMode.cloud) const _CloudAsrForm(),
-        if (!harmonyLocal && !wordsForIos)
+        if (remote)
+          RemoteSpeechSettings(key: ObjectKey(host?.client), host: host)
+        else if (!harmonyLocal && !wordsForIos)
           SettingsSection(
             title: l10n.voiceModelSection,
             footer: Text(l10n.voiceModelFooter),

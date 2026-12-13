@@ -32,9 +32,10 @@ class _FakeClient extends DshClient {
   /// Refuse inline images like DSH does for a text-only model (V4 Pro).
   bool textOnlyModel = false;
 
-  /// Receipt uploads are unavailable on DSH Remote.
   bool uploadsAllowed = true;
   bool workspaceUploadsAllowed = false;
+  Object? receiptError;
+  Completer<FileReceipt>? receiptResult;
   Object? uploadError;
   Object? promptError;
   Object? cancelError;
@@ -48,7 +49,7 @@ class _FakeClient extends DshClient {
   bool supportsEndpoint(String endpoint) => endpoint != 'fileUploads/upload' || uploadsAllowed;
 
   @override
-  bool get supportsFileUpload => super.supportsFileUpload || workspaceUploadsAllowed;
+  bool get supportsWorkspaceUpload => workspaceUploadsAllowed;
 
   @override
   Future<WorkspaceUploadedFile> uploadWorkspaceFile(String sessionId, List<int> bytes, {required String name}) async {
@@ -89,6 +90,8 @@ class _FakeClient extends DshClient {
   Future<FileReceipt> uploadFile(String sessionId, List<int> bytes, {String? name}) async {
     calls.add('upload:$name');
     uploads.add(name);
+    if (receiptError case final error?) throw error;
+    if (receiptResult case final result?) return result.future;
     return FileReceipt('receipt-$name', FileAttachment(name: name, bytes: bytes.length));
   }
 
@@ -250,6 +253,35 @@ void main() {
       client.uploadsAllowed = false;
       client.workspaceUploadsAllowed = true;
     });
+
+    test('only an explicit missing receipt endpoint can fall back to a workspace path', () async {
+      client.uploadsAllowed = true;
+      client.receiptError = const DshRemoteException('gateway/invocation-unavailable', 'missing', {
+        'endpoint': 'fileUploads/upload',
+      });
+      expect(await chat().send('read this', attachments: [file, image]), isTrue);
+      expect(client.calls.take(2), ['upload:notes.md', 'workspace:notes.md']);
+      expect(client.calls.last, contains('"./notes.md"'));
+      expect(client.prompts.single.receipts, isEmpty);
+      expect(client.prompts.single.images, 1);
+    });
+
+    for (final error in const [
+      DshTransportException('timeout'),
+      DshCarrierLostException('lost'),
+      DshProtocolException('no receipt'),
+      DshRemoteException('RESPONSE_TOO_LARGE', 'large'),
+      DshRemoteException('METHOD_NOT_ALLOWED', 'denied'),
+      DshRemoteException('gateway/invocation-unavailable', 'other', {'endpoint': 'session/prompt'}),
+    ]) {
+      test('no workspace retry or prompt after $error', () async {
+        client.uploadsAllowed = true;
+        client.receiptError = error;
+        expect(await chat().send('read this', attachments: [file]), isFalse);
+        expect(client.calls, ['upload:notes.md']);
+        expect(state().error, isNotNull);
+      });
+    }
 
     test('files supply workspace paths, never fictitious receipt IDs', () async {
       expect(await chat().send('read this', attachments: [file]), isTrue);
@@ -920,6 +952,93 @@ void main() {
         });
       }
     }
+
+    testWidgets('late inbox receipt settles an attachment retry without an optimistic duplicate', (tester) async {
+      await inTestClock(tester);
+      client.promptError = const DshRemoteException('RESPONSE_TOO_LARGE', 'lost prompt result');
+      expect(await chat().send('read', attachments: [file]), isFalse);
+      final id = client.prompts.single.requestId!;
+      expect(chat().awaitingPromptOutcome(id), isTrue);
+      client.promptError = null;
+      client.events.add(
+        SessionLogEvent.fromJson({
+          'seq': 1,
+          'time': 1792700000001,
+          'type': 'agent/inbox/spliced',
+          'data': {
+            'target': 'next-turn',
+            'start': 0,
+            'removedCount': 0,
+            'inserted': [msg('queued', 'read', id)],
+          },
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(await chat().send('read', attachments: [file]), isTrue);
+      expect(client.uploads, ['notes.md']);
+      expect(client.prompts, hasLength(1));
+      expect(chat().awaitingPromptOutcome(id), isFalse);
+      expect(state().pending.single.inboxId, 'queued');
+      expect(state().pending.single.attachments, isEmpty, reason: 'only the Host inbox row remains');
+    });
+
+    testWidgets('an echo during a file retry prevents another prompt or interrupt', (tester) async {
+      await inTestClock(tester);
+      client.promptError = const DshCarrierLostException('reply lost');
+      expect(await chat().send('read', attachments: [file]), isFalse);
+      final id = client.prompts.single.requestId!;
+      client.promptError = null;
+      client.events.add(const SessionStatusEvent('s1', true));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      client.receiptResult = Completer<FileReceipt>();
+      final retry = chat().send('read', attachments: [file], mode: SendMode.interrupt);
+      await tester.pump();
+      expect(client.uploads, hasLength(2));
+      client.events.add(
+        SessionLogEvent.fromJson({
+          'seq': 1,
+          'time': 1792700000001,
+          'type': 'user/message',
+          'data': msg('accepted', 'read', id),
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      client.receiptResult!.complete(const FileReceipt('late', FileAttachment()));
+      expect(await retry, isTrue);
+      expect(client.cancels, 0);
+      expect(client.prompts, hasLength(1));
+      expect(state().pending, isEmpty);
+    });
+
+    testWidgets('an echoed file retry skips both writes; a new send is still delivered', (tester) async {
+      await inTestClock(tester);
+      client.promptError = const DshCarrierLostException('reply lost');
+      expect(await chat().send('read', attachments: [file]), isFalse);
+      final id = client.prompts.single.requestId!;
+      client.promptError = null;
+      client.events.add(
+        SessionLogEvent.fromJson({
+          'seq': 1,
+          'time': 1792700000001,
+          'type': 'user/message',
+          'data': msg('accepted', 'read', id),
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(state().items.whereType<UserChatItem>().single.requestId, id);
+      expect(await chat().send('read', attachments: [file]), isTrue);
+      expect(client.uploads, ['notes.md']);
+      expect(client.prompts, hasLength(1));
+      expect(state().pending, isEmpty);
+
+      expect(await chat().send('read', attachments: [file]), isTrue);
+      expect(client.uploads, ['notes.md', 'notes.md']);
+      expect(client.prompts.last.requestId, isNot(id));
+    });
 
     testWidgets('an idempotent retry reconciles an echo received while no pending input existed', (tester) async {
       await inTestClock(tester);

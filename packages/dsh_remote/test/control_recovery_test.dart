@@ -216,6 +216,7 @@ void main() {
         expect(acknowledgements(), 1, reason: 'business traffic does not fake a lease acknowledgement');
         expect(states.where((state) => state == RemoteConnectionPhase.reconnecting), isEmpty);
         expect(recoveryHellos().single['recoveryTickets'], [firstTicket]);
+        expect(recoveryHellos().single['capabilities'], contains('gateway.discovery.v1'));
 
         expect(helloDeadlines.single.isActive, isTrue);
         expect(server.leaseRequests, hasLength(1), reason: 'no lease before the recovery hello.ack');
@@ -262,6 +263,17 @@ void main() {
       }
     }, helloDeadlines: helloDeadlines);
   });
+
+  test('ordinary 1013 retains the lease, gateway and Noise', () => _fastRecovery(() async {
+    final client = await connect();
+    await _eventually(() => acknowledgements() == 1);
+    await server.dropControl(await clientId(), code: 1013, reason: 'try again later');
+    await _eventually(() => acknowledgements() == 2);
+    expect(recoveryHellos(), hasLength(1));
+    expect(host.handshakes, hasLength(1));
+    expect(server.requests.where((r) => r.startsWith('GET /api/v1/routing/')), hasLength(1));
+    expect(await client.listSessions(), isEmpty);
+  }));
 
   for (final losesCapability in [false, true]) {
     test(

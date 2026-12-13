@@ -274,8 +274,10 @@ class _ScheduleDetailPageState extends ConsumerState<ScheduleDetailPage> {
           ),
         ),
       );
-    } catch (_) {
-      if (mounted) _toast(context.l10n.featuresSendFailed);
+    } catch (error) {
+      if (!mounted) return;
+      final unavailable = task.usesTargetProtocol && client.isOptionalEndpointAbsent(error, 'schedule/run');
+      _toast(unavailable ? context.l10n.remoteWorkspaceErrUnsupported : context.l10n.featuresSendFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -305,8 +307,9 @@ class _ScheduleDetailPageState extends ConsumerState<ScheduleDetailPage> {
     if (client == null) return _toast(context.l10n.commonEngineUnreachable);
     Feel.thud();
     setState(() => _busy = true);
+    final task = _current();
     try {
-      final deleted = await client.deleteSchedule(_current());
+      final deleted = await client.deleteSchedule(task);
       ref.invalidate(schedulesProvider);
       if (!mounted) return;
       if (deleted) {
@@ -318,7 +321,14 @@ class _ScheduleDetailPageState extends ConsumerState<ScheduleDetailPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
-        _toast(featureErrorText(context.l10n.featuresDeleteFailed, e));
+        if (task.usesTargetProtocol && client.isOptionalEndpointAbsent(e, 'schedule/edit')) {
+          _toast(context.l10n.remoteWorkspaceErrUnsupported);
+        } else if (e is DshRemoteException && e.code == 'schedule_conflict') {
+          ref.invalidate(schedulesProvider);
+          _toast(context.l10n.featuresScheduleConflict);
+        } else {
+          _toast(featureErrorText(context.l10n.featuresDeleteFailed, e));
+        }
       }
     }
   }

@@ -11,8 +11,7 @@ class RemoteDshWebException implements Exception {
   String toString() => 'RemoteDshWebException($code)';
 }
 
-/// The official Remote Server's tunnel parents: `tun.4ba.io` now, the
-/// compatible `hostc.4ba.io` still in use.
+/// Legacy opt-in restriction for callers that only allow official tunnel parents.
 const defaultDshWebTunnelDomains = {'tun.4ba.io', 'hostc.4ba.io'};
 
 /// How far this phone's clock may run ahead of the Server's: a grant still
@@ -20,27 +19,27 @@ const defaultDshWebTunnelDomains = {'tun.4ba.io', 'hostc.4ba.io'};
 /// deadline; a wrong phone clock must not block every open).
 const dshWebClockSkew = Duration(seconds: 60);
 
-/// Trust comes from application configuration, never from a Host response.
-/// Each configured parent authorizes exactly one independent tunnel subdomain.
-bool isTrustedDshWebRoot(Uri uri, {Set<String> trustedTunnelDomains = defaultDshWebTunnelDomains}) {
+// Check the wire value before Uri normalization can erase an empty port or dot segments.
+final _rootUrl = RegExp(r'^https://(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::[0-9]+)?/?$', caseSensitive: false);
+final _hostLabel = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+
+/// Only for roots returned by dsh.web.open on the authenticated Noise session.
+/// An explicit parent list can further restrict the Host-assigned tunnel origin.
+bool isTrustedDshWebRoot(Uri uri, {Set<String>? trustedTunnelDomains}) {
   if (uri.scheme != 'https' ||
       uri.host.isEmpty ||
-      uri.hasPort ||
+      uri.port < 1 ||
+      uri.port > 65535 ||
       uri.userInfo.isNotEmpty ||
-      uri.authority != uri.host ||
-      uri.path != '/' ||
+      (uri.path.isNotEmpty && uri.path != '/') ||
       uri.hasQuery ||
       uri.hasFragment) {
     return false;
   }
-  for (final domain in trustedTunnelDomains) {
-    if (!RegExp(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]+$').hasMatch(domain)) continue;
-    final suffix = '.$domain';
-    if (!uri.host.endsWith(suffix)) continue;
-    final label = uri.host.substring(0, uri.host.length - suffix.length);
-    if (RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$').hasMatch(label)) return true;
-  }
-  return false;
+  if (!uri.host.contains(':') && !uri.host.split('.').every(_hostLabel.hasMatch)) return false;
+  if (trustedTunnelDomains == null) return true;
+  final dot = uri.host.indexOf('.');
+  return dot > 0 && trustedTunnelDomains.contains(uri.host.substring(dot + 1));
 }
 
 /// Operation-local, single-use grant, redeemed by a form the WebView submits
@@ -102,13 +101,13 @@ final _operations = Expando<_SessionOperations>();
 /// Never reconnects or replays a request. Queues are shared by API instances
 /// for one original Noise session, so close must finish before the next open.
 class RemoteDshWeb {
-  RemoteDshWeb(this.session, {Set<String> trustedTunnelDomains = defaultDshWebTunnelDomains, DateTime Function()? now})
-    : trustedTunnelDomains = Set.unmodifiable(trustedTunnelDomains),
+  RemoteDshWeb(this.session, {Set<String>? trustedTunnelDomains, DateTime Function()? now})
+    : trustedTunnelDomains = trustedTunnelDomains == null ? null : Set.unmodifiable(trustedTunnelDomains),
       _now = now ?? DateTime.now,
       _queue = _operations[session] ??= _SessionOperations();
 
   final RemoteHostSession session;
-  final Set<String> trustedTunnelDomains;
+  final Set<String>? trustedTunnelDomains;
   final DateTime Function() _now;
   final _SessionOperations _queue;
 
@@ -125,8 +124,7 @@ class RemoteDshWeb {
     final rawUrl = result['url'];
     final grant = result['browserGrant'];
     final expiresAt = result['expiresAt'];
-    // Uri normalization can erase an empty port, so inspect raw authority too.
-    final url = rawUrl is String && RegExp(r'^https://[A-Za-z0-9.-]+/$').hasMatch(rawUrl) ? Uri.tryParse(rawUrl) : null;
+    final url = rawUrl is String && _rootUrl.hasMatch(rawUrl) ? Uri.tryParse(rawUrl) : null;
     if (url == null || !isTrustedDshWebRoot(url, trustedTunnelDomains: trustedTunnelDomains)) {
       throw const RemoteDshWebException('UNTRUSTED_WEB_URL');
     }
@@ -136,7 +134,7 @@ class RemoteDshWeb {
     if (expiresAt + dshWebClockSkew.inMilliseconds <= _now().millisecondsSinceEpoch) {
       throw const RemoteDshWebException('GRANT_EXPIRED');
     }
-    return RemoteDshWebGrant._(url, expiresAt, grant, _now);
+    return RemoteDshWebGrant._(url.resolve('/'), expiresAt, grant, _now);
   });
 
   Future<bool> close() => _queue.run(() async {

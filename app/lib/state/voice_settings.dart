@@ -1,7 +1,9 @@
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'android_features.dart';
+import 'connection_state.dart';
 import 'hosts_state.dart';
 
 /// How 语音输入 listens. [deepseek]: DeepSeek's recognizer (the signed-in account or
@@ -21,9 +23,25 @@ final harmonyLocalVoiceProvider = Provider<bool>(
 class VoiceSettingsController extends Notifier<VoiceMode> {
   static const preferenceKey = 'voice_recognition_mode';
   late Future<void> _loaded;
+  VoiceMode _saved = VoiceMode.auto;
+  DshClient? _remote;
+
+  // A phone/SSH preference is not permission to send audio to a Remote Host.
+  bool allowsRemote(DshClient client) =>
+      ref.mounted && identical(client, _remote) && identical(client, ref.read(activeConnectionProvider).value?.client);
+
+  // Explicitly selecting this Host can replace an inherited engine preference.
+  @override
+  bool updateShouldNotify(VoiceMode previous, VoiceMode next) => previous != next || next == VoiceMode.engine;
 
   @override
   VoiceMode build() {
+    ref.listen(activeConnectionProvider, (_, next) {
+      if (_remote != null && !identical(next.value?.client, _remote)) {
+        _remote = null;
+        state = _saved;
+      }
+    }, weak: true);
     _loaded = _load();
     return VoiceMode.auto;
   }
@@ -33,7 +51,8 @@ class VoiceSettingsController extends Notifier<VoiceMode> {
       final prefs = await SharedPreferences.getInstance();
       if (!ref.mounted) return;
       final stored = prefs.getString(preferenceKey);
-      state = VoiceMode.values.firstWhere((mode) => mode.name == stored, orElse: () => VoiceMode.auto);
+      _saved = VoiceMode.values.firstWhere((mode) => mode.name == stored, orElse: () => VoiceMode.auto);
+      state = _saved;
     } catch (_) {
       // Unreadable preferences: stay on auto for this run.
     }
@@ -44,9 +63,17 @@ class VoiceSettingsController extends Notifier<VoiceMode> {
     return ref.mounted ? state : VoiceMode.auto;
   }
 
-  Future<void> setMode(VoiceMode mode) async {
+  Future<void> setMode(VoiceMode mode, {DshClient? remote}) async {
     await _loaded;
     if (!ref.mounted) return;
+    if (remote != null && mode == VoiceMode.engine) {
+      if (!identical(ref.read(activeConnectionProvider).value?.client, remote)) return;
+      _remote = remote;
+      state = mode;
+      return;
+    }
+    _remote = null;
+    _saved = mode;
     state = mode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(preferenceKey, mode.name);

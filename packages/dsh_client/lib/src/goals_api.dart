@@ -15,10 +15,10 @@
 ///   process-local: `goals/get` reads it and `goal/activation-changed`
 ///   announces each edge. Every session start disarms an active goal.
 ///
-/// The ds-harness-remote relay allows the mutations but not `goals/get`;
-/// check [GoalsApi.canReadGoal] / [GoalsApi.canChangeGoal].
+/// Older Remote plugins can expose mutations without `goals/get`.
 library;
 
+import 'endpoint_compat.dart';
 import 'errors.dart';
 import 'json.dart';
 import 'models.dart';
@@ -301,7 +301,7 @@ GoalProjection? foldGoalProjection(SessionProjections projections, Iterable<Sess
 }
 
 extension GoalsApi on DshClient {
-  /// `goals/get` reaches this Host (the DSH Remote relay refuses it).
+  /// Whether this carrier can send `goals/get`. See [goal] for older Hosts.
   bool get canReadGoal => supportsEndpoint('goals/get');
 
   /// Edit, pause, resume and clear all reach this Host.
@@ -311,10 +311,17 @@ extension GoalsApi on DshClient {
   Stream<GoalActivationChange> get goalActivationChanges =>
       hostEvents.map(GoalActivationChange.fromHostEvent).where((e) => e != null).cast<GoalActivationChange>();
 
-  /// `goals/get`: the current goal with its live activation; null when the
-  /// session has none.
-  Future<GoalView?> goal(String sessionId) async =>
-      GoalView.fromJson(await rpc.call('goals/get', {'agentId': sessionId}));
+  /// Null when there is no goal or this Host only exposes the projection.
+  Future<GoalView?> goal(String sessionId) async {
+    const endpoint = 'goals/get';
+    if (!canReadGoal) return null;
+    try {
+      return GoalView.fromJson(await rpc.call(endpoint, {'agentId': sessionId}));
+    } on Object catch (error) {
+      if (isOptionalEndpointAbsent(error, endpoint)) return null;
+      rethrow;
+    }
+  }
 
   /// `goals/create`: a new active goal. Fails with `GOAL_ALREADY_EXISTS`
   /// while an unfinished one is current.

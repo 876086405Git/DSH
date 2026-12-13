@@ -13,7 +13,25 @@ const int protocolVersion = 1;
 
 const String webRtcResumeCapability = 'transport.webrtc.resume.v1';
 const String relayResumeCapability = 'transport.relay.resume.v1';
+const String gatewayDiscoveryCapability = 'gateway.discovery.v1';
 const int controlLeaseMs = 300000;
+
+/// Ownership, trust and permission refusals outrank a generic retryable flag.
+const terminalConnectCodes = {
+  'AUTH_REQUIRED',
+  'ACCOUNT_AUTH_REQUIRED',
+  'CONNECTION_REPLACED',
+  'CONNECTION_REJECTED',
+  'PEER_IDENTITY_MISMATCH',
+  'MEMBERSHIP_REQUIRED',
+  'PERMISSION_DENIED',
+  'FORBIDDEN',
+  'DEVICE_OWNERSHIP_REQUIRED',
+  'DEVICE_REVOKED',
+  'DEVICE_NOT_FOUND',
+  'CAPABILITY_NOT_SUPPORTED',
+  'UNSUPPORTED_VERSION',
+};
 
 /// UTF-8 JSON limit for non-relay Control frames.
 const int maxControlFrameBytes = 64 * 1024;

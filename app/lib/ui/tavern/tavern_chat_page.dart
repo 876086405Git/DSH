@@ -469,6 +469,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     _voice = VoiceInputController(
       input: _input,
       bridge: ref.read(voiceBridgeProvider),
+      allowRemote: ref.read(voiceSettingsProvider.notifier).allowsRemote,
       mode: () => ref.read(voiceSettingsProvider.notifier).ready(),
       cloud: (mode) => ref.read(voiceCloudProvider)(mode),
       cloudLikely: () => ref.read(voiceCloudLikelyProvider)(),

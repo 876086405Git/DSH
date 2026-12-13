@@ -115,6 +115,8 @@ void main() {
     addTearDown(client.close);
     expect(client.mux.generation!.clientId, 'memory-1');
     expect((await client.listSessions()).single.sessionId, 's1');
+    expect((await client.listSessionsFor(SessionArchiveFilter.active)).single.sessionId, 's1');
+    expect((await client.listSessionsFor(SessionArchiveFilter.archived)).single.sessionId, 's1');
     expect(() => client.connection, throwsStateError);
     await expectLater(client.rpc.call('bad endpoint'), throwsArgumentError);
   });

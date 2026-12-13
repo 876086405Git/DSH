@@ -87,6 +87,13 @@ class FakeRemoteServer {
   final HttpServer _server;
   Uri get url => Uri.parse('http://127.0.0.1:${_server.port}');
 
+  /// Separate socket listener, sharing the account, links and Host directory.
+  Future<HttpServer> listenGateway() async {
+    final listener = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    listener.listen(_handle);
+    return listener;
+  }
+
   final Map<String, FakeDevice> devices = {};
   final Map<String, FakeToken> _tokens = {};
   final Set<String> _webTokens = {};
@@ -99,11 +106,14 @@ class FakeRemoteServer {
   Future<void> Function()? beforeQrPollResponse;
   Future<void> Function()? beforeAccountLookupResponse;
   Future<void> Function()? beforeRegistrationResponse;
+  String? registrationRateLimit;
+  Map<String, Object?> Function(String hostId)? gatewayForHost;
   Future<void> Function()? beforeRefreshRequest;
   Future<void> Function()? beforeRefreshResponse;
   Future<void> Function()? beforeRevokeResponse;
   bool failNextRevoke = false;
   bool failNextRefresh = false;
+  bool dropNextHandshake = false;
   final responses = <({String method, String path, int status})>[];
   Duration accessTtl = const Duration(hours: 1);
   int refreshCount = 0;
@@ -265,6 +275,12 @@ class FakeRemoteServer {
         return error(401, 'ACCOUNT_AUTH_REQUIRED');
       }
       final device = ((await body())['device']! as Map).cast<String, Object?>();
+      if (registrationRateLimit case final text?) {
+        response.statusCode = 429;
+        response.write(text);
+        await response.close();
+        return;
+      }
       final old = devices[device['deviceId']];
       if (old != null && old.revoked) return error(403, 'DEVICE_REVOKED');
       if (old != null && old.descriptor['identityKey'] != device['identityKey']) {
@@ -297,6 +313,11 @@ class FakeRemoteServer {
     }
     final source = _authenticate(auth);
     if (source == null) return error(401, 'AUTH_INVALID');
+    const routing = '/api/v1/routing/hosts/';
+    if (request.method == 'GET' && path.startsWith(routing) && gatewayForHost != null) {
+      if (source.role != 'client') return error(403, 'MEMBERSHIP_REQUIRED');
+      return json(200, gatewayForHost!(Uri.decodeComponent(path.substring(routing.length))));
+    }
     if (request.method == 'DELETE' && path == '/api/v1/devices/self') {
       if (failNextRevoke) {
         failNextRevoke = false;
@@ -723,6 +744,11 @@ class FakeRemoteServer {
       case 'secure.handshake':
         final step = p['step'];
         if (step == 1 && peer.id == link.client && link.stage == 'accepted') {
+          if (dropNextHandshake) {
+            dropNextHandshake = false;
+            _dropLink(link, 'CONNECTION_FAILED');
+            return;
+          }
           link.stage = 'handshake';
         } else if (step == 2 && peer.id == link.host && link.stage == 'handshake') {
           link.stage = 'ready';
@@ -918,6 +944,7 @@ class FakeRemoteHost {
 
   /// Unary handlers by endpoint; default: `gateway/not-found`.
   final Map<String, Map<String, Object?> Function(Map<String, Object?> args)> handlers = {};
+  final Set<String> deniedEndpoints = {};
 
   /// Optional unary reply gate, after execution but before the encrypted reply.
   Future<void> Function(String endpoint)? beforeUnaryResponse;
@@ -933,6 +960,7 @@ class FakeRemoteHost {
 
   /// Every tunnel RPC method in order.
   final List<String> rpcMethods = [];
+  final unaryRequests = <Map<String, Object?>>[];
   final List<Map<String, Object?>> openedStreamParams = [];
   Future<Map<String, Object?>> Function(Map<String, Object?>)? transferRead;
 
@@ -941,6 +969,7 @@ class FakeRemoteHost {
 
   /// Independent top-level workspace upload RPCs (plugin 0.6.2).
   Future<Object?> Function(String method, Map<String, Object?> params)? workspaceUpload;
+  Object? Function(String method, Map<String, Object?> params)? binaryRpc;
 
   /// Optional connection-scoped history configuration and its exact requests.
   Future<Object?> Function(Map<String, Object?> params)? configureHistory;
@@ -1215,6 +1244,20 @@ class FakeRemoteHost {
         if (stallDescribe) return;
         if (describeUnsupported) return reject('METHOD_NOT_FOUND', 'Unknown method.');
         respond({'capabilities': capabilities});
+      case 'remote.secure.negotiate' ||
+          'workspace.read.binary.open' ||
+          'workspace.read.binary.chunk' ||
+          'workspace.download.open' ||
+          'workspace.download.chunk' ||
+          'workspace.download.close':
+        final handle = binaryRpc;
+        if (handle == null) return reject('METHOD_NOT_FOUND', 'Unknown binary method.');
+        final result = handle(method, params);
+        respond(result);
+        if (method == 'remote.secure.negotiate' && result is Map && result['maxMessageBytes'] == 16 * 1024 * 1024) {
+          connection.incoming.enableLargeMessages();
+          connection.outgoing.enableLargeMessages();
+        }
       case 'remote.history.configure':
         historyConfigurations.add((connection.connectionId, params));
         final configure = configureHistory;
@@ -1226,9 +1269,10 @@ class FakeRemoteHost {
         respond(await upload(method, params));
       case 'harness.remote.call':
         final endpoint = params['endpoint']! as String;
-        if (!harnessRemoteAllowlist.contains(endpoint)) {
+        if (!harnessRemoteAllowlist.contains(endpoint) || deniedEndpoints.contains(endpoint)) {
           return reject('METHOD_NOT_ALLOWED', 'Not allowed.');
         }
+        unaryRequests.add(params);
         final result = _dispatch(connection, endpoint, params['payload']);
         final beforeResponse = beforeUnaryResponse;
         if (beforeResponse != null) {
@@ -1247,7 +1291,7 @@ class FakeRemoteHost {
         }
         final streamId = params['streamId']! as String;
         final endpoint = params['endpoint']! as String;
-        if (!harnessRemoteAllowlist.contains(endpoint)) {
+        if (!harnessRemoteAllowlist.contains(endpoint) || deniedEndpoints.contains(endpoint)) {
           return reject('METHOD_NOT_ALLOWED', 'Not allowed.');
         }
         if (connection.streams.length >= 16) return reject('RATE_LIMITED', 'Too many streams.');
@@ -1292,6 +1336,7 @@ class FakeRemoteHost {
         final transfer = connection.transfers.remove(params['transferId'])!;
         final bytes = (transfer['chunks']! as List<List<int>>).expand((c) => c).toList();
         final request = (jsonDecode(utf8.decode(bytes)) as Map).cast<String, Object?>();
+        unaryRequests.add(request);
         final result = _dispatch(connection, request['endpoint']! as String, request['payload']);
         final encoded = utf8.encode(jsonEncode(result));
         if (encoded.length <= 2 * 1024 * 1024) {

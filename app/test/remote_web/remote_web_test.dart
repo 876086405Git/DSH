@@ -240,6 +240,56 @@ void main() {
     await remove(tester);
   });
 
+  testWidgets('custom tunnel exchanges and refreshes only on its assigned HTTPS port', (tester) async {
+    const origin = 'https://studio.custom.example:8443';
+    rpc.handler = (method) => method == 'dsh.web.open' ? {...webReply(), 'url': '$origin/'} : {'closed': true};
+    await pump(tester);
+    await open(tester);
+    final web = platform.last;
+    final exchange = web.exchanges.single;
+    expect(exchange.baseUrl, '$origin/__remote/session-bootstrap');
+    expect(exchange.html, contains('<form method="post" action="/__remote/session">'));
+    final navigate = web.navigation.navigate!;
+    for (final url in ['$origin/__remote/session', '$origin/', '$origin/sessions?view=all']) {
+      expect(await navigate(NavigationRequest(url: url, isMainFrame: true)), NavigationDecision.navigate);
+    }
+    for (final url in [
+      'https://studio.custom.example/',
+      'https://studio.custom.example:8444/',
+      'https://elsewhere.custom.example:8443/',
+      'https://user@studio.custom.example:8443/',
+      'http://studio.custom.example:8443/',
+    ]) {
+      expect(await navigate(NavigationRequest(url: url, isMainFrame: true)), NavigationDecision.prevent);
+    }
+    web.navigation.onPageStarted!('$origin/__remote/session');
+    web.navigation.onPageFinished!('$origin/');
+    await _frames(tester);
+    expect(find.text(appL10n.remoteWebOpening), findsNothing);
+    await tester.tap(find.byTooltip(appL10n.remoteWebRefresh));
+    await _frames(tester);
+    expect(web.requests.single.uri, Uri.parse('$origin/'));
+    expect(web.requests.single.method, LoadRequestMethod.get);
+    expect(web.exchanges, hasLength(1));
+    web.navigation.onPageStarted!('https://studio.custom.example:8444/');
+    await _frames(tester);
+    expect(find.text(appL10n.remoteWebUnsafeUrl), findsOneWidget);
+    expect(rpc.calls, ['dsh.web.open', 'dsh.web.close']);
+    await remove(tester);
+  });
+
+  testWidgets('expired custom grant never reaches the WebView', (tester) async {
+    rpc.handler = (method) => method == 'dsh.web.open'
+        ? {...webReply(), 'url': 'https://studio.custom.example:8443/', 'expiresAt': 1}
+        : {'closed': true};
+    await pump(tester);
+    await open(tester);
+    expect(platform.last.exchanges, isEmpty);
+    expect(find.text(appL10n.remoteWebSessionExpired), findsOneWidget);
+    expect(rpc.calls, ['dsh.web.open', 'dsh.web.close']);
+    await remove(tester);
+  });
+
   testWidgets('重试 after a failure closes the old lease, then opens once more', (tester) async {
     var opens = 0;
     rpc.handler = (method) {

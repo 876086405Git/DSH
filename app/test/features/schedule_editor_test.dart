@@ -360,6 +360,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final request = carrier.argsOf('schedule/edit').single['request']! as Map<String, Object?>;
+      expect(request['expectedUpdatedAt'], _rrule['updatedAt']);
       expect(request['patch'], {'title': '周报提醒'}, reason: 'the rule is not sent back');
     });
 

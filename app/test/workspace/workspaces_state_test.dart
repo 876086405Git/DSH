@@ -303,6 +303,8 @@ void main() {
     test('errors are one short line', () {
       expect(workspaceErrorText(const DshRemoteException(WorkspaceErrors.nameConflict, 'x')), '已有同名的工作区');
       expect(workspaceErrorText(const DshRemoteException(WorkspaceErrors.exists, 'x')), '已经有同名的文件夹');
+      expect(workspaceErrorText(const DshRemoteException('ALREADY_EXISTS', 'x')), '已经有同名的文件夹');
+      expect(workspaceErrorText(const DshRemoteException('DIRECTORY_CREATE_FAILED', 'x')), '没能新建文件夹');
       expect(workspaceErrorText(const DshTransportException('down')), '没能连上引擎');
       expect(workspaceErrorText(StateError('x'), fallback: '没能添加工作区'), '没能添加工作区');
     });

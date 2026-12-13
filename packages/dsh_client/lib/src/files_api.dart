@@ -3,9 +3,9 @@
 ///
 /// * `workspaceFiles/stat` (JSON) names the file and its size on every
 ///   carrier.
-/// * Bytes: `workspaceFiles/readBytes` byte windows on every carrier (over
-///   HTTP the result is multipart, see binary_response.dart; the remote
-///   tunnel delivers it as base64). Should a Host's HTTP answer not decode,
+/// * Bytes: negotiated workspace chunks or `workspaceFiles/readBytes` byte
+///   windows (multipart over HTTP, base64 over older remote tunnels).
+///   Should a Host's HTTP answer not decode,
 ///   the HTTP carrier falls back to the authenticated
 ///   `GET /api/file?path=<absolute>` route (whole file, capped by the Host's
 ///   image byte limit, 20 MiB by default).
@@ -49,6 +49,19 @@ class DshFileStat {
 
 /// Byte window size for paged reads (the Host caps one window at 2 MiB).
 const int fileWindowBytes = 1024 * 1024;
+
+/// Optional, connection-bound binary download. Null means no supported path
+/// was selected; once a download starts, errors must not fall back to windows.
+abstract interface class WorkspaceDownloadCarrier implements DshCarrier {
+  Future<int?> downloadWorkspaceFile(
+    String sessionId,
+    String path,
+    DshFileStat stat, {
+    required FutureOr<void> Function(Uint8List chunk) onChunk,
+    void Function(int received, int total)? onProgress,
+    int? maxBytes,
+  });
+}
 
 extension DshFilesApi on DshClient {
   /// `workspaceFiles/stat`: [path] absolute or relative to the Session's
@@ -106,6 +119,27 @@ extension DshFilesApi on DshClient {
     onProgress?.call(0, total);
     if (!supportsEndpoint('workspaceFiles/readBytes')) {
       throw DshRemoteException('workspace-file/unsupported', 'this connection cannot read file bytes', {'path': path});
+    }
+    final source = carrier;
+    if (source is WorkspaceDownloadCarrier) {
+      final count = await source.downloadWorkspaceFile(
+        sessionId,
+        path,
+        stat,
+        onChunk: onChunk,
+        onProgress: onProgress,
+        maxBytes: maxBytes,
+      );
+      if (count != null) {
+        // The download handle pins its own identity, not our earlier stat.
+        final after = await statFile(sessionId, path);
+        if (after.absolutePath != stat.absolutePath ||
+            after.version != stat.version ||
+            (after.bytes != null && after.bytes != count)) {
+          throw DshRemoteException('workspace-file/changed', '"$path" changed while reading', {'path': path});
+        }
+        return count;
+      }
     }
     var delivered = 0;
     Future<void> sink(Uint8List chunk) async {
