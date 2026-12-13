@@ -81,7 +81,7 @@ async function killHolder(holder) {
 async function deadLock(t, filename) {
   const holder = await hold(t, filename, 'hold-main');
   const record = await readFile(`${filename}.lock`, 'utf8');
-  assert.equal(record, `${holder.child.pid}\n`);
+  assert.equal(record.split('\n')[0], String(holder.child.pid));
   await killHolder(holder);
   const claim = `${filename}.lock.takeover-${createHash('sha256').update(record).digest('hex').slice(0, 16)}`;
   return { record, claim };
@@ -119,7 +119,7 @@ test('a live claimant keeps its existing claim and the old lock while another co
   const filename = await fixture(t), { record, claim } = await deadLock(t, filename);
   const holder = await hold(t, filename, 'hold-claim');
   const before = await readFile(claim, 'utf8');
-  assert.equal(before, `${holder.child.pid}\n`);
+  assert.equal(before.split('\n')[0], String(holder.child.pid));
   let operations = 0;
   await assert.rejects(withFileLock(filename, () => { operations++; }, { waitMs: 0 }), /timed out waiting for the writer lock/);
   assert.equal(operations, 0);
@@ -131,7 +131,7 @@ test('a fresh previously killed claimant is preserved', async t => {
   const filename = await fixture(t), { record, claim } = await deadLock(t, filename);
   const holder = await hold(t, filename, 'hold-claim');
   const before = await readFile(claim, 'utf8');
-  assert.equal(before, `${holder.child.pid}\n`);
+  assert.equal(before.split('\n')[0], String(holder.child.pid));
   await killHolder(holder);
   let operations = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -251,7 +251,7 @@ test('an expired claim with a live claimant remains protected', async t => {
   const old = new Date(Date.now() - 31_000);
   await utimes(claim, old, old);
   await assert.rejects(withFileLock(filename, () => assert.fail('must not acquire'), { waitMs: 0 }), /timed out waiting for the writer lock/);
-  assert.equal(await readFile(claim, 'utf8'), `${holder.child.pid}\n`);
+  assert.equal((await readFile(claim, 'utf8')).split('\n')[0], String(holder.child.pid));
   assert.equal(await readFile(`${filename}.lock`, 'utf8'), record);
 });
 
@@ -283,7 +283,7 @@ test('normal dead-holder takeover preserves result, mode, release, and the opera
   const filename = await fixture(t), { claim } = await deadLock(t, filename);
   const error = new Error('operation rejected');
   await assert.rejects(withFileLock(filename, async () => {
-    assert.equal(await readFile(`${filename}.lock`, 'utf8'), `${process.pid}\n`);
+    assert.equal((await readFile(`${filename}.lock`, 'utf8')).split('\n')[0], String(process.pid));
     assert.equal((await stat(`${filename}.lock`)).mode & 0o777, 0o600);
     throw error;
   }, { waitMs: 0 }), value => value === error);
@@ -296,7 +296,7 @@ test('a live main lock never enters claim acquisition', async t => {
   const filename = await fixture(t);
   const holder = await hold(t, filename, 'hold-main');
   const before = await readFile(`${filename}.lock`, 'utf8');
-  assert.equal(before, `${holder.child.pid}\n`);
+  assert.equal(before.split('\n')[0], String(holder.child.pid));
   await assert.rejects(withFileLock(filename, () => assert.fail('must not acquire'), { waitMs: 0 }), /timed out waiting for the writer lock/);
   assert.equal(await readFile(`${filename}.lock`, 'utf8'), before);
 });

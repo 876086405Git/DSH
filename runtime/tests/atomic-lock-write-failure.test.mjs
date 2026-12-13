@@ -51,7 +51,7 @@ test('a size-limited contender does not remove another live writer lock', linux,
   const filename = await fixture(t);
   await withFileLock(filename, async () => {
     const before = await readFile(`${filename}.lock`, 'utf8');
-    assert.equal(before, `${process.pid}\n`);
+    assert.equal(before.split('\n')[0], String(process.pid));
     const result = await limitedWriter(filename);
     assert.equal(result.operations, 0);
     assert.match(result.error.message, /timed out waiting for the writer lock/);
@@ -89,7 +89,7 @@ test('an old lock with a live PID is preserved', async t => {
     const old = new Date(Date.now() - 31_000);
     await utimes(lock, old, old);
     await assert.rejects(withFileLock(filename, () => assert.fail('must not acquire'), { waitMs: 0 }), /timed out waiting for the writer lock/);
-    assert.equal(await readFile(lock, 'utf8'), `${process.pid}\n`);
+    assert.equal((await readFile(lock, 'utf8')).split('\n')[0], String(process.pid));
   });
 });
 

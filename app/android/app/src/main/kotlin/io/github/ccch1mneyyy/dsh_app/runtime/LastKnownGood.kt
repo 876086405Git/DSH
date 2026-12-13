@@ -256,8 +256,28 @@ object LastKnownGood {
     }
 
     /**
+     * Whether the holder of a DSH lock record (`<pid>\n` or `<pid>\n<boot_id>:<starttime>\n`)
+     * is gone. A recorded identity that no longer matches means the PID was reused.
+     */
+    internal fun lockHolderExited(record: String, proc: File = File("/proc")): Boolean {
+        val lines = record.lines()
+        val pid = lines.first().trim().toIntOrNull() ?: return false
+        if (!File(proc, "$pid").exists()) return true
+        val identity = lines.getOrNull(1)?.trim()?.split(':')?.takeIf { it.size == 2 } ?: return false
+        val boot = runCatching { File(proc, "sys/kernel/random/boot_id").readText().trim() }.getOrNull() ?: return false
+        if (boot != identity[0]) return true
+        val stat = runCatching { File(proc, "$pid/stat").readText() }.getOrNull() ?: return false
+        // The command name can contain spaces and parentheses; starttime is field 22.
+        val end = stat.lastIndexOf(") ")
+        if (end < 0) return false
+        val start = stat.substring(end + 2).split(' ').getOrNull(19) ?: return false
+        return start != identity[1]
+    }
+
+    /**
      * DSH's writer lock (`dsh-atomic-write`): a sibling `<file>.lock` created exclusively,
-     * holding the writer's pid; a lock whose pid no longer exists is taken over.
+     * holding the writer's pid (and, from DSH Go's 0.3 patch, its boot/start identity);
+     * a lock whose holder is gone is taken over.
      */
     private fun <T> withLock(
         file: File,
@@ -280,12 +300,12 @@ object LastKnownGood {
                 } catch (_: FileAlreadyExistsException) {
                     // Keep the existing PID read and stale-lock takeover rules.
                 }
-                val holder = try {
-                    lock.readText().trim().toIntOrNull()
+                val record = try {
+                    lock.readText()
                 } catch (_: Exception) {
                     null
                 }
-                if (holder != null && !File("/proc/$holder").exists()) {
+                if (record != null && lockHolderExited(record)) {
                     if (lock.delete()) continue
                 }
                 if (System.currentTimeMillis() > deadline) throw IllegalStateException(busyConfig)

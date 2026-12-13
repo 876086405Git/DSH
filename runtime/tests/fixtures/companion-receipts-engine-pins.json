@@ -9,7 +9,7 @@
     "node_modules/@deepseek-ai/dsh-api-remote-access/lib/index.js": "09973df0b98bcad0f5e4adb0daf05f218d733ba5e7822416c6d5a0804ca8b5d8",
     "node_modules/@deepseek-ai/dsh-api-remotes/lib/index.js": "44315170905d12db840659d5e31586d0749d62bff0d5258c6c8a6590bad46816",
     "node_modules/@deepseek-ai/dsh-app-boot/lib/index.js": "fd30cbbc7095d8965e9ce9602431ffb1ee47acedabeab1102c3e52d7d1232788",
-    "node_modules/@deepseek-ai/dsh-atomic-write/lib/index.js": "6bb29edec9a9c96237c0613b82c6b43567568b83c67ab692f900c6cc2380cd30",
+    "node_modules/@deepseek-ai/dsh-atomic-write/lib/index.js": "3e7fbdb15dcb758b7a33d339e988f9be880d48390c72fc947f28ac2899df511e",
     "node_modules/@deepseek-ai/dsh-client-connection/lib/index.js": "afb7e16a34fa8fb4f765cf2dbe0775eaabe1cafb62b9f1bbe91a9690b2d57987",
     "node_modules/@deepseek-ai/dsh-fs-local/lib/index.js": "ca69cb7d27df59fc6fec32c4f296289a6d8cdde0c95a5671b8fb3b57fa591a59",
     "node_modules/@deepseek-ai/dsh-fs-sandbox/lib/index.js": "ade29c2f48e94b3c74656c73017413dafa4fe35f4ad84315f30230fc70a467e9",

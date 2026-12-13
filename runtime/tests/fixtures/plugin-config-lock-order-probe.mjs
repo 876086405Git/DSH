@@ -92,7 +92,7 @@ try {
   manager.registries = async () => ({registry:null,resolved:null,fallbackRegistries:[]});
   manager.runPnpm = async args => {
     assert.deepEqual(args, ['add', `${aName}@1.0.0`]);
-    assert.equal(await readFile(manifestPath + '.lock', 'utf8'), `${process.pid}\n`);
+    assert.equal((await readFile(manifestPath + '.lock', 'utf8')).split('\n')[0], `${process.pid}`);
     mark('package-peer-enter');
     const aDir = join(dir, 'node_modules', aName);
     await mkdir(aDir, {recursive:true});

@@ -155,7 +155,7 @@ test('two live profiles serialize edits through their actual shared home patch l
     assert.equal(a.homePatch, b.homePatch);
     const first = a.defer();
     assert.equal((await first.entered).current.count, 10);
-    assert.equal(await readFile(a.homePatch + '.lock', 'utf8'), process.pid + '\n');
+    assert.equal((await readFile(a.homePatch + '.lock', 'utf8')).split('\n')[0], String(process.pid));
     const requests = new AsyncLocalStorage(), waiting = Promise.withResolvers();
     let observedWait = false, secondEntered = false;
     const hook = createHook({ init(_id, type) {
