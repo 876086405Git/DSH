@@ -475,7 +475,7 @@
     "dsh-atomic-write.diff": {
       "0.3.0-rc.1": {
         "node_modules/@deepseek-ai/dsh-atomic-write/lib/index.js": {
-          "after": "6bb29edec9a9c96237c0613b82c6b43567568b83c67ab692f900c6cc2380cd30",
+          "after": "3bd8108702453eca75f27a97520c35011e983606453398777916d201b7e54e72",
           "before": "2c8c540cafa3ba1b19c05d88aee18b334658608cbafb2bb4a502e9d4d47349a3"
         }
       }
