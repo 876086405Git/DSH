@@ -237,14 +237,60 @@ test('a broken model list does not stop an unconfigured saved chat', async (t) =
   }
 })
 
-test('model catalog timeout aborts fetch and both success and error bodies', { timeout: 2000 }, async (t) => {
+test('only retry transient model listing errors, not permission, quota or malformed responses', async (t) => {
+  for (const [name, fail] of [
+    ['transport', () => { throw new TypeError('synthetic network failure') }],
+    ['service', () => new Response(null, { status: 503 })],
+  ]) {
+    await t.test(name, async () => {
+      let count = 0
+      const { adapter, requests } = harness(() => ++count === 1 ? fail() : Response.json({ models: [visionRow] }))
+      assert.deepEqual(await adapter.listModels(), [visionInfo])
+      assert.deepEqual(requests.map((r) => [r.method, r.url]), [['GET', base + '/models'], ['GET', base + '/models']])
+    })
+  }
+  for (const status of [403, 429, 200]) {
+    const { adapter, requests } = harness(() => Response.json({}, { status }))
+    await assert.rejects(adapter.listModels())
+    assert.equal(requests.length, 1)
+  }
+})
+
+test('persistent catalog failures stop after two GETs and expose only the retry marker', async () => {
+  const { adapter, requests } = harness(() => Response.json({ error: { message: fakeToken } }, { status: 503 }))
+  await assert.rejects(adapter.listModels(), {
+    code: 'SIWC_HTTP_ERROR', message: 'OpenAI model catalog temporarily unavailable.',
+  })
+  assert.equal(requests.length, 2)
+})
+
+test('a grant change or caller cancellation during backoff prevents a second catalog fetch', async () => {
+  for (const invalidate of [true, false]) {
+    const controller = new AbortController()
+    const { adapter, lifecycle, requests } = harness(() => new Response(null, { status: 502 }))
+    const pending = adapter.listModels(provider, controller.signal)
+    await new Promise((resolve) => setImmediate(resolve))
+    if (invalidate) {
+      lifecycle.invalidate()
+      assert.deepEqual(await pending, [])
+    } else {
+      controller.abort()
+      await assert.rejects(pending, { name: 'AbortError' })
+    }
+    assert.equal(requests.length, 1)
+  }
+})
+
+test('model catalog timeout aborts fetch and both success and error bodies', { timeout: 5000 }, async (t) => {
   for (const phase of ['headers', 'success body', 'error body']) {
     await t.test(phase, async (t) => {
       const deadline = new AbortController()
-      const timeout = t.mock.method(AbortSignal, 'timeout', () => deadline.signal)
+      const timeout = t.mock.method(AbortSignal, 'timeout', () => deadline.signal, { times: 1 })
       const reached = Promise.withResolvers()
+      let attempts = 0
       const { adapter, requests } = harness((url, { signal }) => {
         assert.equal(url, base + '/models')
+        if (++attempts === 2) return Response.json({ models: [visionRow] })
         if (phase === 'headers') return new Promise((_, reject) => {
           signal.addEventListener('abort', () => reject(signal.reason), { once: true })
           reached.resolve()
@@ -262,7 +308,9 @@ test('model catalog timeout aborts fetch and both success and error bodies', { t
       assert.deepEqual(timeout.mock.calls[0].arguments, [5_000])
       deadline.abort(new DOMException('mock model catalog timeout', 'TimeoutError'))
       assert.equal(requests[0].signal.aborted, true)
-      await assert.rejects(result, { code: 'TIMEOUT', message: 'OpenAI model catalog request timed out.' })
+      assert.deepEqual(await result, [visionInfo])
+      assert.equal(requests.length, 2)
+      assert.equal(requests[1].signal.aborted, false)
     })
   }
 })
