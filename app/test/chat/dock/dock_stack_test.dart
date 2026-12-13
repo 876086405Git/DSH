@@ -476,6 +476,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the accessory clips while rising but its shadow clears the settled row', (tester) async {
+    usePhoneView(tester);
+    const chip = SizedBox.square(key: ValueKey('risk'), dimension: DockMetrics.height);
+    Future<void> show(double height) async {
+      await tester.pumpWidget(_deck([SizedBox(height: height)], accessory: chip));
+      await pumpFrames(tester);
+    }
+
+    DockStackParentData layout() =>
+        tester.renderObject(find.byKey(const ValueKey('risk'))).parentData! as DockStackParentData;
+    await show(12);
+    expect(layout().clipHeight, 12);
+    await show(_bar);
+    expect(layout().clipHeight, isNull);
+    expect(layout().clipHandle.layer, isNull);
+    await show(18);
+    expect(layout().clipHeight, 18);
+  });
+
   testWidgets('the accessory sits right of the front card and answers on the folded deck', (tester) async {
     usePhoneView(tester);
     var off = 0;

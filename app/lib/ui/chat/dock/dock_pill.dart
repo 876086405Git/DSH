@@ -340,17 +340,17 @@ class _RenderPeekPaint extends RenderProxyBox {
 /// 停靠条的位置:有内容时长出来(内容先让出空间再淡入,从下面那根条的背后
 /// 升起),没有时收回去;收回的过程里仍画着最后的内容。节奏和思考胶囊同步
 /// ([AppMotion.standard] / [AppMotion.std])。
-class DockSlot extends StatefulWidget {
+class DockSlot extends ConsumerStatefulWidget {
   const DockSlot({super.key, this.child});
 
   /// Null: nothing to show.
   final Widget? child;
 
   @override
-  State<DockSlot> createState() => _DockSlotState();
+  ConsumerState<DockSlot> createState() => _DockSlotState();
 }
 
-class _DockSlotState extends State<DockSlot> {
+class _DockSlotState extends ConsumerState<DockSlot> {
   Widget? _last;
 
   @override
@@ -361,6 +361,7 @@ class _DockSlotState extends State<DockSlot> {
     if (last == null) return const SizedBox(width: double.infinity);
     return ExpandReveal(
       open: child != null,
+      clipWhenOpen: ref.watch(operatingSystemProvider) != 'android',
       duration: AppMotion.standard,
       curve: AppMotion.std,
       child: Padding(

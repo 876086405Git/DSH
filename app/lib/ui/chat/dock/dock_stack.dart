@@ -477,12 +477,13 @@ class RenderDockStack extends RenderBox
       final top = spreadFront == null
           ? 0.0
           : mix(mix(a.frontTop, b.frontTop, f), spreadY[spreadFront], t);
+      final visible = (deckHeight - top).clamp(0.0, side.height);
       data
         ..offset = Offset(width - side.width, top)
         ..scale = 1
         ..opacity = mix(mix(a.frontWeight, b.frontWeight, f), spreadFront == null ? 0 : _weight(height(spreadFront)), t)
-        // Rising with the front card, not below the deck.
-        ..clipHeight = (deckHeight - top).clamp(0.0, side.height)
+        // Clip only while rising. A full-height clip slices off the chip's outer shadow.
+        ..clipHeight = visible < side.height ? visible : null
         ..depth = spreadFront == null ? null : -1;
     }
 
