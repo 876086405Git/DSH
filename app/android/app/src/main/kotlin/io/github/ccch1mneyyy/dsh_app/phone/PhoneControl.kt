@@ -93,6 +93,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         read = { app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE).getString("records", null) },
         commit = { value -> app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE)
             .edit().putString("records", value).commit() },
+        save = { value -> app.getSharedPreferences("phone_task_journal", Context.MODE_PRIVATE)
+            .edit().putString("records", value).apply() },
     )
 
     val tasks = PhoneTasks(clock = SystemClock::elapsedRealtime, idSource = taskIds::incrementAndGet)

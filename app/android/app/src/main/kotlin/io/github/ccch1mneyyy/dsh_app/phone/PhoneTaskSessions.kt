@@ -86,7 +86,6 @@ class PhoneTaskSessions(
         internal var returnClaimed = false
         internal var skillScope: SkillScope? = null
         internal var journalRecord: PhoneTaskJournal.Record? = null
-        internal var journalMarked = false
         internal var journalEnded = false
         internal var journalFailed = false
         var completion: String = "unknown"
@@ -486,10 +485,8 @@ class PhoneTaskSessions(
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
                     task.journalRecord = record
                 }
-                if (!task.journalMarked) {
-                    if (!callJournal.mark(record)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
-                    synchronized(lock) { task.journalMarked = true }
-                }
+                if (!callJournal.mark(record, name, PhoneTaskJournal.detail(args)))
+                    return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
                 synchronized(lock) {
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
                 }
@@ -828,7 +825,7 @@ class PhoneTaskSessions(
         val record = synchronized(lock) { task.journalRecord } ?: return true
         val ok = checkNotNull(journal).clear(record) // Never called under registry/Tasks locks.
         synchronized(lock) {
-            if (ok) { task.journalRecord = null; task.journalMarked = false; task.journalEnded = false }
+            if (ok) { task.journalRecord = null; task.journalEnded = false }
             task.journalFailed = !ok
         }
         return ok

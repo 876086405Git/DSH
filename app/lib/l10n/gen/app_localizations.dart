@@ -29718,16 +29718,28 @@ abstract class L10n {
   /// **'重建记录'**
   String get phoneInterruptionRebuild;
 
+  /// No description provided for @phoneInterruptionNoticeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次手机任务中途中断'**
+  String get phoneInterruptionNoticeTitle;
+
+  /// No description provided for @phoneInterruptionUnknownAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'未记录具体操作'**
+  String get phoneInterruptionUnknownAction;
+
   /// No description provided for @phoneInterruptionHint.
   ///
   /// In zh, this message translates to:
-  /// **'{count} 个任务中断或未保存结束状态，操作可能已生效，请先核对。\n\n点确认仅表示已知悉，不会恢复操作，也不证明后台资源已清理。'**
+  /// **'{count, plural, =1{App 退出时这个任务还没做完，操作结果可能已经发生，请到对应应用里看一眼。} other{App 退出时有 {count} 个任务没做完（上面是最近一个），操作结果可能已经发生，请到对应应用里看一眼。}}\n手机操控照常可用；清掉这条记录不会重做任何操作。'**
   String phoneInterruptionHint(int count);
 
   /// No description provided for @phoneInterruptionAcknowledge.
   ///
   /// In zh, this message translates to:
-  /// **'已核对中断提示'**
+  /// **'我已核对，继续使用'**
   String get phoneInterruptionAcknowledge;
 
   /// No description provided for @phoneInterruptionRetry.

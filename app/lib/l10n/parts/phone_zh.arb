@@ -860,8 +860,10 @@
   "phoneInterruptionStorageError": "读写任务结束记录失败，请重试；这不代表后台资源已清理。",
   "phoneInterruptionCorrupt": "旧操作可能已生效。重建仅修复损坏记录，不会重放操作。",
   "phoneInterruptionRebuild": "重建记录",
-  "phoneInterruptionHint": "{count} 个任务中断或未保存结束状态，操作可能已生效，请先核对。\n\n点确认仅表示已知悉，不会恢复操作，也不证明后台资源已清理。",
-  "phoneInterruptionAcknowledge": "已核对中断提示",
+  "phoneInterruptionNoticeTitle": "上次手机任务中途中断",
+  "phoneInterruptionUnknownAction": "未记录具体操作",
+  "phoneInterruptionHint": "{count, plural, =1{App 退出时这个任务还没做完，操作结果可能已经发生，请到对应应用里看一眼。} other{App 退出时有 {count} 个任务没做完（上面是最近一个），操作结果可能已经发生，请到对应应用里看一眼。}}\n手机操控照常可用；清掉这条记录不会重做任何操作。",
+  "phoneInterruptionAcknowledge": "我已核对，继续使用",
   "phoneInterruptionRetry": "重试保存或读取",
   "phoneInterruptionActionFailed": "任务记录尚未确认，请重试",
   "@phoneInterruptionHint": {

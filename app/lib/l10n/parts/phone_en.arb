@@ -631,8 +631,10 @@
   "phoneInterruptionStorageError": "Couldn’t save or read task records. Retry—this doesn’t mean background resources were freed.",
   "phoneInterruptionCorrupt": "Previous actions may already have run. Rebuilding only fixes this damaged record and replays nothing.",
   "phoneInterruptionRebuild": "Rebuild record",
-  "phoneInterruptionHint": "{count} tasks were interrupted or failed to save completion—actions may already have taken effect. Check first.\n\nAcknowledging only confirms you saw this; it neither resumes actions nor proves background resources were freed.",
-  "phoneInterruptionAcknowledge": "I checked the interruption notice",
+  "phoneInterruptionNoticeTitle": "Last phone task was cut off",
+  "phoneInterruptionUnknownAction": "Action not recorded",
+  "phoneInterruptionHint": "{count, plural, =1{This task hadn’t finished when the app closed, so its action may already have happened. Check the app it was using.} other{{count} tasks hadn’t finished when the app closed (the latest is shown above), so their actions may already have happened. Check the apps they were using.}}\nPhone control still works. Clearing this record doesn’t redo anything.",
+  "phoneInterruptionAcknowledge": "Checked, keep using",
   "phoneInterruptionRetry": "Retry saving or reading",
   "phoneInterruptionActionFailed": "Task records are not confirmed yet. Please retry.",
   "@phoneInterruptionHint": {
