@@ -1,4 +1,4 @@
-# Retain otel-stable-attributes-imports: existing behavior pending 0.3 validation; regression not rerun.
+# Use the stable attributes entry directly; upstream aggregate imports load unrelated convention modules (otel-stable-attributes-imports.test.mjs).
 --- a/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
 +++ b/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
 @@ -9 +9 @@

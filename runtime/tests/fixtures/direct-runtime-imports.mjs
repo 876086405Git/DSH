@@ -10,6 +10,7 @@ const adapters = new Map([
   ['dsh-working-directory', 'cwd-provider.mjs'],
   ['dsh-sandbox-policy', 'policy-provider.mjs'],
   ['dsh-skill-filesystem', 'skills-provider.mjs'],
+  ['dsh-host-directory-picker-browse', 'directory-picker-provider.mjs'],
 ].map(([name, file]) => [name, new URL(`../../direct/${file}`, import.meta.url).href]));
 const parents = new Set(adapters.values());
 

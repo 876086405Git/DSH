@@ -117,6 +117,8 @@ export function toolCard(build) {
 
 ### lib/index.js
 
+This tool only measures its input text and does not depend on an execution host. Declaring `host: 'independent'` keeps it available when an SSH execution host is selected.
+
 <!-- file: lib/index.js -->
 ```js
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -129,6 +131,7 @@ export const inject = ['tools']
 export function apply(ctx) {
   ctx.tools.register(defineTool({
     name: 'text_metrics',
+    host: 'independent',
     description: 'Count Unicode code points, UTF-8 bytes and lines in text. Does not store or send the text.',
     parameters: {
       text: { type: 'string', required: true, description: 'Text, at most 8000 UTF-16 code units.' },

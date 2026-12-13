@@ -291,3 +291,120 @@ for (const route of ['direct', 'bash']) {
     }
   });
 }
+
+test('Node option terminator preserves hyphen-prefixed script filenames', { timeout: 15000 }, async t => {
+ const {createHash}=await import('node:crypto');
+ const {readdir,lstat}=await import('node:fs/promises');
+ const pack=bytes=>({bytes:bytes.length,hex:bytes.toString('hex'),sha256:createHash('sha256').update(bytes).digest('hex')});
+ const errorInfo=error=>({name:error?.name??'Error',code:error?.code??null,message:String(error?.message??error)});
+ const scripts=[{"name":"-entry.mjs","source":"process.stdout.write(JSON.stringify({entry:'dash',args:process.argv.slice(2)})+'\\n');\n"},{"name":"entry.mjs","source":"process.stdout.write(JSON.stringify({entry:'plain',args:process.argv.slice(2)})+'\\n');\n"}];
+ const queries=[{"id":"A","argv":["node","--","-entry.mjs","--literal","中文"],"expected":"{\"entry\":\"dash\",\"args\":[\"--literal\",\"中文\"]}\n"},{"id":"B","argv":["node","./-entry.mjs","--literal","中文"],"expected":"{\"entry\":\"dash\",\"args\":[\"--literal\",\"中文\"]}\n"},{"id":"C","argv":["node","--","entry.mjs","--literal","中文"],"expected":"{\"entry\":\"plain\",\"args\":[\"--literal\",\"中文\"]}\n"},{"id":"D","argv":["node","-e","process.stdout.write('eval-control\\n');"],"expected":"eval-control\n"}];
+ const expectedFiles=Object.fromEntries(scripts.map(script=>[script.name,pack(Buffer.from(script.source,'utf8'))]));
+ const expectedEntries=scripts.map(script=>script.name).sort();
+ const report={kind:'node-script-terminator',status:'SETUP',phase:'setup',observations:[],expectedFiles,
+  node:{version:process.version,platform:process.platform,execArgv:[...process.execArgv],webAssembly:typeof globalThis.WebAssembly},
+  ledger:{status:'NOT_OBSERVED',reason:'This leaf records real live and prepared counters without sampling a ledger.'}};
+ let f,owned,primaryFailure;
+ const collectBytes=collector=>{
+  const retained=collector.snapshot(),range=collector.readFrom(0);
+  return {raw:pack(retained.bytes),totalBytes:retained.totalBytes,
+   readFrom0:{text:range.text,nextOffset:range.nextOffset,lossy:range.lossy,spillPath:range.spillPath??null}};
+ };
+ const snapshotFiles=async()=>{
+  const snapshot={entries:null,directoryError:null,files:{},fileErrors:{}};
+  try{snapshot.entries=(await readdir(owned)).sort();}catch(error){snapshot.directoryError=errorInfo(error);}
+  for(const script of scripts){
+   try{snapshot.files[script.name]=pack(await readFile(join(owned,script.name)));}
+   catch(error){snapshot.fileErrors[script.name]=errorInfo(error);}
+  }
+  snapshot.live=f.runtime.live.size;snapshot.prepared=f.runtime.prepared.size;
+  return snapshot;
+ };
+ const cleanupOwned=async()=>{
+  if(report.cleanup?.removed===true)return;
+  if(!owned){report.cleanup={owned:null,removed:null};return;}
+  await rm(owned,{recursive:true,force:true});
+  let removed=false;
+  try{await lstat(owned);}catch(error){if(error?.code==='ENOENT')removed=true;else throw error;}
+  report.cleanup={owned,removed,live:f.runtime.live.size,prepared:f.runtime.prepared.size};
+  assert.equal(removed,true,'owned script directory removed');
+ };
+ t.after(async()=>{
+  let cleanupFailure;
+  try{
+   await cleanupOwned();
+   if(!primaryFailure)report.status='PASS_SCOPED';
+  }catch(error){cleanupFailure=error;report.cleanupError=errorInfo(error);report.status='CLEANUP_ERROR';}
+  t.diagnostic(JSON.stringify(report));
+  if(cleanupFailure&&!primaryFailure)throw cleanupFailure;
+ });
+ try{
+  f=await fixture(t);
+  report.runtime={nodeScripts:f.runtime.capabilities.nodeScripts,nodeScriptAvailable:nodeScriptAvailable()};
+  owned=await mkdtemp(join(f.work,'node-script-terminator-'));report.owned=owned;
+  for(const script of scripts)await writeFile(join(owned,script.name),script.source,'utf8');
+  report.initial=await snapshotFiles();
+  report.phase='collect';report.status='COLLECTING';
+  for(const query of queries){
+   const row={id:query.id,argv:[...query.argv],cwd:owned,stdin:'ignore',
+    expected:{exitCode:0,signal:null,stdout:pack(Buffer.from(query.expected,'utf8')),stderr:pack(Buffer.alloc(0))},
+    startedUTC:new Date().toISOString(),result:null,waitForExit:null,
+    executionError:null,waitError:null,stdout:null,stderr:null,afterEach:null};
+   report.observations.push(row);
+   const started=performance.now();let handle;
+   try{
+    handle=f.spawn(query.argv,{cwd:owned,stdio:{stdin:'ignore',stdout:{maxBytes:65536},stderr:{maxBytes:65536}}});
+    try{row.result=await handle.done;}catch(error){row.executionError=errorInfo(error);}
+    try{row.waitForExit=await handle.waitForExit();}catch(error){row.waitError=errorInfo(error);}
+   }catch(error){row.executionError=errorInfo(error);}
+   if(handle){
+    try{row.stdout=collectBytes(handle.collected.stdout);row.stderr=collectBytes(handle.collected.stderr);}
+    catch(error){row.collectorError=errorInfo(error);}
+   }
+   row.finishedUTC=new Date().toISOString();row.durationMs=performance.now()-started;
+   row.afterEach=await snapshotFiles();
+  }
+  report.final=await snapshotFiles();
+  report.phase='execution-guards';
+  assert.equal(report.observations.length,4,'four commands collected before output assertions');
+  for(const row of report.observations){
+   assert.equal(row.executionError,null,`${row.id} execution observation available`);
+   assert.equal(row.waitError,null,`${row.id} wait observation available`);
+   assert.equal(row.collectorError,undefined,`${row.id} collectors available`);
+   assert.notEqual(row.result,null,`${row.id} outcome available`);
+   assert.equal(row.waitForExit,true,`${row.id} command finished`);
+   for(const channel of ['stdout','stderr']){
+    const output=row[channel];
+    assert.equal(output.raw.bytes,output.totalBytes,`${row.id} ${channel} fully retained`);
+    assert.equal(output.readFrom0.nextOffset,output.totalBytes,`${row.id} ${channel} full range`);
+    assert.equal(output.readFrom0.lossy,false,`${row.id} ${channel} range not lossy`);
+   }
+  }
+  report.phase='controls';
+  for(const id of ['B','C','D']){
+   const row=report.observations.find(item=>item.id===id);
+   assert.deepEqual({exitCode:row.result.exitCode,signal:row.result.signal},{exitCode:0,signal:null},`${id} control outcome`);
+   assert.deepEqual(row.stderr.raw,row.expected.stderr,`${id} control stderr bytes`);
+   assert.deepEqual(row.stdout.raw,row.expected.stdout,`${id} control stdout bytes`);
+  }
+  report.phase='invariants';
+  for(const [label,snapshot] of [['initial',report.initial],...report.observations.map(row=>[row.id,row.afterEach]),['final',report.final]]){
+   assert.equal(snapshot.directoryError,null,`${label} directory observation available`);
+   assert.deepEqual(snapshot.fileErrors,{},`${label} both file observations available`);
+   assert.deepEqual(snapshot.entries,expectedEntries,`${label} exactly two script files`);
+   assert.deepEqual(snapshot.files,expectedFiles,`${label} complete script bytes unchanged`);
+   assert.equal(snapshot.live,0,`${label} no live worker`);
+   assert.equal(snapshot.prepared,0,`${label} no prepared request`);
+  }
+  report.phase='cleanup-before-target';
+  await cleanupOwned();
+  assert.equal(report.cleanup.live,0,'no live worker after owned cleanup');
+  assert.equal(report.cleanup.prepared,0,'no prepared request after owned cleanup');
+  report.phase='target';
+  const target=report.observations.find(row=>row.id==='A');
+  assert.deepEqual({exitCode:target.result.exitCode,signal:target.result.signal},{exitCode:0,signal:null},'A script outcome');
+  assert.deepEqual(target.stderr.raw,target.expected.stderr,'A script stderr bytes');
+  assert.deepEqual(target.stdout.raw,target.expected.stdout,'A script stdout bytes');
+  report.phase='complete';report.status='ASSERTIONS_PASSED';
+ }catch(error){primaryFailure=error;report.status='FAILED';report.failure={phase:report.phase,...errorInfo(error)};throw error;}
+});

@@ -413,6 +413,19 @@ def deletion_variants(repo: Path, prefix: Path, output: Path):
     return report
 
 
+def local_web_variant(repo: Path, output: Path):
+    """Reuse local profile preparation with the packaged OH dependency layout."""
+    source = (repo / 'runtime/boot/local-web.mjs').read_text()
+    cache = "import './boot-cache.mjs';\n"
+    packages = '../dsh/node_modules/'
+    if source.count(cache) != 1 or source.count(packages) != 4:
+        raise ValueError('Local profile preparation imports differ from the shared input')
+    output.mkdir(parents=True)
+    target = output / 'local-web.mjs'
+    target.write_text(source.replace(cache, '').replace(packages, '../../node_modules/'))
+    return target
+
+
 def assemble(args):
     repo = Path(__file__).resolve().parents[3]
     required = required_entries(repo)
@@ -465,8 +478,10 @@ def assemble(args):
         if args.python_bundle:
             compose_python(composer, args.python_bundle, source_runtime, repo)
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
-        for name in ('preload.mjs', 'node-version.json'):
+        for name in ('preload.mjs', 'local-web-preload.mjs', 'node-version.json'):
             composer.add(source_runtime / name, repo, 'repository', 'runtime/ohos/' + name)
+        local_web = local_web_variant(repo, staging / 'generated/ohos-local-web')
+        composer.add(local_web, local_web.parent, 'generated-ohos-local-web', 'runtime/ohos/local-web.mjs')
         composer.add(source_runtime / 'linux/native/THIRD-PARTY-NOTICES.txt', repo, 'repository',
                      'runtime/ohos/licenses/tinyemu-2019-12-21-NOTICES.txt')
         helper = source_runtime / 'native/hap-loader'

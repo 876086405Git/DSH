@@ -220,7 +220,7 @@ final nativePluginTitleProvider = Provider.family<String, String>((ref, package)
   final bundle = ref.watch(
     installedPluginsProvider.select((s) => s.value?.where((b) => b.name == package).firstOrNull),
   );
-  return bundle?.title() ?? package;
+  return bundle?.title(ref.watch(nativeLocaleProvider)) ?? package;
 });
 
 // ── Stream ───────────────────────────────────────────────────────────────────

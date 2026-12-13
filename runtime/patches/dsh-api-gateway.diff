@@ -1,4 +1,4 @@
-# Retain ohos-api-gateway-idle: existing behavior pending 0.3 validation; regression not rerun.
+# Stop the shared heartbeat when the last socket closes; upstream keeps ticking with no clients (ohos-api-gateway-idle.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js
 @@ -337,6 +337,12 @@

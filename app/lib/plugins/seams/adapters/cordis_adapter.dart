@@ -37,10 +37,13 @@ class CordisAdapter implements NativeSlotAdapter {
       CordisSeat(occupant: o, placement: seat.placement);
 
   /// [plugin] is the one behind [o] (its plugin or one of its packages).
+  /// Keep bare IDs while requiring the dynamic owner and package key to agree.
   static bool matches(CordisPlugin plugin, SlotOccupant o) =>
       plugin.pluginId == o.cell ||
       plugin.pluginId == o.package ||
-      plugin.packages.any((p) => p.packageId == o.cell || p.packageId == o.package);
+      plugin.packages.any((p) => p.packageId == o.cell || p.packageId == o.package) ||
+      (o.package == 'dyn/${plugin.pluginId}' &&
+          plugin.packages.any((p) => o.cell == '${plugin.pluginId}.${p.packageId}'));
 }
 
 /// The Cordis rows of one occupant; nothing until the inventory names it.

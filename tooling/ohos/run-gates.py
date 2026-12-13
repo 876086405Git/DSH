@@ -804,6 +804,21 @@ def main():
         subprocess.run(command, check=True, capture_output=True, text=True)
         return {'scope': 'Test double of the Ark-hosted library; not a Host build', 'libdshHostSha256': sha(target / 'libdsh_host.so')}
     g.internal('round-native-libraries', round_libraries, needs=('native-tools',))
+    def exec_profile_libraries(_):
+        target = o / 'exec-profile-native'; target.mkdir()
+        for name in ('libdsh_flock.so', 'libdsh_require_builtin.so'):
+            shutil.copy2(p('native_library_dir') / name, target / name)
+        shutil.copy2(o / 'libdsh_host.so', target / 'libdsh_host.so')
+        shutil.copy2(o / 'workspace-shell.node', target / 'libdsh_workspace_grants.so')
+        return {'scope': 'Linux workspace owner/consumer and existing native profile dependencies'}
+    g.internal('exec-profile-native', exec_profile_libraries,
+               needs=('native-tools', 'workspace-shell-host', 'workspace-shell-addon'))
+    g.node_tests('host-exec-profile', [rt + 'host-exec-profile.test.mjs'], mode='jitless',
+                 needs=('compose', 'native-publication-build', 'exec-profile-native'), timeout=120,
+                 extra=lambda: {'DSH_PREFIX': str(payload()), 'CXX': str(p('cxx')),
+                                'DSH_GO_OHOS_NATIVE_LIBRARY_DIR': str(o / 'exec-profile-native'),
+                                'DSH_OHOS_PUBLICATION_FIXTURE': str(native() / 'libpublication-test-linked.so'),
+                                'OHOS_EXEC_PROFILE_REPORT': str(o / 'host-exec-profile-observations.json')})
     g.run('workspace-authority-entry', lambda: g.py(rt + 'workspace-authority-entry.py', '--node', node(), '--assembled-payload', payload(), '--typescript-prefix', p('typescript_prefix'), '--publication-fixture', native() / 'libpublication-test-linked.so', '--round-native-directory', o / 'round-native', '--node-headers', headers(), '--cxx', p('cxx'), '--out', o / 'workspace-authority-entry'), needs=('compose', 'native-publication-build', 'round-native-libraries', 'native-tools'), timeout=240, tests=[rt + name for name in ['workspace-authority-entry.py', 'workspace-authority-entry.mjs', 'workspace-authority-instrumentation.mjs', 'workspace-authority-owner-probe.mjs']], scope='Actual DSH bin/sole product preload/public shell factory and shared native FD authority; explicit SDK and retirement-confirmation fixtures; no Linux guest, SDK, device or complete user-session claim')
     for phone_folder_mode in ('plain', 'jitless'):
         g.run('phone-folders-' + phone_folder_mode,
@@ -1310,7 +1325,15 @@ def main():
     for filename in ['test.sh', 'test-roots.sh']:
         g.run('process-' + filename[:-3], lambda f=filename: ['bash', s / 'runtime/ohos/process' / f], needs=('build-bash', 'build-regex'), env=g.common, timeout=360)
     for mode in ['marker', 'strict']:
-        g.node_tests('process-extra-' + mode, [rt + 'process-limit-effects.test.mjs', rt + 'process-rg-large.test.mjs'], mode=mode, needs=('build-bash', 'build-regex'))
+        g.node_tests('process-extra-' + mode, [rt + 'process-limit-effects.test.mjs', rt + 'process-rg-large.test.mjs',
+                     rt + 'process-rg-order.test.mjs'], mode=mode, needs=('build-bash', 'build-regex'))
+        g.node_tests('process-rg-modified-' + mode, [rt + 'process-rg-modified.test.mjs'], mode=mode, needs=('android-targets', 'build-bash', 'build-regex', 'workspace-shell-publisher', 'workspace-shell-addon'), extra=lambda: {'OHOS_GRANT_ADDON': str(o / 'workspace-shell.node'), 'OHOS_GRANT_PUBLISHER': str(o / 'workspace-publisher.node'), 'OHOS_GRANT_HOST': str(o / 'libdsh_host.so'), 'DSH_GO_OHOS_SIM_ADDONS': json.dumps([str(o / 'workspace-shell.node'), str(o / 'workspace-publisher.node')])})
+        g.node_tests('process-ls-time-' + mode, [rt + 'process-ls-time.test.mjs'], mode=mode, needs=('android-targets', 'build-bash', 'build-regex'))
+        g.node_tests('process-find-newer-' + mode, [rt + 'process-find-newer.test.mjs'], mode=mode, needs=('android-targets', 'build-bash', 'build-regex'))
+        g.node_tests('process-test-time-' + mode, [rt + 'process-test-time.test.mjs'], mode=mode, needs=('android-targets', 'build-bash', 'build-regex'))
+        g.node_tests('git-stat-precision-' + mode, [rt + 'git-stat-precision.test.mjs'], mode=mode,
+                     needs=('native-publication-build', 'build-bash'),
+                     extra=lambda m=mode: {**linked_env(), 'DSH_O4B_EXPECT_STRICT': '1' if m == 'strict' else '0'}, host_links=True)
         for suite in ['client', 'oracle', 'semantics', 'worker']:
             g.run('git-' + suite + '-' + mode, lambda su=suite, m=mode: g.py(rt + 'run-git-tests.py', '--node', node(), '--linked', native() / 'libpublication-test-linked.so', '--prefix', prefix(), '--suite', su, '--mode', 'jit' if m == 'marker' else m, '--output', o / ('git-' + su + '-' + m)), needs=('native-publication-build', 'build-bash'), timeout=300)
         for suite in ['core', 'rpc', 'share']:

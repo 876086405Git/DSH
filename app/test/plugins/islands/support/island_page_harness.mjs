@@ -1,5 +1,5 @@
 // Runs assets/islands/island.js for a navigated island (a conversation view,
-// a sidebar panel, a settings section, a right pane tab) against a model of
+// a sidebar panel, a settings section, a right pane tab, a Cordis view) against a model of
 // DSH Web 0.2.1-rc.4's page (node, no DOM library) and prints what the
 // island said and did, as JSON. Used by
 // test/plugins/islands/island_view_target_test.dart and
@@ -27,9 +27,12 @@
 //             entries are `button[data-sidebar-right-guide-entry=<kind>]`;
 //             the layout is persisted at once to
 //             `dsh.sidebar-right.v1.<session>` (`bySession.<s>.layout`).
+//   cordis    rc.1 CordisRunRow wraps each visible `tool.view.cordis`
+//             outlet in `data-cordis-business-view=<pluginId>.<packageId>`.
+//             Only already drawn views are modelled, not plugin execution.
 //
 // Scenario (all):
-//   target    'view' | 'panel' | 'settings' | 'rightbar' (default 'view')
+//   target    'view' | 'panel' | 'settings' | 'rightbar' | 'cordis' (default 'view')
 //   cell      the id asked for;  names  its names (zh, en)
 //   occupants {slot: [{cell, label}]}  what dsh-go-bridge reports (adds the bridge)
 //   run       virtual ms to run (default 60000)
@@ -44,6 +47,8 @@
 //            pane), split kind (another pane, before ours, showing it),
 //            expanded, bridge 'openTab' | 'openTab-fail' (else none),
 //            layoutPersist (false: the layout is not written)
+// cordis:    views [{pluginId, packageId}], anchors (false: omit business
+//            anchors to check the existing unanchored selection behaviour)
 //
 // Output: {messages, clicks, shown, island, stored, layout, trace}
 //   messages  what island.js posted (ready / empty / error), without size / hit
@@ -331,6 +336,28 @@ if (target === 'plugin-detail') {
   body.append(main);
   windowExtra.__dshAppOpen = (web) => { if (web.panel) out.clicks.push('open panel:' + web.panel); };
   model.shown = () => main.querySelector('[data-plugin-detail]') ? s.package : null;
+}
+
+if (target === 'cordis') {
+  const conversation = outlet('conversation.session');
+  const keys = [];
+  body.append(conversation);
+  for (const view of s.views || []) {
+    const key = view.pluginId + '.' + view.packageId;
+    keys.push(key);
+    const card = new El('div', {
+      'data-cordis-plugin-id': view.pluginId,
+      'data-cordis-package-id': view.packageId,
+    });
+    const business = new El('div', s.anchors === false ? {} : { 'data-cordis-business-view': key });
+    const slot = outlet('tool.view.cordis');
+    slot.setAttribute('data-plugin', 'dyn/' + view.pluginId);
+    business.append(slot);
+    card.append(business);
+    conversation.append(card);
+    draw(slot, key);
+  }
+  model.shown = () => keys;
 }
 
 if (target === 'view') {
@@ -699,6 +726,7 @@ const configs = {
   footer: { slot: 'sidebar.footer.action', stretch: 'parent', target: { web: { sidebar: true }, then: { sidebar: true } } },
   'settings-plugin': { slot: 'settings.plugins.tab', stretch: 'parent', target: { web: { settings: 'plugins' }, then: { settingsPlugin: s.cell } } },
   'plugin-detail': { slot: 'plugins.detail.section', stretch: 'scroller', target: { web: { panel: 'plugins' }, then: { plugin: s.package } } },
+  cordis: { slot: 'tool.view.cordis', stretch: 'child', target: { session } },
 };
 window.__dshGoIsland.init({
   ...configs[target],

@@ -82,7 +82,7 @@ void main() {
     final visible = rows.whereType<ToolCallRow>().toList();
     expect(visible, hasLength(1));
     expect(visible.single.card, ToolCardPlacement.cardOnly);
-    expect(visible.single.key, 'tquestion-call');
+    expect(visible.single.key, 'tool-call:1:question-call');
     expect(
       rows.whereType<TurnProcessRow>().single.rows.whereType<ToolCallRow>().single.card,
       ToolCardPlacement.rowOnly,

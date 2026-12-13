@@ -76,7 +76,7 @@ async function probe(kind, timing, outcome, directory) {
     else { res.writeHead(404); res.end(); }
   });
   server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
-  server.on('upgrade', (req, socket, head) => upgrades[0].handler(req, socket, head));
+  server.on('upgrade', (req, socket, head) => upgrades.find(u => req.url.startsWith(u.path)).handler(req, socket, head));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const port = server.address().port;

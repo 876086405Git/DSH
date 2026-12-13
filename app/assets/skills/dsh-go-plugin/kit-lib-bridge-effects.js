@@ -91,6 +91,7 @@ export function validate(e, opts) {
       try { url = new URL(e.url); } catch { return bad("link.url is not a URL"); }
       if (url.protocol !== "https:") return bad("link.url must be https");
       if (url.username !== "" || url.password !== "") return bad("link.url must not carry credentials");
+      if (url.href.length > LIMITS.linkChars) return bad(`link.url must be a string of <= ${LIMITS.linkChars} characters`);
       return { effect: { type: "link", url: url.href } };
     }
     case "refresh": {

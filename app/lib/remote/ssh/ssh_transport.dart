@@ -60,15 +60,17 @@ class SshConnectParams {
     required this.secrets,
     this.compression = true,
     this.connectTimeout = const Duration(seconds: 12),
+    this.cancelled,
   });
 
-  factory SshConnectParams.of(SshHostConfig config, SshSecrets secrets) => SshConnectParams(
+  factory SshConnectParams.of(SshHostConfig config, SshSecrets secrets, {Future<void>? cancelled}) => SshConnectParams(
     host: config.host.trim(),
     port: config.port,
     username: config.user.trim(),
     auth: config.auth,
     secrets: secrets,
     compression: config.compression,
+    cancelled: cancelled,
   );
 
   final String host;
@@ -78,6 +80,7 @@ class SshConnectParams {
   final SshSecrets secrets;
   final bool compression;
   final Duration connectTimeout;
+  final Future<void>? cancelled;
 }
 
 /// One authenticated SSH connection.
@@ -98,24 +101,63 @@ abstract class SshTransport implements RemoteShell {
 
 typedef SshTransportFactory = Future<SshTransport> Function(SshConnectParams params, HostKeyCheck verifyHostKey);
 
+/// Raw, non-PTY exec support, separate from the login-shell bootstrap API.
+abstract interface class SshExecTransport {
+  Future<SshExecChannel> execute(String command, {Duration timeout = const Duration(seconds: 30)});
+}
+
+abstract interface class SshExecChannel {
+  Stream<Uint8List> get stdout;
+  Stream<Uint8List> get stderr;
+  Future<void> get done;
+  int? get exitCode;
+  String? get exitSignal;
+
+  /// Completes once the chunk has entered the backpressured SSH input pipe.
+  /// Await each write before submitting another chunk.
+  Future<void> write(Uint8List data);
+  Future<void> endStdin();
+  Future<void> close();
+}
+
 /// dartssh2-backed transport.
-class DartSshTransport implements SshTransport, RemoteBootstrapShell {
+class DartSshTransport implements SshTransport, RemoteBootstrapShell, SshExecTransport {
   /// Takes ownership of an authenticated client, including closing it.
   DartSshTransport.fromClient(this._client);
 
   final SSHClient _client;
 
   static Future<SshTransport> connect(SshConnectParams params, HostKeyCheck verifyHostKey) async {
+    var cancelled = false;
+    SSHSocket? pendingSocket;
+    SSHClient? pendingClient;
+    unawaited(params.cancelled?.then<void>((_) {
+      cancelled = true;
+      pendingClient?.close();
+      pendingSocket?.destroy();
+    }).catchError((_) {}));
+    Future<T> active<T>(Future<T> pending) => params.cancelled == null
+        ? pending
+        : Future.any<T>([pending, params.cancelled!.then<T>((_) => throw const SshExecClosed())]);
+
     List<SSHKeyPair>? identities;
     if (params.auth == SshAuthMethod.privateKey) {
-      identities = await decodePrivateKey(params.secrets.privateKey ?? '', params.secrets.passphrase);
+      identities = await active(decodePrivateKey(params.secrets.privateKey ?? '', params.secrets.passphrase));
     } else if ((params.secrets.password ?? '').isEmpty) {
       throw HostLinkError(HostLinkErrorKind.authFailed, appL10n.remoteErrPasswordMissing);
     }
 
     final SSHSocket socket;
     try {
-      socket = await SSHSocket.connect(params.host, params.port, timeout: params.connectTimeout);
+      if (cancelled) throw const SshExecClosed();
+      socket = await active(SSHSocket.connect(params.host, params.port, timeout: params.connectTimeout).then((value) {
+        pendingSocket = value;
+        if (cancelled) {
+          value.destroy();
+          throw const SshExecClosed();
+        }
+        return value;
+      }));
     } on SocketException catch (e) {
       throw describeSocketError(e, params);
     } on TimeoutException {
@@ -126,6 +168,10 @@ class DartSshTransport implements SshTransport, RemoteBootstrapShell {
       );
     }
 
+    if (cancelled) {
+      socket.destroy();
+      throw const SshExecClosed();
+    }
     HostLinkError? keyVerdict;
     final client = SSHClient(
       socket,
@@ -152,12 +198,22 @@ class DartSshTransport implements SshTransport, RemoteBootstrapShell {
       handshakeTimeout: const Duration(seconds: 20),
       authTimeout: const Duration(seconds: 30),
     );
+    pendingClient = client;
     try {
-      await client.authenticated;
+      await active(client.authenticated);
     } catch (e) {
       client.close();
+      if (cancelled) {
+        await client.done.catchError((_) {});
+        throw const SshExecClosed();
+      }
       if (keyVerdict != null) throw keyVerdict!;
       throw describeSshError(e, params);
+    }
+    if (cancelled) {
+      client.close();
+      await client.done.catchError((_) {});
+      throw const SshExecClosed();
     }
     return DartSshTransport.fromClient(client);
   }
@@ -425,6 +481,28 @@ class DartSshTransport implements SshTransport, RemoteBootstrapShell {
   }
 
   @override
+  Future<SshExecChannel> execute(String command, {Duration timeout = const Duration(seconds: 30)}) async {
+    var abandoned = false;
+    final opening = _client.execute(command).then((session) {
+      if (abandoned) {
+        session.channel.destroy();
+        throw const SshExecClosed();
+      }
+      return _DartExecChannel(session);
+    });
+    try {
+      return await opening.timeout(timeout);
+    } on TimeoutException {
+      abandoned = true;
+      // execute exposes no channel until the exec reply. Closing this SSH
+      // connection also releases an open request whose peer never replies.
+      close();
+      await done;
+      rethrow;
+    }
+  }
+
+  @override
   Future<TunnelChannel> openTunnel(String host, int port) async {
     try {
       final channel = await _client.forwardLocal(host, port, localHost: '127.0.0.1');
@@ -447,6 +525,68 @@ class DartSshTransport implements SshTransport, RemoteBootstrapShell {
 
   @override
   void close() => unawaited(Future.sync(_client.close).catchError((_) {}));
+}
+
+class SshExecClosed implements Exception {
+  const SshExecClosed();
+}
+
+class _DartExecChannel implements SshExecChannel {
+  _DartExecChannel(this._session) {
+    unawaited(_session.done.then<void>((_) {
+      _ended = true;
+    }));
+  }
+
+  final SSHSession _session;
+  bool _ended = false;
+  bool _closed = false;
+  bool _inputEnded = false;
+
+  @override
+  Stream<Uint8List> get stdout => _session.stdout;
+  @override
+  Stream<Uint8List> get stderr => _session.stderr;
+  @override
+  Future<void> get done => _session.done;
+  @override
+  int? get exitCode => _session.exitCode;
+  @override
+  String? get exitSignal => _session.exitSignal?.signalName;
+
+  @override
+  Future<void> write(Uint8List data) async {
+    if (_closed || _ended || _inputEnded) throw const SshExecClosed();
+    // addStream propagates pipe backpressure; awaiting writes bounds queued
+    // chunks. Completion can precede transmission of every byte in this chunk.
+    await _session.stdin.addStream(Stream<Uint8List>.value(data));
+    if (_closed || _ended) throw const SshExecClosed();
+    await _session.flush();
+  }
+
+  @override
+  Future<void> endStdin() async {
+    // A command that has ended took its input with it.
+    if (_inputEnded || _ended) return;
+    if (_closed) throw const SshExecClosed();
+    _inputEnded = true;
+    await _session.stdin.close();
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return done;
+    _closed = true;
+    if (!_ended) {
+      try {
+        _session.kill(SSHSignal.TERM);
+      } catch (_) {
+        // A peer may already have closed or may not support signals.
+      }
+      _session.channel.destroy();
+    }
+    await done;
+  }
 }
 
 class _ForwardChannel implements TunnelChannel {

@@ -1,6 +1,6 @@
 # @ccch1mneyyy/dsh-media
 
-DSH Go 主机侧媒体生成插件（`0.3.2`，兼容 DSH `0.2.1-rc.4`、`0.2.2-rc.1` 与 `0.3.x`，从 `0.3.0-alpha.1` 起）：提供生图、一句话改图、后台生视频与任务恢复；密钥留存 Host credentials，原件落盘当前工作区，命名空间固定 `dsh-media`。设计总纲见 [docs/design/media-generation.md](../../../docs/design/media-generation.md)，变更日志见 [CHANGELOG.md](CHANGELOG.md)。
+DSH Go 主机侧媒体生成插件（`0.3.3`，兼容 DSH `0.2.1-rc.4`、`0.2.2-rc.1` 与 `0.3.x`，从 `0.3.0-alpha.1` 起）：提供生图、一句话改图、后台生视频与任务恢复；密钥留存 Host credentials，原件落盘当前工作区，命名空间固定 `dsh-media`。设计总纲见 [docs/design/media-generation.md](../../../docs/design/media-generation.md)，变更日志见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 工具与支持范围
 

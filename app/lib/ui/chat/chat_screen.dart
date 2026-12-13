@@ -49,9 +49,10 @@ import '../../state/draft_store.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/engine_settings_state.dart' show engineSettingsProvider;
+import '../../state/exec_host_state.dart' show execHostStateProvider;
 import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
 import '../../state/fork_prompt_receipt.dart';
-import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel;
+import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider, hostLabel, hostsProvider;
 import '../../state/media_generation.dart';
 import '../../state/mention_state.dart';
 import '../../state/models_state.dart';
@@ -92,6 +93,7 @@ import '../plugins/seats/plugin_overlay_layer.dart';
 import '../remote/host_status.dart';
 import '../safe_mode/engine_failure_card.dart';
 import '../safe_mode/safe_mode_banner.dart';
+import '../session/exec_host_sheet.dart' show execHostLabel;
 import '../session/session_detail_page.dart';
 import '../settings/media_settings_page.dart' show MediaSettingsPage, showMediaInstallSheet, showMediaUnavailableSheet;
 import '../settings/settings_widgets.dart' show SettingsTile;
@@ -1020,13 +1022,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     await versions.bindChildPrompt(host, sessionId, seq);
   }
 
-  /// Send the original prompt in the new version. A failed send keeps its draft.
-  Future<void> _resend(String sessionId, String text, List<DraftAttachment> images) async {
-    final client = ref.read(activeConnectionProvider).value?.client;
-    if (client == null) return;
-    final chat = ref.read(chatProvider(sessionId).notifier);
-    final ok = await _sendVersionPrompt(chat, sessionId, text, client, attachments: images);
-    if (ok || !_sameHost(client)) return;
+  /// Send the original prompt in the new version. A failed send keeps its
+  /// draft; [send] false only puts it there.
+  Future<void> _resend(String sessionId, String text, List<DraftAttachment> images, {bool send = true}) async {
+    if (send) {
+      final client = ref.read(activeConnectionProvider).value?.client;
+      if (client == null) return;
+      final chat = ref.read(chatProvider(sessionId).notifier);
+      final ok = await _sendVersionPrompt(chat, sessionId, text, client, attachments: images);
+      if (ok || !_sameHost(client)) return;
+    }
     final (:quote, :body) = splitQuote(text);
     _giveBack(sessionId, quote == null ? text : body, images, quote: quote);
   }
@@ -2063,10 +2068,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final liveJobs = sessionId == null
         ? 0
         : ref.watch(jobsProvider(sessionId).select((jobs) => jobs.value?.where((job) => job.live).length ?? 0));
+    // Commands running on another computer: that computer and its folder
+    // take the folder's place, since the folder is the one over there. Only
+    // the phone's engine runs on the phone's saved computers, so the header
+    // asks only then; elsewhere the side panel row shows it.
+    final canRunElsewhere = local && ref.watch(hostsProvider.select((hosts) => hosts.ssh.isNotEmpty));
+    final execHost = sessionId == null || !canRunElsewhere ? null : ref.watch(execHostStateProvider(sessionId)).value;
     final headerDetails = [
       if (!local) hostLabel(host.kind, ref.watch(hostNameProvider(host))),
       if (liveJobs > 0) l10n.chatHeaderJobs(liveJobs),
-      if (narrow && !isChild)
+      if (execHost != null && execHost.selection != null)
+        execHostLabel(l10n, execHost, phone: local)
+      else if (narrow && !isChild)
         ?folderLabel(
           ref.watch(
             sessionsProvider.select(

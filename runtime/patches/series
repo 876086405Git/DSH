@@ -96,7 +96,9 @@ dsh-fs-exec-host.diff
 dsh-session-store.diff
 dsh-tool-registry-ptc.diff
 dsh-util-file-operations.diff
+dsh-client-ui-settings-general.diff
 # Companion overlays (dsh-go bridge), after the whole common chain.
+dsh-client-ui-sidebar-documentpreview.diff
 companion/dsh-fs-local.diff
 companion/dsh-fs-sandbox.diff
 companion/dsh-llm.diff
@@ -130,6 +132,7 @@ ohos/dsh-experimental-liveshare.diff
 ohos/dsh-tool-bash.diff
 ohos/dsh-util-ripgrep.diff
 ohos/dsh-tool-fs-search.diff
+ohos/dsh-api-workspace-files.diff
 ohos/dsh-attachment-local.diff
 ohos/dsh-http-proxy.diff
 ohos/dsh-session-persistence-jsonl.diff

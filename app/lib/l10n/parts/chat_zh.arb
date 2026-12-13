@@ -29,6 +29,7 @@
   "chatReadOriginalImageFailed": "读取原图失败，请重试",
   "chatRegenerateFailed": "重新回答失败",
   "chatRegeneratedInNewChat": "正在重新回答",
+  "chatRegenerateQueueUnknown": "没能确认新对话里有没有带过来的排队消息，问题已放回输入框，确认后再发",
   "chatOpenedInNewChatReattach": "发送后保留为新版本，附件需重新添加",
   "chatOpenedInNewChat": "正在编辑，发送后保留为新版本",
   "chatForkQueuedLeft": "{message}（{left} 条排队消息未能带走）",

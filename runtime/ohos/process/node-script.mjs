@@ -71,7 +71,8 @@ function inlineEntry(source, mode, cwd) {
 export function createNodeScriptWorker({ args, cwd, roots, workspaceRoots, readOnly = false, env, stdin = '', streamStdin = false }) {
   if (!nodeScriptAvailable()) throw failure('ERR_OHOS_NODE_PRELOAD_REQUIRED', 'Node scripts require the inherited OHOS product preload');
   if (!Array.isArray(args) || args.some(value => typeof value !== 'string' || value.includes('\0'))) throw new TypeError('Node script arguments must be NUL-free strings');
-  if (args[0] === '--') args = args.slice(1);
+  const optionsEnded = args[0] === '--';
+  if (optionsEnded) args = args.slice(1);
   if (typeof cwd !== 'string' || !isAbsolute(cwd) || !Array.isArray(roots) || !Array.isArray(workspaceRoots)) throw new TypeError('Node script requires explicit absolute working roots');
   const canonicalCwd = realpathSync(cwd);
   const canonicalRoots = roots.map(root => realpathSync(root)), canonicalWorkspaces = workspaceRoots.map(root => realpathSync(root));
@@ -86,15 +87,15 @@ export function createNodeScriptWorker({ args, cwd, roots, workspaceRoots, readO
   if (!args.length || args[0] === '-') {
     if (streamStdin) throw failure('ERR_OHOS_NODE_SCRIPT_ARGUMENTS', 'Streaming stdin requires a script or -e; streaming program source is not supported');
     inline = inlineEntry(input.toString('utf8'), 'stdin', canonicalCwd); entry = inlineBootstrap; argv = args.slice(1); input = Buffer.alloc(0);
-  } else if (['-e', '--eval', '-p', '--print'].includes(args[0])) {
+  } else if (!optionsEnded && ['-e', '--eval', '-p', '--print'].includes(args[0])) {
     if (args.length < 2) throw failure('ERR_OHOS_NODE_SCRIPT_ARGUMENTS', 'Node eval/print requires source text');
     if (Buffer.byteLength(args[1]) > 64 * 1024 * 1024) throw failure('ERR_OHOS_NODE_INPUT_LIMIT', 'Node inline source exceeds 64 MiB');
     inline = inlineEntry(args[1], ['-p', '--print'].includes(args[0]) ? 'print' : 'eval', canonicalCwd); entry = inlineBootstrap;
     argv = args.slice(args[2] === '--' ? 3 : 2);
-  } else if (['-v', '--version'].includes(args[0])) {
+  } else if (!optionsEnded && ['-v', '--version'].includes(args[0])) {
     inline = inlineEntry('console.log(process.version)', 'eval', canonicalCwd); entry = inlineBootstrap; argv = []; input = Buffer.alloc(0);
   } else {
-    if (!args[0] || args[0].startsWith('-')) throw failure('ERR_OHOS_NODE_SCRIPT_ARGUMENTS', 'Unsupported Node option; use a script, -e, -p, --version or stdin');
+    if (!args[0] || (!optionsEnded && args[0].startsWith('-'))) throw failure('ERR_OHOS_NODE_SCRIPT_ARGUMENTS', 'Unsupported Node option; use a script, -e, -p, --version or stdin');
     const filename = realpathSync(resolve(canonicalCwd, args[0]));
     if (!canonicalRoots.some(root => inside(root, filename))) throw failure('EACCES', 'EACCES: OHOS_SANDBOX_DENIED: Node script entry is outside the authorized roots');
     if (!statSync(filename).isFile()) throw failure('ERR_OHOS_NODE_SCRIPT_ARGUMENTS', 'Node script entry must be a regular file');

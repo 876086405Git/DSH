@@ -1,4 +1,4 @@
-# Retain workflow-result-unicode: existing behavior pending 0.3 validation; regression not rerun.
+# Keep the workflow result prefix well-formed at its existing UTF-16 budget; upstream can split a pair (workflow-result-unicode-live.mjs).
 --- a/node_modules/@deepseek-ai/dsh-tool-workflow/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tool-workflow/lib/index.js
 @@ -197,7 +197,14 @@

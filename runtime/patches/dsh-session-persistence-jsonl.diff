@@ -1,3 +1,4 @@
+# Retain the writer rollback boundary through failed cleanup: rc.1 retries uncertain bytes and duplicates seqs; jsonl-rollback-retry.test.mjs checks later acknowledgements against cold reads.
 # Bound decoder allocation, reuse frozen events and identical cold reads; upstream still duplicates these costs (jsonl-* tests).
 # Isolate unreadable listing entries while strict open/stat still reject; retain retry after a failed root scan (session-artifact-isolation, jsonl-root-check-retry).
 # Retain hard-link-denied publication under writer leases; upstream still propagates EPERM/EACCES (session-deletion-migration-stage).
@@ -5,6 +6,9 @@
 # Remove only an acquired temporary after write, sync or close failure: 0.3 leaks its path before materialize can clean it; materialize-temp.test.mjs covers retry, aggregate errors and foreign ownership.
 # Keep asynchronous schedule notices outside management leases and fence first live writes before queue publication (session-first-write.test.mjs).
 # Recheck live input after joining a drain: an already-resolved empty drain can hide newly buffered recovery from flush; input-recovery-jsonl-drain covers publication, shared failures and retry.
+# Roll back a close-only append failure before retry can duplicate event sequence numbers; jsonl-append-close.test.mjs checks the real flush and cold-read boundary.
+# Restore first-write retry after directory sync fails: upstream retains its published file while the writer remains unmaterialized (jsonl-first-publish-sync.test.mjs).
+# Attempt append rollback even when close rejects; 0.3 skips recovery after a sync/write error plus close error; jsonl-append-cleanup.test.mjs covers real JSONL prefix restoration, both causes, retry and cold read.
 --- a/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
 @@ -1,7 +1,8 @@
@@ -364,10 +368,9 @@
  	}
  	/** Read one listed generation header; an unsupported or corrupt log is not a listed Session. */
 -	async readListedHeader(selected, signal) {
--		try {
--			return await this.readGenerationHeader(selected, void 0, signal);
 +	async readListedHeader(selected, signal, tolerateUnreadable = false) {
-+		try {
+ 		try {
+-			return await this.readGenerationHeader(selected, void 0, signal);
 +			const metadata = await this.readGenerationHeader(selected, void 0, signal);
 +			if (tolerateUnreadable && metadata === void 0) this.ctx.logger.warn(`${this.name}: skipped session entry ${JSON.stringify(selected.sourcePath)}: no readable compatible header`);
 +			return metadata;
@@ -399,7 +402,7 @@
  		const project = projectDir(this.root, meta.cwd);
  		const dir = sessionDir(this.root, meta.cwd, meta.id);
  		const finalPath = logPath(this.root, meta.cwd, meta.id, this.compression);
-@@ -3354,10 +3428,21 @@
+@@ -3354,16 +3428,38 @@
  		const tmp = await this.writeSyncedTempFile(finalPath, content);
  		let linked = false;
  		try {
@@ -422,8 +425,28 @@
 +			/* v8 ignore next -- publication failure cleans only its owned temporary. */
  			if (!linked) await rm(tmp, { force: true });
  		}
- 		await this.syncDirPosix(dir);
-@@ -3389,10 +3474,19 @@
+-		await this.syncDirPosix(dir);
+ 		try {
+-			await rm(tmp, { force: true });
+-		} catch (_redundantTempRemoveFailed) {}
++			await this.syncDirPosix(dir);
++		} catch (error) {
++			try {
++				await rm(finalPath);
++				await this.syncDirPosix(dir);
++			} catch (rollbackError) {
++				throw new AggregateError([error, rollbackError], `failed to roll back first publication of "${finalPath}"`);
++			}
++			throw error;
++		} finally {
++			try {
++				await rm(tmp, { force: true });
++			} catch (_redundantTempRemoveFailed) {}
++		}
+ 	}
+ 	/* v8 ignore stop */
+ 	/* v8 ignore start -- native Windows coverage exercises this integration path */
+@@ -3389,10 +3485,19 @@
  		const tmp = `${finalPath}.${randomBytes(6).toString("hex")}.tmp`;
  		const handle = await open(tmp, "wx", 384);
  		try {
@@ -447,7 +470,29 @@
  		}
  		return tmp;
  	}
-@@ -3511,7 +3605,7 @@
+@@ -3442,13 +3547,20 @@
+ 			try {
+ 				await handle.writeFile(content);
+ 				await handle.sync();
++				await closeAppendHandle();
+ 			} catch (error) {
++				const cleanupErrors = [];
+ 				try {
+ 					await closeAppendHandle();
++				} catch (closeError) {
++					cleanupErrors.push(closeError);
++				}
++				try {
+ 					await this.rollbackAppend(path, before);
+ 				} catch (rollbackError) {
+-					throw new AggregateError([error, rollbackError], `failed to roll back append to "${path}"`);
++					cleanupErrors.push(rollbackError);
+ 				}
++				if (cleanupErrors.length) throw new AggregateError([error, ...cleanupErrors], `append to "${path}" failed with cleanup errors`);
+ 				throw error;
+ 			}
+ 		} finally {
+@@ -3511,7 +3623,7 @@
  		const handle = await open(path, "r");
  		try {
  			signal?.throwIfAborted();
@@ -456,7 +501,7 @@
  			const chunk = Buffer.alloc(8192);
  			for (;;) {
  				signal?.throwIfAborted();
-@@ -3519,20 +3613,23 @@
+@@ -3519,20 +3631,23 @@
  				signal?.throwIfAborted();
  				if (bytesRead === 0) return void 0;
  				signal?.throwIfAborted();
@@ -486,7 +531,7 @@
  			}
  		} finally {
  			await handle.close();
-@@ -3561,6 +3658,7 @@
+@@ -3561,6 +3676,7 @@
  	}
  	/** Find the unique authoritative generation for an id across project directories. */
  	async findLog(id, signal) {
@@ -494,7 +539,7 @@
  		const matches = [];
  		for (const project of await this.listProjectDirs(signal)) {
  			signal?.throwIfAborted();
-@@ -3586,14 +3684,14 @@
+@@ -3586,14 +3702,14 @@
  	/** Reject metadata that does not identify the selected physical log. */
  	async assertStoredIdentity(path, storedVersion, meta, expectedId, signal) {
  		signal?.throwIfAborted();
@@ -505,15 +550,14 @@
  			expectedPath = generationLogPath(this.root, meta.cwd, meta.id, storedVersion, this.compression);
  		} catch (error) {
 -			throw new Error(`corrupt session log "${path}": header id cannot name a storage path`, { cause: error });
--		}
--		if (path !== expectedPath && !await this.sameFile(path, expectedPath, signal)) throw new Error(`corrupt session log "${path}": header id "${meta.id}" and cwd identify "${expectedPath}"`);
 +			throw new SessionPersistenceCorruptionError(`corrupt session log "${path}": header id cannot name a storage path`, { cause: error });
-+		}
+ 		}
+-		if (path !== expectedPath && !await this.sameFile(path, expectedPath, signal)) throw new Error(`corrupt session log "${path}": header id "${meta.id}" and cwd identify "${expectedPath}"`);
 +		if (path !== expectedPath && !await this.sameFile(path, expectedPath, signal)) throw new SessionPersistenceCorruptionError(`corrupt session log "${path}": header id "${meta.id}" and cwd identify "${expectedPath}"`);
  		signal?.throwIfAborted();
  	}
  	/** Validate a supported historical header against the selected source path. */
-@@ -3627,19 +3725,24 @@
+@@ -3627,19 +3743,24 @@
  			signal?.throwIfAborted();
  			const entries = await readdir(this.root, { withFileTypes: true });
  			signal?.throwIfAborted();
@@ -542,7 +586,7 @@
  		return entries.filter((entry) => entry.isDirectory()).map((entry) => join(project, entry.name));
  	}
  	/** Reject a root that already belongs to the other physical encoding. */
-@@ -3653,7 +3756,11 @@
+@@ -3653,7 +3774,11 @@
  	*/
  	checkRootEncoding() {
  		const generations = this.listGenerations();
@@ -555,7 +599,7 @@
  		return {
  			checked: this.rootEncodingCheck,
  			generations
-@@ -3707,10 +3814,10 @@
+@@ -3707,10 +3832,10 @@
  		return this.compression === "zstd" ? "none" : "zstd";
  	}
  	encodingMismatch(path) {
@@ -568,3 +612,57 @@
  	}
  	async exists(path) {
  		try {
+--- a/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js
+@@ -252,10 +252,10 @@
+ 			this.state.tornTruncateTo = void 0;
+ 		}
+ 		if (this.state.recoveredTail !== void 0) {
+-			if (this.state.recoveredTail.length > 0) await this.storage.persistBatch(this.header, this.state.recoveredTail, this.state.materialized, this.state.inheritedEventCount);
++			if (this.state.recoveredTail.length > 0) await this.storage.persistBatch(this.header, this.state.recoveredTail, this.state.materialized, this.state.inheritedEventCount, this.state);
+ 			this.state.recoveredTail = void 0;
+ 		}
+-		await this.storage.persistBatch(this.header, batch, this.state.materialized, this.state.inheritedEventCount);
++		await this.storage.persistBatch(this.header, batch, this.state.materialized, this.state.inheritedEventCount, this.state);
+ 		this.state.materialized = true;
+ 		this.state.cursor += batch.length;
+ 		this.state.primed = void 0;
+@@ -3051,10 +3051,10 @@
+ 	* @param isMaterialized - whether the session already has a durable artifact.
+ 	* @param inheritedEventCount - the exact fork-inherited prefix length written into a materializing header line.
+ 	*/
+-	async persistBatch(header, events, isMaterialized, inheritedEventCount) {
++	async persistBatch(header, events, isMaterialized, inheritedEventCount, recovery) {
+ 		this.coldLogMemo.delete(header.id);
+ 		await this.ensureRootEncoding();
+-		if (isMaterialized) await this.appendLines(header, events);
++		if (isMaterialized) await this.appendLines(header, events, recovery);
+ 		else {
+ 			await this.materialize(header, inheritedEventCount, events);
+ 			this.tracker.materialized(header.id);
+@@ -3521,7 +3521,7 @@
+ 	* previous size before rethrowing because the unchanged cursor will retry the
+ 	* batch; leaving partial bytes would create duplicate sequence numbers.
+ 	*/
+-	async appendLines(meta, events) {
++	async appendLines(meta, events, recovery) {
+ 		const content = await this.encodeEventBatch(events);
+ 		const path = logPath(this.root, meta.cwd, meta.id, this.compression);
+ 		const handle = await open(path, "a");
+@@ -3533,6 +3533,8 @@
+ 		};
+ 		try {
+ 			const { size: before } = await handle.stat();
++			// Retain this writer's boundary if append or its rollback cannot finish.
++			if (recovery !== void 0) recovery.tornTruncateTo = before;
+ 			try {
+ 				await handle.writeFile(content);
+ 				await handle.sync();
+@@ -3548,6 +3550,7 @@
+ 		} finally {
+ 			await closeAppendHandle();
+ 		}
++		if (recovery !== void 0) recovery.tornTruncateTo = void 0;
+ 	}
+ 	async rollbackAppend(path, size) {
+ 		const handle = await open(path, "r+");

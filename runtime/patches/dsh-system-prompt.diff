@@ -1,4 +1,4 @@
-# Retain prompt-tool-order: existing behavior pending 0.3 validation; regression not rerun.
+# Group explicit tool names once; upstream repeatedly filters all tools for longer configured orders (prompt-tool-order.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js
 @@ -92,8 +92,22 @@

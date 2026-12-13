@@ -196,7 +196,9 @@ export function createTestHost(options = {}) {
         const set = listeners.get(name) ?? new Set()
         set.add(fn)
         listeners.set(name, set)
-        return () => set.delete(fn)
+        const dispose = () => set.delete(fn)
+        disposers.push(dispose)
+        return dispose
       },
       effect(fn) {
         const dispose = fn()

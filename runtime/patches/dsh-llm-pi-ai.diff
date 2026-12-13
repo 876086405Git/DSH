@@ -7,7 +7,10 @@
 # Preserve independent Anthropic delta input/cache revisions: 0.3 exposes only normalized totals; piai-usage-evidence.test.mjs.
 # Carry Bedrock metadata cache evidence: 0.3 drops reported presence; piai-bedrock-usage-evidence.test.mjs.
 # Repair empty tool names only in detached request history: 0.3 still sends rejected names; empty-tool-name-replay.test.mjs.
-# Preserve nonempty tool identity through replay, initial Anthropic refusal evidence, required minimum, and one-shot discovery headers.
+# Finalize missing tool-call ids once before message validation and replay; upstream forwards empty ids (piai-tool-call-id.test.mjs).
+# Carry the initial Anthropic rejection receipt into LlmRuntime failure without adding a wire field; upstream drops it (piai-initial-rejection.test.mjs).
+# Expose the provider's required reasoning minimum; upstream lists selectable efforts without their required wire floor (piai-anthropic-thinking.test.mjs).
+# Let draft headers replace or clear stored headers for one discovery; 0.3 reads only stored headers. Tested by provider-discovery-headers.test.mjs.
 --- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
 @@ -2,19 +2,20 @@

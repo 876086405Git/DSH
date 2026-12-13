@@ -2376,6 +2376,7 @@
   "chatReadOriginalImageFailed": "读取原图失败，请重试",
   "chatRegenerateFailed": "重新回答失败",
   "chatRegeneratedInNewChat": "正在重新回答",
+  "chatRegenerateQueueUnknown": "没能确认新对话里有没有带过来的排队消息，问题已放回输入框，确认后再发",
   "chatOpenedInNewChatReattach": "发送后保留为新版本，附件需重新添加",
   "chatOpenedInNewChat": "正在编辑，发送后保留为新版本",
   "chatForkQueuedLeft": "{message}（{left} 条排队消息未能带走）",
@@ -12560,10 +12561,10 @@
   "execHostTitle": "执行在",
   "execHostLocal": "这台主机",
   "execHostLocalHint": "命令和文件读写都在 DSH 所在的机器上",
-  "execHostHint": "这个会话的命令和文件读写在哪台机器上进行。远程主机通过 SSH 连接，选好主机再选目录。",
+  "execHostHint": "这个会话的命令和文件读写在哪台机器上进行。其他电脑通过 SSH 连接，选好电脑再选目录。",
   "execHostPickFolder": "选一个目录",
   "execHostFailed": "没换成，请重试",
-  "execHostListFailed": "读不了这台主机的目录",
+  "execHostListFailed": "读不了这台电脑的目录",
   "execHostNoFolders": "这里没有子目录",
   "execHostTruncated": "目录太多，只列出了一部分",
   "execHostRunHere": "在「{folder}」执行",
@@ -12575,6 +12576,43 @@
     }
   },
   "execHostRunHereEmpty": "在这里执行",
+  "execHostLocalPhone": "这台手机",
+  "execHostLocalPhoneHint": "命令和文件读写都在这台手机上",
+  "execHostEmptyTitle": "还没有可以用来执行的电脑",
+  "execHostEmptyRemote": "在 DSH 所在电脑的 ~/.ssh/config 里写一个 Host，它就会出现在这里。",
+  "execHostEmptyLocal": "在「远程」里添加的电脑会出现在这里。选中之后，命令在那台电脑上跑，对话还留在手机上。",
+  "execHostAdd": "添加电脑",
+  "execHostConnecting": "正在连接 {host}…",
+  "@execHostConnecting": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "execHostPreparing": "第一次连接要在这台电脑上准备执行环境，可能要半分钟",
+  "execHostHome": "主目录",
+  "execHostEnterPath": "输入路径",
+  "execHostPathHint": "完整路径",
+  "execHostHiddenCount": "还有 {count} 个隐藏文件夹",
+  "@execHostHiddenCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "execHostShowHidden": "显示",
+  "execHostErrNoFolder": "这台电脑上没有这个目录",
+  "execHostErrUnknownHost": "这台电脑已经不在可选列表里了",
+  "execHostErrRefused": "这个会话现在不能换执行的地方",
+  "execHostErrHostKey": "这台电脑的主机指纹和记下的对不上，没有连接",
+  "execHostErrAuth": "登录被拒绝，检查用户名和密钥",
+  "execHostErrNoHost": "找不到这台电脑，检查地址",
+  "execHostErrConnRefused": "这台电脑拒绝了连接，确认 SSH 服务开着",
+  "execHostErrNetwork": "连不上这台电脑，检查网络",
+  "execHostErrPrepare": "没能在这台电脑上准备好执行环境",
+  "execHostErrUnavailable": "连不上这台电脑",
   "remotePairEntry": "扫码配对电脑",
   "remotePairEntryHint": "扫电脑上 Remote 插件的二维码，免注册 Remote 账号（需先登录 DeepSeek）",
   "remotePairAddComputer": "扫码添加电脑",

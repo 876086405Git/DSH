@@ -240,6 +240,7 @@ void main() {
       expect(outcome.sessionId, 'child');
       expect(outcome.title, '我改过的标题 (1)');
       expect(outcome.leftQueued, 0);
+      expect(outcome.queueStateUnknown, isFalse);
       expect(carrier.endpoints, [
         'session/fork',
         'session/projections',
@@ -289,8 +290,23 @@ void main() {
       final outcome = await client.forkAt('src', 13);
       expect(outcome.sessionId, 'child');
       expect(outcome.leftQueued, 1);
+      expect(outcome.queueStateUnknown, isFalse);
       expect(outcome.title, isNull);
     });
+
+    for (final (name, result) in <(String, RpcResult)>[
+      ('fails', const RpcError(DshRemoteException('gateway/internal', 'Session projection read failed'))),
+      ('returns no session', const RpcOk(null)),
+    ]) {
+      test('keeps the fork but reports unknown queue state when its read $name', () async {
+        carrier.handlers['session/projections'] = (_) => result;
+        final outcome = await client.forkAt('src', 13);
+        expect(outcome.sessionId, 'child');
+        expect(outcome.queueStateUnknown, isTrue);
+        expect(outcome.leftQueued, 0, reason: 'unknown is not a fabricated remaining count');
+        expect(carrier.endpoints, ['session/fork', 'session/projections']);
+      });
+    }
 
     test('a refused fork throws the Host error', () async {
       carrier.handlers['session/fork'] = (_) =>

@@ -69,6 +69,71 @@ test('find verifies originals without copying the task between file reads', asyn
  await f.store.create(f.body); await runner.wake(f.body.taskId);
  assert.equal(f.counters.reads.length,2); assert.equal(copies,0);
 });
+test('SOURCE_HTTP source opening copies only its selected saved source', async t => {
+ const f=await findFixture(t);await putDraft(f.root,'a.md');await putDraft(f.root,'b.md');
+ const {snapshot}=await completeFind(f),report=completion(snapshot);
+ assert.equal(snapshot.state,'done');assert.equal(report.matches.length,2);
+ const match=report.matches.find(row=>row.relativePath==='a.md'),record=f.store.stored(f.body.taskId);
+ const source=Object.values(record.notes).flatMap(value=>value.sources??[]).find(value=>value.sourceRef===match.sourceRef);
+ // Complete the helper's task reads before observing only the real source GET.
+ const path=sourcePath(f,match.sourceRef,snapshot.hostExecutionId),recordJson=JSON.stringify(record);
+ const originalText=await readFile(join(f.root,'notes','a.md'),'utf8');
+ const diskBefore=await readFile(join(f.root,'storage','companion_tasks.json'));
+ assert.equal(originalText,'原稿');assert(!diskBefore.toString().includes(originalText));
+ function graph(value){
+  const seen=new Set();let objects=0,arrays=0;
+  function visit(item){
+   if(item===null||typeof item!=='object'||seen.has(item))return;
+   seen.add(item);if(Array.isArray(item))arrays++;else objects++;
+   for(const child of Object.values(item))visit(child);
+  }
+  visit(value);return {objects,arrays,nodes:objects+arrays};
+ }
+ const recordShape=graph(record),sourceShape=graph(source),reads=f.counters.reads.length,lists=f.counters.lists;
+ const nativeClone=globalThis.structuredClone,nativeSource=f.store.source,nativeRead=f.fs.dshGoReadNote;
+ const copies=[],roots=[];let counting=false,sourceCalls=0,fileCalls=0,received,response;
+ try{
+  globalThis.structuredClone=function(...args){
+   const copied=Reflect.apply(nativeClone,this,args);
+   if(counting){copies.push({shape:graph(args[0]),isStoredRecord:args[0]===record,isSelectedSource:args[0]===source});roots.push(copied);}
+   return copied;
+  };
+  f.store.source=function(...args){
+   sourceCalls++;counting=true;
+   try{return Reflect.apply(nativeSource,this,args);}finally{counting=false;}
+  };
+  f.fs.dshGoReadNote=function(...args){
+   counting=false;fileCalls++;received={directory:args[0],entry:args[1],limit:args[2]};
+   return Reflect.apply(nativeRead,this,args);
+  };
+  response=await f.request(path);
+ }finally{
+  globalThis.structuredClone=nativeClone;f.store.source=nativeSource;f.fs.dshGoReadNote=nativeRead;
+ }
+ assert.equal(response.status,200);assert.equal(response.body.status,'available');
+ assert.equal(response.body.content,originalText);assert.equal(response.body.version,match.version);
+ assert.equal(response.body.relativePath,match.relativePath);assert.equal(response.body.sourceRef,match.sourceRef);
+ assert.equal(response.body.taskRev,snapshot.taskRev);assert.equal(response.body.hostExecutionId,snapshot.hostExecutionId);
+ assert.equal(sourceCalls,1);assert.equal(fileCalls,1);assert.equal(received.limit,65536);
+ assert.notEqual(received.directory,source.directory);assert.notEqual(received.directory.target,source.directory.target);
+ assert.notEqual(received.entry,source.entry);assert.deepEqual(received.directory,source.directory);assert.deepEqual(received.entry,source.entry);
+ assert.equal(roots.length,1);
+ const copiedSource=roots[0].sourceRef===source.sourceRef?roots[0]:
+  Object.values(roots[0].notes??{}).flatMap(value=>value.sources??[]).find(value=>value.sourceRef===source.sourceRef);
+ assert.equal(received.directory,copiedSource.directory);assert.equal(received.directory.target,copiedSource.directory.target);
+ assert.equal(received.entry,copiedSource.entry);
+ // Mutate only the actual FS argument copies after its real read has completed.
+ received.directory.identity='observed-copy';received.directory.target.displayPath='observed-copy';received.entry.name='observed-copy';
+ assert.equal(JSON.stringify(f.store.stored(f.body.taskId)),recordJson);
+ assert.equal(f.store.stored(f.body.taskId).runnerReceiptSeq,snapshot.runnerReceiptSeq);
+ assert.deepEqual(await readFile(join(f.root,'storage','companion_tasks.json')),diskBefore);
+ assert.equal(await readFile(join(f.root,'notes','a.md'),'utf8'),originalText);
+ assert.equal(f.counters.lists,lists);assert.equal(f.counters.reads.length,reads+1);assert.equal(f.counters.otherServices,0);
+ t.diagnostic(JSON.stringify({files:2,utf8BytesPerFile:Buffer.byteLength(originalText),recordShape,sourceShape,copies,
+  sourceCalls,fileCalls,status:response.body.status,recordAndPersistenceUnchanged:true,fsArgumentsDetached:true}));
+ assert.deepEqual(copies,[{shape:sourceShape,isStoredRecord:false,isSelectedSource:true}],
+  'opening one saved source copies only that source, not the whole find task');
+});
 test('SOURCE_HTTP 201 out-of-window entries retain the 200-entry bound and cannot claim zero complete',async t=>{
  const f=await findFixture(t);for(let i=0;i<201;i++)await putDraft(f.root,`${i}.md`,'old',Date.parse('2026-11-19T12:00:00Z'));
  const {snapshot}=await completeFind(f),report=completion(snapshot);assert.equal(snapshot.state,'partial');

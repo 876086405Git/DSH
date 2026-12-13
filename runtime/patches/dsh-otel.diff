@@ -1,5 +1,5 @@
-# Retain otel-product-transport-lazy: existing behavior pending 0.3 validation; regression not rerun.
-# Retain otel-log-transformer-imports: existing behavior pending 0.3 validation; regression not rerun.
+# Load got only when creating the product exporter; upstream imports it for session-only telemetry too (otel-product-transport-lazy.test.mjs).
+# Import the log transformer directly; the upstream aggregate also loads the metrics SDK (otel-log-transformer-imports.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-otel/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-otel/lib/index.js
 @@ -8 +8 @@

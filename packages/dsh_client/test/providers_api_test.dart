@@ -179,6 +179,159 @@ void main() {
     });
   });
 
+  group('provider settings addresses', () {
+    const target = ConfigurableProvider(
+      provider: 'custom-mygw',
+      displayName: 'Team Gateway',
+      settingsNs: 'team-provider',
+      settingsPath: [],
+    );
+    Map<String, Object?> rowView({int revision = 19}) => {
+      'ns': 'team-provider',
+      'revision': revision,
+      'value': {
+        'provider': 'custom-mygw',
+        'api': 'openai-completions',
+        'baseURL': 'https://team.example/v1',
+        'models': [
+          {'id': 'team-model', 'contextWindow': 65536},
+        ],
+      },
+      'user': {
+        'models': [
+          {'id': 'team-model', 'contextWindow': 65536},
+        ],
+      },
+      'base': {'provider': 'custom-mygw'},
+    };
+
+    for (final background in [false, true]) {
+      test('directory row reads its own profile and revision, background=$background', () async {
+        host.handlers['settings/describe'] = (_) => ok({
+          'writable': false,
+          'namespaces': [_piAiView(), rowView()],
+        });
+        final client = await DshClient.connect(
+          baseUri: host.baseUri,
+          token: FakeDsh.token,
+          muxOptions: fastMux,
+          backgroundLists: background,
+        );
+        addTearDown(client.close);
+        final settings = (await client.providerSettings(target: target))!;
+        expect(settings.revision, 19);
+        expect(settings.writable, isFalse);
+        expect(settings.profiles.single.route, 'custom-mygw');
+        expect(settings.profiles.single.baseUrl, 'https://team.example/v1');
+        expect(settings.profiles.single.models.single.contextWindow, 65536);
+        expect(settings.removable('custom-mygw'), isFalse);
+      });
+    }
+
+    test('directory row edits and model overrides retain its address', () async {
+      final writes = <Map<String, Object?>>[];
+      host.handlers['settings/mutate'] = (args) {
+        writes.add(args);
+        return ok(rowView(revision: 20));
+      };
+      final client = await connect();
+      final result = await client.updateProvider(
+        'custom-mygw',
+        target: target,
+        expectedRevision: 19,
+        models: [const ProviderModelSpec(id: 'team-model', contextWindow: 131072)],
+      );
+      expect(result.revision, 20);
+      expect(result.profiles.single.route, 'custom-mygw');
+      await client.setModelOverride(
+        'custom-mygw',
+        'team-model',
+        const ModelOverride(contextWindow: 196608),
+        target: target,
+        expectedRevision: 20,
+      );
+      await client.clearModelOverride('custom-mygw', 'team-model', target: target, expectedRevision: 20);
+      await client.clearModelOverride('custom-mygw', 'team-model', target: target, last: true, expectedRevision: 20);
+      expect(writes.map((write) => write['ns']), everyElement('team-provider'));
+      expect(writes.map((write) => write['expectedRevision']), [19, 20, 20, 20]);
+      expect(writes.map((write) => write['ops']), [
+        [
+          {
+            'op': 'set',
+            'path': ['models'],
+            'value': [
+              {'id': 'team-model', 'contextWindow': 131072},
+            ],
+          },
+        ],
+        [
+          {
+            'op': 'set',
+            'path': ['modelOverrides', 'team-model'],
+            'value': {'contextWindow': 196608},
+          },
+        ],
+        [
+          {
+            'op': 'unset',
+            'path': ['modelOverrides', 'team-model'],
+          },
+        ],
+        [
+          {
+            'op': 'unset',
+            'path': ['modelOverrides'],
+          },
+        ],
+      ]);
+    });
+
+    test('a missing directory address keeps the legacy dict path', () async {
+      final writes = <Map<String, Object?>>[];
+      host.handlers['settings/describe'] = (_) => ok({
+        'namespaces': [_piAiView(), rowView()],
+      });
+      host.handlers['settings/mutate'] = (args) {
+        writes.add(args);
+        return ok(_piAiView(revision: 5));
+      };
+      final client = await connect();
+      for (final fields in [
+        <String, Object?>{},
+        {'settingsNs': 'team-provider'},
+        {'settingsPath': <String>[]},
+      ]) {
+        final legacy = ConfigurableProvider.fromJson({'provider': 'custom-mygw', ...fields})!;
+        expect(legacy.hasSettingsAddress, isFalse);
+        final settings = (await client.providerSettings(target: legacy))!;
+        expect(settings.revision, 4);
+        expect(settings.profiles.single.baseUrl, 'https://gw.example.com/v1');
+        expect(settings.removable('custom-mygw'), isTrue);
+        await client.updateProvider(
+          'custom-mygw',
+          displayName: 'Renamed',
+          target: legacy,
+          expectedRevision: settings.revision,
+        );
+      }
+      expect(target.hasSettingsAddress, isTrue, reason: 'an empty path is present');
+      expect(
+        writes,
+        List.filled(3, {
+          'ns': 'llm-pi-ai',
+          'expectedRevision': 4,
+          'ops': [
+            {
+              'op': 'set',
+              'path': ['providers', 'custom-mygw', 'displayName'],
+              'value': 'Renamed',
+            },
+          ],
+        }),
+      );
+    });
+  });
+
   group('write', () {
     late List<Map<String, Object?>> mutations;
 

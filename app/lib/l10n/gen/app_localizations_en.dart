@@ -4170,6 +4170,10 @@ class L10nEn extends L10n {
   String get chatRegeneratedInNewChat => 'Regenerating reply';
 
   @override
+  String get chatRegenerateQueueUnknown =>
+      'Couldn’t check the new chat for carried-over queued messages, so your prompt is back in the box to send when ready';
+
+  @override
   String get chatOpenedInNewChatReattach => 'Sending saves a new version. Add attachments again.';
 
   @override
@@ -21977,7 +21981,7 @@ class L10nEn extends L10n {
 
   @override
   String get execHostHint =>
-      'Where this session’s commands and file reads and writes happen. Remote hosts connect over SSH: pick a host, then a folder.';
+      'Where this session’s commands and file reads and writes happen. Other computers connect over SSH: pick one, then a folder.';
 
   @override
   String get execHostPickFolder => 'Pick a folder';
@@ -21986,7 +21990,7 @@ class L10nEn extends L10n {
   String get execHostFailed => 'That didn’t change. Try again';
 
   @override
-  String get execHostListFailed => 'Couldn’t read this host’s folders';
+  String get execHostListFailed => 'Couldn’t read this computer’s folders';
 
   @override
   String get execHostNoFolders => 'No folders in here';
@@ -22001,6 +22005,87 @@ class L10nEn extends L10n {
 
   @override
   String get execHostRunHereEmpty => 'Run here';
+
+  @override
+  String get execHostLocalPhone => 'This phone';
+
+  @override
+  String get execHostLocalPhoneHint => 'Commands and files stay on this phone';
+
+  @override
+  String get execHostEmptyTitle => 'No computers to run on yet';
+
+  @override
+  String get execHostEmptyRemote => 'Add a Host to ~/.ssh/config on the computer DSH runs on, and it shows up here.';
+
+  @override
+  String get execHostEmptyLocal =>
+      'Computers you add under Remote show up here. Pick one and commands run there while the conversation stays on your phone.';
+
+  @override
+  String get execHostAdd => 'Add a computer';
+
+  @override
+  String execHostConnecting(String host) {
+    return 'Connecting to $host…';
+  }
+
+  @override
+  String get execHostPreparing =>
+      'The first connection sets up a place to run on this computer. It can take half a minute';
+
+  @override
+  String get execHostHome => 'Home';
+
+  @override
+  String get execHostEnterPath => 'Enter a path';
+
+  @override
+  String get execHostPathHint => 'Full path';
+
+  @override
+  String execHostHiddenCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more hidden folders',
+      one: '1 more hidden folder',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get execHostShowHidden => 'Show';
+
+  @override
+  String get execHostErrNoFolder => 'That folder isn’t on this computer';
+
+  @override
+  String get execHostErrUnknownHost => 'This computer is no longer on the list';
+
+  @override
+  String get execHostErrRefused => 'This session can’t change where it runs right now';
+
+  @override
+  String get execHostErrHostKey => 'This computer’s host key doesn’t match the one on record, so it wasn’t connected';
+
+  @override
+  String get execHostErrAuth => 'Sign-in was refused. Check the user name and key';
+
+  @override
+  String get execHostErrNoHost => 'Couldn’t find this computer. Check the address';
+
+  @override
+  String get execHostErrConnRefused => 'This computer refused the connection. Make sure SSH is on';
+
+  @override
+  String get execHostErrNetwork => 'Couldn’t reach this computer. Check the network';
+
+  @override
+  String get execHostErrPrepare => 'Couldn’t set up a place to run on this computer';
+
+  @override
+  String get execHostErrUnavailable => 'Couldn’t reach this computer';
 
   @override
   String get remotePairEntry => 'Pair a computer by scanning';

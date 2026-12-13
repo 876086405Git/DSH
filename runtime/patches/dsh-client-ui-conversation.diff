@@ -1,3 +1,4 @@
+# Leave mobile plain Enter to Lexical line breaks; 0.3.0 submits it after menu arbitration, while desktop and accelerated shortcuts must keep their behavior (web-composer-mobile-newline.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js
 +++ b/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js
 @@ -5,7 +5,7 @@

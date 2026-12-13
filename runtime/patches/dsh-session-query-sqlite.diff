@@ -1,7 +1,7 @@
 # Reuse immutable live fingerprints and omit unused cold hashes; upstream still reclones and reencodes full histories (session-*-fingerprint).
 # Count documents and highlighted matches without full-size arrays or replacement strings; retain exact Unicode ranking (sqlite-*-count).
 # Bound snippet character storage to the returned window and retry failed initialization only on a later call (search-snippet-window, query-open-retry).
-# Keep the generated deletion search-row eviction and reconciliation fence (session-deletion-*).
+# Session deletion: Remove search rows and fence reconciliation; upstream has no delete operation (session-deletion-route, live).
 # Reuse successful immutable live observations only while their index row and persistence flag agree; avoid rebuilding unused documents without retaining them (session-live-documents.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js

@@ -1,4 +1,5 @@
-# Keep companion fixed-task ownership out of automatic recovery and every watch view; ownership is not permission.
+# Exclude durable fixed-task owners before publishing recovery candidates or old reports; upstream scans markers without ownership (session-auto-resume-owner.test.mjs).
+# Keep live fixed tasks out of automatic running markers; upstream ignores their ownership record, which is not an access rule (session-auto-resume-owner.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-session-auto-resume/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-auto-resume/lib/index.js
 @@ -104,7 +104,7 @@

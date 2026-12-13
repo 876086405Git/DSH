@@ -1,7 +1,7 @@
-# Retain image-display-name-unicode: existing behavior pending 0.3 validation; regression not rerun.
-# Retain attachment-staging-error: existing behavior pending 0.3 validation; regression not rerun.
-# Retain attachment-link-fallback: existing behavior pending 0.3 validation; regression not rerun.
-# Retain attachment-direct-boundary: existing behavior pending 0.3 validation; regression not rerun.
+# Keep a complete surrogate pair at the display-name limit; upstream can split Unicode filenames (image-display-name.test.mjs).
+# Classify staging-directory failures with attachment writes; upstream performs that setup outside cleanup (attachment-staging-error.test.mjs).
+# Publish verified bytes when Android denies hard links; upstream only recovers an existing-target race (attachment-link-fallback.test.mjs).
+# Stop durability traversal at the installed Direct root; upstream ascends into inaccessible host parents (attachment-direct-boundary.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
 @@ -279,7 +279,14 @@

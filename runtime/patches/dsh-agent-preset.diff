@@ -1,4 +1,4 @@
-# Retain preset-legacy-delegation: existing behavior pending 0.3 validation; regression not rerun.
+# Migrate only the exact shipped 0.2.1-rc.4 delegation trees; their removed tool subpaths otherwise prevent mounting (preset-legacy-delegation-live.py).
 --- a/node_modules/@deepseek-ai/dsh-agent-preset/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-agent-preset/lib/index.js
 @@ -1,7 +1,42 @@

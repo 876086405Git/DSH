@@ -1,4 +1,4 @@
-# Retain plugin-detail-body-cancel: existing behavior pending 0.3 validation; regression not rerun.
+# Preserve caller and service-lifetime abort reasons; upstream reclassifies body-read cancellation as network failure (plugin-detail-body-cancel.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-plugin-detail/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-plugin-detail/lib/index.js
 @@ -175,6 +175,8 @@

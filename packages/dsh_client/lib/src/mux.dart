@@ -54,6 +54,18 @@ class MuxGeneration {
   final String home;
 }
 
+/// One caller's ready wait; cancelling it leaves the shared mux running.
+class MuxReadyWait {
+  MuxReadyWait._(this.future, this._cancel);
+
+  /// The ready generation, or null when this wait is cancelled first.
+  final Future<MuxGeneration?> future;
+  final void Function() _cancel;
+
+  /// Releases a pending wait. Repeated calls and settled waits are unchanged.
+  void cancel() => _cancel();
+}
+
 /// Metadata-only receipt captured before asynchronous event delivery. It does
 /// not retain event content, approval arguments, titles or messages.
 final class MuxEventProvenance {
@@ -116,7 +128,7 @@ class DshMux {
   final StreamController<MuxGeneration> _generations = StreamController.broadcast();
   final Map<String, MuxStream> _streams = {};
   final Set<MuxStream> _pendingOpens = {};
-  final List<Completer<MuxGeneration>> _readyWaiters = [];
+  final List<Completer<MuxGeneration?>> _readyWaiters = [];
   final Map<String, HostEvent> _pendingRequests = {};
   final Random _random = Random();
 
@@ -175,17 +187,9 @@ class DshMux {
   /// Resolves once a generation is ready, starting the connection if idle.
   /// Fails immediately while [state] is `unauthorized` or after [close].
   Future<MuxGeneration> ready({Duration? timeout}) {
-    if (_closed) return Future.error(const DshClosedException('mux closed'));
-    final current = generation;
-    if (current != null) return Future.value(current);
-    if (_state == DshConnectionState.unauthorized && _lastError != null) {
-      return Future.error(_lastError!);
-    }
-    _running = true;
     final waiter = Completer<MuxGeneration>();
-    _readyWaiters.add(waiter);
-    _ensureConnecting();
-    if (timeout == null) return waiter.future;
+    _registerReady(waiter);
+    if (timeout == null || waiter.isCompleted) return waiter.future;
     return waiter.future.timeout(
       timeout,
       onTimeout: () {
@@ -193,6 +197,36 @@ class DshMux {
         throw DshTransportException('no ready Host generation within $timeout', _lastError);
       },
     );
+  }
+
+  /// Like [ready], but an owner can retire just its own pending wait.
+  MuxReadyWait waitReady() {
+    final waiter = Completer<MuxGeneration?>();
+    _registerReady(waiter);
+    return MuxReadyWait._(waiter.future, () {
+      if (waiter.isCompleted) return;
+      _readyWaiters.remove(waiter);
+      waiter.complete(null);
+    });
+  }
+
+  void _registerReady(Completer<MuxGeneration?> waiter) {
+    if (_closed) {
+      waiter.completeError(const DshClosedException('mux closed'));
+      return;
+    }
+    final current = generation;
+    if (current != null) {
+      waiter.complete(current);
+      return;
+    }
+    if (_state == DshConnectionState.unauthorized && _lastError != null) {
+      waiter.completeError(_lastError!);
+      return;
+    }
+    _running = true;
+    _readyWaiters.add(waiter);
+    _ensureConnecting();
   }
 
   /// Drops the current socket (if any) and starts a fresh attempt now,

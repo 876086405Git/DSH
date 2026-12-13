@@ -14,13 +14,14 @@ async function withService(config, run) {
   finally { await f.close(); }
 }
 function materializations(text, action) {
-  const original = Array.from, lengths = [];
+  const original = Array.from, lengths = [], stringLengths = [];
   Array.from = function (input, ...rest) {
     const result = Reflect.apply(original, this, [input, ...rest]);
     if (input === text) lengths.push(result.length);
+    if (typeof input === 'string') stringLengths.push(result.length);
     return result;
   };
-  try { return { result: action(), lengths }; }
+  try { return { result: action(), lengths, stringLengths }; }
   finally { Array.from = original; }
 }
 test('public count preserves code points including unpaired UTF16 units', async () => {
@@ -78,13 +79,35 @@ test('actual below-threshold service avoids a full code-point array just to coun
   });
 });
 
-test('over-threshold pruning retains one slicing array and removes only the redundant count array', async t => {
+test('over-threshold pruning preserves code-point edges without a full slicing array', async t => {
   await withService({ thresholdChars: 64, headChars: 4, tailChars: 3 }, (ctx, { PRUNE_MARKER }) => {
     const text = '🙂'.repeat(100);
     const observed = materializations(text, () => ctx.toolResultPruner.pruneContent([{ type: 'text', text }]));
     assert.deepEqual(observed.result, [{ type: 'text', text: '🙂'.repeat(4) + PRUNE_MARKER + '🙂'.repeat(3) }]);
-    t.diagnostic(JSON.stringify({ codePoints: 100, arrayLengths: observed.lengths }));
-    assert.deepEqual(observed.lengths, [100]);
+    t.diagnostic(JSON.stringify({ codePoints: 100, fullArrayLengths: observed.lengths,
+      copiedCodePoints: observed.stringLengths.reduce((sum, count) => sum + count, 0) }));
+    assert.deepEqual(observed.lengths, []);
+    assert.equal(observed.stringLengths.reduce((sum, count) => sum + count, 0), 7);
+  });
+});
+
+test('pruning keeps unpaired units and rich-block boundaries at both retained edges', async () => {
+  await withService({ thresholdChars: 64, headChars: 4, tailChars: 3 }, (ctx, { PRUNE_MARKER }) => {
+    const rich = { type: 'reasoning', text: 'kept in place' };
+    const content = [
+      { type: 'text', text: '' },
+      { type: 'text', text: 'a\ud800' }, rich,
+      { type: 'text', text: 'b🙂' + 'x'.repeat(80) + '\udfff' },
+      { type: 'text', text: 'c🙂' },
+      { type: 'text', text: '' },
+    ];
+    const before = structuredClone(content);
+    assert.deepEqual(ctx.toolResultPruner.pruneContent(content), [
+      { type: 'text', text: 'a\ud800' }, rich,
+      { type: 'text', text: 'b🙂' + PRUNE_MARKER + '\udfff' },
+      { type: 'text', text: 'c🙂' },
+    ]);
+    assert.deepEqual(content, before);
   });
 });
 
@@ -132,11 +155,14 @@ test('native tool result pruning preserves durable log, shadow price and cold re
       const results = before.filter(event => event.type === 'tool/result');
       if (pruning === undefined && results.length > 0) {
         const pruneSeq = agent.session.seq;
-        const result = ctx.toolResultPruner.pruneSession(agent.session);
+        const allocation = materializations(results[0].data.message.content[0].text,
+          () => ctx.toolResultPruner.pruneSession(agent.session));
+        const result = allocation.result;
         const after = agent.session.snapshotEvents();
         const repeated = ctx.toolResultPruner.pruneSession(agent.session);
         assert.deepEqual(agent.session.snapshotEvents(), after);
-        pruning = { before, after, original: results[0], pruneSeq, result, repeated };
+        pruning = { before, after, original: results[0], pruneSeq, result, repeated,
+          arrayLengths: allocation.lengths, stringLengths: allocation.stringLengths };
       }
       return next();
     });
@@ -180,6 +206,9 @@ test('native tool result pruning preserves durable log, shadow price and cold re
     assert.ok(resumed.agent.session.deriveMessages().some(value => value.role === 'tool' && value.content[0].text === kept));
     t.diagnostic(JSON.stringify({ originalSeq: original.seq, replacementSeq: replacement.seq,
       charsBefore: points.length, charsAfter, shadowedTokenCount: after[pruneSeq].data.shadowedTokenCount,
-      durableEventCount: completed.length, coldReplayConverged: true }));
+      durableEventCount: completed.length, coldReplayConverged: true, fullArrayLengths: pruning.arrayLengths,
+      copiedCodePoints: pruning.stringLengths.reduce((sum, count) => sum + count, 0) }));
+    assert.deepEqual(pruning.arrayLengths, []);
+    assert.equal(pruning.stringLengths.reduce((sum, count) => sum + count, 0), 5120);
   });
 });

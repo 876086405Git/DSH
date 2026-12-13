@@ -129,6 +129,26 @@ void main() {
       expect(m('x', 'y'), isFalse);
     });
 
+    test('matches rc.1 Cordis slots only by the complete owner and package key', () {
+      final dynamicPlugin = CordisPlugin.fromJson({
+        'pluginId': 'weather-1',
+        'agentId': 's1',
+        'packages': [
+          {'packageId': 'pkg-1', 'name': '天气卡片', 'hasClientHalf': true},
+          {'packageId': 'pkg-2', 'name': '天气卡片', 'hasClientHalf': true},
+        ],
+      })!;
+      bool matches(String package, String cell) =>
+          CordisAdapter.matches(dynamicPlugin, SlotOccupant(slot: Slots.cordisView, package: package, cell: cell));
+
+      expect(matches('dyn/weather-1', 'weather-1.pkg-1'), isTrue);
+      expect(matches('dyn/weather-1', 'weather-1.pkg-2'), isTrue);
+      expect(matches('dyn/weather-10', 'weather-1.pkg-1'), isFalse);
+      expect(matches('dyn/weather-1', 'weather-10.pkg-1'), isFalse);
+      expect(matches('dyn/weather-1', 'weather-1.pkg-3'), isFalse);
+      expect(matches('dyn/weather-1', 'weather-1.pkg-10'), isFalse);
+    });
+
     testWidgets('draws the matching Cordis row, nothing otherwise', (tester) async {
       Future<void> pump(String package) => tester.pumpWidget(
         ProviderScope(

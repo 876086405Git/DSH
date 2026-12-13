@@ -96,7 +96,7 @@ export function rgDiagnostic(error) {
   return `rg: ${message}\n`;
 }
 
-export async function selectRgFiles(ctx, options, globs, roots) {
+export async function selectRgFiles(ctx, options, globs, roots, sortByPath = false) {
   const overrides = globs.map(pattern => globRule(pattern)).filter(Boolean);
   const hasPositive = overrides.some(rule => !rule.negative);
   const hidden = options.includes('--hidden'), noIgnore = options.includes('--no-ignore');
@@ -104,6 +104,10 @@ export async function selectRgFiles(ctx, options, globs, roots) {
   const diagnostic = error => diagnostics.push(rgDiagnostic(error));
   let visited = 0;
   const checkpoint = () => { if (++visited > ctx.limits.maxGlobOperations) throw new SelectionLimitError(`遍历检查超过鸿蒙本机上限（${ctx.limits.maxGlobOperations}）；结果不完整`); };
+  const admit = path => {
+    if (result.length >= ctx.limits.maxArrayElements) throw new SelectionLimitError(`候选文件数超过鸿蒙本机上限（${ctx.limits.maxArrayElements}）；结果不完整`);
+    result.push(path);
+  };
   async function readRules(base, name) {
     const path = join(base, name);
     if (!await ctx.fs.exists(path)) return [];
@@ -159,6 +163,8 @@ export async function selectRgFiles(ctx, options, globs, roots) {
       diagnostic(error);
       return;
     }
+    if (sortByPath) entries = entries.map(entry => ({ entry, key: Buffer.from(entry.name) }))
+      .sort((a, b) => Buffer.compare(a.key, b.key)).map(({ entry }) => entry);
     for (const entry of entries) {
       checkpoint();
       if (entry.isSymbolicLink) continue;
@@ -166,14 +172,24 @@ export async function selectRgFiles(ctx, options, globs, roots) {
       if (!decision(absolute, entry.isDirectory, rules)) continue;
       const shown = display === '.' ? entry.name : display === './' ? './' + entry.name : display.replace(/\/$/, '') + '/' + entry.name;
       if (entry.isDirectory) await walk(absolute, shown);
-      else if (entry.isFile) {
-        if (result.length >= ctx.limits.maxArrayElements) throw new SelectionLimitError(`候选文件数超过鸿蒙本机上限（${ctx.limits.maxArrayElements}）；结果不完整`);
-        result.push(shown);
-      }
+      else if (entry.isFile) admit(shown);
     }
   }
   try {
-    for (const root of roots.length ? roots : ['.']) await walk(resolve(ctx.cwd, root), root);
+    for (const root of roots.length ? roots : ['.']) {
+      const path = resolve(ctx.cwd, root);
+      if (sortByPath) {
+        try {
+          if ((await ctx.fs.stat(path)).isFile) { checkpoint(); admit(root); continue; }
+        } catch (error) {
+          if (!isRgFilesystemError(error)) throw error;
+          diagnostic(error);
+          checkpoint();
+          continue;
+        }
+      }
+      await walk(path, root);
+    }
   } catch (error) {
     if (!(error instanceof SelectionLimitError)) throw error;
     diagnostic(error);

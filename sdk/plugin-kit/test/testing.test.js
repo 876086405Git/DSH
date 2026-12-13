@@ -259,3 +259,25 @@ test('a cleanup that fails is recorded, however it fails', async () => {
   await tick()
   assert.deepEqual(late.errors, ['late'])
 })
+
+test('ctx.on listeners follow manual unregister and host disposal', () => {
+  const host = createTestHost({ pkg: pkg(manifest), dir: '/nonexistent' })
+  const seen = []
+  const session = { id: 's1' }
+  const event = { type: 'assistant/message', seq: 1 }
+  const off = host.ctx.on('session/event', (...args) => seen.push(['manual', ...args]))
+  host.ctx.on('session/event', (...args) => seen.push(['owned', ...args]))
+
+  host.emitEvent('session/event', session, event)
+  assert.deepEqual(seen, [['manual', session, event], ['owned', session, event]])
+  off()
+  host.emitEvent('session/event', session, event)
+  assert.deepEqual(seen, [['manual', session, event], ['owned', session, event], ['owned', session, event]])
+
+  host.dispose()
+  host.emitEvent('session/event', session, event)
+  assert.equal(seen.length, 3, 'disposing the host unregisters its remaining listeners')
+  host.dispose()
+  host.emitEvent('session/event', session, event)
+  assert.equal(seen.length, 3, 'repeated disposal leaves listeners unregistered')
+})

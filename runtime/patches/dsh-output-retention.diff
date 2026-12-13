@@ -1,12 +1,18 @@
-# Retain retainer-decode-copy: existing behavior pending 0.3 validation; regression not rerun.
+# Decode an existing single retained span directly; upstream copies it again through concat (text-retainer-decode-cost.test.mjs).
+# Reuse the sole nonempty chunk for private synchronous decoding; rc.1 and the former finish fastpath still copy it (text-retainer-decode-cost.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-output-retention/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-output-retention/lib/index.js
-@@ -223,7 +223,7 @@
- 		const suffix = concat(this.suffixChunks).subarray(this.suffixHeld - suffixLen);
- 		const budgetOmitted = this.omittedAt(this.total);
- 		const [keptPrefix, keptSuffix] = budgetOmitted > 0 ? [trimTrailingPartialUtf8(prefix), trimLeadingContinuationUtf8(suffix)] : [prefix, suffix];
--		const text = budgetOmitted > 0 ? decoder.decode(keptPrefix) + decoder.decode(keptSuffix) : decoder.decode(concat([prefix, suffix]));
-+		const text = budgetOmitted > 0 ? decoder.decode(keptPrefix) + decoder.decode(keptSuffix) : decoder.decode(prefix.length === 0 ? suffix : suffix.length === 0 ? prefix : concat([prefix, suffix]));
- 		const omitted = this.total - keptPrefix.length - keptSuffix.length;
- 		const truncated = omitted > 0;
- 		return {
+@@ -239,7 +239,12 @@
+ /** Concatenate chunks into one contiguous buffer (their exact total length). */
+ function concat(chunks) {
+ 	let length = 0;
+-	for (const chunk of chunks) length += chunk.length;
++	let single;
++	for (const chunk of chunks) {
++		if (chunk.length !== 0) single = length === 0 ? chunk : void 0;
++		length += chunk.length;
++	}
++	if (single !== void 0) return single;
+ 	const out = new Uint8Array(length);
+ 	let offset = 0;
+ 	for (const chunk of chunks) {

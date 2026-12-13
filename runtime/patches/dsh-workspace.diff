@@ -1,6 +1,6 @@
 # Keep Direct Workspace I/O physical and identity guest so saved records, new headers and default creation agree; 0.3 uses host realpath inside private entities; test: direct-workspace.test.mjs.
 # Session deletion: Forget membership/indexes and fence discovery; upstream archive remains reversible (session-deletion-route, live).
-# Retain workspace-domain-close: existing behavior pending 0.3 validation; regression not rerun.
+# Close an acquired workspace domain when effect registration fails; upstream leaks it after owner retirement (workspace-lifecycle.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
 @@ -47,9 +47,18 @@

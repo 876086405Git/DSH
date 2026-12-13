@@ -110,7 +110,7 @@ class MessageFeedbackException implements Exception {
 
 /// What [MessageActions.forkAt] produced.
 class ForkOutcome {
-  const ForkOutcome(this.sessionId, {this.title, this.leftQueued = 0});
+  const ForkOutcome(this.sessionId, {this.title, this.leftQueued = 0, this.queueStateUnknown = false});
 
   /// The new session.
   final String sessionId;
@@ -120,7 +120,12 @@ class ForkOutcome {
 
   /// Inherited queued prompts that could not be dropped; the fork's next turn
   /// would pick them up together with the next message.
+  /// When [queueStateUnknown] is true, zero does not establish an empty inbox.
   final int leftQueued;
+
+  /// The child's inbox could not be read, so inherited prompts may remain
+  /// without being counted in [leftQueued]. The new session still exists.
+  final bool queueStateUnknown;
 }
 
 extension MessageActions on DshClient {
@@ -138,7 +143,8 @@ extension MessageActions on DshClient {
   ///
   /// Throws [DshRemoteException] when the fork itself fails
   /// (`session/fork-unavailable` for a seq the source does not have). The
-  /// clean-up steps never throw: the fork exists by then.
+  /// clean-up steps never throw: the fork exists by then. If its projections
+  /// cannot be read, [ForkOutcome.queueStateUnknown] reports that uncertainty.
   Future<ForkOutcome> forkAt(
     String sessionId,
     int atSeq, {
@@ -175,7 +181,7 @@ extension MessageActions on DshClient {
         // The fork still exists. Report only the title we know it has.
       }
     }
-    return ForkOutcome(child, title: title, leftQueued: left);
+    return ForkOutcome(child, title: title, leftQueued: left, queueStateUnknown: projections == null);
   }
 
   /// `messageFeedback/list`: current ratings of [sessionId], oldest first.

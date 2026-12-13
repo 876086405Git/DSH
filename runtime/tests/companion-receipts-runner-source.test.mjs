@@ -73,6 +73,76 @@ test('J SOURCE_HTTP four verified text receipts produce done; formula-looking st
   const actual = await f.raw(artifactPath(f, snapshot));
   assert.equal(parseActualWorkbook(f, snapshot, actual.bytes).rows[1][1], '=HYPERLINK("https://example.invalid","票")');
 });
+test('J SOURCE_HTTP workbook opening copies only its selected saved artifact', async t => {
+  const fixtures = Array.from({length: 4}, (_, i) => ({name: `receipt-${i}.txt`, bytes: Buffer.from(textReceipt)}));
+  const f = await receiptFixture(t, {fixtures}), {snapshot} = await completeReceipts(f);
+  assert.equal(snapshot.state, 'done'); assert.equal(snapshot.artifacts.length, 1);
+  assert.equal(receiptReportOf(snapshot).coverage.fullyVerifiedRows, 4);
+  const record = f.store.stored(snapshot.taskId), artifact = snapshot.artifacts[0];
+  const selected = record.artifacts.find(value => value.artifactId === artifact.artifactId);
+  const path = artifactPath(f, snapshot), recordJson = JSON.stringify(record);
+  const diskPath = join(f.root, 'storage', 'companion_tasks.json'), disk = await readFile(diskPath);
+  const originals = await Promise.all(fixtures.map(value => readFile(join(f.root, 'notes', value.name))));
+  const workbookPath = join(f.root, 'notes', artifact.relativePath), originalWorkbook = await readFile(workbookPath);
+  const counters = {...f.counters, readNames: [...f.counters.readNames]};
+  const nodes = value => {
+    const seen = new Set();
+    const visit = item => { if (item === null || typeof item !== 'object' || seen.has(item)) return;
+      seen.add(item); for (const child of Object.values(item)) visit(child); };
+    visit(value); return seen.size;
+  };
+  const nativeClone = globalThis.structuredClone, originalEntry = f.store.artifactBytes,
+    originalRead = f.fs.dshGoReadTaskArtifactBytes;
+  const copies = [];
+  let counting = false, entryCalls = 0, fileCalls = 0, received, actual;
+  try {
+    globalThis.structuredClone = function (...args) {
+      const copy = Reflect.apply(nativeClone, this, args);
+      if (counting) copies.push({source: args[0], copy, nodes: nodes(args[0])});
+      return copy;
+    };
+    f.store.artifactBytes = function (...args) {
+      entryCalls++; counting = true;
+      try { return Reflect.apply(originalEntry, this, args); } finally { counting = false; }
+    };
+    f.fs.dshGoReadTaskArtifactBytes = function (...args) {
+      counting = false; fileCalls++; received = args;
+      return Reflect.apply(originalRead, this, args);
+    };
+    actual = await f.raw(path);
+  } finally {
+    globalThis.structuredClone = nativeClone; f.store.artifactBytes = originalEntry;
+    f.fs.dshGoReadTaskArtifactBytes = originalRead;
+  }
+  assert.equal(actual.status, 200); assert.equal(actual.mediaType, artifact.mediaType);
+  assert.equal(Number(actual.length), artifact.size); assert.equal(actual.cache, 'no-store');
+  assert.equal(createHash('sha256').update(actual.bytes).digest('hex'), artifact.sha256);
+  assert.deepEqual(actual.bytes, originalWorkbook); assert.equal(entryCalls, 1); assert.equal(fileCalls, 1);
+  // Its expected-grid store.read() is outside the measured download entry.
+  const workbook = parseActualWorkbook(f, snapshot, actual.bytes);
+  assert.equal(workbook.cells, 20); assert.deepEqual(workbook.rows.slice(1).map(row => row.slice(0, 3)),
+    Array.from({length: 4}, () => ['2026-11-20', '交通', 'CNY 128.50']));
+  assert.equal(copies.length, 1);
+  const copiedArtifact = copies[0].source === record
+    ? copies[0].copy.artifacts.find(value => value.artifactId === artifact.artifactId) : copies[0].copy;
+  assert.equal(received[2], copiedArtifact); assert.deepEqual(copiedArtifact, selected);
+  assert.notEqual(received[2], selected); assert.notEqual(received[2].reference, selected.reference);
+  assert.notEqual(received[0], selected.reference.directory);
+  assert.notEqual(received[0].target, selected.reference.directory.target);
+  assert.equal(received[0], received[2].reference.directory); assert.equal(received[1], selected.relativePath);
+  // Only mutate detached arguments after the real asynchronous file read completed.
+  received[2].identity = 'detached'; received[2].reference.outputName = 'detached.xlsx';
+  received[0].identity = 'detached'; received[0].target.displayPath = 'detached';
+  assert.equal(JSON.stringify(f.store.stored(snapshot.taskId)), recordJson);
+  assert.equal(record.runnerReceiptSeq, snapshot.runnerReceiptSeq); assert.deepEqual(await readFile(diskPath), disk);
+  assert.deepEqual(await Promise.all(fixtures.map(value => readFile(join(f.root, 'notes', value.name)))), originals);
+  assert.deepEqual(await readFile(workbookPath), originalWorkbook); assert.equal(counters.links, 1);
+  assert.deepEqual(f.counters, {...counters, artifactReads: counters.artifactReads + 1});
+  assert.equal(f.originalCounters.otherServices, 0);
+  t.diagnostic(JSON.stringify({inputFiles: fixtures.length, inputBytes: fixtures.reduce((n, value) => n + value.bytes.length, 0),
+    recordNodes: nodes(record), selectedArtifactNodes: nodes(selected), copiedNodes: copies[0].nodes, workbookBytes: actual.bytes.length}));
+  assert.equal(copies[0].nodes, nodes(selected), 'workbook opening copies only its selected artifact, not the task history');
+});
 test('J SOURCE_HTTP all four unread or unverified inputs keep a real report without an empty artifact or execution owner', async t => {
   const fixtures = Array.from({length: 4}, (_, i) => ({name: `scan-${i}.pdf`, bytes: ordinary([paintImage])}));
   const f = await receiptFixture(t, {fixtures}); await unlink(join(f.root, 'notes', fixtures[0].name));

@@ -28,7 +28,7 @@ object LaunchStart {
 
     /**
      * This process's own start of the engine: true once it asked for one, false when the rule said
-     * no (or it failed); null before it has decided. The launch screen reads it
+     * no (or it failed, or a pending start was stopped); null before it has decided. The launch screen reads it
      * (launch/LaunchScreen.kt): a start under way is a cold start, worth covering.
      */
     @Volatile var decided: Boolean? = null
@@ -39,6 +39,13 @@ object LaunchStart {
         if (decided != null || !tried || timeoutMs <= 0L) return decided
         runCatching { decisionLatch.await(timeoutMs, TimeUnit.MILLISECONDS) }
         return decided
+    }
+
+    /** Service STOP and the decision callback run on main. Retire only a decision already pending. */
+    internal fun cancelPending() {
+        if (!tried || decided != null) return
+        decided = false
+        decisionLatch.countDown()
     }
 
     /**
@@ -64,6 +71,8 @@ object LaunchStart {
 
     private fun startIfAllowed(context: Context, profile: DeviceProfile) {
         try {
+            // An accepted STOP may have completed while the policy thread was still preparing this callback.
+            if (decided != null) return
             val prefs = context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
             val controller = RuntimeController.get(context)
             if (!controller.shouldAutoStart(PerformancePolicy.autoStart(context, profile))) {

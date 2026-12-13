@@ -6,7 +6,7 @@ dsh-go connects to three kinds of host: the on-device engine, SSH hosts and rela
 |---|---|---|---|
 | On-device engine (Android) | ✅ | ✅ the bridge ships with the app's runtime | ✅ |
 | On-device engine (HarmonyOS) | ✅ | ✅ bridge ships bundled; **on-device install/update/remove of third-party plugins is unsupported** (toggle bundled plugins or connect to a desktop host) | ✅ |
-| SSH host | ✅ | Phase 2 (the bridge cannot be installed on SSH hosts yet) | ✅ |
+| SSH host | ✅ | Requires a compatible bridge on the host and bridge HTTP routes reachable through the SSH tunnel; live streams also need the WebSocket route | ✅ |
 | Relay host | ✅ (with the log) | ❌ the relay does not pass `/dsh-go/*` | ❌ |
 
 0.3.0-rc.1 requires Node `^24.22.3 || >=26.13.1`. Existing remote hosts keep their own engine versions; choose a manifest range that supports the intended hosts. See [Compatibility and versions](versions.md) for migration differences.
@@ -45,7 +45,7 @@ The on-device engine runs in the app's own Linux environment (`/root` is home). 
 
 | Case | The app shows |
 |---|---|
-| No bridge on the host (SSH, relay) | Tool cards only; the rest is treated as a web plugin (web island or "Open in web") |
+| No compatible bridge, or its HTTP routes are unreachable | Tool cards still travel with the conversation log; hosts with an HTTP channel can fall back to web plugins (web island or "Open in web"). Relay hosts do not open web islands |
 | `minApp` newer than the app | No native part; a hint to update the app |
 | Unsupported `v` | Same |
 | One wrong entry | Only that entry is dropped; plugin details shows "Native UI · N issues" |

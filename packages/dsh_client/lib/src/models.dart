@@ -1405,6 +1405,7 @@ sealed class SessionLogEvent extends DshEvent {
           turn: turn(),
           step: step(),
           message: message,
+          isSurfaceReplacement: asMap(map['surfaceOp'])?['op'] == 'replace',
           callSeq: switch (map['sourceEventSeqs']) {
             [final int seq] when seq >= 0 => seq,
             _ => null,
@@ -1653,6 +1654,7 @@ final class ToolResultEvent extends SessionLogEvent {
     required this.message,
     this.callSeq,
     this.failure,
+    this.isSurfaceReplacement = false,
   }) : super(seq, time, 'tool/result', data);
   final int turn;
   final int step;
@@ -1661,7 +1663,12 @@ final class ToolResultEvent extends SessionLogEvent {
   final Message message;
   final ToolFailure? failure;
 
-  /// The durable start explicitly referenced by this tool result.
+  /// Model-only copies must not replace the human transcript's original result.
+  /// Hosts without surface metadata retain their existing result behavior.
+  final bool isSurfaceReplacement;
+
+  /// The referenced call for append-origin results; a surface replacement
+  /// instead references the older result it shadows.
   final int? callSeq;
 
   String get callId => message.toolCallId ?? '';

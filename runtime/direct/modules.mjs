@@ -39,6 +39,7 @@ export function installModules(paths, inventory = { schema: 1, files: {} }) {
     ['dsh-working-directory', 'cwd-provider.mjs'],
     ['dsh-sandbox-policy', 'policy-provider.mjs'],
     ['dsh-skill-filesystem', 'skills-provider.mjs'],
+    ['dsh-host-directory-picker-browse', 'directory-picker-provider.mjs'],
   ].map(([name, adapter]) => [
     paths.toHost(`/opt/dsh/node_modules/@deepseek-ai/${name}/lib/index.js`),
     new URL(adapter, import.meta.url).href,

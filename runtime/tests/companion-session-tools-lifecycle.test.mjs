@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createCompanionRoutes } from '../bridge/dsh-go-bridge/lib/companion/routes.js';
@@ -16,7 +17,7 @@ const route = '/dsh-go/v1/companion/session-tools/open';
 const tool = { name: 'reminder', description: 'Synthetic phone reminder',
   input_schema: { type: 'object', properties: { text: { type: 'string' } } } };
 
-async function fixture(t) {
+async function fixture(t, { executionHost = false } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'companion-tools-lifecycle-'));
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -41,14 +42,20 @@ async function fixture(t) {
   const modulePath = name => pathToFileURL(join(modules, name, 'lib/index.js')).href;
   const { boot } = await import(modulePath('dsh-app-boot'));
   const main = join(home, 'main.json');
-  await writeFile(main, JSON.stringify([
+  const plugins = [
     'dsh-session-data-persisted', 'dsh-session-store', 'dsh-session-projection',
     'dsh-agent', 'dsh-agent-preset-registry', 'dsh-system-prompt', 'dsh-llm',
     'dsh-tools', 'dsh-tool-registry-native', 'dsh-agent-loop',
-  ].map(name => ({ id: name, name: modulePath(name) }))));
+  ];
+  if (executionHost) plugins.push('dsh-fs-local', 'dsh-working-directory', 'dsh-exec-host', 'dsh-tool-exec-host');
+  await writeFile(main, JSON.stringify(plugins.map(name => ({ id: name, name: modulePath(name),
+    ...name === 'dsh-fs-local' ? { config: { cwd: home } } : {},
+    ...name === 'dsh-working-directory' ? { config: { defaultDirectory: home } } : {},
+  }))));
   ctx = await boot('dsh', main, [], scope => {
     scope.provide('profileContext', { dir: home, home, installAnchor: join(modules, 'dsh-session/package.json') });
-    scope.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) });
+    scope.provide('connection', { admit: req => req.headers.authorization === 'fixture-owner'
+      ? { peer: { principal: { kind: 'owner' } } } : { rejection: 403 } });
   });
   await ctx.agentPresets.register({ id: preset, plugins: [] });
   const { agent } = await ctx.agents.create({ sessionId: 'phone-tools-lifecycle',
@@ -56,6 +63,15 @@ async function fixture(t) {
     meta: { cwd: home, agentPreset: preset },
     setup: async scope => { await ctx.agentPresets.mount(scope, preset); },
   });
+  let transportOpens = 0;
+  const target = { id: 'app-ssh-synthetic', cwd: '/synthetic-target' };
+  if (executionHost) {
+    ctx.effect(() => ctx.execHosts.register({ handle: ctx.execHosts.handle(target.id), displayName: 'Synthetic App SSH' }, {
+      async open() { transportOpens++; throw new Error('Phone tools must not open an execution-host transport'); },
+    }));
+    // A committed selection is the input; no remote directory check or SSH runs here.
+    agent.session.append('workspace-root/change', { cwd: home, host: target });
+  }
   ctx.provide('sessionController', { resolveAgent: async id => ({ agent: ctx.agents.get(id) }) });
   async function mount() {
     owner = ctx.plugin({ name: `phone-routes-${++generation}`, apply(scope) {
@@ -81,16 +97,12 @@ async function fixture(t) {
     const body = JSON.stringify({ sessionId: agent.id, requestId, tools: [tool] });
     const received = Promise.withResolvers();
     const request = http.request({ hostname: '127.0.0.1', port: server.address().port, path: route, method: 'POST',
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      headers: { authorization: 'fixture-owner', 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, response => {
-      let text = '';
-      response.setEncoding('utf8');
-      response.on('data', chunk => {
-        text += chunk;
-        if (text.includes('\n')) received.resolve({ status: response.statusCode, text });
-      });
-      response.on('end', () => received.resolve({ status: response.statusCode, text }));
-      response.on('error', received.reject);
+      const lines = createInterface({ input: response })[Symbol.asyncIterator]();
+      lines.next().then(({ value }) => received.resolve({ status: response.statusCode, text: value ?? '',
+        async next() { const frame = await lines.next(); return frame.done ? null : JSON.parse(frame.value); },
+      }), received.reject);
     });
     requests.add(request);
     request.on('error', received.reject);
@@ -98,7 +110,17 @@ async function fixture(t) {
     else request.end(body);
     return { response: received.promise, finish: () => request.end(body.slice(1)) };
   }
-  return { ctx, agent, owner, mount, open, reading: reading.promise,
+  const post = (part, body, authorization = 'fixture-owner') => fetch(
+    'http://127.0.0.1:' + server.address().port + '/dsh-go/v1/companion/session-tools/' + part,
+    { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: t.signal });
+  return { ctx, agent, owner, mount, open, post, target, transportOpens: () => transportOpens, reading: reading.promise,
+    async claim(requestId) {
+      const { emitAgentEvent } = await import(modulePath('dsh-agent'));
+      const { createUserMessage } = await import(modulePath('dsh-llm'));
+      emitAgentEvent(ctx, agent, 'agent/inbox/claimed', { turn: 1,
+        message: createUserMessage({ source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: 'Synthetic reminder' }] }),
+      });
+    },
     names: () => ctx.tools.getAll(agent).map(tool => tool.name) };
 }
 
@@ -134,3 +156,37 @@ for (const disposeWhileReading of [false, true]) {
     assert.deepEqual(f.names(), []);
   });
 }
+
+test('selected execution host keeps a session phone tool on its App channel', {
+  skip: !process.env.DSH_PREFIX, concurrency: false, timeout: 15000,
+}, async t => {
+  const f = await fixture(t, { executionHost: true }), requestId = 'phone-host-selection';
+  const body = { sessionId: f.agent.id, requestId, tools: [tool] };
+  assert.equal((await f.post('open', body, 'fixture-guest')).status, 403);
+  assert.deepEqual(f.names(), []);
+  const phone = await f.open(requestId).response;
+  assert.equal(phone.status, 200, phone.text);
+  const ready = JSON.parse(phone.text);
+  assert.equal(ready.type, 'ready');
+  assert.deepEqual(f.ctx.workingDirectory.host(f.agent.session), f.target);
+  await f.claim(requestId);
+  const pending = f.ctx.tools.execute({ agent: f.agent, signal: t.signal,
+    calls: [{ id: 'reminder-call', name: 'companion_reminder', arguments: JSON.stringify({ text: 'Synthetic reminder' }) }],
+  });
+  let receivedCalls = 0;
+  const first = await Promise.race([
+    pending.then(batch => ({ result: batch.results[0].result })),
+    phone.next().then(call => { if (call?.type === 'call') receivedCalls++; return { call }; }),
+  ]);
+  assert.ok(first.call, JSON.stringify({ ...first, receivedCalls }));
+  assert.equal(receivedCalls, 1);
+  assert.deepEqual(first.call, { type: 'call', callId: 'reminder-call', name: 'reminder', input: { text: 'Synthetic reminder' } });
+  const receipt = 'synthetic reminder receipt';
+  assert.equal((await f.post('result', { sessionId: f.agent.id, requestId, token: ready.token,
+    callId: first.call.callId, content: receipt, isError: false })).status, 200);
+  const { result } = (await pending).results[0];
+  assert.equal(result.isError, false, JSON.stringify(result));
+  assert.equal(result.value, receipt);
+  assert.deepEqual(f.ctx.workingDirectory.host(f.agent.session), f.target);
+  assert.equal(f.transportOpens(), 0);
+});

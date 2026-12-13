@@ -44,7 +44,7 @@ export class NativeGrantFs {
   writeFile(value,content,options){return this.#write(value,content,options,false);}
   appendFile(value,content,options){return this.#write(value,content,options,true);}
   async lstat(value){const st=this.#call('stat',this.#path(value));return {isFile:st.type===1,isDirectory:st.type===2,isSymbolicLink:st.type===3,
-    size:st.size,mode:st.mode,mtime:new Date(st.mtimeMs),dev:st.dev,ino:st.ino};}
+    size:st.size,mode:st.mode,mtime:new Date(st.mtimeMs),mtimeMs:st.mtimeMs,dev:st.dev,ino:st.ino};}
   async stat(value){const st=await this.lstat(value);if(st.isSymbolicLink)throw failure('ELOOP');return st;}
   async lstatExact(value){const st=this.#call('statExact',this.#path(value));return {...st,isFile:st.type===1,isDirectory:st.type===2,isSymbolicLink:st.type===3};}
   async statExact(value){const st=await this.lstatExact(value);if(st.isSymbolicLink)throw failure('ELOOP');return st;}

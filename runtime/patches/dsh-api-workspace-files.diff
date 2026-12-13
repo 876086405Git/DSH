@@ -1,5 +1,5 @@
-# Retain workspace-observation-queue: existing behavior pending 0.3 validation; regression not rerun.
-# Retain workspace-watch-error: existing behavior pending 0.3 validation; regression not rerun.
+# Discard unrelated observations after the target resolves; upstream queues them for every file watch (workspace-observation-queue.test.mjs).
+# Preserve the first watcher failure across pending metadata reads; upstream can lose it or replace cancellation (workspace-watch-error.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-api-workspace-files/lib/index.js
 @@ -61,6 +61,7 @@

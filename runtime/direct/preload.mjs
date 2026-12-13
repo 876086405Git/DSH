@@ -39,9 +39,8 @@ try {
   const main = process.env.DSH_GO_DIRECT_MAIN === '1';
   delete process.env.DSH_GO_DIRECT_MAIN;
   if (main) fs.writeFileSync(`${rootfs}/tmp/dsh-web.pid`, `${process.pid}\n`, { mode: 0o600 });
-  // Same hook point as the proot shim; the cache's physical-root support belongs
-  // to the independent cache follow-up. Do not claim cache hits from this import.
-  if (main) await import(pathToFileURL(`${rootfs}/opt/dsh-go/boot-cache.mjs`).href);
+  // Share profile preparation with PRoot/tawcroot before the CLI reads it.
+  if (main) await import(pathToFileURL(`${rootfs}/opt/dsh-go/local-web.mjs`).href);
 } catch (error) {
   console.error(`[dsh-app-direct] launch failed: ${error instanceof Error ? error.message : String(error)}`);
   throw error;

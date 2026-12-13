@@ -1,4 +1,4 @@
-# Retain instruction-encoding-reuse: existing behavior pending 0.3 validation; regression not rerun.
+# Encode each instruction once during budget search; upstream re-encodes the full text per candidate (instruction-encoding-reuse.test.mjs).
 --- a/node_modules/@deepseek-ai/dsh-agent-instructions/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-agent-instructions/lib/index.js
 @@ -129,6 +129,5 @@

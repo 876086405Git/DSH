@@ -7,6 +7,7 @@
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/plugins/native/native_state.dart';
 import 'package:dsh_app/state/locale_state.dart';
+import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support.dart';
 
 final _answer = contributions([quickPlugin()]);
+final _bilingualBundle = PluginBundle.fromJson({
+  'name': 'locale-demo',
+  'enabled': true,
+  'installed': true,
+  'meta': {
+    'title': {'en': 'Bilingual plugin', 'zh': '双语插件'},
+  },
+});
 
 class _LocaleBridge extends FakeBridge {
   _LocaleBridge() : super(_answer);
@@ -139,6 +148,44 @@ void main() {
     expect(bridge.asked.last, 'zh-CN');
     contributions.close();
     stream.close();
+  });
+
+  test('plugin title locale: bundle fallback follows English to Chinese', () async {
+    final bridge = FakeBridge(contributions([]));
+    final container = ProviderContainer(overrides: [
+      ...nativeOverrides(bridge, bundles: [_bilingualBundle]),
+      appLanguageProvider.overrideWith(() => _Fixed(AppLanguage.en)),
+    ]);
+    addTearDown(container.dispose);
+    final title = container.listen(nativePluginTitleProvider(_bilingualBundle.name), (_, _) {});
+    await container.read(installedPluginsProvider.future);
+    await container.read(nativeRawContributionsProvider.future);
+    expect(title.read(), 'Bilingual plugin');
+
+    await container.read(appLanguageProvider.notifier).set(AppLanguage.zh);
+    await container.read(nativeRawContributionsProvider.future);
+    await _settle();
+    expect(title.read(), '双语插件');
+    title.close();
+  });
+
+  test('plugin title locale: native contribution retains precedence', () async {
+    final bridge = FakeBridge(contributions([plugin(_bilingualBundle.name, title: '  Native title  ')]));
+    final container = ProviderContainer(overrides: [
+      ...nativeOverrides(bridge, bundles: [_bilingualBundle]),
+      appLanguageProvider.overrideWith(() => _Fixed(AppLanguage.en)),
+    ]);
+    addTearDown(container.dispose);
+    final title = container.listen(nativePluginTitleProvider(_bilingualBundle.name), (_, _) {});
+    await container.read(installedPluginsProvider.future);
+    await container.read(nativeRawContributionsProvider.future);
+    expect(title.read(), 'Native title');
+
+    await container.read(appLanguageProvider.notifier).set(AppLanguage.zh);
+    await container.read(nativeRawContributionsProvider.future);
+    await _settle();
+    expect(title.read(), 'Native title');
+    title.close();
   });
 
   test('following the system: a system language change is heard', () async {

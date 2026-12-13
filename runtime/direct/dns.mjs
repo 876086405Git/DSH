@@ -3,6 +3,7 @@
 // resolv.conf GuestSetup updates for the proot tools. No host-NSS fallback.
 import dns from 'node:dns';
 import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { dirname } from 'node:path';
 import { isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -83,6 +84,7 @@ function lookupError(hostname, causes) {
 export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, watch = true, cache = false } = {}) {
   let current;
   let configurationError;
+  // Elapsed time bounds clock rollback; wall time expires entries across suspend.
   const answerCache = cache ? new Map() : null;
   let ifaceCache = null;
   const useTtlOption = cache && Resolver === dns.Resolver;
@@ -126,7 +128,9 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
 
   function availableFamilies() {
     const now = Date.now();
-    if (cache && ifaceCache !== null && now < ifaceCache.expiresAt) return ifaceCache.available;
+    const elapsed = cache ? performance.now() : 0;
+    if (cache && ifaceCache !== null && now < ifaceCache.expiresAt &&
+        elapsed < ifaceCache.elapsedExpiresAt) return ifaceCache.available;
     let available = null;
     try {
       const entries = Object.values(networkInterfaces()).flat();
@@ -137,7 +141,9 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
           .map((e) => e.family === 'IPv6' || e.family === 6 ? 6 : 4));
       }
     } catch { /* retain both families when Android denies interface enumeration */ }
-    if (cache) ifaceCache = { available, expiresAt: now + IFACE_CACHE_TTL_MS };
+    if (cache) ifaceCache = {
+      available, expiresAt: now + IFACE_CACHE_TTL_MS, elapsedExpiresAt: elapsed + IFACE_CACHE_TTL_MS,
+    };
     return available;
   }
 
@@ -185,25 +191,30 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
         if (useTtlOption) resolver[method](asciiName, { ttl: true }, onReply);
         else resolver[method](asciiName, onReply);
       });
+      const cacheResponse = (cacheKey, response) => {
+        if (answerCache && current === snapshot && !response.error && response.answers.length && response.ttlMs > 0) {
+          cachePut(cacheKey, {
+            answers: response.answers.map(({ address, family }) => ({ address, family })),
+            expiresAt: Date.now() + response.ttlMs,
+            elapsedExpiresAt: performance.now() + response.ttlMs,
+          });
+        }
+      };
       const now = answerCache ? Date.now() : 0;
+      const elapsed = answerCache ? performance.now() : 0;
       const responses = await Promise.all(families.map(async (value) => {
         const cacheKey = answerCache ? `${value}:${normalized}` : '';
         if (answerCache) {
           const hit = answerCache.get(cacheKey);
           if (hit !== undefined) {
-            if (now < hit.expiresAt) {
+            if (now < hit.expiresAt && elapsed < hit.elapsedExpiresAt) {
               return { error: null, answers: hit.answers.map(({ address, family }) => ({ address, family })), ttlMs: 0 };
             }
             answerCache.delete(cacheKey);
           }
         }
         const response = await query(value, snapshot.resolvers[value]);
-        if (answerCache && current === snapshot && !response.error && response.answers.length && response.ttlMs > 0) {
-          cachePut(cacheKey, {
-            answers: response.answers.map(({ address, family }) => ({ address, family })),
-            expiresAt: Date.now() + response.ttlMs,
-          });
-        }
+        cacheResponse(cacheKey, response);
         return response;
       }));
       // Node passes REFUSED through instead of trying the other configured servers.
@@ -219,6 +230,7 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
             resolver.setServers([server]);
             const response = await query(value, resolver);
             responses[index] = response;
+            cacheResponse(`${value}:${normalized}`, response);
             if (!response.error || NOT_FOUND.has(response.error.code)) break;
           }
         }));

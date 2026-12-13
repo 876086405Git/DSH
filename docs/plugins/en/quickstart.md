@@ -35,7 +35,7 @@ import { weatherView } from './view.js'
 
 ctx.tools.register(defineTool({
   name: 'weather_forecast',
-  // …parameters and execute as before
+  // …parameters, host and execute as before
   output: {
     schema,
     render: (args, value) => [{ type: 'text', text: summary(value) }],   // what the model reads
@@ -43,6 +43,8 @@ ctx.tools.register(defineTool({
   },
 }))
 ```
+
+Adding a card does not change the tool's execution target; keep its existing `host` classification.
 
 `toolCard()` puts the view under `{ "dsh-go/view": view }` and guards against three things that **fail the whole tool call**:
 

@@ -201,18 +201,16 @@ extension SpeechApi on DshClient {
   /// Local routing only; [speechCatalog] checks the connected Host.
   bool get canTranscribe => supportsEndpoint('speech/catalog') && supportsEndpoint('speech/transcribe');
 
-  /// Null if the bundle is off or an older tunnel does not route speech.
+  /// `speech/catalog`; null when this endpoint is absent or the carrier cannot
+  /// reach speech. Service lifecycle, permission and protocol failures stay visible.
   Future<SpeechCatalog?> speechCatalog() async {
     const endpoint = 'speech/catalog';
     if (!canTranscribe) return null;
     try {
       return SpeechCatalog.fromJson(await rpc.call(endpoint));
     } on DshException catch (error) {
-      // Preserve the local/SSH HTTP fallback; tunnels carry structured refusals.
-      if (carrier.kind == 'http' && error is DshRemoteException && error.isGatewayError) return null;
       if (isOptionalEndpointAbsent(error, endpoint)) return null;
-      // A disabled speech bundle can also fail lookup without naming the export.
-      if (error is DshRemoteException && error.code == 'gateway/lookup-not-found') {
+      if (carrier.kind == 'remote-relay' && error is DshRemoteException && error.code == 'gateway/lookup-not-found') {
         final missing = error.details['endpoint'];
         if (missing == null || missing == endpoint) return null;
       }

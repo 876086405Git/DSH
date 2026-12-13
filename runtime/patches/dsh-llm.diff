@@ -1,5 +1,6 @@
 # Bound notice summaries without splitting a surrogate pair: 0.3 still slices UTF-16 blindly; context-summary-unicode.test.mjs.
-# Validate and detach required reasoning minimum; expose header-aware discovery through the original Remote policy.
+# Preserve, validate and detach required reasoning minimum; upstream model normalization omits this metadata (piai-anthropic-thinking.test.mjs).
+# Carry per-request discovery headers and a separate Remote capability; 0.3 drops the field. Tested by provider-discovery-headers.test.mjs.
 --- a/node_modules/@deepseek-ai/dsh-llm/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm/lib/index.js
 @@ -248,7 +248,12 @@

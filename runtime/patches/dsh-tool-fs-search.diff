@@ -1,23 +1,37 @@
 # Keep filenames intact with NUL-delimited rg --files records; LF is valid inside a path (glob-path-records.test.mjs).
-# Preview only retained grep rows; 0.3.0 previews discarded matches too; grep-retention-cost.test.mjs.
+# Retain only the grep prefix; the canonical array gives exact omitted counts; grep-retention-cost.test.mjs.
 # Deduct dropped JSON items from one card encoding; 0.3.0 re-encodes every shortened card; search-card-byte-budget.test.mjs.
+# Preserve partial-search diagnostics in recovery files; upstream saves only matches/paths; search-spill-partial.test.mjs.
 --- a/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
-@@ -306,10 +306,11 @@
+@@ -306,11 +306,21 @@
  		kind: "head",
  		maxItems: maxMatches
  	});
 -	for (const match of matches) retainer.push({
-+	let index = 0;
-+	for (const match of matches) retainer.push(index++ < maxMatches ? {
- 		...match,
- 		line: previewLine(match.line, maxLineBytes)
+-		...match,
+-		line: previewLine(match.line, maxLineBytes)
 -	});
-+	} : match);
- 	return retainer.finish();
+-	return retainer.finish();
++	const end = Math.min(matches.length, maxMatches);
++	for (let index = 0; index < end; index++) {
++		const match = matches[index];
++		retainer.push({
++			...match,
++			line: previewLine(match.line, maxLineBytes)
++		});
++	}
++	const retained = retainer.finish();
++	if (retained.kept < matches.length) {
++		retained.seen = matches.length;
++		retained.truncated = true;
++		retained.omitted = { kind: "exact", count: matches.length - retained.kept };
++	}
++	return retained;
  }
  /**
-@@ -429,29 +430,16 @@
+ * Best-effort save of one COMPLETE formatted search result through
+@@ -429,29 +439,16 @@
  * @returns the same meta when it fits, else a byte-bounded copy marked `truncated`.
  */
  function capMetaBytes(meta, maxMetaBytes) {
@@ -55,9 +69,7 @@
  		truncated: true
  	};
  }
---- a/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
-+++ b/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js
-@@ -713,6 +713,7 @@
+@@ -725,6 +722,7 @@
  	}
  	const parts = [
  		"--files",
@@ -65,7 +77,7 @@
  		...pruning,
  		`--glob=${input.pattern}`,
  		"--sort=modified",
-@@ -965,7 +966,7 @@
+@@ -977,7 +975,7 @@
  			const run = exec.host === void 0 ? await runRipgrep(ctx, exec, "glob", argv, caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes) : await searchExecHost(exec, exec.host, "glob", argv, caps.rawOutputMaxBytes);
  			const root = input.path === void 0 ? "." : toWorkdirRelative(input.path, run.workdir);
  			const all = [];
@@ -74,3 +86,9 @@
  				if (line.length === 0) continue;
  				const displayPath = toWorkdirRelative(line, run.workdir);
  				all.push(displayPath);
+@@ -992 +992 @@
+-		const spillRef = await trySaveFormattedResult(ctx, exec, "glob-results.txt", paths.join("\n"));
++		const spillRef = await trySaveFormattedResult(ctx, exec, "glob-results.txt", withPartialDiagnostics(paths.join("\n"), value.incomplete));
+@@ -1323 +1323 @@
+-		const spillRef = await trySaveFormattedResult(ctx, exec, "grep-results.txt", `Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatches(previewedAll)}`);
++		const spillRef = await trySaveFormattedResult(ctx, exec, "grep-results.txt", withPartialDiagnostics(`Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatches(previewedAll)}`, value.incomplete));
