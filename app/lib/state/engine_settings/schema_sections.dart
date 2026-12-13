@@ -156,6 +156,8 @@ const curatedNamespaces = {
   'subagent',
   'subagent-model-selection-settings',
   'agent-loop',
+  'system-prompt',
+  'action-cards',
   'bash-sandbox',
   'pwsh-sandbox',
   'web',

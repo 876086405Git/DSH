@@ -32,6 +32,9 @@ const _privateRpc = {
   'connectors/saveServer',
   'connectors/removeServer',
   'connectors/setServerEnabled',
+  // Picked command lines run as written and may carry a secret argument.
+  'connectors/scanImports',
+  'connectors/importServers',
   'mcpManager/probe',
   'mcpManager/restart',
   'connectorAccounts/start',

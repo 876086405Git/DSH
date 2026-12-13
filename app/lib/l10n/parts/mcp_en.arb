@@ -1,0 +1,181 @@
+{
+  "mcpAddTitle": "Add MCP server",
+  "mcpImport": "Import from Codex / Claude Code",
+  "mcpOff": "Off",
+  "mcpUnrecognized": "Unrecognized entry; edit it on the host",
+  "mcpNotEditable": "A connector provides this server, so it can’t be edited here",
+  "mcpEnableFailed": "Couldn’t switch on the Connectors plugin",
+  "mcpUnsupported": "This host’s DSH can’t manage MCP servers here",
+  "mcpChangedElsewhere": "This server was just changed elsewhere. Close it and open it again",
+  "mcpConflict": "The server list just changed. Try again",
+  "mcpOfficialWeb": "Manage official connectors on the web",
+  "mcpNameHint": "Letters, digits, - or _, up to 32 characters",
+  "mcpNameFixed": "The name can’t change after saving",
+  "mcpNameRequired": "Enter a name",
+  "mcpTransport": "Connection",
+  "mcpTransportHttp": "Remote URL",
+  "mcpTransportStdio": "Local command",
+  "mcpCommandHelp": "The command runs on the host with your permissions, outside the sandbox",
+  "mcpUrl": "URL",
+  "mcpUrlRequired": "Enter the server URL",
+  "mcpHeaders": "Headers",
+  "mcpHeaderAdd": "Add header",
+  "mcpCommand": "Command",
+  "mcpCommandRequired": "Enter a command",
+  "mcpArg": "Argument {index}",
+  "@mcpArg": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpArgAdd": "Add argument",
+  "mcpEnv": "Environment variables",
+  "mcpEnvAdd": "Add variable",
+  "mcpCwd": "Working directory",
+  "mcpCwdHint": "Blank: the host’s default",
+  "mcpRowValue": "Value",
+  "mcpRowSecret": "Secret",
+  "mcpRowSecretHelp": "Values marked secret go to the host’s credentials; the config keeps only a reference",
+  "mcpSecretKept": "Saved. Leave blank to keep it",
+  "mcpAuth": "Authentication",
+  "mcpAuthNone": "None",
+  "mcpAuthToken": "Token",
+  "mcpToken": "Bearer token",
+  "mcpTokenRequired": "Enter a token",
+  "mcpClientId": "Client ID (optional)",
+  "mcpScope": "Scope (optional)",
+  "mcpOAuthHelp": "Once it’s saved and on, sign in under Accounts",
+  "mcpInheritedNote": "A plugin adds this server: it can be edited or switched off, not deleted",
+  "mcpDelete": "Delete server",
+  "mcpDeleteTitle": "Delete “{name}”?",
+  "@mcpDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpDeleteBody": "Its stored secrets and OAuth grant go with it",
+  "mcpProblemNameInvalid": "Use letters, digits, - and _ only, up to 32 characters",
+  "mcpProblemNameTaken": "A server with this name already exists (case, - and _ don’t count)",
+  "mcpProblemUrlInvalid": "The URL must start with http:// or https://",
+  "mcpProblemRowKeyMissing": "Every row needs a name",
+  "mcpProblemRowKeyReserved": "A row can’t be named __jsExpr",
+  "mcpProblemRowKeyDuplicate": "Two rows share a name (case, - and _ don’t count)",
+  "mcpProblemRowSecretMissing": "A row marked secret needs a value",
+  "mcpProblemAuthorizationHeader": "With a token or OAuth, leave out the Authorization header",
+  "mcpProblemNameOAuth": "With OAuth, the name uses lowercase letters, digits and - and starts with a letter",
+  "mcpImportTitle": "Import MCP servers",
+  "mcpImportNote": "Only the name and the URL or command come along; set headers, tokens, OAuth and environment variables on the server afterwards",
+  "mcpImportMissing": "No file at {path}",
+  "@mcpImportMissing": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpImportUnreadable": "Couldn’t read {path}",
+  "@mcpImportUnreadable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpImportEmpty": "It holds no MCP servers",
+  "mcpImportAction": "{count, plural, =0{Import} =1{Import 1} other{Import {count}}}",
+  "@mcpImportAction": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpImportDone": "{count, plural, =1{Imported 1 server} other{Imported {count} servers}}",
+  "@mcpImportDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpImportDisabled": "Off in its source",
+  "mcpImportProject": "Project {project} only",
+  "@mcpImportProject": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpImportImported": "Imported",
+  "mcpImportSkipped": "Not imported: it changed after it was read",
+  "mcpImportFailedItem": "Not finished: {message}",
+  "@mcpImportFailedItem": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedAppEntry": "The Codex app provides it, and it runs only in Codex",
+  "mcpBlockedTemplate": "It holds a ${…} expression DSH can’t keep",
+  "mcpBlockedDirectory": "Its project folder no longer exists",
+  "mcpBlockedTransport": "The {detail} connection type isn’t supported",
+  "@mcpBlockedTransport": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedEnvironment": "It runs in the Codex environment {detail}, not on this host",
+  "@mcpBlockedEnvironment": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedEntry": "The {detail} setting is missing or unusable",
+  "@mcpBlockedEntry": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedNameTaken": "Its name clashes with the server “{detail}”",
+  "@mcpBlockedNameTaken": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedDraft": "DSH doesn’t accept this configuration:",
+  "connectorsOfficial": "Official connectors",
+  "connectorFeishu": "Feishu",
+  "connectorWecom": "WeCom",
+  "connectorDingtalk": "DingTalk",
+  "connectorTencentMeeting": "Tencent Meeting",
+  "connectorTencentDocs": "Tencent Docs",
+  "connectorFeishuHint": "Use Feishu documents, messages and other authorized features in conversations",
+  "connectorWecomHint": "Use WeCom docs, calendar, meetings, to-dos and messages in conversations",
+  "connectorDingtalkHint": "Use DingTalk calendar, to-dos, docs, AI tables, group chats and contacts in conversations",
+  "connectorTencentMeetingHint": "Use Tencent Meeting meetings, recordings, minutes and reports in conversations",
+  "connectorNotionHint": "Use Notion pages, databases and other authorized content in conversations",
+  "connectorTencentDocsHint": "Use the Tencent Docs content you can access in conversations",
+  "connectorLinearHint": "Use Linear issues, projects and comments in conversations",
+  "connectorStillRemoving": "{title} is still being removed. Install it once that finishes",
+  "@connectorStillRemoving": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  }
+}

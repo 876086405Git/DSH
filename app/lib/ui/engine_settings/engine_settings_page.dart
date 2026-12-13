@@ -59,7 +59,7 @@ class EngineSettingsPage extends StatelessWidget {
 /// configuration otherwise.
 Widget settingsPageFor(String ns, {String? title}) => switch (ns) {
   'subagent' || 'subagent-model-selection-settings' => const SubagentSettingsPage(),
-  'agent-loop' => const AgentLoopSettingsPage(),
+  'agent-loop' || 'system-prompt' || 'action-cards' => const AgentLoopSettingsPage(),
   'bash-sandbox' || 'pwsh-sandbox' => const ShellSettingsPage(),
   'web' || 'web-search-deepseek' || 'web-deepseek-api' => const WebSearchSettingsPage(),
   'ui-settings' || 'ui-chat' || 'ui-conversation' || 'session-log-deepseek' => const GeneralSettingsPage(),

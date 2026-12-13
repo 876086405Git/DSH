@@ -11,12 +11,19 @@
 // thumb inside); experimental bundles past the first few sit behind 「更多」
 // (a page of their own); a bundle's page and a part's page have a crumb back
 // at the top (`返回插件`, `返回 <bundle>`). The panel remembers its page.
+// From DSH 0.3, tabs other plugins add (`plugins.tab`) sit beside 已安装 in
+// a tab list (`[data-plugin-header-part="tabs"] [role="tablist"]`, each tab
+// `id="<list id>-<tab id>"`); a page opened inside a tab hides the list and
+// has a crumb back to the tab.
 //
 // Scenario:
 //   open       the target the app opens (window.__dshAppOpen)
 //   bundles    [{name, title, more}]  cards (more: behind 「更多」)
 //   view       the panel's remembered page: 'list' | 'more' |
 //              {package: name} | {row: name}
+//   tabs       [{id, label}]  contributed tabs (none: no tab list)
+//   tab        the remembered tab (default 'installed')
+//   tabPage    true: a page inside that tab is open
 //   bootMs     when the sidebar appears (default 0)
 //   loadMs     when the list has loaded (default 0; null: never)
 //   touchAt    ms: the person touches the page (a trusted pointerdown)
@@ -58,6 +65,7 @@ class El {
   getAttribute(n) { return n in this.attrs ? String(this.attrs[n]) : null; }
   hasAttribute(n) { return n in this.attrs; }
   get className() { return this.attrs.class || ''; }
+  get id() { return this.attrs.id || ''; }
   getClientRects() { return [{}]; }
   click() {
     out.presses.push({ at: now - t0, name: this.name });
@@ -134,6 +142,9 @@ function index(el) {
 const bundles = s.bundles || [];
 let panelOpen = false;
 let view = s.view || 'list';
+const tabs = s.tabs || [];
+let tab = s.tab || 'installed';
+let tabPage = !!s.tabPage;
 const booted = () => now - t0 >= (s.bootMs || 0);
 const loaded = () => s.loadMs !== null && now - t0 >= (s.loadMs || 0);
 
@@ -158,10 +169,25 @@ function crumb(label, text, back) {
   return new El('div', { class: 'X_detailTop' }, [b]);
 }
 
+function tabBar() {
+  if (!tabs.length || tabPage) return [];
+  const items = [{ id: 'installed', label: '已安装' }, ...tabs].map((t) => {
+    const b = new El('button', { role: 'tab', id: `«r1»-${t.id}`, 'aria-selected': String(tab === t.id) }, [], t.label);
+    b.onClick = () => { tab = t.id; };
+    return b;
+  });
+  return [new El('div', { 'data-plugin-header-part': 'tabs' }, [new El('div', { role: 'tablist' }, items)])];
+}
+
 function pluginsPage() {
   if (!loaded()) return new El('section', { 'data-plugin-panel': 'true', 'aria-busy': 'true' }, [], '正在读取插件…');
   let body;
-  if (view === 'list') {
+  const contributed = tabs.find((t) => t.id === tab);
+  if (contributed) {
+    body = tabPage
+      ? [crumb(`返回 ${contributed.label}`, contributed.label, () => { tabPage = false; })]
+      : [new El('div', { role: 'tabpanel' }, [], contributed.label)];
+  } else if (view === 'list') {
     const more = bundles.some((b) => b.more);
     const head = [new El('h3', {}, [], '实验性插件')];
     if (more) {
@@ -193,7 +219,7 @@ function pluginsPage() {
       ]),
     ];
   }
-  return new El('section', { 'data-plugin-panel': 'true' }, body);
+  return new El('section', { 'data-plugin-panel': 'true' }, [...tabBar(), ...body]);
 }
 
 let sidebarEl = null;
@@ -208,7 +234,11 @@ function render() {
     : null;
   if (sidebarEl) index(sidebarEl);
   if (mainEl) index(mainEl);
-  out.view = !panelOpen ? 'conversation' : typeof view === 'string' ? view : view.package ? `package:${view.package}` : `row:${view.row}`;
+  out.view = !panelOpen
+    ? 'conversation'
+    : tab !== 'installed'
+      ? `${tabPage ? 'tabPage' : 'tab'}:${tab}`
+      : typeof view === 'string' ? view : view.package ? `package:${view.package}` : `row:${view.row}`;
 }
 
 // The page is drawn again before every timer (what time changes: boot, the

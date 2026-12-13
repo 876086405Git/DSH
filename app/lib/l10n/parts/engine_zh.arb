@@ -719,5 +719,15 @@
         "type": "int"
       }
     }
-  }
+  },
+  "engineGeneralFoldedReplies": "收起后显示的回复",
+  "engineGeneralFoldedAll": "全部回复",
+  "engineGeneralFoldedFinal": "仅最终回答",
+  "engineGeneralParallelUploads": "同时上传的文件数",
+  "enginePersonaTitle": "人设",
+  "enginePersonaPrefix": "人设前缀",
+  "enginePersonaSuffix": "人设后缀",
+  "enginePersonaFooter": "加在系统提示词的最前和最后，下一轮对话生效。可以用双花括号引用变量，变量名写错这一轮会失败。",
+  "engineActionCards": "个性化推荐",
+  "engineActionCardsHint": "回答下方给出推荐卡片"
 }

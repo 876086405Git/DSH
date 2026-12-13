@@ -116,6 +116,36 @@ void main() {
     });
   });
 
+  test('custom MCP servers and connector accounts pass the tunnel', () async {
+    host.onOpen = (stream) {
+      switch (stream.endpoint) {
+        case 'connectors/watchServers':
+          stream.push({'available': true, 'revision': 'r1', 'servers': []});
+        case 'connectorAccounts/watch':
+          stream.push({'accounts': []});
+        default:
+          fail('Unexpected stream: ${stream.endpoint}');
+      }
+    };
+    host.handlers['connectors/saveServer'] = (_) => _ok();
+    host.handlers['connectors/setServerEnabled'] = (_) => _ok();
+    host.handlers['connectors/removeServer'] = (_) => _ok();
+    host.handlers['connectors/scanImports'] = (_) => _ok([]);
+    host.handlers['connectors/importServers'] = (_) => _ok([]);
+    host.handlers['connectorAccounts/start'] = (_) => _ok('op');
+    host.handlers['connectorAccounts/cancel'] = (_) => _ok();
+    expect((await client.listCustomMcpServers())!.revision, 'r1');
+    expect(await client.listConnectorAccounts(), isEmpty);
+    await client.saveCustomMcpServer(const McpServerDraft(name: 'docs'), revision: 'r1');
+    await client.setCustomMcpServerEnabled('mcp-server-docs', false, revision: 'r1');
+    await client.removeCustomMcpServer('mcp-server-docs', revision: 'r1');
+    expect(await client.scanMcpImports(), isEmpty);
+    expect(await client.importMcpServers(const []), isEmpty);
+    expect(await client.startConnectorAccountOperation('mcp:docs', 'connect'), 'op');
+    await client.cancelConnectorAccountOperation('mcp:docs', 'op');
+    expect(argsOf('connectors/setServerEnabled'), {'id': 'mcp-server-docs', 'enabled': false, 'revision': 'r1'});
+  });
+
   test('only explicit tunnel refusal disables an optional endpoint', () async {
     host.deniedEndpoints.addAll({
       'goals/get',

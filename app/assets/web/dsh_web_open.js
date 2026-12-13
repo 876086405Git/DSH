@@ -5,6 +5,8 @@
 //
 //   {session: id}             open a session (stored selection + one load)
 //   {panel: 'plugins'|'schedules'}
+//   {panel: 'plugins', pluginsTab: id}  a tab another plugin adds to the
+//                             Plugins page (`plugins.tab` id: 'connectors')
 //   {panel: 'cordis'}         the Cordis plugin panel (sidebar footer badge)
 //   {settings: id, settingsLabels?: [names]}  a settings section; true: dialog only
 //   {pluginItem: [labels]}    a card on the Plugins page (built-in config or
@@ -60,6 +62,7 @@
     settings: {
       general: ['通用设置', 'General'],
       models: ['模型', 'Models'],
+      // Older hosts (and islands made for them) only: 0.3 has no such section.
       plugins: ['内置插件', 'Built-in plugins'],
       'agent-presets': ['Agent 预设', 'Agent presets'],
       account: ['账号与余额', 'Account'],
@@ -70,6 +73,10 @@
     openRightbar: ['打开右侧边栏', 'Open right sidebar'],
     newTab: ['新标签页', 'New tab'],
     pluginsBack: ['返回插件', 'Back to plugins'],
+    pluginsTab: {
+      installed: ['已安装', 'Installed'],
+      connectors: ['连接器', 'Connectors'],
+    },
     files: ['工作区文件', 'Workspace files'],
     terminal: ['新建终端', 'New terminal'],
     openSidebar: ['打开侧边栏', 'Open sidebar'],
@@ -301,7 +308,11 @@
       var cards = root.querySelector(CARD_OPEN);
       if (cards) return cards;
       if (backs < 3 && Date.now() - pressedAt > 600) {
-        var back = byName(root, 'button', LABELS.pluginsBack) || root.querySelector(PLUGINS_CRUMB);
+        // The panel also remembers another plugin's tab: 已安装 holds the cards.
+        var list = pluginsTabList();
+        var installed = list && pluginsTabIn(list, 'installed');
+        var back = (installed && !selected(installed) && installed) ||
+          byName(root, 'button', LABELS.pluginsBack) || root.querySelector(PLUGINS_CRUMB);
         if (press(r, back)) {
           backs++;
           pressedAt = Date.now();
@@ -316,6 +327,62 @@
       card = await waitFor(function () { return pluginCard(main(), labels, names); }, 2000, r);
     }
     return press(r, card);
+  }
+
+  // The Plugins page's tab list (0.3: only while another plugin adds a tab).
+  function pluginsTabList() {
+    return document.querySelector('[data-plugin-header-part="tabs"] [role="tablist"]');
+  }
+
+  // A tab of that list: the page gives each tab the id `<list id>-<tab id>`,
+  // else (no ids) its label. The list id is what every tab's id starts with
+  // (the list always has 已安装 and at least one more), so `connectors` never
+  // matches `extra-connectors`; with ids, a label never stands in for a
+  // missing tab.
+  function pluginsTabIn(list, id) {
+    var tabs = list.querySelectorAll('[role="tab"]');
+    var prefix = tabs.length > 1 ? tabs[0].id || '' : '';
+    for (var i = 1; i < tabs.length && prefix; i++) {
+      var other = tabs[i].id || '';
+      var n = 0;
+      while (n < prefix.length && prefix.charAt(n) === other.charAt(n)) n++;
+      prefix = prefix.slice(0, n);
+    }
+    prefix = prefix.slice(0, prefix.lastIndexOf('-') + 1);
+    if (!prefix) return byName(list, '[role="tab"]', LABELS.pluginsTab[id] || []);
+    for (var j = 0; j < tabs.length; j++) {
+      if (tabs[j].id === prefix + id) return tabs[j];
+    }
+    return null;
+  }
+
+  function selected(tab) {
+    return tab.getAttribute('aria-selected') === 'true';
+  }
+
+  // A tab of the Plugins page. A page opened inside a tab hides the tabs:
+  // back by its crumb first, a press at a time and a few at most. The tab
+  // only exists while the plugin that adds it is on.
+  async function openPluginsTab(r, id) {
+    var main = function () { return document.querySelector('[data-slot="main"]'); };
+    var backs = 0;
+    var pressedAt = 0;
+    var tab = await waitFor(function () {
+      var list = pluginsTabList();
+      if (list) return pluginsTabIn(list, id);
+      if (backs < 3 && Date.now() - pressedAt > 600) {
+        var root = main();
+        var back = root && (byName(root, 'button', LABELS.pluginsBack) || root.querySelector(PLUGINS_CRUMB));
+        if (press(r, back)) {
+          backs++;
+          pressedAt = Date.now();
+        }
+      }
+      return null;
+    }, 6000, r);
+    if (!tab) return false;
+    if (selected(tab)) return live(r);
+    return press(r, tab);
   }
 
   async function openRightbar(r, kind) {
@@ -539,6 +606,10 @@
     } else if (target.panel) {
       step = 'panel';
       ok = await openPanel(r, target.panel);
+      if (ok && target.panel === 'plugins' && target.pluginsTab) {
+        step = 'pluginsTab';
+        ok = await openPluginsTab(r, target.pluginsTab);
+      }
     } else if (target.settings) {
       step = 'settings';
       ok = await openSettings(r, target.settings, target.settingsLabels, target.settingsPackage);

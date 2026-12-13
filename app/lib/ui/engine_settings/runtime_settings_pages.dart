@@ -1,6 +1,9 @@
 // 「Agent 循环」 and 「命令执行」: the parallel tool-call cap of `agent-loop` and
 // the shell executor's limits (`bash-sandbox`, or `pwsh-sandbox` on Windows
 // hosts), with the copy of `dsh-client-ui-settings-agent-loop` / `-shell`.
+// The agent loop page also holds what shapes every turn's prompt: the
+// persona around the system prompt (`system-prompt`, no official page) and
+// whether the skills that offer action cards are listed (`action-cards`).
 
 import 'package:flutter/material.dart';
 
@@ -8,7 +11,8 @@ import '../../l10n/l10n.dart';
 import 'namespace_copy.dart';
 import 'schema_form.dart';
 
-SchemaFieldSpec _field(String ns, String key) => SchemaFieldSpec(ns, [key], copy: copyOf(ns, [key]));
+SchemaFieldSpec _field(String ns, String key, {TextInputType? keyboardType}) =>
+    SchemaFieldSpec(ns, [key], copy: copyOf(ns, [key]), keyboardType: keyboardType);
 
 class AgentLoopSettingsPage extends StatelessWidget {
   const AgentLoopSettingsPage({super.key});
@@ -20,9 +24,18 @@ class AgentLoopSettingsPage extends StatelessWidget {
     final l10n = context.l10n;
     return EngineFormScaffold(
       title: l10n.engineAgentLoopTitle,
-      namespaces: const [ns],
+      namespaces: const [ns, 'system-prompt', 'action-cards'],
       builder: (context, settings) => schemaFormGroups([
         SchemaFormSection(fields: [_field(ns, 'maxParallelToolCalls')]),
+        SchemaFormSection(
+          title: l10n.enginePersonaTitle,
+          footer: l10n.enginePersonaFooter,
+          fields: [
+            _field('system-prompt', 'personaPrefix', keyboardType: TextInputType.multiline),
+            _field('system-prompt', 'personaSuffix', keyboardType: TextInputType.multiline),
+          ],
+        ),
+        SchemaFormSection(fields: [_field('action-cards', 'enabled')]),
       ], settings: settings),
     );
   }

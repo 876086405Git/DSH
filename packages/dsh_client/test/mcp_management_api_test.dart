@@ -126,6 +126,65 @@ void main() {
     expect(calls, 1);
   });
 
+  test('import scan keeps each file state, blocked reasons and the command line', () async {
+    host.handlers['connectors/scanImports'] = (args) {
+      expect(args, isEmpty);
+      return _ok(_importSources);
+    };
+    final client = await connect();
+    final sources = await client.scanMcpImports();
+    expect(sources.map((s) => s.kind), [McpImportSourceKind.codex, McpImportSourceKind.claudeCode]);
+    expect(sources.first.state, 'unreadable');
+    expect(sources.first.reason, 'syntax');
+    final servers = sources.last.servers;
+    expect(servers.map((s) => s.name), ['docs', 'local', 'sse-only']);
+    expect(servers[1].command, 'node server.mjs --port 1');
+    expect(servers[1].project, '/work/app');
+    expect(servers[1].disabled, isTrue);
+    expect(servers[2].blocked!.kind, 'transport');
+    expect(servers[2].blocked!.detail, 'sse');
+    expect(servers[0].blocked, isNull);
+  });
+
+  test('import sends id and digest per pick and returns outcomes in pick order', () async {
+    host.handlers['connectors/scanImports'] = (_) => _ok(_importSources);
+    host.handlers['connectors/importServers'] = (args) {
+      expect(args, {
+        'picks': [
+          {'id': 'docs-id', 'digest': 'd1'},
+          {'id': 'local-id', 'digest': 'd2'},
+        ],
+      });
+      return _ok([
+        {'id': 'docs-id', 'status': 'imported'},
+        {'id': 'local-id', 'status': 'failed', 'message': 'refused'},
+      ]);
+    };
+    final traces = <DshTraceEntry>[];
+    final client = await connect(traces: traces);
+    final servers = (await client.scanMcpImports()).last.servers;
+    final results = await client.importMcpServers(servers.take(2).toList());
+    expect(results.map((r) => (r.id, r.imported, r.message)), [('docs-id', true, null), ('local-id', false, 'refused')]);
+    // The previewed command lines and Host refusals stay out of the trace.
+    expect(jsonEncode(traces.map((e) => e.toJson()).toList()).contains('server.mjs'), isFalse);
+  });
+
+  test('a missing connectors service is a Remote error the page can recognize', () async {
+    host.handlers['connectors/scanImports'] = (_) => {
+      'ok': false,
+      'error': {
+        'code': 'gateway/invocation-unavailable',
+        'message': 'absent',
+        'details': {'endpoint': 'connectors/scanImports'},
+      },
+    };
+    final client = await connect();
+    await expectLater(
+      client.scanMcpImports(),
+      throwsA(predicate((Object e) => client.isOptionalEndpointAbsent(e, 'connectors/scanImports'))),
+    );
+  });
+
   test('manager list is the first watch snapshot; status retains cleanup and OAuth', () async {
     host.onOpen = (socket, id, endpoint, payload) {
       expect(endpoint, 'mcpManager/watch');
@@ -405,6 +464,32 @@ const _customList = {
     {'id': 'bad-row', 'name': 'bad-row', 'inherited': false, 'state': 'failed', 'error': 'not editable'},
   ],
 };
+const _importSources = [
+  {'kind': 'codex', 'path': '/home/me/.codex/config.toml', 'state': 'unreadable', 'reason': 'syntax'},
+  {
+    'kind': 'claude-code',
+    'path': '/home/me/.claude.json',
+    'state': 'read',
+    'servers': [
+      {'id': 'docs-id', 'digest': 'd1', 'name': 'docs', 'disabled': false},
+      {
+        'id': 'local-id',
+        'digest': 'd2',
+        'name': 'local',
+        'project': '/work/app',
+        'command': 'node server.mjs --port 1',
+        'disabled': true,
+      },
+      {
+        'id': 'sse-id',
+        'digest': 'd3',
+        'name': 'sse-only',
+        'disabled': false,
+        'blocked': {'kind': 'transport', 'detail': 'sse'},
+      },
+    ],
+  },
+];
 const _managedServers = [
   {
     'name': 'active',

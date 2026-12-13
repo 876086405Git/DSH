@@ -683,6 +683,9 @@ class SchemaColorSwatches extends StatelessWidget {
 }
 
 class _TextFieldSheetState extends State<TextFieldSheet> with _AcknowledgedSheet<TextFieldSheet> {
+  /// A block of text: the schema's `textarea`, or the page asked for one.
+  bool get _multiline => widget.meta.role == 'textarea' || widget.keyboardType == TextInputType.multiline;
+
   late final _controller = TextEditingController(text: widget.modified ? widget.current ?? '' : '');
 
   @override
@@ -693,7 +696,7 @@ class _TextFieldSheetState extends State<TextFieldSheet> with _AcknowledgedSheet
 
   void _submit() {
     if (_busy) return;
-    final text = widget.meta.role == 'textarea' || widget.meta.role == 'regexp'
+    final text = _multiline || widget.meta.role == 'regexp'
         ? _controller.text
         : _controller.text.trim();
     if (text.isEmpty) {
@@ -737,7 +740,7 @@ class _TextFieldSheetState extends State<TextFieldSheet> with _AcknowledgedSheet
 
   @override
   Widget build(BuildContext context) {
-    final multiline = widget.meta.role == 'textarea';
+    final multiline = _multiline;
     final colorRole = widget.meta.role == 'color';
     final dateRole = widget.meta.role == 'datetime';
     // The page's own choice (a URL setting) first, then the schema role.

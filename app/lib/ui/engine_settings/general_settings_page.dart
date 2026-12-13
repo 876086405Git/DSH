@@ -34,13 +34,18 @@ class GeneralSettingsPage extends StatelessWidget {
             _field('ui-settings', 'enabled'),
             _field('ui-chat', 'transcriptView'),
             _field('ui-chat', 'collapseTiming'),
+            _field('ui-chat', 'foldedReplies'),
             _field('ui-chat', 'performanceUsage'),
           ],
         ),
         SchemaFormSection(
           title: l10n.engineGeneralWebSending,
           footer: l10n.engineGeneralWebOnlyHint,
-          fields: [_field('ui-conversation', 'busyEnter'), _field('ui-chat', 'linkOpening')],
+          fields: [
+            _field('ui-conversation', 'busyEnter'),
+            _field('ui-chat', 'linkOpening'),
+            _field('ui-conversation', 'maxConcurrentFileUploads'),
+          ],
         ),
         if (settings.served('session-log-deepseek'))
           SchemaFormSection(title: l10n.engineGeneralData, fields: [_field('session-log-deepseek', 'enabled')]),

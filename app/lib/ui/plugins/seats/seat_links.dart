@@ -80,7 +80,8 @@ DshWebTarget seatWebTarget(SlotOccupant o, {String? sessionId, PluginBundle? bun
     case Slots.generalItem:
       return const DshWebTarget(settings: DshWebSettings.general);
     case Slots.settingsPluginsTab:
-      return const DshWebTarget(settings: DshWebSettings.plugins);
+      // Only hosts before 0.3 report it; their settings dialog keeps 插件.
+      return const DshWebTarget(settingsSection: 'plugins');
     case Slots.sidebarFooter:
       return const DshWebTarget(sidebar: true);
     case Slots.bundleConfig || Slots.rowConfig || Slots.pluginDetailSection:

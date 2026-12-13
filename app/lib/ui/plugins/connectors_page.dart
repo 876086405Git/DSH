@@ -1,7 +1,9 @@
-// 连接器与 MCP (DSH 0.3): the accounts official connectors sign in to, and
-// the MCP servers the Host runs with how each is doing. Everything a
-// connector says (status, buttons, confirmations) comes from the Host in its
-// own words; this only lays it out.
+// 连接器与 MCP (DSH 0.3): the official connectors (installed and switched
+// here, official_connectors.dart), the accounts they sign in to, and the MCP
+// servers the Host runs with how each is doing. Everything an account says
+// (status, buttons, confirmations) comes from the Host in its own words; this
+// only lays it out. Custom servers (the profile's own rows) are added,
+// edited, switched, removed and imported here.
 
 import 'dart:async';
 
@@ -13,17 +15,21 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart' show activeConnectionProvider;
+import '../../state/custom_mcp_state.dart';
 import '../common/app_dialog.dart';
-import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
-import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'mcp/custom_mcp_errors.dart';
+import 'mcp/mcp_import_sheet.dart';
+import 'mcp/mcp_probe.dart';
+import 'mcp/mcp_server_form_page.dart';
+import 'official_connectors.dart';
 
 /// Connector accounts, live; null when the Host has none to offer.
 final connectorAccountsProvider = StreamProvider.autoDispose<List<ConnectorAccount>?>((ref) {
@@ -80,8 +86,11 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
   final _mine = <String, String>{};
   final _opened = <String>{};
 
-  /// Servers being restarted or probed here.
+  /// Servers being restarted, probed or switched here.
   final _busy = <String>{};
+
+  /// Switching the Connectors bundle on before a first change.
+  bool _enabling = false;
 
   DshClient? get _client => ref.read(activeConnectionProvider).value?.client;
 
@@ -139,49 +148,69 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
     }
   }
 
-  Future<void> _restart(McpManagedServer server) async {
+  Future<void> _restart(String name) async {
     final client = _client;
     if (client == null) return;
-    Feel.tick();
-    setState(() => _busy.add(server.name));
+    setState(() => _busy.add(name));
+    await restartMcpServer(context, client, name);
+    if (mounted) setState(() => _busy.remove(name));
+  }
+
+  Future<void> _probe(String name) async {
+    final client = _client;
+    if (client == null) return;
+    setState(() => _busy.add(name));
+    await probeMcpServer(context, client, name);
+    if (mounted) setState(() => _busy.remove(name));
+  }
+
+  /// The custom server list, with the Connectors bundle switched on first
+  /// when it is off; null (said in a notice) when that didn't work.
+  Future<CustomMcpServerList?> _ensure() async {
+    if (_enabling) return null;
+    setState(() => _enabling = true);
     try {
-      await client.restartMcpServer(server.name);
+      return await ref.read(customMcpActionsProvider).ensure();
     } catch (error) {
-      if (!mounted) return;
-      final message = client.isOptionalEndpointAbsent(error, 'mcpManager/restart')
-          ? context.l10n.remoteWorkspaceErrUnsupported
-          : context.l10n.connectorsFailed;
-      ScaffoldMessenger.maybeOf(context)?.showBriefNotice(message);
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showBriefNotice(customMcpErrorText(context.l10n, error));
+      return null;
     } finally {
-      if (mounted) setState(() => _busy.remove(server.name));
+      if (mounted) setState(() => _enabling = false);
     }
   }
 
-  Future<void> _probe(McpManagedServer server) async {
-    final client = _client;
-    if (client == null) return;
+  Future<void> _add() async {
+    if (await _ensure() == null || !mounted) return;
+    await openMcpServerForm(context);
+  }
+
+  Future<void> _import() async {
+    if (await _ensure() == null || !mounted) return;
+    await showMcpImportSheet(context);
+  }
+
+  /// A running server's row, opened before the custom list was there.
+  Future<void> _editRunning(McpManagedServer server) async {
+    final list = await _ensure();
+    if (list == null || !mounted) return;
+    final row = list.servers.where((row) => row.name == server.name).firstOrNull;
+    if (row?.raw == null) {
+      ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.mcpNotEditable);
+      return;
+    }
+    await openMcpServerForm(context, existing: row);
+  }
+
+  Future<void> _switch(CustomMcpServer server, bool on) async {
     Feel.tick();
     setState(() => _busy.add(server.name));
-    McpProbeResult? result;
-    Object? error;
     try {
-      result = await client.probeMcpServer(server.name);
-    } catch (e) {
-      error = e;
+      await ref.read(customMcpActionsProvider).setEnabled(server.id, on);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.maybeOf(context)?.showBriefNotice(customMcpErrorText(context.l10n, error));
     } finally {
       if (mounted) setState(() => _busy.remove(server.name));
     }
-    if (!mounted) return;
-    if (error != null && client.isOptionalEndpointAbsent(error, 'mcpManager/probe')) {
-      ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.remoteWorkspaceErrUnsupported);
-      return;
-    }
-    unawaited(
-      showAppSheet<void>(
-        context,
-        builder: (_) => _ProbeSheet(name: server.name, result: result, error: error),
-      ),
-    );
   }
 
   @override
@@ -190,9 +219,19 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
     ref.listen(connectorAccountsProvider, (_, next) => _handOff(next.value ?? const []));
     final accounts = ref.watch(connectorAccountsProvider);
     final servers = ref.watch(mcpServersProvider);
+    final custom = ref.watch(customMcpServersProvider).value;
+    final manageable = ref.watch(customMcpManageableProvider);
+    final official = ref.watch(connectorsBundleProvider).value != null;
     final accountList = accounts.value ?? const <ConnectorAccount>[];
     final serverList = servers.value ?? const <McpManagedServer>[];
-    final empty = accountList.isEmpty && serverList.isEmpty;
+    final rows = custom != null && custom.available ? custom.servers : const <CustomMcpServer>[];
+    final running = {for (final server in serverList) server.name: server};
+    // Servers a connector registers have no row of their own.
+    final others = [
+      for (final server in serverList)
+        if (!rows.any((row) => row.name == server.name)) server,
+    ];
+    final empty = accountList.isEmpty && serverList.isEmpty && rows.isEmpty;
     return AppPage.list(
       title: l10n.connectorsTitle,
       subtitle: Text(l10n.connectorsHint),
@@ -212,15 +251,15 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
             padding: EdgeInsets.all(48),
             child: Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2))),
           )
-        else if (accounts.value == null && servers.value == null)
+        else if (accounts.value == null && servers.value == null && !manageable)
           EmptyView(
             icon: AppIcons.plugin,
             title: _client == null ? l10n.commonEngineUnreachable : l10n.remoteWorkspaceErrUnsupported,
           )
-        else if (empty)
+        else if (empty && !manageable && !official)
           EmptyView(icon: AppIcons.plugin, title: l10n.connectorsEmpty, message: l10n.connectorsEmptyHint)
         else ...[
-          if (accountList.isNotEmpty)
+          if (accountList.isNotEmpty) ...[
             ListPageCard(
               title: l10n.connectorsAccounts,
               children: FadeInList.wrap([
@@ -233,26 +272,58 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
                   ),
               ]),
             ),
-          if (serverList.isNotEmpty) ...[
             const SizedBox(height: 24),
+          ],
+          if (rows.isNotEmpty || others.isNotEmpty || manageable) ...[
             ListPageCard(
               title: l10n.connectorsServers,
-              children: FadeInList.wrap([
-                for (final server in serverList)
-                  _ServerRow(
-                    server: server,
-                    busy: _busy.contains(server.name),
-                    onRestart: () => _restart(server),
-                    onProbe: () => _probe(server),
+              children: [
+                ...FadeInList.wrap([
+                  for (final row in rows)
+                    _CustomServerRow(
+                      server: row,
+                      running: running[row.name],
+                      busy: _busy.contains(row.name),
+                      onSwitch: (on) => _switch(row, on),
+                      onOpen: () => openMcpServerForm(context, existing: row),
+                    ),
+                  for (final server in others)
+                    _ServerRow(
+                      server: server,
+                      busy: _busy.contains(server.name),
+                      onRestart: () => _restart(server.name),
+                      onProbe: () => _probe(server.name),
+                      // Before the custom list is there, any running server may be one.
+                      onEdit: manageable && custom == null ? () => _editRunning(server) : null,
+                    ),
+                ]),
+                if (manageable) ...[
+                  ListPageRow(
+                    icon: AppIcons.add,
+                    title: l10n.mcpAddTitle,
+                    trailing: _enabling ? const _Spinner() : null,
+                    onTap: _enabling ? null : _add,
                   ),
-              ]),
+                  ListPageRow(icon: AppIcons.download, title: l10n.mcpImport, onTap: _enabling ? null : _import),
+                ],
+              ],
             ),
+            const SizedBox(height: 24),
           ],
-          const SizedBox(height: 32),
+          const OfficialConnectorsCard(),
+          const SizedBox(height: 8),
         ],
       ],
     );
   }
+}
+
+class _Spinner extends StatelessWidget {
+  const _Spinner();
+
+  @override
+  Widget build(BuildContext context) =>
+      const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 1.8));
 }
 
 StatusTone _tone(String phase) => switch (phase) {
@@ -368,61 +439,80 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
-/// An MCP server: a status dot, its state in words with any reason, and
-/// restart / test behind a menu.
+/// A running server's state in words, with the Host's own words for what
+/// went wrong (its reason codes are not for people).
+String _runningText(L10n l10n, McpManagedServer server) {
+  final state = server.status.state;
+  final fields = server.status.fields;
+  final problem = [
+    fields['lastError'],
+    server.authorization?.lastError,
+  ].whereType<String>().where((s) => s.isNotEmpty).firstOrNull;
+  final tools = fields['toolCount'] is num ? (fields['toolCount'] as num).toInt() : null;
+  final label = switch (state) {
+    'connected' => tools == null ? l10n.connectorsStateConnected : l10n.connectorsStateTools(tools),
+    'connecting' || 'reconnecting' => l10n.connectorsStateConnecting,
+    'waiting-authorization' => l10n.connectorsStateAuthorize,
+    'waiting-credentials' => l10n.connectorsStateCredentials,
+    'failed' => l10n.connectorsStateFailed,
+    'disabled' || 'closed' => l10n.connectorsStateStopped,
+    _ => state,
+  };
+  return [label, if (!server.configured) l10n.connectorsRemoved, ?problem].join(' · ');
+}
+
+StatusTone _runningTone(McpManagedServer server) => switch (server.status.state) {
+  'connected' => StatusTone.ok,
+  'connecting' || 'reconnecting' => StatusTone.busy,
+  'failed' => StatusTone.error,
+  'waiting-authorization' || 'waiting-credentials' => StatusTone.warn,
+  _ => StatusTone.idle,
+};
+
+Widget _dot(StatusTone tone) => SizedBox.square(
+  dimension: 20,
+  child: Center(child: AnimatedStatusDot(tone: tone)),
+);
+
+const _rowSpinner = Padding(
+  key: ValueKey('busy'),
+  padding: EdgeInsets.all(12),
+  child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 1.8)),
+);
+
+/// A running server no row of the profile holds (a connector's), or any
+/// running server before the custom list is there: a status dot, its state
+/// in words with any reason, and test / restart (/ edit) behind a menu.
 class _ServerRow extends StatelessWidget {
-  const _ServerRow({required this.server, required this.busy, required this.onRestart, required this.onProbe});
+  const _ServerRow({
+    required this.server,
+    required this.busy,
+    required this.onRestart,
+    required this.onProbe,
+    this.onEdit,
+  });
 
   final McpManagedServer server;
   final bool busy;
   final VoidCallback onRestart;
   final VoidCallback onProbe;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final dsh = DshColors.of(context);
-    final state = server.status.state;
-    final fields = server.status.fields;
-    // The Host's words for what went wrong; its reason codes are not for people.
-    final problem = [
-      fields['lastError'],
-      server.authorization?.lastError,
-    ].whereType<String>().where((s) => s.isNotEmpty).firstOrNull;
-    final tools = fields['toolCount'] is num ? (fields['toolCount'] as num).toInt() : null;
-    final label = switch (state) {
-      'connected' => tools == null ? l10n.connectorsStateConnected : l10n.connectorsStateTools(tools),
-      'connecting' || 'reconnecting' => l10n.connectorsStateConnecting,
-      'waiting-authorization' => l10n.connectorsStateAuthorize,
-      'waiting-credentials' => l10n.connectorsStateCredentials,
-      'failed' => l10n.connectorsStateFailed,
-      'disabled' || 'closed' => l10n.connectorsStateStopped,
-      _ => state,
-    };
-    final tone = switch (state) {
-      'connected' => StatusTone.ok,
-      'connecting' || 'reconnecting' => StatusTone.busy,
-      'failed' => StatusTone.error,
-      'waiting-authorization' || 'waiting-credentials' => StatusTone.warn,
-      _ => StatusTone.idle,
-    };
+    final tone = _runningTone(server);
     return ListPageRow(
-      leading: SizedBox.square(
-        dimension: 20,
-        child: Center(child: AnimatedStatusDot(tone: tone)),
-      ),
+      leading: _dot(tone),
       title: server.name,
-      subtitle: [label, if (!server.configured) l10n.connectorsRemoved, ?problem].join(' · '),
+      subtitle: _runningText(l10n, server),
       subtitleColor: tone == StatusTone.error || tone == StatusTone.warn ? dsh.warning : null,
       subtitleMaxLines: 2,
       trailing: AnimatedSwitcher(
         duration: AppMotion.of(context, AppMotion.quick),
         child: busy
-            ? const Padding(
-                key: ValueKey('busy'),
-                padding: EdgeInsets.all(12),
-                child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 1.8)),
-              )
+            ? _rowSpinner
             : PopupMenuButton<VoidCallback>(
                 key: const ValueKey('menu'),
                 icon: Icon(AppIcons.more, size: 18, color: dsh.textTertiary),
@@ -431,6 +521,7 @@ class _ServerRow extends StatelessWidget {
                 itemBuilder: (_) => [
                   PopupMenuItem(value: onProbe, child: Text(l10n.connectorsProbe)),
                   PopupMenuItem(value: onRestart, child: Text(l10n.connectorsRestart)),
+                  if (onEdit case final edit?) PopupMenuItem(value: edit, child: Text(l10n.commonEdit)),
                 ],
               ),
       ),
@@ -438,99 +529,57 @@ class _ServerRow extends StatelessWidget {
   }
 }
 
-/// What a test connection found: whether it answered and how fast, the
-/// server's name and version, and the tools it offers.
-class _ProbeSheet extends StatelessWidget {
-  const _ProbeSheet({required this.name, required this.result, required this.error});
+/// A row of the profile: its state (how it runs while it is on), what it
+/// reaches, and its switch. Opens its page unless the form can't read it.
+class _CustomServerRow extends StatelessWidget {
+  const _CustomServerRow({
+    required this.server,
+    required this.running,
+    required this.busy,
+    required this.onSwitch,
+    required this.onOpen,
+  });
 
-  final String name;
-  final McpProbeResult? result;
-  final Object? error;
+  final CustomMcpServer server;
+  final McpManagedServer? running;
+  final bool busy;
+  final ValueChanged<bool> onSwitch;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
-    final result = this.result;
-    final ok = result?.ok ?? false;
-    final info = result?.serverInfo;
-    final serverName = [info?['name'], info?['version']].whereType<String>().join(' ');
-    final message = result?.message ?? (error is DshRemoteException ? (error as DshRemoteException).message : null);
-    return SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SheetTitleBar(name),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0.6, end: 1),
-                      duration: AppMotion.of(context, AppMotion.slow),
-                      curve: Curves.easeOutBack,
-                      builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
-                      child: Icon(ok ? AppIcons.done : AppIcons.error, size: 22, color: ok ? dsh.success : dsh.warning),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        ok ? l10n.connectorsProbeOk((result!.durationMs).round()) : l10n.connectorsProbeFailed,
-                        style: theme.textTheme.titleSmall,
-                      ),
-                    ),
-                  ],
-                ),
-                if (serverName.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(serverName, style: theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary)),
-                ],
-                if (message != null && message.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(message, style: theme.textTheme.bodySmall!.copyWith(color: ok ? dsh.textTertiary : dsh.warning)),
-                ],
-                if (result != null && result.toolNames.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    l10n.connectorsTools(result.toolNames.length),
-                    style: theme.textTheme.labelMedium!.copyWith(color: dsh.textTertiary),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final tool in result.toolNames)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: colors.onSurface.withValues(alpha: 0.05),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(tool, style: AppType.monoLabel(color: colors.onSurfaceVariant)),
-                        ),
-                    ],
-                  ),
-                  if (result.truncated == true)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        l10n.connectorsToolsTruncated,
-                        style: theme.textTheme.labelSmall!.copyWith(color: dsh.textTertiary),
-                      ),
-                    ),
-                ],
-              ],
-            ),
-          ),
-        ],
+    final raw = server.raw;
+    final running = this.running;
+    final (tone, state) = switch (server.state) {
+      'off' => (StatusTone.idle, l10n.mcpOff),
+      'failed' => (StatusTone.error, [l10n.connectorsStateFailed, ?server.error].join(' · ')),
+      _ when running != null => (_runningTone(running), _runningText(l10n, running)),
+      _ => (StatusTone.busy, l10n.connectorsStateConnecting),
+    };
+    final target = switch (raw) {
+      null => l10n.mcpUnrecognized,
+      {'transport': 'stdio', 'command': final String command} => command,
+      {'url': final String url} => Uri.tryParse(url)?.host ?? url,
+      _ => null,
+    };
+    return ListPageRow(
+      leading: _dot(tone),
+      title: server.name,
+      subtitle: [state, ?target].join(' · '),
+      subtitleColor: tone == StatusTone.error || tone == StatusTone.warn ? dsh.warning : null,
+      subtitleMaxLines: 2,
+      onTap: raw == null ? null : onOpen,
+      trailing: AnimatedSwitcher(
+        duration: AppMotion.of(context, AppMotion.quick),
+        child: busy
+            ? _rowSpinner
+            : Switch.adaptive(
+                key: const ValueKey('switch'),
+                value: server.state != 'off',
+                onChanged: raw == null ? null : onSwitch,
+              ),
       ),
     );
   }

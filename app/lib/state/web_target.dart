@@ -21,6 +21,7 @@ class DshWebTarget {
     this.settingsPackage,
     this.settingsLabels = const [],
     this.pluginItem = const [],
+    this.pluginsTab,
     this.rightbar,
     this.sidebar = false,
     this.newSession = false,
@@ -46,6 +47,10 @@ class DshWebTarget {
   /// built-in config page ("Agent 循环") or an experimental bundle ("语音输入"),
   /// and a bundle's package name (the page marks its card with it).
   final List<String> pluginItem;
+
+  /// A tab of the Plugins page another plugin adds (`plugins.tab` id, e.g.
+  /// `connectors`); goes with [panel] plugins.
+  final String? pluginsTab;
 
   /// [pluginItem] as the page can match it: trimmed, none empty (an empty
   /// name would match any icon on the page), each once.
@@ -84,6 +89,7 @@ class DshWebTarget {
     'settingsPackage': ?settingsPackage,
     if (settingsSection != null && _labelsOf(settingsLabels).isNotEmpty) 'settingsLabels': _labelsOf(settingsLabels),
     if (_pluginLabels case final labels when labels.isNotEmpty) 'pluginItem': labels,
+    'pluginsTab': ?pluginsTab,
     'rightbar': ?rightbar?.key,
     if (sidebar) 'sidebar': true,
     if (newSession) 'newSession': true,
@@ -125,6 +131,7 @@ class DshWebTarget {
     settingsPackage: settingsPackage,
     settingsLabels: settingsLabels,
     pluginItem: pluginItem,
+    pluginsTab: pluginsTab,
     rightbar: rightbar,
     sidebar: sidebar,
     newSession: newSession,
@@ -152,11 +159,11 @@ enum DshWebPanel {
   final String key;
 }
 
-/// Sections of the DSH Web settings dialog (`settings.section` ids).
+/// Sections of the DSH Web settings dialog (`settings.section` ids). Plugin
+/// settings live on the Plugins page since 0.3, not in this dialog.
 enum DshWebSettings {
   general('general'),
   models('models'),
-  plugins('plugins'),
   agentPresets('agent-presets'),
   account('account');
 
@@ -200,6 +207,7 @@ class DshWebOpenResult {
           'boot' => appL10n.webTargetNotLoaded,
           'settings' => appL10n.webTargetSettingsMissing,
           'pluginItem' => appL10n.webTargetPluginMissing,
+          'pluginsTab' => appL10n.webTargetTabMissing,
           'rightbar' => appL10n.webTargetSidebarFailed,
           'cordis' => appL10n.webTargetCordisMissing,
           'newSession' => appL10n.webTargetNewChatFailed,

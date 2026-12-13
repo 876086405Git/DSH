@@ -9652,6 +9652,36 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get engineGeneralFoldedReplies => '收起后显示的回复';
+
+  @override
+  String get engineGeneralFoldedAll => '全部回复';
+
+  @override
+  String get engineGeneralFoldedFinal => '仅最终回答';
+
+  @override
+  String get engineGeneralParallelUploads => '同时上传的文件数';
+
+  @override
+  String get enginePersonaTitle => '人设';
+
+  @override
+  String get enginePersonaPrefix => '人设前缀';
+
+  @override
+  String get enginePersonaSuffix => '人设后缀';
+
+  @override
+  String get enginePersonaFooter => '加在系统提示词的最前和最后，下一轮对话生效。可以用双花括号引用变量，变量名写错这一轮会失败。';
+
+  @override
+  String get engineActionCards => '个性化推荐';
+
+  @override
+  String get engineActionCardsHint => '回答下方给出推荐卡片';
+
+  @override
   String get featuresCordisSubtitle => '动态插件 · 引擎重启后清空';
 
   @override
@@ -13507,6 +13537,296 @@ class L10nZh extends L10n {
 
   @override
   String get marketReactionFun => '好玩有趣';
+
+  @override
+  String get mcpAddTitle => '添加 MCP 服务器';
+
+  @override
+  String get mcpImport => '从 Codex / Claude Code 导入';
+
+  @override
+  String get mcpOff => '已关闭';
+
+  @override
+  String get mcpUnrecognized => '无法识别的配置，只能在主机上改';
+
+  @override
+  String get mcpNotEditable => '这个服务器由连接器提供，不能在这里改';
+
+  @override
+  String get mcpEnableFailed => '没能打开连接器插件';
+
+  @override
+  String get mcpUnsupported => '这台主机的 DSH 不能在这里管理 MCP 服务器';
+
+  @override
+  String get mcpChangedElsewhere => '这个服务器刚在别处改过，关掉重新打开再改';
+
+  @override
+  String get mcpConflict => '服务器列表刚变过，请再试一次';
+
+  @override
+  String get mcpOfficialWeb => '在网页版管理官方连接器';
+
+  @override
+  String get mcpNameHint => '字母、数字、- 或 _，最多 32 个字符';
+
+  @override
+  String get mcpNameFixed => '名称保存后不能改';
+
+  @override
+  String get mcpNameRequired => '请填写名称';
+
+  @override
+  String get mcpTransport => '连接方式';
+
+  @override
+  String get mcpTransportHttp => '远程地址';
+
+  @override
+  String get mcpTransportStdio => '本地命令';
+
+  @override
+  String get mcpCommandHelp => '命令以你的权限在主机上运行，不在沙箱里';
+
+  @override
+  String get mcpUrl => '地址';
+
+  @override
+  String get mcpUrlRequired => '请填写服务器地址';
+
+  @override
+  String get mcpHeaders => '请求头';
+
+  @override
+  String get mcpHeaderAdd => '添加请求头';
+
+  @override
+  String get mcpCommand => '命令';
+
+  @override
+  String get mcpCommandRequired => '请填写命令';
+
+  @override
+  String mcpArg(int index) {
+    return '参数 $index';
+  }
+
+  @override
+  String get mcpArgAdd => '添加参数';
+
+  @override
+  String get mcpEnv => '环境变量';
+
+  @override
+  String get mcpEnvAdd => '添加环境变量';
+
+  @override
+  String get mcpCwd => '工作目录';
+
+  @override
+  String get mcpCwdHint => '不填就用主机的默认目录';
+
+  @override
+  String get mcpRowValue => '值';
+
+  @override
+  String get mcpRowSecret => '密钥';
+
+  @override
+  String get mcpRowSecretHelp => '标为密钥的值存进主机的凭据，配置里只留引用';
+
+  @override
+  String get mcpSecretKept => '已保存，留空就不变';
+
+  @override
+  String get mcpAuth => '认证';
+
+  @override
+  String get mcpAuthNone => '无';
+
+  @override
+  String get mcpAuthToken => '令牌';
+
+  @override
+  String get mcpToken => 'Bearer 令牌';
+
+  @override
+  String get mcpTokenRequired => '请填写令牌';
+
+  @override
+  String get mcpClientId => 'Client ID（可选）';
+
+  @override
+  String get mcpScope => 'Scope（可选）';
+
+  @override
+  String get mcpOAuthHelp => '保存并打开后，在「账号」里登录';
+
+  @override
+  String get mcpInheritedNote => '这个服务器由插件加进来，可以改或关掉，不能删';
+
+  @override
+  String get mcpDelete => '删除服务器';
+
+  @override
+  String mcpDeleteTitle(String name) {
+    return '删除「$name」？';
+  }
+
+  @override
+  String get mcpDeleteBody => '它保存的密钥和 OAuth 授权会一起删掉';
+
+  @override
+  String get mcpProblemNameInvalid => '名称只能用字母、数字、- 和 _，最多 32 个字符';
+
+  @override
+  String get mcpProblemNameTaken => '已经有同名的服务器（大小写、- 和 _ 不算区别）';
+
+  @override
+  String get mcpProblemUrlInvalid => '地址要以 http:// 或 https:// 开头';
+
+  @override
+  String get mcpProblemRowKeyMissing => '每一行都要有名称';
+
+  @override
+  String get mcpProblemRowKeyReserved => '名称不能是 __jsExpr';
+
+  @override
+  String get mcpProblemRowKeyDuplicate => '有名称重复的行（大小写、- 和 _ 不算区别）';
+
+  @override
+  String get mcpProblemRowSecretMissing => '标为密钥的行要填值';
+
+  @override
+  String get mcpProblemAuthorizationHeader => '用令牌或 OAuth 时，不要再加 Authorization 请求头';
+
+  @override
+  String get mcpProblemNameOAuth => '用 OAuth 时，名称只能用小写字母、数字和 -，并以字母开头';
+
+  @override
+  String get mcpImportTitle => '导入 MCP 服务器';
+
+  @override
+  String get mcpImportNote => '只带上名称和地址或命令；请求头、令牌、OAuth 和环境变量导入后再到服务器里设置';
+
+  @override
+  String mcpImportMissing(String path) {
+    return '没有这个文件：$path';
+  }
+
+  @override
+  String mcpImportUnreadable(String path) {
+    return '读不了这个文件：$path';
+  }
+
+  @override
+  String get mcpImportEmpty => '里面没有 MCP 服务器';
+
+  @override
+  String mcpImportAction(int count) {
+    return '导入 $count 个';
+  }
+
+  @override
+  String mcpImportDone(int count) {
+    return '导入了 $count 个服务器';
+  }
+
+  @override
+  String get mcpImportDisabled => '在原工具里是关着的';
+
+  @override
+  String mcpImportProject(String project) {
+    return '仅项目 $project';
+  }
+
+  @override
+  String get mcpImportImported => '已导入';
+
+  @override
+  String get mcpImportSkipped => '没导入：读完之后配置又变了';
+
+  @override
+  String mcpImportFailedItem(String message) {
+    return '没完成：$message';
+  }
+
+  @override
+  String get mcpBlockedAppEntry => '由 Codex 应用提供，只能在 Codex 里运行';
+
+  @override
+  String get mcpBlockedTemplate => '含有 DSH 留不住的 \${…} 表达式';
+
+  @override
+  String get mcpBlockedDirectory => '所属的项目文件夹已经不在了';
+
+  @override
+  String mcpBlockedTransport(String detail) {
+    return '不支持 $detail 连接方式';
+  }
+
+  @override
+  String mcpBlockedEnvironment(String detail) {
+    return '在 Codex 环境 $detail 里运行，不在这台主机上';
+  }
+
+  @override
+  String mcpBlockedEntry(String detail) {
+    return '配置项 $detail 缺失或用不了';
+  }
+
+  @override
+  String mcpBlockedNameTaken(String detail) {
+    return '和已有的服务器「$detail」重名';
+  }
+
+  @override
+  String get mcpBlockedDraft => 'DSH 不接受这项配置：';
+
+  @override
+  String get connectorsOfficial => '官方连接器';
+
+  @override
+  String get connectorFeishu => '飞书';
+
+  @override
+  String get connectorWecom => '企业微信';
+
+  @override
+  String get connectorDingtalk => '钉钉';
+
+  @override
+  String get connectorTencentMeeting => '腾讯会议';
+
+  @override
+  String get connectorTencentDocs => '腾讯文档';
+
+  @override
+  String get connectorFeishuHint => '在对话中使用飞书文档、消息及其他已授权的功能';
+
+  @override
+  String get connectorWecomHint => '在对话中使用企业微信的文档、日程、会议、待办和消息';
+
+  @override
+  String get connectorDingtalkHint => '在对话中使用钉钉的日程、待办、文档、AI 表格、群聊和通讯录';
+
+  @override
+  String get connectorTencentMeetingHint => '在对话中使用腾讯会议的会议、录制、纪要和会议报告';
+
+  @override
+  String get connectorNotionHint => '在对话中使用 Notion 页面、数据库及其他已授权的内容';
+
+  @override
+  String get connectorTencentDocsHint => '在对话中使用有权限的腾讯文档内容';
+
+  @override
+  String get connectorLinearHint => '在对话中使用 Linear 的问题、项目和评论';
+
+  @override
+  String connectorStillRemoving(String title) {
+    return '「$title」还在卸载，等它卸完再装';
+  }
 
   @override
   String get mediaGenerateTile => '生成';
@@ -18499,7 +18819,7 @@ class L10nZh extends L10n {
   String get connectorsEntrySubtitle => '官方连接器的账号，和主机上的 MCP 服务器';
 
   @override
-  String get connectorsHint => '官方连接器登录的账号，和主机上运行的 MCP 服务器。连接器的开关在「DSH 官方」插件里。';
+  String get connectorsHint => '飞书、钉钉这些官方连接器，和主机上运行的 MCP 服务器。连接器开启后，在「账号」里登录。';
 
   @override
   String get connectorsAccounts => '账号';
@@ -32433,6 +32753,9 @@ class L10nZh extends L10n {
   String webConnectHostFirst(String name) {
     return '还没连上「$name」，连上后再打开网页版';
   }
+
+  @override
+  String get webTargetTabMissing => '没找到这个标签页，可能它的插件没开';
 
   @override
   String get workshopTitle => '创意工坊';

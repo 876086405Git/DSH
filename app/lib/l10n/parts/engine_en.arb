@@ -374,5 +374,15 @@
   "engineFieldEditOnWeb": "Edit this item on the web",
   "engineSettingsHostChanged": "The host changed. Reopen these settings to edit.",
   "engineSecretTargetChanged": "This field changed. Reopen it to edit.",
-  "engineSettingsGroupCount": "{count, plural, =1{1 setting} other{{count} settings}}"
+  "engineSettingsGroupCount": "{count, plural, =1{1 setting} other{{count} settings}}",
+  "engineGeneralFoldedReplies": "Replies after collapse",
+  "engineGeneralFoldedAll": "All replies",
+  "engineGeneralFoldedFinal": "Final answer only",
+  "engineGeneralParallelUploads": "Files uploaded at once",
+  "enginePersonaTitle": "Persona",
+  "enginePersonaPrefix": "Persona prefix",
+  "enginePersonaSuffix": "Persona suffix",
+  "enginePersonaFooter": "Added at the very start and end of the system prompt, from the next turn. Double braces reference a variable; a misspelt one fails the turn.",
+  "engineActionCards": "Personalized recommendations",
+  "engineActionCardsHint": "Cards below answers"
 }

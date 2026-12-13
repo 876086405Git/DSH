@@ -1,0 +1,181 @@
+{
+  "mcpAddTitle": "添加 MCP 服务器",
+  "mcpImport": "从 Codex / Claude Code 导入",
+  "mcpOff": "已关闭",
+  "mcpUnrecognized": "无法识别的配置，只能在主机上改",
+  "mcpNotEditable": "这个服务器由连接器提供，不能在这里改",
+  "mcpEnableFailed": "没能打开连接器插件",
+  "mcpUnsupported": "这台主机的 DSH 不能在这里管理 MCP 服务器",
+  "mcpChangedElsewhere": "这个服务器刚在别处改过，关掉重新打开再改",
+  "mcpConflict": "服务器列表刚变过，请再试一次",
+  "mcpOfficialWeb": "在网页版管理官方连接器",
+  "mcpNameHint": "字母、数字、- 或 _，最多 32 个字符",
+  "mcpNameFixed": "名称保存后不能改",
+  "mcpNameRequired": "请填写名称",
+  "mcpTransport": "连接方式",
+  "mcpTransportHttp": "远程地址",
+  "mcpTransportStdio": "本地命令",
+  "mcpCommandHelp": "命令以你的权限在主机上运行，不在沙箱里",
+  "mcpUrl": "地址",
+  "mcpUrlRequired": "请填写服务器地址",
+  "mcpHeaders": "请求头",
+  "mcpHeaderAdd": "添加请求头",
+  "mcpCommand": "命令",
+  "mcpCommandRequired": "请填写命令",
+  "mcpArg": "参数 {index}",
+  "@mcpArg": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpArgAdd": "添加参数",
+  "mcpEnv": "环境变量",
+  "mcpEnvAdd": "添加环境变量",
+  "mcpCwd": "工作目录",
+  "mcpCwdHint": "不填就用主机的默认目录",
+  "mcpRowValue": "值",
+  "mcpRowSecret": "密钥",
+  "mcpRowSecretHelp": "标为密钥的值存进主机的凭据，配置里只留引用",
+  "mcpSecretKept": "已保存，留空就不变",
+  "mcpAuth": "认证",
+  "mcpAuthNone": "无",
+  "mcpAuthToken": "令牌",
+  "mcpToken": "Bearer 令牌",
+  "mcpTokenRequired": "请填写令牌",
+  "mcpClientId": "Client ID（可选）",
+  "mcpScope": "Scope（可选）",
+  "mcpOAuthHelp": "保存并打开后，在「账号」里登录",
+  "mcpInheritedNote": "这个服务器由插件加进来，可以改或关掉，不能删",
+  "mcpDelete": "删除服务器",
+  "mcpDeleteTitle": "删除「{name}」？",
+  "@mcpDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpDeleteBody": "它保存的密钥和 OAuth 授权会一起删掉",
+  "mcpProblemNameInvalid": "名称只能用字母、数字、- 和 _，最多 32 个字符",
+  "mcpProblemNameTaken": "已经有同名的服务器（大小写、- 和 _ 不算区别）",
+  "mcpProblemUrlInvalid": "地址要以 http:// 或 https:// 开头",
+  "mcpProblemRowKeyMissing": "每一行都要有名称",
+  "mcpProblemRowKeyReserved": "名称不能是 __jsExpr",
+  "mcpProblemRowKeyDuplicate": "有名称重复的行（大小写、- 和 _ 不算区别）",
+  "mcpProblemRowSecretMissing": "标为密钥的行要填值",
+  "mcpProblemAuthorizationHeader": "用令牌或 OAuth 时，不要再加 Authorization 请求头",
+  "mcpProblemNameOAuth": "用 OAuth 时，名称只能用小写字母、数字和 -，并以字母开头",
+  "mcpImportTitle": "导入 MCP 服务器",
+  "mcpImportNote": "只带上名称和地址或命令；请求头、令牌、OAuth 和环境变量导入后再到服务器里设置",
+  "mcpImportMissing": "没有这个文件：{path}",
+  "@mcpImportMissing": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpImportUnreadable": "读不了这个文件：{path}",
+  "@mcpImportUnreadable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpImportEmpty": "里面没有 MCP 服务器",
+  "mcpImportAction": "导入 {count} 个",
+  "@mcpImportAction": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpImportDone": "导入了 {count} 个服务器",
+  "@mcpImportDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpImportDisabled": "在原工具里是关着的",
+  "mcpImportProject": "仅项目 {project}",
+  "@mcpImportProject": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpImportImported": "已导入",
+  "mcpImportSkipped": "没导入：读完之后配置又变了",
+  "mcpImportFailedItem": "没完成：{message}",
+  "@mcpImportFailedItem": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedAppEntry": "由 Codex 应用提供，只能在 Codex 里运行",
+  "mcpBlockedTemplate": "含有 DSH 留不住的 ${…} 表达式",
+  "mcpBlockedDirectory": "所属的项目文件夹已经不在了",
+  "mcpBlockedTransport": "不支持 {detail} 连接方式",
+  "@mcpBlockedTransport": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedEnvironment": "在 Codex 环境 {detail} 里运行，不在这台主机上",
+  "@mcpBlockedEnvironment": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedEntry": "配置项 {detail} 缺失或用不了",
+  "@mcpBlockedEntry": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedNameTaken": "和已有的服务器「{detail}」重名",
+  "@mcpBlockedNameTaken": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpBlockedDraft": "DSH 不接受这项配置：",
+  "connectorsOfficial": "官方连接器",
+  "connectorFeishu": "飞书",
+  "connectorWecom": "企业微信",
+  "connectorDingtalk": "钉钉",
+  "connectorTencentMeeting": "腾讯会议",
+  "connectorTencentDocs": "腾讯文档",
+  "connectorFeishuHint": "在对话中使用飞书文档、消息及其他已授权的功能",
+  "connectorWecomHint": "在对话中使用企业微信的文档、日程、会议、待办和消息",
+  "connectorDingtalkHint": "在对话中使用钉钉的日程、待办、文档、AI 表格、群聊和通讯录",
+  "connectorTencentMeetingHint": "在对话中使用腾讯会议的会议、录制、纪要和会议报告",
+  "connectorNotionHint": "在对话中使用 Notion 页面、数据库及其他已授权的内容",
+  "connectorTencentDocsHint": "在对话中使用有权限的腾讯文档内容",
+  "connectorLinearHint": "在对话中使用 Linear 的问题、项目和评论",
+  "connectorStillRemoving": "「{title}」还在卸载，等它卸完再装",
+  "@connectorStillRemoving": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  }
+}

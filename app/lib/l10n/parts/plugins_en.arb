@@ -399,7 +399,7 @@
   "pluginsWorkshopInstallFailed": "Couldn’t install from Workshop",
   "connectorsTitle": "Connectors & MCP",
   "connectorsEntrySubtitle": "Connector accounts and the Host's MCP servers",
-  "connectorsHint": "Accounts official connectors sign in to, and the MCP servers the host runs. Connectors are switched on in DSH Official plugins.",
+  "connectorsHint": "Official connectors such as Feishu and DingTalk, and the MCP servers the host runs. Once a connector is on, sign in under Accounts.",
   "connectorsAccounts": "Accounts",
   "connectorsServers": "MCP servers",
   "connectorsEmpty": "No connectors or MCP servers yet",
