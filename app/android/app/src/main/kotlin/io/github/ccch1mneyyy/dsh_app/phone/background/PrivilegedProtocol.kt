@@ -267,7 +267,7 @@ object Reasons {
         if (code == "targetMatchRefused" && !textAccepted && actionAttempted == false && detail != null) return detail
         if (textAccepted) {
             // l10n:keep agent input receipt
-            if (code == "treeCleanupPending") return "输入框已接受文字请求，但树连接清理未确认。请先结束任务或重试清理，不要自动重复输入或提交。"
+            if (code == "treeCleanupPending") return "输入框已接受文字请求，但树连接清理未确认。下次读取后台屏时会自动重试清理，不要自动重复输入或提交。"
             val after = when (code) {
                 // l10n:keep agent input receipt
                 "textTargetChanged", "preparedFocusChanged" -> "随后输入框或焦点发生变化"
@@ -366,7 +366,7 @@ object Reasons {
         // l10n:keep privileged protocol
         "textConnectionUnavailable" -> "后台屏文字输入服务不可用"
         // l10n:keep privileged protocol
-        "treeCleanupPending" -> "后台屏树连接清理未确认，请先结束任务或重试清理；不要自动重复刚才动作"
+        "treeCleanupPending" -> "后台屏树连接清理未确认，下次读取后台屏时会自动重试清理；不要自动重复刚才动作"
         // l10n:keep privileged protocol
         "preparedFocusChanged" -> "焦点已变，没有继续输入或提交；请核对新屏幕。"
         // l10n:keep privileged protocol

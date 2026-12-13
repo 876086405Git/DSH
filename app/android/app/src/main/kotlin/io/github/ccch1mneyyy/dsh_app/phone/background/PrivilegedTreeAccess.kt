@@ -17,6 +17,7 @@ internal class PrivilegedTreeAccess(private val context: Context) {
     private val transactions = TreeTransactions<TreeConnection> { connection ->
         tracePhase("dsh.bg.treeClose") { connection.close() }
     }
+    fun isIdle(): Boolean = transactions.isIdle()
     fun ready(): Boolean = transactions.ready()
     fun closeOwned(scope: Any): Boolean = transactions.closeOwned(scope)
     fun <T> read(scope: Any, display: Display, pkg: String, unavailable: String, body: (UiAutomation) -> T): T = try {

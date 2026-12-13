@@ -659,7 +659,9 @@ class BackgroundControl private constructor(context: Context) {
             // Reuse does not create a slot or replace a peer. Other WSS users must not revoke it.
             if (taskResource.find(owner) != null) return null
         }
-        if (keep.enabled && (channel?.backgroundLimit ?: 0) == 0) {
+        // A dead Binder can still advertise its old limit until the disconnect callback runs.
+        val cached = channel
+        if (keep.enabled && (cached == null || cached.backgroundLimit == 0 || cached.resourcesGone)) {
             try { restoreKeptChannel()?.get() } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return AppStrings.get(app, R.string.background_selection_cancelled)

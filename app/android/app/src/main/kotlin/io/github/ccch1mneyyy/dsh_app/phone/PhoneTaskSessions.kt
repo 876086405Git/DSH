@@ -168,7 +168,7 @@ class PhoneTaskSessions(
     // Retired/paused/draining holders remain here until their original cleanup succeeds.
     private val backgroundHolders = linkedSetOf<Task>()
 
-    private class Parked(val launch: Long, val domain: CompanionDomain?, val session: String, val taskId: Long, var lastRun: String, var lastTurnAt: Long) {
+    private class Parked(val launch: Long, val domain: CompanionDomain?, val session: String, val taskId: Long, var lastRun: String, var idleSince: Long) {
         var releasing = false
         var closeRequested = false
         var cleanupFailed = false
@@ -295,7 +295,7 @@ class PhoneTaskSessions(
                 if (caller != null) for (screen in parked.values) {
                     if (screen.canRenew(caller.sessionId, companionDomain, startedAt) && screen.lastRun != caller.runId) {
                         screen.lastRun = caller.runId
-                        screen.lastTurnAt = startedAt
+                        screen.idleSince = startedAt
                     }
                 }
             }
@@ -526,8 +526,21 @@ class PhoneTaskSessions(
             // Replay already froze an existing ready driver before acquiring its leases.
             // The ordinary path may bootstrap; replay must never restore/connect/open here.
             if (PhoneScreen.BACKGROUND in call.screens && replay == null && userOwner == null) {
-                if (synchronized(lock) { needsBackgroundSlot(task, call.screens) && hasParkedScreen(task) })
-                    return refusalOutput(PARKED_MESSAGE, admission)
+                // Retire only this session's sealed screens. Never transfer an old driver or grant.
+                val previous = synchronized(lock) {
+                    if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
+                    if (task in backgroundHolders) emptyList()
+                    else parked.values.filter { it.belongsTo(task) && !it.releasing }
+                }
+                for (screen in previous) {
+                    releaseParked(screen) // May wait on the original peer; never hold the registry lock.
+                    if (remainingMs(admission) <= 0) return deadlineOutput(admission)
+                }
+                synchronized(lock) {
+                    if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
+                    if (needsBackgroundSlot(task, call.screens) && hasParkedScreen(task))
+                        return refusalOutput(PARKED_MESSAGE, admission)
+                }
                 prepareBackground(task, owner)?.let { return refusalOutput(it, admission) }
                 if (remainingMs(admission) <= 0) return deadlineOutput(admission)
             }
@@ -623,9 +636,10 @@ class PhoneTaskSessions(
         (listOfNotNull(mainHolder?.takeIf { PhoneScreen.MAIN in needed && it !== task }) +
             appBlockers(task, known, unknown)).toSet()
 
-    private fun hasParkedScreen(task: Task): Boolean = parked.values.any {
-        it.launch == callerLaunch && it.domain === task.companionDomain && it.session == task.sessionId
-    }
+    private fun Parked.belongsTo(task: Task): Boolean =
+        launch == callerLaunch && domain === task.companionDomain && session == task.sessionId
+
+    private fun hasParkedScreen(task: Task): Boolean = parked.values.any { it.belongsTo(task) }
 
     private fun needsBackgroundSlot(task: Task, needed: List<PhoneScreen>): Boolean =
         PhoneScreen.BACKGROUND in needed && task !in backgroundHolders
@@ -960,7 +974,7 @@ class PhoneTaskSessions(
 
     private fun Parked.canRenew(sessionId: String, source: CompanionDomain?, now: Long) =
         launch == callerLaunch && domain === source && session == sessionId &&
-            !releasing && !cleanupFailed && now - lastTurnAt < PARK_IDLE_MS
+            !releasing && !cleanupFailed && now - idleSince < PARK_IDLE_MS
 
     /** One receipt for the start of a local host turn, including a text-only turn. */
     fun localTurnStarted(launch: Long, session: String): Boolean = synchronized(lock) {
@@ -968,7 +982,7 @@ class PhoneTaskSessions(
         val now = clock()
         var renewed = false
         for (screen in parked.values) if (screen.canRenew(session, null, now)) {
-            screen.lastTurnAt = now
+            screen.idleSince = now
             renewed = true
         }
         renewed
@@ -977,7 +991,7 @@ class PhoneTaskSessions(
     fun expireParkedDisplays(dispatch: (() -> Unit) -> Unit = { it() }) {
         val due = synchronized(lock) {
             val now = clock()
-            parked.values.filter { !it.releasing && !it.cleanupFailed && now - it.lastTurnAt >= PARK_IDLE_MS }
+            parked.values.filter { !it.releasing && now - it.idleSince >= PARK_IDLE_MS }
         }
         due.forEach { releaseParked(it, idleOnly = true, dispatch = dispatch) }
     }
@@ -997,7 +1011,7 @@ class PhoneTaskSessions(
     private fun releaseParked(screen: Parked, idleOnly: Boolean = false, dispatch: (() -> Unit) -> Unit = dispatchCleanup): Boolean {
         synchronized(lock) {
             if (parked[screen.taskId] !== screen ||
-                idleOnly && (screen.cleanupFailed || clock() - screen.lastTurnAt < PARK_IDLE_MS)) return false
+                idleOnly && clock() - screen.idleSince < PARK_IDLE_MS) return false
             if (screen.releasing) {
                 if (!idleOnly) screen.closeRequested = true
                 return false
@@ -1012,7 +1026,11 @@ class PhoneTaskSessions(
                     val requested = idleAttempt && !confirmed && screen.closeRequested
                     screen.closeRequested = false
                     if (!requested && parked[screen.taskId] === screen) {
-                        if (confirmed) parked.remove(screen.taskId) else screen.cleanupFailed = true
+                        if (confirmed) parked.remove(screen.taskId) else {
+                            screen.cleanupFailed = true
+                            // An occupied display may empty later. Retry on the idle interval, not every tick.
+                            screen.idleSince = clock()
+                        }
                         screen.releasing = false
                         lock.notifyAll()
                     }
@@ -1310,7 +1328,7 @@ class PhoneTaskSessions(
     companion object {
         // l10n:keep agent resource admission
         private const val BACKGROUND_UNAVAILABLE = "后台屏当前无法接纳新任务，本次没有操作。请检查后台通道状态后重试。"
-        private const val PARKED_MESSAGE = "本会话的后台屏已保留，旧操作授权已结束。" // l10n:keep agent resource result
+        private const val PARKED_MESSAGE = "旧后台屏尚未确认释放，本次没有操作。下次后台请求会自动重试清理，不会重放旧动作。" // l10n:keep agent resource result
         internal const val PARK_IDLE_MS = 10 * 60 * 1000L
         private const val MAX_APPS_PER_SCOPE = 16
         // An implementation memory bound, not a measured throughput limit. Never evict a fence.

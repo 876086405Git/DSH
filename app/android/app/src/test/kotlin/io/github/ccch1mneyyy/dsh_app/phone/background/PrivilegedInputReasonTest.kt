@@ -108,7 +108,7 @@ class PrivilegedInputReasonTest {
         val reason = Reasons.of("treeCleanupPending", "private detail", textAccepted = true)
         assertTrue(reason, reason.contains("已接受文字请求"))
         assertTrue(reason, reason.contains("树连接清理未确认"))
-        assertTrue(reason, reason.contains("重试清理"))
+        assertTrue(reason, reason.contains("自动重试清理"))
         assertTrue(reason, reason.contains("不要自动重复输入或提交"))
         assertFalse(reason, reason.contains("private detail"))
         assertFalse(reason, reason.contains("请先重新观察"))
@@ -116,7 +116,7 @@ class PrivilegedInputReasonTest {
 
     @Test fun cleanupPendingWithoutAcceptanceDoesNotClaimTheActionWasUnexecuted() {
         val reason = Reasons.of("treeCleanupPending")
-        assertTrue(reason, reason.contains("重试清理"))
+        assertTrue(reason, reason.contains("自动重试清理"))
         assertFalse(reason, reason.contains("已接受"))
         assertFalse(reason, reason.contains("未执行"))
     }
