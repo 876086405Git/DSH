@@ -78,6 +78,9 @@ class RemoteHostSession {
   final RemoteNetworkDiagnostics? networkDiagnostics;
   final Future<RemoteNetworkDiagnostics> Function()? inspectNetwork;
 
+  // Generic transfer support is not evidence of file receipt support.
+  bool _hasIssuedReceipt = false;
+
   bool get supportsTransfer => capabilities.contains('harness.remote.transfer.v1');
   bool get supportsStreamTransfer => capabilities.contains('harness.remote.stream.transfer.v1');
 
@@ -163,7 +166,9 @@ class RemoteTunnelCarrier extends DshCarrier
   @override
   bool canSendInlineFile(Map<String, Object?> args, int encodedDataBytes) {
     final live = _session;
-    if (live != null && !live.isClosed && live.supportsTransfer) return true;
+    if (live != null && !live.isClosed && live.supportsTransfer && (!supportsWorkspaceUpload || live._hasIssuedReceipt)) {
+      return true;
+    }
     final overhead = utf8ByteLength(jsonEncode(_request('fileUploads/upload', args)));
     return overhead + encodedDataBytes <= directRemoteCallBytes;
   }
@@ -444,6 +449,10 @@ class RemoteTunnelCarrier extends DshCarrier
       return result;
     }
     final result = _parseResult(endpoint, response);
+    if (endpoint == 'fileUploads/upload' && result is RpcOk) {
+      final receipt = asString(asMap(result.value)?['receiptId']);
+      if (receipt != null && receipt.trim().isNotEmpty) session._hasIssuedReceipt = true;
+    }
     _tracer?.call(DshTraceEntry('in', 'rpc', {
       'endpoint': endpoint,
       if (!privatePayload && !base64ResultEndpoints.contains(endpoint)) 'body': response,

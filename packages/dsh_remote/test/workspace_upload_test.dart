@@ -107,6 +107,14 @@ void main() {
         await f.connect();
         final client = DshClient.withCarrier(f.carrier);
         addTearDown(client.close);
+        // Before any receipt, old Hosts with transfer use the workspace route.
+        expect(await client.tryStagePromptFile('s1', _LengthOnlyBytes(directRemoteCallBytes), name: 'large.bin'), isNull);
+        expect(f.rpc.calls, isEmpty);
+        f.rpc.handler = (_, _) => {
+          'ok': true,
+          'value': {'receiptId': 'first'},
+        };
+        expect((await client.tryStagePromptFile('s1', [1], name: 'small.bin'))?.receiptId, 'first');
         f.rpc.handler = (method, _) {
           if (method != 'harness.remote.transfer.commit') return null;
           throw RemoteRpcException(code, 'transfer failed', details: {

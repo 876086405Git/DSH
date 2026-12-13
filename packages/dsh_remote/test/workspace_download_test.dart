@@ -117,6 +117,21 @@ void main() {
     expect(host.rpcMethods.where((m) => m.startsWith('workspace.')), isEmpty);
   });
 
+  test('preview-only Relay declines a 25 MiB file before opening a handle', () async {
+    host.capabilities.add(_read);
+    stat(25 * _mib);
+    final client = await connect();
+    final info = await client.statFile('s', 'report.bin');
+    final count = await client.remoteCarrier!.downloadWorkspaceFile(
+      's',
+      'report.bin',
+      info,
+      onChunk: (_) => fail('the original byte windows must handle this file'),
+    );
+    expect(count, isNull);
+    expect(host.rpcMethods, isNot(contains('workspace.read.binary.open')));
+  });
+
   test('whole reads restore metadata and raw bytes; explicit ranges keep the Gateway path', () async {
     host.capabilities.add(_read);
     stat(3);

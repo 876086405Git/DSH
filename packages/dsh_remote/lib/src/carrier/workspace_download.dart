@@ -61,7 +61,10 @@ mixin _WorkspaceDownload on DshCarrier implements WorkspaceDownloadCarrier {
     // A preview-only Host cannot open an unbounded original file. Keep the
     // existing byte windows for those files and for pre-binary Hosts.
     final preview =
-        live.capabilities.contains('workspace.read.binary.v1') && size != null && size <= _completeReadLimit;
+        live.capabilities.contains('workspace.read.binary.v1') &&
+        size != null &&
+        size <= _completeReadLimit &&
+        size <= _workspaceTransferLimit(live);
     if (!download && !preview) return null;
     if (size != null && size > _workspaceTransferLimit(live)) throw _fileTooLarge;
     try {
