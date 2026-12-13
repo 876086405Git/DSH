@@ -106,6 +106,15 @@ Future<ProviderContainer> _page(WidgetTester tester, _Host host, {VoiceCloud? fa
   return ProviderScope.containerOf(tester.element(find.byType(VoiceSettingsPage)));
 }
 
+Future<void> _close(WidgetTester tester, _Host host) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  // RemoteTunnelCarrier.close yields one event turn for the final mux state.
+  final closing = host.client.close();
+  await tester.pump();
+  await tester.pump(Duration.zero);
+  await closing;
+}
+
 void main() {
   setUpAll(loadTestFonts);
   setUp(() => SharedPreferences.setMockInitialValues({VoiceSettingsController.preferenceKey: 'system'}));
@@ -176,7 +185,7 @@ void main() {
     expect(host.calls.where((c) => c.$1 == 'speech/transcribe'), hasLength(1));
     voice.dispose();
     input.dispose();
-    await host.client.close();
+    await _close(tester, host);
   });
 
   testWidgets('a remembered phone model cannot send dictation or call audio to a Remote Host', (tester) async {
@@ -200,7 +209,7 @@ void main() {
     expect(host.calls.map((c) => c.$1), ['speech/catalog']);
     voice.dispose();
     input.dispose();
-    await host.client.close();
+    await _close(tester, host);
   });
 
   for (final error in ['METHOD_NOT_ALLOWED', 'gateway/lookup-not-found']) {
@@ -213,7 +222,7 @@ void main() {
       await scope.read(voiceSettingsProvider.notifier).setMode(VoiceMode.engine, remote: host.client);
       expect(await scope.read(callRecognizerProvider)(), same(fallback));
       expect(host.calls.map((call) => call.$1), ['speech/catalog', 'speech/catalog']);
-      await host.client.close();
+      await _close(tester, host);
     });
   }
 }
