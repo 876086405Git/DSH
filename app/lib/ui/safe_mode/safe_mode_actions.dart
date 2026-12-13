@@ -173,6 +173,62 @@ abstract final class SafeModeActions {
     return lines.join('\n');
   }
 
+  /// Confirms, disables all enabled third-party bundles in profile `web`, and restarts normally.
+  static Future<void> disableThirdPartyPlugins(BuildContext context) async {
+    final l10n = context.l10n;
+    final container = _container(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    List<String> plugins;
+    try {
+      plugins = await container.read(runtimeBridgeProvider).thirdPartyPlugins();
+    } catch (_) {
+      plugins = const [];
+    }
+    if (!context.mounted) return;
+    if (plugins.isEmpty) {
+      messenger?.showSnackBar(SnackBar(content: Text(l10n.phoneSafeDisableThirdPartyNone)));
+      return;
+    }
+    final note = _reopenNote(container);
+    final ok = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.phoneSafeDisableThirdPartyTitle),
+        content: SingleChildScrollView(child: Text([describeDisableThirdParty(plugins), ?note].join('\n\n'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.phoneSafeDisableThirdPartyStart)),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await EngineControl.disableThirdPartyPlugins(container);
+      container.invalidate(thirdPartyPluginsProvider);
+      if (messenger != null && messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              note == null ? l10n.phoneSafeDisableThirdPartyStarting : l10n.phoneSafeDisableThirdPartyReopening,
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (messenger != null && messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(_recoveryError(error, l10n.phoneSafeDisableThirdPartyFailed))));
+      }
+    }
+  }
+
+  /// The confirmation text for [disableThirdPartyPlugins].
+  static String describeDisableThirdParty(List<String> plugins) => [
+    appL10n.phoneSafeDisableThirdPartyIntro,
+    appL10n.phoneSafeRestoreDisable(plugins.join(appL10n.phoneListSeparator)),
+    '',
+    appL10n.phoneSafeDisableThirdPartyNote,
+  ].join('\n');
+
   /// Leaves safe mode; a failure within two minutes brings it back.
   static Future<void> leave(BuildContext context) async {
     final l10n = context.l10n;

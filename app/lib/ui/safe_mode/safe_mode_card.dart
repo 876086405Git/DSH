@@ -45,6 +45,7 @@ class SafeModeCard extends ConsumerWidget {
     final colors = DshColors.of(context);
     final hazards = ref.watch(safePreflightProvider).value ?? const <SafeHazard>[];
     final lkg = ref.watch(lastKnownGoodProvider).value;
+    final thirdParty = ref.watch(thirdPartyPluginsProvider).value ?? const <String>[];
     final running = status.phase == RuntimePhase.running;
     final busy = status.phase.isBusy;
 
@@ -90,6 +91,11 @@ class SafeModeCard extends ConsumerWidget {
                   (
                     label: l10n.phoneFailureRestore,
                     onPressed: busy ? null : () => unawaited(SafeModeActions.restoreLastKnownGood(context)),
+                  ),
+                if (thirdParty.isNotEmpty)
+                  (
+                    label: l10n.phoneFailureDisableThirdParty,
+                    onPressed: busy ? null : () => unawaited(SafeModeActions.disableThirdPartyPlugins(context)),
                   ),
                 if (hazards.isNotEmpty)
                   (

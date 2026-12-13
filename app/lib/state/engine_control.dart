@@ -127,9 +127,7 @@ abstract final class EngineControl {
     // Only a currently running safe profile may keep running during this write.
     // OH must observe the embedded Node's exit even when its safe profile runs.
     final safeRunning =
-        status.inSafeMode &&
-        status.phase == RuntimePhase.running &&
-        container.read(operatingSystemProvider) != 'ohos';
+        status.inSafeMode && status.phase == RuntimePhase.running && container.read(operatingSystemProvider) != 'ohos';
     if (busy && !safeRunning && !await _stopAndWait(container)) {
       throw PlatformException(code: 'runtime_not_stopped');
     }
@@ -138,6 +136,25 @@ abstract final class EngineControl {
       throw PlatformException(code: 'runtime_not_stopped_after_recovery');
     }
     return changed;
+  }
+
+  /// Disables enabled third-party bundles in profile `web`, then starts in normal mode.
+  static Future<List<String>> disableThirdPartyPlugins(ProviderContainer container) async {
+    final status = container.read(localRuntimeProvider).status;
+    final busy =
+        status.phase == RuntimePhase.running ||
+        status.phase == RuntimePhase.starting ||
+        status.phase == RuntimePhase.stopping;
+    final safeRunning =
+        status.inSafeMode && status.phase == RuntimePhase.running && container.read(operatingSystemProvider) != 'ohos';
+    if (busy && !safeRunning && !await _stopAndWait(container)) {
+      throw PlatformException(code: 'runtime_not_stopped');
+    }
+    final disabled = await container.read(runtimeBridgeProvider).disableThirdPartyPlugins();
+    if (!await _restart(container, mode: EngineMode.normal)) {
+      throw PlatformException(code: 'runtime_not_stopped_after_recovery');
+    }
+    return disabled;
   }
 
   static Future<bool> _stopAndWait(ProviderContainer container) async {

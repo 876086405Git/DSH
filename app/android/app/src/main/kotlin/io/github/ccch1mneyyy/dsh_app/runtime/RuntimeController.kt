@@ -730,6 +730,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                     bootProfile = null
                     log("[dsh-app] safe mode: booting profile ${SafeMode.PROFILE} rebuilt from the web template, plugins off", "system")
                 } else {
+                    val migrated = ProfilePatchMigration.migrate(installer.rootfs)
+                    if (migrated.isNotEmpty()) {
+                        log("[dsh-app] migrated deprecated DSH 0.3 config key(s): ${migrated.joinToString(", ")}", "system")
+                    }
                     bootProfile = try {
                         LastKnownGood.read(installer.rootfs)
                     } catch (_: Exception) {
@@ -1032,6 +1036,40 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 main.post { onDone(plan.toMap(), null) }
             } catch (e: Throwable) {
                 log("[dsh-app] restoring the last good plugin set failed: ${e.message}", "system")
+                main.post { onDone(null, e) }
+            }
+        }
+    }
+
+    /** Currently enabled third-party bundles in profile `web` (read-only preview). */
+    fun thirdPartyPlugins(onDone: (List<String>) -> Unit) {
+        worker.execute {
+            val names = try {
+                LastKnownGood.readThirdPartyBundles(installer.rootfs)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            main.post { onDone(names) }
+        }
+    }
+
+    /** Disables enabled third-party bundles in profile `web` without uninstalling packages. */
+    fun disableThirdPartyPlugins(onDone: (List<String>?, Throwable?) -> Unit) {
+        worker.execute {
+            try {
+                safShare.state.requireRuntimeAvailable()
+                checkRecoveryWrite(mainProfileOnly = true)
+                val disabled = LastKnownGood.disableThirdPartyBundles(
+                    installer.rootfs,
+                    AppStrings.get(app, R.string.safe_config_missing),
+                    AppStrings.get(app, R.string.safe_config_busy),
+                )
+                if (disabled.isNotEmpty()) {
+                    log("[dsh-app] disabled third-party plugin(s) for recovery: ${disabled.joinToString(", ")}", "system")
+                }
+                main.post { onDone(disabled, null) }
+            } catch (e: Throwable) {
+                log("[dsh-app] disabling third-party plugins failed: ${e.message}", "system")
                 main.post { onDone(null, e) }
             }
         }

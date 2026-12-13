@@ -49,11 +49,13 @@ class RecordingRuntime extends LocalRuntimeController {
 class FakeBridge extends RuntimeBridge {
   FakeBridge({
     this.lkg = const LastKnownGood.none(),
+    this.thirdParty = const [],
     this.hazards = const [],
     this.log = const ['dsh: startup failed: 1 required plugin did not activate'],
   });
 
   LastKnownGood lkg;
+  List<String> thirdParty;
   List<SafeHazard> hazards;
   List<String> log;
   final calls = <String>[];
@@ -72,6 +74,20 @@ class FakeBridge extends RuntimeBridge {
   Future<LastKnownGood> restoreLastKnownGood() async {
     calls.add('restoreLastKnownGood');
     return lkg;
+  }
+
+  @override
+  Future<List<String>> thirdPartyPlugins() async {
+    calls.add('thirdPartyPlugins');
+    return thirdParty;
+  }
+
+  @override
+  Future<List<String>> disableThirdPartyPlugins() async {
+    calls.add('disableThirdPartyPlugins');
+    final disabled = List<String>.of(thirdParty);
+    thirdParty = const [];
+    return disabled;
   }
 
   @override

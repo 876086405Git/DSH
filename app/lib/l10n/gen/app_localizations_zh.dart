@@ -15252,6 +15252,9 @@ class L10nZh extends L10n {
   String get phoneFailureRestore => '恢复配置';
 
   @override
+  String get phoneFailureDisableThirdParty => '停用第三方插件';
+
+  @override
   String get phoneFailureEnterSafe => '进入安全模式';
 
   @override
@@ -15310,6 +15313,33 @@ class L10nZh extends L10n {
 
   @override
   String get phoneSafeRestoreNote => '不卸载插件、无需联网，停用的插件随时可再开。';
+
+  @override
+  String get phoneSafeDisableThirdPartyTitle => '停用第三方插件并正常重启？';
+
+  @override
+  String get phoneSafeDisableThirdPartyStart => '停用并重启';
+
+  @override
+  String get phoneSafeDisableThirdPartyNone => '当前没有已启用的第三方插件';
+
+  @override
+  String get phoneSafeDisableThirdPartyIntro => '会从启用列表里移出这些第三方插件，再以正常模式重启：';
+
+  @override
+  String get phoneSafeDisableThirdPartyNote => '不会卸载插件、不删对话和设置，随时可在插件管理里重新启用。';
+
+  @override
+  String get phoneSafeDisableThirdPartyStarting => '已停用第三方插件，正在正常启动…';
+
+  @override
+  String get phoneSafeDisableThirdPartyReopening => '已停用第三方插件，正在重新打开应用以生效…';
+
+  @override
+  String get phoneSafeDisableThirdPartyFailed => '没能停用第三方插件';
+
+  @override
+  String get phoneSafeDisableThirdPartySettings => '停用第三方插件并重启';
 
   @override
   String get phoneSafeLeaveTitle => '恢复正常模式？';
@@ -15411,6 +15441,11 @@ class L10nZh extends L10n {
   @override
   String phoneLogLineCount(int count) {
     return '$count 行';
+  }
+
+  @override
+  String phoneSafeDisableThirdPartySettingsHint(int count) {
+    return '停用已启用的 $count 个第三方插件并正常重启，不卸载、不删对话';
   }
 
   @override

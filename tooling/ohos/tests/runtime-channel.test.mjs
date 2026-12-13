@@ -2387,3 +2387,166 @@ test('a newer revocation wins over an in-flight preference enable and survives r
     assert.equal((await reopened.controller.backgroundProtection()).get('taskEnabled'), false);
   } finally { release.resolve(); backgroundPreferenceControl.beforeFlush = null; }
 });
+
+test('migrateLegacyProfilePatch strips DSH 0.2.x z.never config keys losslessly', () => {
+  const before = [
+    '# keep comment',
+    '- id: sandbox-policy',
+    '  config:',
+    "    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'",
+    '- id: plan-mode',
+    '  config:',
+    '    section: |',
+    '      - id: agent-loop',
+    '        config:',
+    '          agents: []',
+    '- id: agent-loop',
+    '  name: "@deepseek-ai/dsh-agent-loop"',
+    '  config:',
+    '    agents: []',
+    '    maxParallelToolCalls: 20',
+    '- id: tools',
+    '  config:',
+    '    mode: native',
+    '    maxParallelSubCalls: 4',
+    '- id: api-session-controller',
+    '  config: { nativeOpen: true, keep: 1 }',
+    '- insert:',
+    '    - id: agent-loop',
+    '      config:',
+    '        agents: []',
+    '',
+  ].join('\n');
+  const first = core.migrateLegacyProfilePatch(before);
+  assert.equal(first.changed, true);
+  assert.deepEqual(first.removed, [
+    'agent-loop.agents',
+    'tools.mode',
+    'tools.maxParallelSubCalls',
+    'api-session-controller.nativeOpen',
+  ]);
+  assert.match(first.text, /# keep comment/);
+  assert.match(first.text, /!!js process\.env\.DSH_PERMISSION_MODE/);
+  assert.match(first.text, /section: \|\n      - id: agent-loop\n        config:\n          agents: \[\]/);
+  assert.match(first.text, /- id: agent-loop\n  name: "@deepseek-ai\/dsh-agent-loop"\n  config:\n    maxParallelToolCalls: 20\n/);
+  assert.match(first.text, /- id: tools\n- id: api-session-controller\n  config: \{ keep: 1 \}\n/);
+  assert.match(first.text, /- insert:\n    - id: agent-loop\n      config:\n        agents: \[\]\n/);
+  // Idempotent on second run.
+  const second = core.migrateLegacyProfilePatch(first.text);
+  assert.equal(second.changed, false);
+  assert.equal(second.text, first.text);
+
+  // Indentless YAML sequence aligned with its key (`agents:\n- id: ...`) is also removed completely.
+  const indentless = [
+    '- id: agent-loop',
+    "  name: '@deepseek-ai/dsh-agent-loop'",
+    '  config:',
+    '    agents:',
+    '    - id: researcher',
+    '      model: deepseek-chat',
+    '    - id: helper',
+    '    maxParallelToolCalls: 20',
+    '',
+  ].join('\n');
+  const indentlessResult = core.migrateLegacyProfilePatch(indentless);
+  assert.equal(indentlessResult.changed, true);
+  assert.equal(indentlessResult.text, [
+    '- id: agent-loop',
+    "  name: '@deepseek-ai/dsh-agent-loop'",
+    '  config:',
+    '    maxParallelToolCalls: 20',
+    '',
+  ].join('\n'));
+
+  // JSON format is also handled.
+  const jsonInput = JSON.stringify([
+    { id: 'agent-loop', config: { agents: [], maxParallelToolCalls: 12 } },
+    { id: 'tools', config: { mode: 'native' } },
+  ]) + '\n';
+  const jsonResult = core.migrateLegacyProfilePatch(jsonInput);
+  assert.equal(jsonResult.changed, true);
+  assert.deepEqual(JSON.parse(jsonResult.text), [
+    { id: 'agent-loop', config: { maxParallelToolCalls: 12 } },
+    { id: 'tools' },
+  ]);
+});
+
+test('normal engine start migrates legacy agent-loop.agents before capturing LKG', async () => {
+  const c = await controllerCase('migrate-legacy-patch-on-start');
+  c.context.bundleCodeDir = path.join(c.dir, 'hap');
+  const nativeDir = path.join(c.context.bundleCodeDir, 'libs/arm64');
+  await fs.mkdir(nativeDir, { recursive: true });
+  await fs.writeFile(path.join(nativeDir, 'libnode.so'), 'fixture-node');
+  await fs.writeFile(path.join(nativeDir, 'libdsh_host.so'), 'fixture-host');
+  await c.controller.install();
+  const webDir = path.join(c.dir, 'runtime/rootfs/root/.dsh/profiles/web');
+  await fs.mkdir(webDir, { recursive: true });
+  await fs.writeFile(path.join(webDir, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-web',
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  }));
+  await fs.writeFile(path.join(webDir, 'cordis.patch.yml'), [
+    '- id: agent-loop',
+    '  name: "@deepseek-ai/dsh-agent-loop"',
+    '  config:',
+    '    agents: []',
+    '    maxParallelToolCalls: 18',
+    '',
+  ].join('\n'));
+  await c.controller.start(null, false, 'normal', false);
+  const migrated = await fs.readFile(path.join(webDir, 'cordis.patch.yml'), 'utf8');
+  assert.equal(migrated, [
+    '- id: agent-loop',
+    '  name: "@deepseek-ai/dsh-agent-loop"',
+    '  config:',
+    '    maxParallelToolCalls: 18',
+    '',
+  ].join('\n'));
+  assert.equal(c.controller.bootProfile.profile.pair.patchText, migrated);
+  await c.controller.stop();
+  native.state.phase = 'exited';
+  native.state.exitCode = 0;
+  c.controller.collect();
+  await c.controller.recovery.pending;
+});
+
+test('thirdPartyPlugins and disableThirdPartyPlugins remove only non-core bundles while keeping dependencies', async () => {
+  const c = await controllerCase('disable-third-party-plugins');
+  await c.controller.install();
+  const webDir = path.join(c.dir, 'runtime/rootfs/root/.dsh/profiles/web');
+  await fs.mkdir(webDir, { recursive: true });
+  await fs.writeFile(path.join(webDir, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-web',
+    dependencies: { dshmarket: '1.80.0', '@deepseek-ai/dsh-subagent-codex': '0.2.2-rc.1' },
+    dsh: {
+      profile: {
+        bundles: [
+          '@deepseek-ai/dsh-base',
+          '@deepseek-ai/dsh-web-app',
+          '@deepseek-ai/dsh-client-ui-exec-host',
+          'dshmarket',
+          '@deepseek-ai/dsh-subagent-codex',
+          'local-custom-plugin',
+        ],
+      },
+    },
+  }, null, 2));
+  assert.deepEqual(await c.controller.thirdPartyPlugins(), [
+    'dshmarket',
+    '@deepseek-ai/dsh-subagent-codex',
+    'local-custom-plugin',
+  ]);
+  assert.deepEqual(await c.controller.disableThirdPartyPlugins(), [
+    'dshmarket',
+    '@deepseek-ai/dsh-subagent-codex',
+    'local-custom-plugin',
+  ]);
+  assert.deepEqual(await c.controller.thirdPartyPlugins(), []);
+  const after = JSON.parse(await fs.readFile(path.join(webDir, 'package.json'), 'utf8'));
+  assert.deepEqual(after.dsh.profile.bundles, [
+    '@deepseek-ai/dsh-base',
+    '@deepseek-ai/dsh-web-app',
+    '@deepseek-ai/dsh-client-ui-exec-host',
+  ]);
+  assert.equal(after.dependencies.dshmarket, '1.80.0');
+});

@@ -15,6 +15,17 @@ final lastKnownGoodProvider = FutureProvider.autoDispose<LastKnownGood>((ref) as
   }
 });
 
+/// Enabled third-party bundles in `profiles/web/package.json`. Refreshes whenever the
+/// engine's phase, mode or failure changes.
+final thirdPartyPluginsProvider = FutureProvider.autoDispose<List<String>>((ref) async {
+  ref.watch(localRuntimeProvider.select((s) => (s.status.phase, s.status.mode, s.status.failure?.at)));
+  try {
+    return await ref.read(runtimeBridgeProvider).thirdPartyPlugins();
+  } catch (_) {
+    return const [];
+  }
+});
+
 /// Home-level files that would also break the safe profile (`/root/.dsh/cordis.patch.yml`,
 /// `.env` files with launch-only variables).
 final safePreflightProvider = FutureProvider.autoDispose<List<SafeHazard>>((ref) async {

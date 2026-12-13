@@ -684,6 +684,29 @@ class RuntimeBridge {
     return map == null ? const LastKnownGood.none() : LastKnownGood.fromMap({...map, 'available': true});
   }
 
+  /// Enabled third-party bundle names in `profiles/web/package.json`.
+  Future<List<String>> thirdPartyPlugins() async {
+    try {
+      final list = await _methods.invokeListMethod<Object?>('thirdPartyPlugins') ?? const [];
+      return [
+        for (final e in list)
+          if (e is String && e.isNotEmpty) e,
+      ];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  /// Removes enabled third-party bundles from `profiles/web/package.json` without uninstalling
+  /// packages. Needs the engine stopped (or in safe mode on Android).
+  Future<List<String>> disableThirdPartyPlugins() async {
+    final list = await _methods.invokeListMethod<Object?>('disableThirdPartyPlugins') ?? const [];
+    return [
+      for (final e in list)
+        if (e is String && e.isNotEmpty) e,
+    ];
+  }
+
   /// HarmonyOS: whether this build may schedule system reminders: `granted`,
   /// `denied` or `unsupported`.
   Future<String?> reminderAccess() => _methods.invokeMethod<String>('reminderAccess');

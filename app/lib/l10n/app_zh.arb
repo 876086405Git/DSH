@@ -8624,6 +8624,7 @@
   "phoneFailureCrashedLate": "DSH 运行中崩溃了",
   "phoneFailureFatal": "引擎报告了致命错误",
   "phoneFailureRestore": "恢复配置",
+  "phoneFailureDisableThirdParty": "停用第三方插件",
   "phoneFailureEnterSafe": "进入安全模式",
   "phoneFailureStartNormal": "正常启动",
   "phoneFailureGlobalPatch": "全局补丁",
@@ -8644,6 +8645,15 @@
   "phoneSafeRestoreIntro": "DSH 会回到上次正常运行时的配置：",
   "phoneSafeRestoreSettings": "• 设置恢复到当时的版本（现在的另存为备份）",
   "phoneSafeRestoreNote": "不卸载插件、无需联网，停用的插件随时可再开。",
+  "phoneSafeDisableThirdPartyTitle": "停用第三方插件并正常重启？",
+  "phoneSafeDisableThirdPartyStart": "停用并重启",
+  "phoneSafeDisableThirdPartyNone": "当前没有已启用的第三方插件",
+  "phoneSafeDisableThirdPartyIntro": "会从启用列表里移出这些第三方插件，再以正常模式重启：",
+  "phoneSafeDisableThirdPartyNote": "不会卸载插件、不删对话和设置，随时可在插件管理里重新启用。",
+  "phoneSafeDisableThirdPartyStarting": "已停用第三方插件，正在正常启动…",
+  "phoneSafeDisableThirdPartyReopening": "已停用第三方插件，正在重新打开应用以生效…",
+  "phoneSafeDisableThirdPartyFailed": "没能停用第三方插件",
+  "phoneSafeDisableThirdPartySettings": "停用第三方插件并重启",
   "phoneSafeLeaveTitle": "恢复正常模式？",
   "phoneSafeLeaveBody": "恢复原配置与插件启动；安全模式期间改动的网页版设置不会保留。",
   "phoneSafeLeave": "恢复正常模式",
@@ -8694,6 +8704,14 @@
   },
   "phoneLogLineCount": "{count} 行",
   "@phoneLogLineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSafeDisableThirdPartySettingsHint": "停用已启用的 {count} 个第三方插件并正常重启，不卸载、不删对话",
+  "@phoneSafeDisableThirdPartySettingsHint": {
     "placeholders": {
       "count": {
         "type": "int"

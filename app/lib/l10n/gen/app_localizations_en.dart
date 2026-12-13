@@ -16037,6 +16037,9 @@ class L10nEn extends L10n {
   String get phoneFailureRestore => 'Restore configuration';
 
   @override
+  String get phoneFailureDisableThirdParty => 'Disable third-party plugins';
+
+  @override
   String get phoneFailureEnterSafe => 'Enter Safe mode';
 
   @override
@@ -16099,6 +16102,35 @@ class L10nEn extends L10n {
   @override
   String get phoneSafeRestoreNote =>
       'No plugins are uninstalled and no internet is needed. Re-enable disabled plugins anytime.';
+
+  @override
+  String get phoneSafeDisableThirdPartyTitle => 'Disable third-party plugins and restart normally?';
+
+  @override
+  String get phoneSafeDisableThirdPartyStart => 'Disable and restart';
+
+  @override
+  String get phoneSafeDisableThirdPartyNone => 'No third-party plugins are currently enabled';
+
+  @override
+  String get phoneSafeDisableThirdPartyIntro =>
+      'These third-party plugins will be disabled before restarting in normal mode:';
+
+  @override
+  String get phoneSafeDisableThirdPartyNote =>
+      'No plugins are uninstalled and your chats and settings stay intact. Re-enable them anytime in Plugin Manager.';
+
+  @override
+  String get phoneSafeDisableThirdPartyStarting => 'Third-party plugins disabled. Starting normally…';
+
+  @override
+  String get phoneSafeDisableThirdPartyReopening => 'Third-party plugins disabled. Reopening the app to apply…';
+
+  @override
+  String get phoneSafeDisableThirdPartyFailed => 'Couldn’t disable third-party plugins';
+
+  @override
+  String get phoneSafeDisableThirdPartySettings => 'Disable third-party plugins and restart';
 
   @override
   String get phoneSafeLeaveTitle => 'Return to normal mode?';
@@ -16202,6 +16234,17 @@ class L10nEn extends L10n {
   @override
   String phoneLogLineCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count lines', one: '1 line');
+    return '$_temp0';
+  }
+
+  @override
+  String phoneSafeDisableThirdPartySettingsHint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Disable $count enabled third-party plugins and restart normally without uninstalling or deleting chats',
+      one: 'Disable 1 enabled third-party plugin and restart normally without uninstalling or deleting chats',
+    );
     return '$_temp0';
   }
 

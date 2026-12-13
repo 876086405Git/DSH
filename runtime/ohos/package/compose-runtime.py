@@ -418,7 +418,7 @@ def local_web_variant(repo: Path, output: Path):
     source = (repo / 'runtime/boot/local-web.mjs').read_text()
     cache = "import './boot-cache.mjs';\n"
     packages = '../dsh/node_modules/'
-    if source.count(cache) != 1 or source.count(packages) != 4:
+    if source.count(cache) != 1 or source.count(packages) != 5:
         raise ValueError('Local profile preparation imports differ from the shared input')
     output.mkdir(parents=True)
     target = output / 'local-web.mjs'

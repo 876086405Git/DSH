@@ -42,6 +42,10 @@ class CrashClassifierTest {
         assertEquals(FailureKind.CRASHED_EARLY, classify(1L, 120_001L, fatal))
         assertEquals(FailureKind.CRASHED_LATE, classify(1L, 120_002L, fatal))
         assertEquals(FailureKind.NO_SPACE, classify(null, 1L, fatal + "ENOSPC"))
+        assertEquals(
+            FailureKind.STARTUP_FAILED,
+            classify(null, 1L, listOf("Error: dsh-app: web profile bundles must be an array")),
+        )
     }
 
     @Test fun summariesNeverContainLaunchTokens() {

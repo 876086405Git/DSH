@@ -28524,6 +28524,12 @@ abstract class L10n {
   /// **'恢复配置'**
   String get phoneFailureRestore;
 
+  /// No description provided for @phoneFailureDisableThirdParty.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用第三方插件'**
+  String get phoneFailureDisableThirdParty;
+
   /// No description provided for @phoneFailureEnterSafe.
   ///
   /// In zh, this message translates to:
@@ -28643,6 +28649,60 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'不卸载插件、无需联网，停用的插件随时可再开。'**
   String get phoneSafeRestoreNote;
+
+  /// No description provided for @phoneSafeDisableThirdPartyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用第三方插件并正常重启？'**
+  String get phoneSafeDisableThirdPartyTitle;
+
+  /// No description provided for @phoneSafeDisableThirdPartyStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用并重启'**
+  String get phoneSafeDisableThirdPartyStart;
+
+  /// No description provided for @phoneSafeDisableThirdPartyNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前没有已启用的第三方插件'**
+  String get phoneSafeDisableThirdPartyNone;
+
+  /// No description provided for @phoneSafeDisableThirdPartyIntro.
+  ///
+  /// In zh, this message translates to:
+  /// **'会从启用列表里移出这些第三方插件，再以正常模式重启：'**
+  String get phoneSafeDisableThirdPartyIntro;
+
+  /// No description provided for @phoneSafeDisableThirdPartyNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'不会卸载插件、不删对话和设置，随时可在插件管理里重新启用。'**
+  String get phoneSafeDisableThirdPartyNote;
+
+  /// No description provided for @phoneSafeDisableThirdPartyStarting.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停用第三方插件，正在正常启动…'**
+  String get phoneSafeDisableThirdPartyStarting;
+
+  /// No description provided for @phoneSafeDisableThirdPartyReopening.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停用第三方插件，正在重新打开应用以生效…'**
+  String get phoneSafeDisableThirdPartyReopening;
+
+  /// No description provided for @phoneSafeDisableThirdPartyFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能停用第三方插件'**
+  String get phoneSafeDisableThirdPartyFailed;
+
+  /// No description provided for @phoneSafeDisableThirdPartySettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用第三方插件并重启'**
+  String get phoneSafeDisableThirdPartySettings;
 
   /// No description provided for @phoneSafeLeaveTitle.
   ///
@@ -28835,6 +28895,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'{count} 行'**
   String phoneLogLineCount(int count);
+
+  /// No description provided for @phoneSafeDisableThirdPartySettingsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用已启用的 {count} 个第三方插件并正常重启，不卸载、不删对话'**
+  String phoneSafeDisableThirdPartySettingsHint(int count);
 
   /// No description provided for @phoneLogCopiedLines.
   ///
