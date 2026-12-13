@@ -91,7 +91,7 @@ class _SessionOperations {
 
   Future<T> run<T>(Future<T> Function() operation) {
     final result = tail.then((_) => operation());
-    tail = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
   }
 }

@@ -500,6 +500,8 @@ void main() {
     expect(writes, 3);
     expect(host.rpcMethods.where((m) => m == 'harness.remote.transfer.commit'), hasLength(1));
     expect(host.rpcMethods, isNot(contains('workspace.upload.open')));
+    // Keep the relay alive until the asynchronous transfer.close reply arrives.
+    await client.remoteCarrier!.session!.rpc.call('harness.transport.describe', const {});
   });
 
   test('real encrypted tunnel uses only top-level upload RPCs with exact wire params', () async {

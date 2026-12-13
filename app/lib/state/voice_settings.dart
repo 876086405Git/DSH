@@ -25,6 +25,7 @@ class VoiceSettingsController extends Notifier<VoiceMode> {
   late Future<void> _loaded;
   VoiceMode _saved = VoiceMode.auto;
   DshClient? _remote;
+  ProviderSubscription<AsyncValue<HostConnection?>>? _hostChanges;
 
   // A phone/SSH preference is not permission to send audio to a Remote Host.
   bool allowsRemote(DshClient client) =>
@@ -36,12 +37,6 @@ class VoiceSettingsController extends Notifier<VoiceMode> {
 
   @override
   VoiceMode build() {
-    ref.listen(activeConnectionProvider, (_, next) {
-      if (_remote != null && !identical(next.value?.client, _remote)) {
-        _remote = null;
-        state = _saved;
-      }
-    }, weak: true);
     _loaded = _load();
     return VoiceMode.auto;
   }
@@ -68,15 +63,29 @@ class VoiceSettingsController extends Notifier<VoiceMode> {
     if (!ref.mounted) return;
     if (remote != null && mode == VoiceMode.engine) {
       if (!identical(ref.read(activeConnectionProvider).value?.client, remote)) return;
+      // Even a weak listener registers a connection for ref.exists. Tavern
+      // must not start the local runtime just by checking microphone settings.
+      _hostChanges ??= ref.listen(activeConnectionProvider, (_, next) {
+        if (!identical(next.value?.client, _remote)) {
+          _clearRemote();
+          state = _saved;
+        }
+      }, weak: true);
       _remote = remote;
       state = mode;
       return;
     }
-    _remote = null;
+    _clearRemote();
     _saved = mode;
     state = mode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(preferenceKey, mode.name);
+  }
+
+  void _clearRemote() {
+    _remote = null;
+    _hostChanges?.close();
+    _hostChanges = null;
   }
 }
 

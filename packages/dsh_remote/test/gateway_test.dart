@@ -46,7 +46,7 @@ class _Wire implements HttpClient {
     if (deniedSocket != null) return WebSocket.connect(deniedSocket.toString());
     if (failFirstGateway && url.authority == Uri.parse(_a).authority) throw const SocketException('unreachable');
     final local = url.replace(scheme: 'ws', host: '127.0.0.1', port: ports[url.authority]!);
-    return WebSocket.connect(local.toString()).timeout(timeout);
+    return FakeControlSocket(await WebSocket.connect(local.toString()).timeout(timeout));
   }
 
   @override

@@ -19,6 +19,54 @@ import 'package:dsh_remote/src/util/bytes.dart';
 
 import 'fake_rtc.dart';
 
+// Keep the real socket behavior, but retain its registered receive callback to
+// deliver one old-generation frame after a replacement socket is established.
+class FakeControlSocket extends Stream<dynamic> implements WebSocket {
+  FakeControlSocket(this.socket);
+  final WebSocket socket;
+  void Function(dynamic)? _receive;
+
+  void inject(String frame) => _receive!(frame);
+
+  @override
+  StreamSubscription<dynamic> listen(
+    void Function(dynamic)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _receive = onData;
+    return socket.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+  }
+
+  @override
+  Future<dynamic> close([int? code, String? reason]) => socket.close(code, reason);
+  @override
+  void add(dynamic data) => socket.add(data);
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) => socket.addError(error, stackTrace);
+  @override
+  Future<dynamic> addStream(Stream<dynamic> stream) => socket.addStream(stream);
+  @override
+  void addUtf8Text(List<int> bytes) => socket.addUtf8Text(bytes);
+  @override
+  Future<dynamic> get done => socket.done;
+  @override
+  int? get closeCode => socket.closeCode == 4013 ? 1013 : socket.closeCode;
+  @override
+  String? get closeReason => socket.closeReason;
+  @override
+  String get extensions => socket.extensions;
+  @override
+  String? get protocol => socket.protocol;
+  @override
+  int get readyState => socket.readyState;
+  @override
+  Duration? get pingInterval => socket.pingInterval;
+  @override
+  set pingInterval(Duration? value) => socket.pingInterval = value;
+}
+
 class FakeDevice {
   FakeDevice(this.descriptor);
   Map<String, Object?> descriptor;
@@ -527,7 +575,9 @@ class FakeRemoteServer {
 
   /// Drops only the Control socket; onDone retains a confirmed leased link.
   Future<void> dropControl(String id, {int code = 4001, String reason = 'server shutdown'}) async {
-    await peers[id]!.ws.close(code, reason);
+    // dart:io rejects sending 1013. FakeControlSocket decodes this private
+    // test code back to 1013 before the real Control close handler sees it.
+    await peers[id]!.ws.close(code == 1013 ? 4013 : code, reason);
   }
 
   void _accept(WebSocket ws) {

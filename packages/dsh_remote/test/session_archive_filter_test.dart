@@ -51,6 +51,8 @@ void main() {
     expect((await client.listSessionsFor(SessionArchiveFilter.archived)).single.sessionId, 'old');
     expect(host.unaryRequests, [request(), request('active'), request('archived'), request('archived')]);
     expect(host.rpcMethods.where((m) => m == 'harness.remote.transfer.commit'), hasLength(1));
+    // Drain the asynchronous transfer.close reply before tearing down the relay.
+    await client.remoteCarrier!.session!.rpc.call('harness.transport.describe', const {});
   });
 
   test('legacy Host receives no filter even when the caller selects a single view', () async {

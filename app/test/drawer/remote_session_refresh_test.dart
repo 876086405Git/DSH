@@ -66,6 +66,8 @@ Future<HostConnection> _connect(_Host host) async {
 }
 
 Future<ProviderContainer> _mount(WidgetTester tester, _Host host, ValueNotifier<bool> visible) async {
+  // Pumping the drawer does not deliver Android's initial foreground event.
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   usePhoneSurface(tester);
   final connection = await _connect(host);
   await tester.pumpWidget(

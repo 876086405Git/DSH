@@ -88,6 +88,7 @@ void main() {
   });
 
   testWidgets('connectors entry needs only the MCP stream; restart and probe use the listed name', (tester) async {
+    await client.mux.ready();
     relay.handlers['mcpManager/restart'] = (_) => null;
     relay.handlers['mcpManager/probe'] = (_) => {
       'ok': true,
@@ -118,6 +119,7 @@ void main() {
     expect(relay.argsOf('mcpManager/restart').single, {'name': 'writer'});
     expect(relay.argsOf('mcpManager/probe').single, {'name': 'writer'});
     expect(find.text('draft_tool'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('recovery banner sends one decision for an existing Remote connection', (tester) async {
