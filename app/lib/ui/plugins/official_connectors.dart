@@ -13,13 +13,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/plugins_state.dart';
-import '../../state/web_target.dart';
 import '../common/brief_notice.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
-import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import '../web/dsh_web_launcher.dart';
+import 'connector_accounts.dart';
 import 'plugin_actions.dart';
 import 'plugin_detail_sheet.dart';
 
@@ -61,9 +59,14 @@ enum OfficialConnector {
   };
 }
 
-/// The seven connectors: 安装 for one the profile lacks, a switch for one it
-/// has (a tap opens its plugin sheet). Nothing on a Host whose DSH has no
-/// Connectors bundle, which is every DSH before 0.3.
+/// Whether [name] is one of the official connectors' packages.
+bool isOfficialConnectorPackage(String? name) => OfficialConnector.values.any((c) => c.packageName == name);
+
+/// The seven connectors: 安装 for one the profile lacks, a switch and its
+/// account's status for one it has (a tap opens its plugin sheet, where the
+/// account signs in). Switched on, a connector offers to connect its account.
+/// Nothing on a Host whose DSH has no Connectors bundle, which is every DSH
+/// before 0.3.
 class OfficialConnectorsCard extends ConsumerStatefulWidget {
   const OfficialConnectorsCard({super.key});
 
@@ -73,12 +76,30 @@ class OfficialConnectorsCard extends ConsumerStatefulWidget {
 
 class _OfficialConnectorsCardState extends ConsumerState<OfficialConnectorsCard> {
   final _switching = <String>{};
+  final _gone = Completer<void>();
+
+  @override
+  void dispose() {
+    _gone.complete();
+    super.dispose();
+  }
 
   Future<void> _switch(PluginBundle bundle, bool on) async {
     Feel.tick();
     setState(() => _switching.add(bundle.name));
     await togglePluginBundle(context, bundle, on);
-    if (mounted) setState(() => _switching.remove(bundle.name));
+    if (!mounted) return;
+    setState(() => _switching.remove(bundle.name));
+    if (on) unawaited(_offerConnect(bundle.name));
+  }
+
+  /// The account's own 连接 prompt, once the connector is on.
+  Future<void> _offerConnect(String name) =>
+      offerConnectorActivation(context, name, onOpen: () => _open(name), until: _gone.future);
+
+  void _open(String name) {
+    final bundle = ref.read(installedPluginsProvider).value?.where((b) => b.name == name).firstOrNull;
+    if (bundle != null && mounted) unawaited(showBundleSheet(context, bundle));
   }
 
   Future<void> _install(OfficialConnector connector, String version) async {
@@ -91,7 +112,10 @@ class _OfficialConnectorsCardState extends ConsumerState<OfficialConnectorsCard>
       title: title,
     );
     try {
-      await runPluginInstall(context, request);
+      final job = await runPluginInstall(context, request);
+      if (mounted && job.phase == PluginInstallPhase.succeeded && !job.needsRestart) {
+        unawaited(_offerConnect(connector.packageName));
+      }
     } on StateError {
       // Its uninstall from the plugin sheet has not finished yet.
       messenger?.showBriefNotice(appL10n.connectorStillRemoving(title));
@@ -107,6 +131,7 @@ class _OfficialConnectorsCardState extends ConsumerState<OfficialConnectorsCard>
     final version = bundles?.where((b) => b.name == connectorsBundle).firstOrNull?.version;
     if (host == null || bundles == null || version == null) return const SizedBox.shrink();
     final installs = ref.watch(pluginInstallsProvider);
+    final accounts = ref.watch(connectorAccountsProvider).value ?? const <ConnectorAccount>[];
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
       child: ListPageCard(
@@ -118,23 +143,12 @@ class _OfficialConnectorsCardState extends ConsumerState<OfficialConnectorsCard>
                 context,
                 connector,
                 bundles.where((b) => b.name == connector.packageName && b.installed).firstOrNull,
+                account: accounts.where((a) => a.packageName == connector.packageName).firstOrNull,
                 installing: installs[connector.packageName]?.isActive ?? false,
-                canInstall: host.canInstall,
+                host: host,
                 version: version,
               ),
           ]),
-          // A relay takes no installs: DSH Web on that computer does.
-          if (!host.canInstall)
-            ListPageRow(
-              icon: AppIcons.web,
-              title: l10n.mcpOfficialWeb,
-              trailing: const Icon(AppIcons.openExternal, size: 16),
-              onTap: () => openDshWeb(
-                context,
-                ref,
-                target: const DshWebTarget(panel: DshWebPanel.plugins, pluginsTab: 'connectors'),
-              ),
-            ),
         ],
       ),
     );
@@ -144,36 +158,54 @@ class _OfficialConnectorsCardState extends ConsumerState<OfficialConnectorsCard>
     BuildContext context,
     OfficialConnector connector,
     PluginBundle? bundle, {
+    required ConnectorAccount? account,
     required bool installing,
-    required bool canInstall,
+    required PluginHost host,
     required String version,
   }) {
     final l10n = context.l10n;
     final title = connector.title(l10n);
+    final spec = '${connector.packageName}@$version';
     final Widget? trailing;
     if (installing || (bundle != null && _switching.contains(bundle.name))) {
       trailing = const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 1.8));
     } else if (bundle != null) {
       trailing = Switch.adaptive(value: bundle.enabled, onChanged: (on) => _switch(bundle, on));
-    } else if (canInstall) {
+    } else if (!host.safeMode && !host.installRefused) {
       trailing = OutlinedButton(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 32),
           padding: const EdgeInsets.symmetric(horizontal: 14),
           visualDensity: VisualDensity.compact,
         ),
-        onPressed: () => unawaited(_install(connector, version)),
+        // A relay takes no installs: the command to run on that computer.
+        onPressed: host.canInstall
+            ? () => unawaited(_install(connector, version))
+            : () => unawaited(
+                showPluginCommandSheet(
+                  context,
+                  title: l10n.hubPluginInstallComputer,
+                  command: pluginInstallCommand(spec),
+                  hostLabel: host.label,
+                ),
+              ),
         child: Text(l10n.commonInstall),
       );
     } else {
       trailing = null;
     }
+    // Switched on, its account says how it stands instead of what it is.
+    final status = bundle != null && bundle.enabled && account != null ? connectorAccountStatus(account) : '';
+    final phase = account?.display['phase'];
     return ListPageRow(
       key: ValueKey('connector-${connector.id}'),
       leading: _Mark(asset: connector.mark),
       leadingWidth: 40,
       title: title,
-      subtitle: connector.blurb(l10n),
+      subtitle: status.isEmpty ? connector.blurb(l10n) : status,
+      subtitleColor: status.isNotEmpty && (phase == 'unavailable' || phase == 'failed')
+          ? DshColors.of(context).warning
+          : null,
       subtitleMaxLines: 2,
       trailing: trailing,
       trailingSemanticLabel: bundle == null ? null : title,

@@ -399,7 +399,7 @@
   "pluginsWorkshopInstallFailed": "Couldn’t install from Workshop",
   "connectorsTitle": "Connectors & MCP",
   "connectorsEntrySubtitle": "Connector accounts and the Host's MCP servers",
-  "connectorsHint": "Official connectors such as Feishu and DingTalk, and the MCP servers the host runs. Once a connector is on, sign in under Accounts.",
+  "connectorsHint": "Official connectors such as Feishu and DingTalk, and the MCP servers the host runs. Open a connector to sign in to its account.",
   "connectorsAccounts": "Accounts",
   "connectorsServers": "MCP servers",
   "connectorsEmpty": "No connectors or MCP servers yet",

@@ -877,7 +877,7 @@
   "pluginsWorkshopInstallFailed": "没能从工坊安装",
   "connectorsTitle": "连接器与 MCP",
   "connectorsEntrySubtitle": "官方连接器的账号，和主机上的 MCP 服务器",
-  "connectorsHint": "飞书、钉钉这些官方连接器，和主机上运行的 MCP 服务器。连接器开启后，在「账号」里登录。",
+  "connectorsHint": "飞书、钉钉这些官方连接器，和主机上运行的 MCP 服务器。点开一个连接器登录它的账号。",
   "connectorsAccounts": "账号",
   "connectorsServers": "MCP 服务器",
   "connectorsEmpty": "还没有连接器或 MCP 服务器",

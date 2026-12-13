@@ -14294,7 +14294,7 @@ class L10nEn extends L10n {
   String get mcpConflict => 'The server list just changed. Try again';
 
   @override
-  String get mcpOfficialWeb => 'Manage official connectors on the web';
+  String get mcpSignIn => 'Sign-in';
 
   @override
   String get mcpNameHint => 'Letters, digits, - or _, up to 32 characters';
@@ -14389,7 +14389,7 @@ class L10nEn extends L10n {
   String get mcpScope => 'Scope (optional)';
 
   @override
-  String get mcpOAuthHelp => 'Once it’s saved and on, sign in under Accounts';
+  String get mcpOAuthHelp => 'Once it’s saved and on, sign in right on this page';
 
   @override
   String get mcpInheritedNote => 'A plugin adds this server: it can be edited or switched off, not deleted';
@@ -19798,7 +19798,7 @@ class L10nEn extends L10n {
 
   @override
   String get connectorsHint =>
-      'Official connectors such as Feishu and DingTalk, and the MCP servers the host runs. Once a connector is on, sign in under Accounts.';
+      'Official connectors such as Feishu and DingTalk, and the MCP servers the host runs. Open a connector to sign in to its account.';
 
   @override
   String get connectorsAccounts => 'Accounts';

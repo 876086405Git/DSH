@@ -25236,11 +25236,11 @@ abstract class L10n {
   /// **'服务器列表刚变过，请再试一次'**
   String get mcpConflict;
 
-  /// No description provided for @mcpOfficialWeb.
+  /// No description provided for @mcpSignIn.
   ///
   /// In zh, this message translates to:
-  /// **'在网页版管理官方连接器'**
-  String get mcpOfficialWeb;
+  /// **'登录'**
+  String get mcpSignIn;
 
   /// No description provided for @mcpNameHint.
   ///
@@ -25425,7 +25425,7 @@ abstract class L10n {
   /// No description provided for @mcpOAuthHelp.
   ///
   /// In zh, this message translates to:
-  /// **'保存并打开后，在「账号」里登录'**
+  /// **'保存并打开后，就在这一页登录'**
   String get mcpOAuthHelp;
 
   /// No description provided for @mcpInheritedNote.
@@ -34743,7 +34743,7 @@ abstract class L10n {
   /// No description provided for @connectorsHint.
   ///
   /// In zh, this message translates to:
-  /// **'飞书、钉钉这些官方连接器，和主机上运行的 MCP 服务器。连接器开启后，在「账号」里登录。'**
+  /// **'飞书、钉钉这些官方连接器，和主机上运行的 MCP 服务器。点开一个连接器登录它的账号。'**
   String get connectorsHint;
 
   /// No description provided for @connectorsAccounts.

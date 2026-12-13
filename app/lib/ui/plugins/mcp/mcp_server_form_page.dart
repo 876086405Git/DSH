@@ -23,6 +23,7 @@ import '../../settings/settings_widgets.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import '../connector_accounts.dart';
 import 'custom_mcp_errors.dart';
 import 'mcp_probe.dart';
 
@@ -444,6 +445,15 @@ class _McpServerFormPageState extends ConsumerState<McpServerFormPage> {
         ),
       ],
     ),
+    // Its grant, once saved with OAuth: 连接 here or on the connectors page.
+    if (widget.existing case final existing? when _initial.auth == McpAuthentication.oauth)
+      ConnectorAccountSection(
+        title: l10n.mcpSignIn,
+        where: (account) => account.key == mcpAccountKey(existing.name),
+        hint: true,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        gap: kSettingsGroupMargin.bottom,
+      ),
     _PairSection(
       kind: 'header',
       title: l10n.mcpHeaders,

@@ -1,22 +1,20 @@
-// 连接器与 MCP (DSH 0.3): the official connectors (installed and switched
-// here, official_connectors.dart), the accounts they sign in to, and the MCP
-// servers the Host runs with how each is doing. Everything an account says
-// (status, buttons, confirmations) comes from the Host in its own words; this
-// only lays it out. Custom servers (the profile's own rows) are added,
-// edited, switched, removed and imported here.
+// 连接器与 MCP (DSH 0.3): the official connectors (installed, switched and
+// signed in here, official_connectors.dart), other accounts (connector_accounts
+// .dart), and the MCP servers the Host runs with how each is doing. Custom
+// servers (the profile's own rows) are added, edited, switched, removed and
+// imported here.
 
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart' show activeConnectionProvider;
 import '../../state/custom_mcp_state.dart';
-import '../common/app_dialog.dart';
+import '../../state/plugins_state.dart' show installedPluginsProvider;
 import '../common/brief_notice.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
@@ -25,25 +23,19 @@ import '../common/status_chip.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'connector_accounts.dart';
 import 'mcp/custom_mcp_errors.dart';
 import 'mcp/mcp_import_sheet.dart';
 import 'mcp/mcp_probe.dart';
 import 'mcp/mcp_server_form_page.dart';
 import 'official_connectors.dart';
-
-/// Connector accounts, live; null when the Host has none to offer.
-final connectorAccountsProvider = StreamProvider.autoDispose<List<ConnectorAccount>?>((ref) {
-  final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
-  return client == null ? Stream.value(null) : client.watchConnectorAccounts();
-});
+import 'plugin_detail_sheet.dart';
 
 /// MCP servers the Host manages, live; null when it does not say.
 final mcpServersProvider = StreamProvider.autoDispose<List<McpManagedServer>?>((ref) {
   final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
   return client == null ? Stream.value(null) : client.watchMcpServers();
 }, retry: (_, _) => null);
-
-String _text(Object? json) => LocalizedText.fromJson(json)?.resolve(AppLocale.isEnglish ? 'en' : 'zh') ?? '';
 
 /// The plugins page's way in, on a link that carries either list. It opens
 /// no stream itself: the lists load when the page does.
@@ -82,10 +74,6 @@ class ConnectorsPage extends ConsumerStatefulWidget {
 }
 
 class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
-  /// Operations this App started, by account key: only these open a browser.
-  final _mine = <String, String>{};
-  final _opened = <String>{};
-
   /// Servers being restarted, probed or switched here.
   final _busy = <String>{};
 
@@ -94,58 +82,10 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
 
   DshClient? get _client => ref.read(activeConnectionProvider).value?.client;
 
-  Future<void> _press(ConnectorAccount account, Map<String, Object?> button) async {
-    final client = _client;
-    final command = button['command'];
-    if (client == null || command is! Map || command['operation'] is! String) return;
-    final confirm = button['confirm'];
-    if (confirm is Map) {
-      final ok = await showAppDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(_text(confirm['title'])),
-          content: Text(_text(confirm['body'])),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(context.l10n.commonCancel)),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(_text(confirm['label']))),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return;
-    }
-    Feel.tick();
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final l10n = context.l10n;
-    try {
-      final id = await client.startConnectorAccountOperation(account.key, command['operation'] as String);
-      _mine[account.key] = id;
-    } on DshRemoteException catch (e) {
-      messenger?.showBriefNotice(e.message.isEmpty ? l10n.connectorsFailed : e.message);
-    } catch (_) {
-      messenger?.showBriefNotice(l10n.connectorsFailed);
-    }
-  }
-
-  Future<void> _cancel(ConnectorAccount account) async {
-    final id = account.operationId;
-    final client = _client;
-    if (id == null || client == null) return;
-    try {
-      await client.cancelConnectorAccountOperation(account.key, id);
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.connectorsFailed);
-    }
-  }
-
-  /// Opens the sign-in page of an operation this App started, once.
-  void _handOff(List<ConnectorAccount> accounts) {
-    for (final account in accounts) {
-      final url = account.authorizationUrl;
-      final id = account.operationId;
-      if (url == null || id == null || _mine[account.key] != id || !_opened.add(id)) continue;
-      final uri = Uri.tryParse(url);
-      if (uri != null) unawaited(launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false));
-    }
+  /// An account's 「打开」: its plugin's sheet.
+  void _openPlugin(ConnectorAccount account) {
+    final bundle = ref.read(installedPluginsProvider).value?.where((b) => b.name == account.packageName).firstOrNull;
+    if (bundle != null) unawaited(showBundleSheet(context, bundle));
   }
 
   Future<void> _restart(String name) async {
@@ -216,7 +156,6 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    ref.listen(connectorAccountsProvider, (_, next) => _handOff(next.value ?? const []));
     final accounts = ref.watch(connectorAccountsProvider);
     final servers = ref.watch(mcpServersProvider);
     final custom = ref.watch(customMcpServersProvider).value;
@@ -259,21 +198,13 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
         else if (empty && !manageable && !official)
           EmptyView(icon: AppIcons.plugin, title: l10n.connectorsEmpty, message: l10n.connectorsEmptyHint)
         else ...[
-          if (accountList.isNotEmpty) ...[
-            ListPageCard(
-              title: l10n.connectorsAccounts,
-              children: FadeInList.wrap([
-                for (final account in accountList)
-                  _AccountRow(
-                    account: account,
-                    mine: _mine[account.key] == account.operationId && account.operationId != null,
-                    onPress: (button) => _press(account, button),
-                    onCancel: () => _cancel(account),
-                  ),
-              ]),
-            ),
-            const SizedBox(height: 24),
-          ],
+          // An official connector's account is on its own row and page.
+          ConnectorAccountSection(
+            title: l10n.connectorsAccounts,
+            where: (account) => !isOfficialConnectorPackage(account.packageName),
+            gap: 24,
+            onOpen: _openPlugin,
+          ),
           if (rows.isNotEmpty || others.isNotEmpty || manageable) ...[
             ListPageCard(
               title: l10n.connectorsServers,
@@ -324,119 +255,6 @@ class _Spinner extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 1.8));
-}
-
-StatusTone _tone(String phase) => switch (phase) {
-  'connected' => StatusTone.ok,
-  'connecting' || 'checking' || 'authorizing' || 'waiting-browser' => StatusTone.busy,
-  'unavailable' || 'failed' => StatusTone.warn,
-  _ => StatusTone.idle,
-};
-
-/// A connector's account as the Host lays it out: title, a status chip, the
-/// detail line, a failure, and its buttons in their order.
-class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.account, required this.mine, required this.onPress, required this.onCancel});
-
-  final ConnectorAccount account;
-
-  /// An operation this App started is running: it can be cancelled here.
-  final bool mine;
-  final void Function(Map<String, Object?> button) onPress;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
-    final display = account.display;
-    final phase = display['phase'] is String ? display['phase'] as String : 'checking';
-    final status = _text(display['badge'] ?? display['status']);
-    final detail = _text(display['detail']);
-    final failure = display['failure'] is Map ? _text((display['failure'] as Map)['text']) : '';
-    final buttons = [
-      for (final b in display['buttons'] is List ? display['buttons'] as List : const [])
-        if (b is Map) b.cast<String, Object?>(),
-    ];
-    final notice = account.resultNotice?.resolve(AppLocale.isEnglish ? 'en' : 'zh');
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _text(account.copy['title']).isEmpty ? account.key : _text(account.copy['title']),
-                  style: theme.textTheme.bodyLarge,
-                ),
-              ),
-              if (status.isNotEmpty) StatusChip(tone: _tone(phase), label: status),
-            ],
-          ),
-          if (detail.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(detail, style: theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary, height: 1.45)),
-            ),
-          if (failure.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(failure, style: theme.textTheme.bodySmall!.copyWith(color: dsh.warning)),
-            ),
-          if (notice != null && notice.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(notice, style: theme.textTheme.bodySmall!.copyWith(color: dsh.success)),
-            ),
-          if (buttons.isNotEmpty || mine)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final button in buttons)
-                    button['variant'] == 'primary'
-                        ? FilledButton.tonal(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 34),
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            onPressed: () => onPress(button),
-                            child: Text(_text(button['label'])),
-                          )
-                        : OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 34),
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            onPressed: () => onPress(button),
-                            child: Text(_text(button['label'])),
-                          ),
-                  if (mine && phase != 'connected')
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: colors.onSurfaceVariant,
-                      ),
-                      onPressed: onCancel,
-                      child: Text(l10n.commonCancel),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 /// A running server's state in words, with the Host's own words for what
