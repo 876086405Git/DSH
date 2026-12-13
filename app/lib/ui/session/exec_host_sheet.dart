@@ -17,6 +17,7 @@ import '../../state/exec_host_state.dart';
 import '../../state/session_search.dart' show folderLabel;
 import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
+import '../common/edge_fade.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
 import '../common/sheet_title_bar.dart';
@@ -537,29 +538,31 @@ class _FoldersState extends ConsumerState<_Folders> {
                             onSubmitted: _submitPath,
                           ),
                         )
-                      : ListView(
-                          key: const ValueKey('crumbs'),
-                          controller: _crumbs,
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            for (final (i, crumb) in [...?listing?.crumbs].indexed) ...[
-                              if (i > 0) Center(child: Icon(AppIcons.disclosure, size: 12, color: dsh.textTertiary)),
-                              TextButton(
-                                // The folder open now reads strongest; the ones above it are the way back.
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  foregroundColor: dsh.textTertiary,
-                                  disabledForegroundColor: colors.onSurface,
-                                  textStyle: theme.textTheme.bodyMedium!.copyWith(
-                                    fontWeight: i == listing!.crumbs.length - 1 ? FontWeight.w600 : FontWeight.w400,
+                      : HorizontalEdgeFade(
+                          child: ListView(
+                            key: const ValueKey('crumbs'),
+                            controller: _crumbs,
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              for (final (i, crumb) in [...?listing?.crumbs].indexed) ...[
+                                if (i > 0) Center(child: Icon(AppIcons.disclosure, size: 12, color: dsh.textTertiary)),
+                                TextButton(
+                                  // The folder open now reads strongest; the ones above it are the way back.
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    foregroundColor: dsh.textTertiary,
+                                    disabledForegroundColor: colors.onSurface,
+                                    textStyle: theme.textTheme.bodyMedium!.copyWith(
+                                      fontWeight: i == listing!.crumbs.length - 1 ? FontWeight.w600 : FontWeight.w400,
+                                    ),
                                   ),
+                                  onPressed: i == listing.crumbs.length - 1 ? null : () => unawaited(_open(crumb.path)),
+                                  child: Text(crumb.name.isEmpty ? '/' : crumb.name),
                                 ),
-                                onPressed: i == listing.crumbs.length - 1 ? null : () => unawaited(_open(crumb.path)),
-                                child: Text(crumb.name.isEmpty ? '/' : crumb.name),
-                              ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                 ),
               ),

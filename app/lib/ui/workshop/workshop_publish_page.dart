@@ -24,6 +24,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/attachments.dart' show formatBytes;
 import '../../state/workshop_auth_state.dart';
@@ -86,6 +87,10 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
   /// person came back to send something else, not to read it again.
   WorkshopSubmission? _seenResult;
 
+  /// The submission whose acceptance was felt: a cleanup retry passes through the phases again with
+  /// the same one.
+  String? _feltAccepted;
+
   /// Looking at the form again after the pack was made (「修改资料」).
   bool _editing = false;
 
@@ -123,6 +128,7 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
         (status == WorkshopSubmissionStatus.pending || status == WorkshopSubmissionStatus.approved)) {
       _seenResult = publish.result;
     }
+    _feltAccepted = publish.result?.id;
     _scheduleRestore();
   }
 
@@ -150,6 +156,17 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
   }
 
   void _onPublishChanged(WorkshopPublishState? before, WorkshopPublishState now) {
+    // The upload you watched went through and was taken in: once for each submission.
+    final accepted = now.result;
+    if (before != null &&
+        before.phase != WorkshopPublishPhase.complete &&
+        now.phase == WorkshopPublishPhase.complete &&
+        accepted != null &&
+        accepted.id != _feltAccepted &&
+        (accepted.status == WorkshopSubmissionStatus.pending || accepted.status == WorkshopSubmissionStatus.approved)) {
+      _feltAccepted = accepted.id;
+      Feel.finished();
+    }
     if (before != null && !identical(before.session, now.session)) {
       // Another account or workshop: nothing chosen for the old one carries over.
       setState(() {

@@ -649,6 +649,13 @@ class StreamingAsrModelCard extends ConsumerWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
+    // The download you watched finished: live captions are ready.
+    ref.listen(streamingAsrModelProvider.select((m) => m.status), (before, now) {
+      if (now == StreamingAsrModelStatus.ready &&
+          (before == StreamingAsrModelStatus.downloading || before == StreamingAsrModelStatus.verifying)) {
+        Feel.finished();
+      }
+    });
     final model = ref.watch(streamingAsrModelProvider);
     final controller = ref.read(streamingAsrModelProvider.notifier);
     final total = voiceModelMegabytes(model.totalBytes);

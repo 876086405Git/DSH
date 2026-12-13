@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'edge_fade.dart';
 import 'pressable.dart';
 
 /// Breadcrumb capsules in one scrolling row, kept scrolled to the current
@@ -52,19 +53,21 @@ class _BreadcrumbRowState extends State<BreadcrumbRow> {
     padding: const EdgeInsets.only(bottom: BreadcrumbRow.gap),
     child: SizedBox(
       height: BreadcrumbRow.height,
-      child: ListView.separated(
-        controller: _scroll,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: widget.crumbs.length,
-        separatorBuilder: (_, _) => SizedBox(
-          width: 20,
-          child: Center(child: Icon(AppIcons.disclosure, size: 16, color: DshColors.of(context).textTertiary)),
-        ),
-        itemBuilder: (context, i) => BreadcrumbCapsule(
-          label: widget.crumbs[i].label,
-          current: i == widget.crumbs.length - 1,
-          onTap: () => widget.onTap(widget.crumbs[i].path),
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: widget.crumbs.length,
+          separatorBuilder: (_, _) => SizedBox(
+            width: 20,
+            child: Center(child: Icon(AppIcons.disclosure, size: 16, color: DshColors.of(context).textTertiary)),
+          ),
+          itemBuilder: (context, i) => BreadcrumbCapsule(
+            label: widget.crumbs[i].label,
+            current: i == widget.crumbs.length - 1,
+            onTap: () => widget.onTap(widget.crumbs[i].path),
+          ),
         ),
       ),
     ),

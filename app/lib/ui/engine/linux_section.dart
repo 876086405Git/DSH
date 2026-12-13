@@ -63,6 +63,12 @@ class LinuxSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    // The install you watched finished: Linux is here.
+    ref.listen(iosGuestProvider, (before, now) {
+      if ((before?.installing ?? false) && !now.installing && now.failure == null && (now.status?.installed ?? false)) {
+        Feel.finished();
+      }
+    });
     final view = ref.watch(iosGuestProvider);
     final status = view.status;
     // An app built without it, or not known yet: nothing to offer.

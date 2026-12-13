@@ -16,6 +16,7 @@ import '../../state/plugins_state.dart' show installedPluginsProvider;
 import '../../state/voice_scribe_settings.dart';
 import '../common/app_sheet.dart';
 import '../common/capsule_chip.dart';
+import '../common/edge_fade.dart';
 import '../common/expand_reveal.dart';
 import '../common/list_page_row.dart';
 import '../common/row_marks.dart';
@@ -162,20 +163,22 @@ class _PluginInventoryPageState extends ConsumerState<PluginInventoryPage> {
             SliverToBoxAdapter(
               child: SizedBox(
                 height: 44,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  children: [
-                    for (final p in presets)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: CapsuleChoiceChip(
-                          label: presetLabel(p),
-                          selected: p.id == preset?.id,
-                          onSelected: () => setState(() => _preset = p.id),
+                child: HorizontalEdgeFade(
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    children: [
+                      for (final p in presets)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: CapsuleChoiceChip(
+                            label: presetLabel(p),
+                            selected: p.id == preset?.id,
+                            onSelected: () => setState(() => _preset = p.id),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

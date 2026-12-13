@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agents/header_agents.dart' show HeaderBack;
+import '../common/edge_fade.dart';
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../../feel/feel.dart';
@@ -3159,58 +3160,60 @@ class _SendModeToolbar extends StatelessWidget {
           padding: const EdgeInsets.all(5),
           child: Material(
             type: MaterialType.transparency,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  for (final (mode, icon, label, hint, iconColor, highlight) in items)
-                    Tooltip(
-                      message: hint,
-                      child: Semantics(
-                        button: true,
-                        label: label,
-                        hint: hint,
-                        excludeSemantics: true,
-                        onTap: () => onPick(mode),
-                        child: Pressable(
-                          child: InkWell(
-                            key: ValueKey('send-mode-${mode.name}'),
-                            customBorder: const StadiumBorder(),
-                            onTap: () => onPick(mode),
-                            child: Container(
-                              constraints: const BoxConstraints(minHeight: 36),
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              decoration: highlight
-                                  ? ShapeDecoration(
-                                      color: colors.primary.withValues(alpha: 0.1),
-                                      shape: const StadiumBorder(),
-                                    )
-                                  : null,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 6,
-                                children: [
-                                  Icon(icon, size: 16, color: iconColor),
-                                  Text(
-                                    label,
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    style: theme.textTheme.labelMedium?.copyWith(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      color: colors.onSurface,
+            child: HorizontalEdgeFade(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    for (final (mode, icon, label, hint, iconColor, highlight) in items)
+                      Tooltip(
+                        message: hint,
+                        child: Semantics(
+                          button: true,
+                          label: label,
+                          hint: hint,
+                          excludeSemantics: true,
+                          onTap: () => onPick(mode),
+                          child: Pressable(
+                            child: InkWell(
+                              key: ValueKey('send-mode-${mode.name}'),
+                              customBorder: const StadiumBorder(),
+                              onTap: () => onPick(mode),
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 36),
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                decoration: highlight
+                                    ? ShapeDecoration(
+                                        color: colors.primary.withValues(alpha: 0.1),
+                                        shape: const StadiumBorder(),
+                                      )
+                                    : null,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 6,
+                                  children: [
+                                    Icon(icon, size: 16, color: iconColor),
+                                    Text(
+                                      label,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: theme.textTheme.labelMedium?.copyWith(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                        color: colors.onSurface,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

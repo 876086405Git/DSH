@@ -16,6 +16,7 @@ import '../../l10n/l10n.dart';
 import '../../state/models_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_sheet.dart';
+import '../common/edge_fade.dart';
 import '../common/empty_view.dart';
 import '../common/pressable.dart';
 import '../common/segmented_pill.dart';
@@ -776,16 +777,18 @@ class _ChannelBar extends StatelessWidget {
         final rowHeight = MediaQuery.textScalerOf(context).scale(height);
         return SizedBox(
           height: rowHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: inset),
-            itemCount: groups.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, i) => _ChannelChip(
-              label: groups[i].name,
-              selected: groups[i].id == shown,
-              style: style,
-              onTap: () => onChanged(groups[i].id),
+          child: HorizontalEdgeFade(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: inset),
+              itemCount: groups.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) => _ChannelChip(
+                label: groups[i].name,
+                selected: groups[i].id == shown,
+                style: style,
+                onTap: () => onChanged(groups[i].id),
+              ),
             ),
           ),
         );

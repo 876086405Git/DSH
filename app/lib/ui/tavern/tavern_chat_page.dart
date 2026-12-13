@@ -18,6 +18,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../speech/read_aloud.dart';
 import '../../speech/voice_cloud.dart';
+import '../common/edge_fade.dart';
 import '../speech/speech_ui.dart';
 import '../../state/connection_state.dart';
 import '../../state/provider_keys.dart';
@@ -2851,20 +2852,22 @@ class _SlashRow extends StatelessWidget {
       TavernSlash.impersonate => l10n.tavernWriteForMe,
     };
     return _TrayRow(
-      child: ListView.separated(
-        key: const ValueKey('tavern-slash-row'),
-        scrollDirection: Axis.horizontal,
-        itemCount: TavernSlash.values.length,
-        separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
-        itemBuilder: (context, i) {
-          final c = TavernSlash.values[i];
-          return CapsuleChoiceChip(
-            key: ValueKey('tavern-slash-${c.word}'),
-            label: '/${c.word} ${label(c)}',
-            selected: false,
-            onSelected: () => onPick(c),
-          );
-        },
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          key: const ValueKey('tavern-slash-row'),
+          scrollDirection: Axis.horizontal,
+          itemCount: TavernSlash.values.length,
+          separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
+          itemBuilder: (context, i) {
+            final c = TavernSlash.values[i];
+            return CapsuleChoiceChip(
+              key: ValueKey('tavern-slash-${c.word}'),
+              label: '/${c.word} ${label(c)}',
+              selected: false,
+              onSelected: () => onPick(c),
+            );
+          },
+        ),
       ),
     );
   }
@@ -2939,22 +2942,24 @@ class _QuickReplyRow extends StatelessWidget {
   }
 
   Widget _row(List<(String, String)> scriptButtons) => _TrayRow(
-    child: ListView.separated(
-      key: const ValueKey('tavern-quick-replies'),
-      scrollDirection: Axis.horizontal,
-      itemCount: members.length + directed.length + replies.length + scriptButtons.length + (replies.isEmpty ? 1 : 2),
-      separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
-      // The director's suggestions arrive whenever it has them: each new
-      // one fades in, a beat after the one before it.
-      itemBuilder: (context, i) => i < members.length
-          ? CapsuleChoiceChip(
-              key: ValueKey('tavern-speak-${members[i].$1}'),
-              icon: AppIcons.mention,
-              label: members[i].$2,
-              selected: false,
-              onSelected: () => onSpeak?.call(members[i].$1),
-            )
-          : _directedOrReply(context, i - members.length, scriptButtons),
+    child: HorizontalEdgeFade(
+      child: ListView.separated(
+        key: const ValueKey('tavern-quick-replies'),
+        scrollDirection: Axis.horizontal,
+        itemCount: members.length + directed.length + replies.length + scriptButtons.length + (replies.isEmpty ? 1 : 2),
+        separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
+        // The director's suggestions arrive whenever it has them: each new
+        // one fades in, a beat after the one before it.
+        itemBuilder: (context, i) => i < members.length
+            ? CapsuleChoiceChip(
+                key: ValueKey('tavern-speak-${members[i].$1}'),
+                icon: AppIcons.mention,
+                label: members[i].$2,
+                selected: false,
+                onSelected: () => onSpeak?.call(members[i].$1),
+              )
+            : _directedOrReply(context, i - members.length, scriptButtons),
+      ),
     ),
   );
 

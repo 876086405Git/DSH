@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
 import '../theme/motion.dart';
+import 'edge_fade.dart';
 
 /// Long press with a body: held, the thing sinks a little; when the press lands it
 /// springs up past its size, as the menu opens. The standard tier only has the press.
@@ -279,15 +280,16 @@ class _RollingCountState extends State<RollingCount> with SingleTickerProviderSt
       animation: _curved,
       builder: (context, _) {
         final t = _curved.value;
-        return ClipRect(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < length; i++)
-                if (oldChars[i] == newChars[i])
-                  if (newChars[i] != ' ') text(newChars[i]) else const SizedBox.shrink()
-                else
-                  Stack(
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < length; i++)
+              if (oldChars[i] == newChars[i])
+                if (newChars[i] != ' ') text(newChars[i]) else const SizedBox.shrink()
+              else
+                // Faded out past the line rather than cut at it.
+                RollFade(
+                  child: Stack(
                     alignment: Alignment.center,
                     children: [
                       if (oldChars[i] != ' ')
@@ -296,8 +298,8 @@ class _RollingCountState extends State<RollingCount> with SingleTickerProviderSt
                         Transform.translate(offset: Offset(0, sign * distance * (1 - t)), child: text(newChars[i])),
                     ],
                   ),
-            ],
-          ),
+                ),
+          ],
         );
       },
     );

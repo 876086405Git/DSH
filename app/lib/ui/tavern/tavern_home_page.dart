@@ -16,6 +16,7 @@ import '../../tavern/tavern_quick_replies.dart';
 import '../bots/bot_format.dart' show shortTime;
 import '../common/app_sheet.dart';
 import '../common/capsule_chip.dart';
+import '../common/edge_fade.dart';
 import '../common/fluid_bits.dart';
 import '../common/search_capsule.dart';
 import '../features/feature_kit.dart';
@@ -288,20 +289,22 @@ class _TavernHomePageState extends ConsumerState<TavernHomePage> with SingleTick
                     ),
                   if (tags.isNotEmpty) ...[
                     if (searchable) const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      key: const ValueKey('tavern-tags'),
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final tag in [null, ...tags]) ...[
-                            CapsuleChoiceChip(
-                              label: tag ?? l10n.tavernAllTags,
-                              selected: _tag == tag,
-                              onSelected: () => setState(() => _tag = tag),
-                            ),
-                            const SizedBox(width: 8),
+                    HorizontalEdgeFade(
+                      child: SingleChildScrollView(
+                        key: const ValueKey('tavern-tags'),
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final tag in [null, ...tags]) ...[
+                              CapsuleChoiceChip(
+                                label: tag ?? l10n.tavernAllTags,
+                                selected: _tag == tag,
+                                onSelected: () => setState(() => _tag = tag),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ],

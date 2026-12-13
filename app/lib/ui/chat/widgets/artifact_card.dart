@@ -166,6 +166,8 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       if (note == null) {
         setState(() => _busy = null);
       } else {
+        // Saved, after its progress ring: landed. Opening is just a hand-off.
+        if (busy == _Busy.saving) Feel.finished();
         _report(note);
       }
     } catch (e) {

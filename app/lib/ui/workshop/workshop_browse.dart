@@ -13,6 +13,7 @@ import '../../state/workshop_install_state.dart';
 import '../../workshop/workshop_models.dart';
 import '../../workshop/workshop_repository.dart';
 import '../common/capsule_chip.dart';
+import '../common/edge_fade.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
@@ -122,26 +123,28 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
             child: Row(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
-                    child: Row(
-                      children: [
-                        for (final (kind, label) in [
-                          (WorkshopKindFilter.all, l10n.workshopKindAll),
-                          (WorkshopKindFilter.pet, l10n.workshopKindPet),
-                          (WorkshopKindFilter.companion, l10n.workshopKindCompanion),
-                          (WorkshopKindFilter.theme, l10n.workshopKindTheme),
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: CapsuleChoiceChip(
-                              label: label,
-                              selected: state.kind == kind,
-                              onSelected: () => controller.setKind(kind),
+                  child: HorizontalEdgeFade(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+                      child: Row(
+                        children: [
+                          for (final (kind, label) in [
+                            (WorkshopKindFilter.all, l10n.workshopKindAll),
+                            (WorkshopKindFilter.pet, l10n.workshopKindPet),
+                            (WorkshopKindFilter.companion, l10n.workshopKindCompanion),
+                            (WorkshopKindFilter.theme, l10n.workshopKindTheme),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: CapsuleChoiceChip(
+                                label: label,
+                                selected: state.kind == kind,
+                                onSelected: () => controller.setKind(kind),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -155,51 +158,55 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
         ),
         if (categories.isNotEmpty)
           SliverToBoxAdapter(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Row(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: CapsuleChoiceChip(
-                      label: l10n.workshopCategoryAll,
-                      selected: state.category == null,
-                      onSelected: () => controller.setCategory(null),
-                    ),
-                  ),
-                  for (final cat in categories)
+            child: HorizontalEdgeFade(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Row(
+                  children: [
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: CapsuleChoiceChip(
-                        label: workshopCategoryText(l10n, cat),
-                        selected: state.category == cat,
-                        onSelected: () => controller.setCategory(state.category == cat ? null : cat),
+                        label: l10n.workshopCategoryAll,
+                        selected: state.category == null,
+                        onSelected: () => controller.setCategory(null),
                       ),
                     ),
-                ],
+                    for (final cat in categories)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: CapsuleChoiceChip(
+                          label: workshopCategoryText(l10n, cat),
+                          selected: state.category == cat,
+                          onSelected: () => controller.setCategory(state.category == cat ? null : cat),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
         if (tags.isNotEmpty)
           SliverToBoxAdapter(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-              child: Row(
-                children: [
-                  for (final tag in tags)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: _WorkshopTagFilterChip(
-                        label: tag,
-                        selected: state.tag?.toLowerCase() == tag.toLowerCase(),
-                        onTap: () => controller.setTag(
-                          state.tag?.toLowerCase() == tag.toLowerCase() ? null : tag,
+            child: HorizontalEdgeFade(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                child: Row(
+                  children: [
+                    for (final tag in tags)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _WorkshopTagFilterChip(
+                          label: tag,
+                          selected: state.tag?.toLowerCase() == tag.toLowerCase(),
+                          onTap: () => controller.setTag(
+                            state.tag?.toLowerCase() == tag.toLowerCase() ? null : tag,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

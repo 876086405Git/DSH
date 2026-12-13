@@ -7,6 +7,7 @@ import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../media/gallery.dart' show imageProviderBytes;
 import '../../../state/attachments.dart';
+import '../../common/edge_fade.dart';
 import '../../common/pressable.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
@@ -137,35 +138,37 @@ class ComposerTray extends StatelessWidget {
     final gallery = _draftGallery(images);
     return SizedBox(
       height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.zero,
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final a = items[i];
-          final tile = a.isImage
-              ? _Thumb(
-                  size: const Size.square(56),
-                  heroTag: 'draft-${a.id}',
-                  image: MemoryImage(a.bytes),
-                  onTap: () => openAttachmentGallery(context, gallery, initialPage: images.indexOf(a)),
-                )
-              : FileCard(name: a.name, bytes: a.size, height: 56, tinted: true);
-          final label = i < labels.length ? labels[i] : null;
-          return _Removable(
-            onRemove: () => onRemove(a),
-            label: l10n.chatRemoveAttachment(a.name),
-            child: label == null
-                ? tile
-                : Stack(
-                    children: [
-                      tile,
-                      Positioned(left: 6, bottom: 6, child: label),
-                    ],
-                  ),
-          );
-        },
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.zero,
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            final a = items[i];
+            final tile = a.isImage
+                ? _Thumb(
+                    size: const Size.square(56),
+                    heroTag: 'draft-${a.id}',
+                    image: MemoryImage(a.bytes),
+                    onTap: () => openAttachmentGallery(context, gallery, initialPage: images.indexOf(a)),
+                  )
+                : FileCard(name: a.name, bytes: a.size, height: 56, tinted: true);
+            final label = i < labels.length ? labels[i] : null;
+            return _Removable(
+              onRemove: () => onRemove(a),
+              label: l10n.chatRemoveAttachment(a.name),
+              child: label == null
+                  ? tile
+                  : Stack(
+                      children: [
+                        tile,
+                        Positioned(left: 6, bottom: 6, child: label),
+                      ],
+                    ),
+            );
+          },
+        ),
       ),
     );
   }

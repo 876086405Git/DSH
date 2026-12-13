@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../state/market_stats.dart';
 import '../../state/plugins_state.dart';
 import '../common/capsule_chip.dart';
+import '../common/edge_fade.dart';
 import '../common/list_page_row.dart';
 import '../common/search_capsule.dart';
 import '../common/segmented_pill.dart';
@@ -526,10 +527,12 @@ class _ChipBar extends StatelessWidget {
     final height = (scale * 1.4 + 26).clamp(42.0, 60.0);
     return SizedBox(
       height: height,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: padding,
-        children: children,
+      child: HorizontalEdgeFade(
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: padding,
+          children: children,
+        ),
       ),
     );
   }

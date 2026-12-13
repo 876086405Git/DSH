@@ -14,6 +14,7 @@ import '../../forum/forum_auth.dart';
 import '../../forum/forum_models.dart';
 import '../../forum/forum_state.dart';
 import '../common/capsule_chip.dart';
+import '../common/edge_fade.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/pressable.dart';
@@ -79,24 +80,26 @@ class _ForumHomePageState extends ConsumerState<ForumHomePage> {
 
     final capsules = SizedBox(
       height: 52,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        children: [
-          for (final (label, feed) in [
-            (l10n.remoteForumLatest, const ForumFeed.latest()),
-            (l10n.remoteForumTop, const ForumFeed.top()),
-            for (final c in site?.topLevel ?? const <ForumCategory>[]) (c.name, ForumFeed.category(c)),
-          ])
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: CapsuleChoiceChip(
-                label: label,
-                selected: _feed == feed,
-                onSelected: () => setState(() => _feed = feed),
+      child: HorizontalEdgeFade(
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          children: [
+            for (final (label, feed) in [
+              (l10n.remoteForumLatest, const ForumFeed.latest()),
+              (l10n.remoteForumTop, const ForumFeed.top()),
+              for (final c in site?.topLevel ?? const <ForumCategory>[]) (c.name, ForumFeed.category(c)),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: CapsuleChoiceChip(
+                  label: label,
+                  selected: _feed == feed,
+                  onSelected: () => setState(() => _feed = feed),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
 

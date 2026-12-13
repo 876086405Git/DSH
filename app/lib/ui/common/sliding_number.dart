@@ -2,12 +2,17 @@
 // spring (after motion-primitives' Sliding Number: stiffness 280, damping 18,
 // mass 0.3). A place rolls the way the number moved — 9 → 10 carries its ones
 // forward one step to 0 — and never more than nine steps, however far the
-// number jumped. Under reduced motion the digits change in place.
+// number jumped. A rolling digit fades out past the place's edges instead of
+// being cut there, and blurs a little along the roll while it moves fast.
+// Under reduced motion the digits change in place.
+
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/theme.dart';
+import 'edge_fade.dart';
 
 class SlidingNumber extends StatelessWidget {
   const SlidingNumber(this.value, {super.key, this.style});
@@ -58,6 +63,11 @@ class SlidingNumber extends StatelessWidget {
 
 const _spring = SpringDescription(mass: 0.3, stiffness: 280, damping: 18);
 
+/// The most a roll blurs, in places (ems), and the speed (places a second) it
+/// takes: a one-step roll peaks near a third of that.
+const _blurMax = 0.06;
+const _blurAtSpeed = 24.0;
+
 /// One place. It tracks the number down to that place ([count]: 123 is 12 at
 /// the tens), so a carry is one step on, and shows its last digit.
 class _Place extends StatefulWidget {
@@ -105,34 +115,42 @@ class _PlaceState extends State<_Place> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRect(
-      child: AnimatedBuilder(
-        animation: _at,
-        builder: (context, _) {
-          // A spring settles within a hair of its target: that is the target.
-          final raw = _at.value;
-          final at = (raw - raw.roundToDouble()).abs() < 1e-3 ? raw.roundToDouble() : raw;
-          final below = at.floorToDouble();
-          final shift = at - below;
-          final digit = below.toInt() % 10;
-          // Sized by a 0; the digit leaving goes up as the next comes from below.
-          return Stack(
-            alignment: Alignment.center,
-            children: [
-              Visibility.maintain(visible: false, child: Text('0', style: widget.style)),
-              FractionalTranslation(
-                translation: Offset(0, -shift),
-                child: Text('$digit', style: widget.style),
-              ),
-              if (shift > 0)
+    final em = MediaQuery.textScalerOf(context).scale(widget.style.fontSize ?? 14);
+    return AnimatedBuilder(
+      animation: _at,
+      builder: (context, _) {
+        // A spring settles within a hair of its target: that is the target.
+        final raw = _at.value;
+        final at = (raw - raw.roundToDouble()).abs() < 1e-3 ? raw.roundToDouble() : raw;
+        final below = at.floorToDouble();
+        final shift = at - below;
+        final digit = below.toInt() % 10;
+        final blur = em * _blurMax * (_at.velocity.abs() / _blurAtSpeed).clamp(0.0, 1.0);
+        // Sized by a 0; the digit leaving goes up as the next comes from below,
+        // fading out past the place's edges rather than cut at them.
+        return RollFade(
+          active: shift > 0,
+          child: ImageFiltered(
+            enabled: shift > 0 && blur >= 0.25,
+            imageFilter: ImageFilter.blur(sigmaY: blur),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Visibility.maintain(visible: false, child: Text('0', style: widget.style)),
                 FractionalTranslation(
-                  translation: Offset(0, 1 - shift),
-                  child: Text('${(digit + 1) % 10}', style: widget.style),
+                  translation: Offset(0, -shift),
+                  child: Text('$digit', style: widget.style),
                 ),
-            ],
-          );
-        },
-      ),
+                if (shift > 0)
+                  FractionalTranslation(
+                    translation: Offset(0, 1 - shift),
+                    child: Text('${(digit + 1) % 10}', style: widget.style),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

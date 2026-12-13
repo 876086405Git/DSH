@@ -310,6 +310,23 @@ abstract final class Feel {
   /// A switch turned [on] or off.
   static void toggle(bool on) => on ? moment(Haptic.on, Cue.on) : moment(Haptic.off, Cue.off);
 
+  /// Something you watched to the end landed: a download, an install, an unpack, a sign-in. Weak
+  /// then strong, and the done chime: the same as a long turn finishing. [once]: one landing shown
+  /// in more than one place (a page and the capsule over it, two screens waiting on one install)
+  /// is felt once within [finishedOnce] when each passes the same key.
+  static void finished({Object? once}) {
+    if (once != null) {
+      final now = clock.now();
+      _finishedAt.removeWhere((_, at) => now.difference(at) >= finishedOnce);
+      if (_finishedAt.containsKey(once)) return;
+      _finishedAt[once] = now;
+    }
+    moment(Haptic.success, Cue.done);
+  }
+
+  static const finishedOnce = Duration(seconds: 5);
+  static final _finishedAt = <Object, DateTime>{};
+
   /// A haptic and its sound together: [cue] where there is one.
   static void moment(Haptic kind, [Cue? sound]) {
     haptic(kind);
@@ -584,6 +601,7 @@ abstract final class Feel {
     _soundsDirFuture = null;
     debugCacheDir = null;
     _lastTexture = null;
+    _finishedAt.clear();
     _pendingLaunch = null;
     _launchReady = native ? (Completer<void>()..complete()) : null;
     _launchLoaded = native;

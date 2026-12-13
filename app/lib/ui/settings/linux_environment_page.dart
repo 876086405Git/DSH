@@ -176,6 +176,10 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
+    // The install you watched finished and Linux came up.
+    ref.listen(ohosLinuxProvider.select((v) => v.state), (before, now) {
+      if (before == OhosLinuxState.installing && now == OhosLinuxState.enabled) Feel.finished();
+    });
     final view = ref.watch(ohosLinuxProvider);
     final snapshot = view.snapshot;
     final (tone, label) = linuxStatus(l10n, view);

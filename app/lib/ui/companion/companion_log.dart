@@ -30,6 +30,7 @@ import '../chat/render/math_syntax.dart' show normalizeMath;
 import '../chat/tool_view.dart';
 import '../chat/widgets/artifact_card.dart' show ArtifactCard;
 import '../chat/widgets/tool_images.dart' show ToolImages;
+import '../common/edge_fade.dart';
 import '../common/expand_reveal.dart';
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
@@ -1257,21 +1258,23 @@ class _CompanionLogState extends State<CompanionLog> {
 
   Widget _filters(BuildContext context) {
     final l10n = context.l10n;
-    return ListView(
-      key: const ValueKey('filters'),
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      children: [
-        for (final (filter, label) in [
-          (CompanionLogFilter.all, l10n.companionLogFilterAll),
-          (CompanionLogFilter.media, l10n.companionLogFilterMedia),
-          (CompanionLogFilter.screen, l10n.companionLogFilterScreen),
-        ])
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: _Chip(label: label, selected: _filter == filter, onTap: () => setState(() => _filter = filter)),
-          ),
-      ],
+    return HorizontalEdgeFade(
+      child: ListView(
+        key: const ValueKey('filters'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        children: [
+          for (final (filter, label) in [
+            (CompanionLogFilter.all, l10n.companionLogFilterAll),
+            (CompanionLogFilter.media, l10n.companionLogFilterMedia),
+            (CompanionLogFilter.screen, l10n.companionLogFilterScreen),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _Chip(label: label, selected: _filter == filter, onTap: () => setState(() => _filter = filter)),
+            ),
+        ],
+      ),
     );
   }
 
