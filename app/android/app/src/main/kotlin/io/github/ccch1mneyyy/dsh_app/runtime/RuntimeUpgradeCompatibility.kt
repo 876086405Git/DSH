@@ -37,7 +37,17 @@ internal fun checkEngineCompatibility(
     if (previous.optString("abi") != abi || shipped.optString("abi") != abi ||
         osIdentity(rootfs) != (base?.osRelease ?: osIdentity(payloadTree))) throw RuntimeUpgradeBlocked("base")
     if (previous.has("upgrade")) {
-        if (parseUpgrade(previous).baseId != next.baseId) throw RuntimeUpgradeBlocked("base")
+        val previousUpgrade = parseUpgrade(previous)
+        if (previousUpgrade.baseId != next.baseId) {
+            // The coexist build's runtime came from a different Ubuntu mirror snapshot than the
+            // one this app bundles: the base layer changed only in /usr and /var, which an engine
+            // upgrade never touches (it replaces ENGINE_PATHS alone). Take over when the
+            // interpreter still matches - same Ubuntu release and byte-identical python3 - so a
+            // user's pip/apt installs and home stay as they are instead of forcing a reset.
+            val interpreterMatches = previousUpgrade.ubuntuVersion == next.ubuntuVersion &&
+                (if (base != null) matchesPython(rootfs, base.python3Sha256) else samePython(rootfs, payloadTree))
+            if (!interpreterMatches) throw RuntimeUpgradeBlocked("base")
+        }
     } else {
         // One-time adoption of old bundles. Do not infer compatibility just
         // from rNN or Node versions. Keep Python and all user pip packages.
@@ -132,4 +142,3 @@ private fun samePython(old: File, next: File): Boolean = try {
 private fun matchesPython(tree: File, expected: String?): Boolean = try {
     expected != null && pythonDigest(tree).joinToString("") { "%02x".format(it) } == expected
 } catch (_: Exception) { false }
-

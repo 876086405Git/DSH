@@ -57,7 +57,14 @@ class RuntimeUpgradeCompatibilityTest {
     @Test fun changedFactorySystemStopsWithoutResetting() {
         installed()
         write("rootfs/etc/dsh-app/runtime.json", info("old").put("upgrade", descriptor("b".repeat(64))).toString())
+        write("rootfs/opt/python/bin/python3", "different binary")
         rejected("base")
+    }
+
+    @Test fun changedFactoryBaseIsTakenOverWhenTheInterpreterMatches() {
+        installed()
+        write("rootfs/etc/dsh-app/runtime.json", info("old").put("upgrade", descriptor("b".repeat(64))).toString())
+        assertEquals("a".repeat(64), check().baseId)
     }
 
     @Test fun wrongAbiOrUserDistributionUpgradeIsNotSilentlyAccepted() {
@@ -154,6 +161,7 @@ class RuntimeUpgradeCompatibilityTest {
         rejected("base")
         layeredAssets()
         write("rootfs/etc/dsh-app/runtime.json", info("old").put("upgrade", descriptor("b".repeat(64))).toString())
+        write("rootfs/opt/python/bin/python3", "different binary")
         rejected("base")
     }
 
