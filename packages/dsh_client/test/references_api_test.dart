@@ -114,6 +114,33 @@ void main() {
       });
     });
 
+    test('only missing speech or an old tunnel refusal hides the catalog', () async {
+      const endpoint = 'speech/catalog';
+      const missing = DshRemoteException('gateway/invocation-unavailable', 'off', {'endpoint': endpoint});
+      const old = DshRemoteException('METHOD_NOT_ALLOWED', 'old', {'remote': true, 'endpoint': endpoint});
+      Future<SpeechCatalog?> catalog(DshException error, {String kind = 'remote-relay'}) {
+        final client = DshClient.withCarrier(_Carrier({endpoint: (_) => throw error}, kind: kind));
+        addTearDown(client.close);
+        return client.speechCatalog();
+      }
+
+      expect(await catalog(missing), isNull);
+      expect(await catalog(const DshRemoteException('gateway/lookup-not-found', 'off')), isNull);
+      await expectLater(catalog(const DshRemoteException('gateway/internal', 'off'), kind: 'http'), throwsA(isA<DshRemoteException>()));
+      expect(await catalog(old), isNull);
+      await expectLater(catalog(old, kind: 'http'), throwsA(same(old)));
+      for (final error in const [
+        DshRemoteException('METHOD_NOT_ALLOWED', 'denied'),
+        DshRemoteException('gateway/lookup-not-found', 'other', {'endpoint': 'speech/prepare'}),
+        DshRemoteException('gateway/invocation-unavailable', 'other', {'endpoint': 'speech/prepare'}),
+        DshRemoteException('gateway/internal', 'failed'),
+        DshHttpException(403, 'denied'),
+        DshTransportException('timeout'),
+      ]) {
+        await expectLater(catalog(error), throwsA(same(error)));
+      }
+    });
+
     test('speech: exact missing Remote endpoint is null', () async {
       final carrier = _Carrier(
         {},
@@ -280,14 +307,14 @@ void main() {
 }
 
 class _Carrier extends DshCarrier {
-  _Carrier(this.handlers, {this.failure, this.allowed = true});
+  _Carrier(this.handlers, {this.kind = 'test', this.failure, this.allowed = true});
   final Map<String, Object? Function(Map<String, Object?>)> handlers;
   final Object? failure;
   final bool allowed;
   final calls = <(String, Map<String, Object?>)>[];
 
   @override
-  String get kind => 'test';
+  final String kind;
 
   @override
   DshTracer? get tracer => null;

@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'endpoint_compat.dart';
+import 'errors.dart';
 import 'json.dart';
 import 'session_api.dart';
 
@@ -63,6 +64,8 @@ class SpeechProviderView {
 
   /// Recording now works: ready, or prepared and woken on demand.
   bool get usable => phase == 'ready' || phase == 'standby' || phase == 'waking';
+
+  bool get preparing => const {'checking', 'downloading', 'loading', 'cancelling'}.contains(phase);
 }
 
 /// `SpeechPreparationState`: one provider's resource preparation.
@@ -195,18 +198,22 @@ class SpeechTranscript {
 }
 
 extension SpeechApi on DshClient {
-  /// Whether the carrier lets `speech/*` through (remote tunnels do not).
+  /// Local routing only; [speechCatalog] checks the connected Host.
   bool get canTranscribe => supportsEndpoint('speech/catalog') && supportsEndpoint('speech/transcribe');
 
   /// `speech/catalog`; null when this endpoint is absent or the carrier cannot
   /// reach speech. Service lifecycle, permission and protocol failures stay visible.
   Future<SpeechCatalog?> speechCatalog() async {
-    if (!canTranscribe) return null;
     const endpoint = 'speech/catalog';
+    if (!canTranscribe) return null;
     try {
       return SpeechCatalog.fromJson(await rpc.call(endpoint));
-    } catch (error) {
-      if (isRemoteEndpointAbsent(error, endpoint)) return null;
+    } on DshException catch (error) {
+      if (isOptionalEndpointAbsent(error, endpoint)) return null;
+      if (carrier.kind == 'remote-relay' && error is DshRemoteException && error.code == 'gateway/lookup-not-found') {
+        final missing = error.details['endpoint'];
+        if (missing == null || missing == endpoint) return null;
+      }
       rethrow;
     }
   }

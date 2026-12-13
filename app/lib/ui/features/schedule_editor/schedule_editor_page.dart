@@ -349,7 +349,13 @@ class _ScheduleEditorPageState extends ConsumerState<ScheduleEditorPage> {
       }
       setState(() => _formError = scheduleUpdateError(result.code));
     } on Object catch (e) {
-      if (_currentSave(authorization)) setState(() => _formError = context.l10n.featuresScheduleSaveError(_short(e)));
+      if (!_currentSave(authorization)) return;
+      final unavailable = task.usesTargetProtocol && client.isOptionalEndpointAbsent(e, 'schedule/edit');
+      setState(() {
+        _formError = unavailable
+            ? context.l10n.remoteWorkspaceErrUnsupported
+            : context.l10n.featuresScheduleSaveError(_short(e));
+      });
     }
   }
 

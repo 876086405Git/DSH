@@ -560,6 +560,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     _voice = VoiceInputController(
       input: _input,
       bridge: ref.read(voiceBridgeProvider),
+      allowRemote: (client) => mounted && ref.read(voiceSettingsProvider.notifier).allowsRemote(client),
       mode: () => ref.read(voiceSettingsProvider.notifier).ready(),
       cloud: (mode) => ref.read(voiceCloudProvider)(mode),
       cloudLikely: () => ref.read(voiceCloudLikelyProvider)(),

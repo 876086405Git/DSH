@@ -23,9 +23,13 @@ class CommandRow extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final dsh = DshColors.of(context);
     final (tileBg, tileFg) = dsh.tool(ToolTone.neutral);
-    final failed = notice.done && !notice.success;
+    final compact = switch (notice) {
+      final CompactNotice tracked => tracked,
+      _ => null,
+    };
+    final failed = notice.done && !notice.success && compact?.neutral != true;
     final text = notice.text?.trim();
-    final result = !notice.done
+    final result = !notice.done && compact == null
         ? null
         : (text == null || text.isEmpty)
         ? (notice.success ? l10n.commonCompleted : l10n.chatCommandFailed)
@@ -73,6 +77,7 @@ class CommandRow extends StatelessWidget {
               ],
             ),
           ),
+          if (compact?.action case final action?) TextButton(onPressed: action.invoke, child: Text(action.label)),
           const SizedBox(width: 8),
           SizedBox(
             height: StreamRow.lead,

@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/session_deletion_state.dart';
+import '../../state/session_list_refresh.dart';
 import '../../state/session_search.dart';
 import '../../state/sessions_state.dart';
 import '../common/app_sheet.dart';
@@ -329,6 +330,11 @@ class _SearchBody extends ConsumerWidget {
     final l10n = context.l10n;
     final view = ref.watch(sessionSearchViewProvider);
     final sessions = ref.watch(sessionsProvider);
+    if ((archivedOnly || view.query.isNotEmpty) &&
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false) {
+      ref.watch(sessionListRefreshProvider(archivedOnly ? SessionArchiveFilter.archived : null));
+    }
     final connected = ref.watch(activeConnectionProvider.select((c) => c.value != null));
     final host = ref.watch(activeHostProvider);
     final hostName = ref.watch(hostNameProvider(host)) ?? (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);

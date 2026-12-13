@@ -8,6 +8,12 @@ class WorkspaceUploadedFile {
   final int bytes;
 }
 
+/// Preflight the live tunnel without allocating the base64 payload.
+abstract interface class InlineFileUploadCarrier {
+  /// [args] contains the actual upload arguments with an empty data string.
+  bool canSendInlineFile(Map<String, Object?> args, int encodedDataBytes);
+}
+
 /// Optional carrier support for uploading directly to a session's workspace.
 abstract interface class WorkspaceUploadCarrier {
   /// Capability of the current authenticated connection, never a cached Host.

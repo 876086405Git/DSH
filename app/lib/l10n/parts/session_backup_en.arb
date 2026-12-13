@@ -5,6 +5,7 @@
   "backupHint": "Save chats to this phone and restore them to any host’s workspace. Restoring creates a new chat without attachments, source files, or cross-chat links.",
   "backupCancelled": "Cancelled. Previously saved backups are still ready to use.",
   "backupUnknown": "Restore outcome unknown (won’t auto-retry). Reconnect to the target host to check, or verify there directly.",
+  "backupPartial": "The host created a chat (ID: {id}), but its history may be incomplete. Check it before importing again.",
   "backupFailed": "Failed ({code}). Check your connection or storage and try again.",
   "backupSaved": "Saved {count} backups.",
   "backupSavedCloseFailed": "Saved {count} backups. The source export session didn’t close cleanly and will release on disconnect or idle.",

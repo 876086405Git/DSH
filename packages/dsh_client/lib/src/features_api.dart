@@ -564,7 +564,11 @@ extension FeaturesApi on DshClient {
         'request': {'sessionId': sessionId, 'jobId': jobId},
       }),
     );
-    return value['outcome'] == 'requested';
+    return switch (value['outcome']) {
+      'requested' => true,
+      'already-finished' => false,
+      _ => throw const DshProtocolException('job/kill: invalid outcome'),
+    };
   }
 
   // ── skills ───────────────────────────────────────────────────────────────

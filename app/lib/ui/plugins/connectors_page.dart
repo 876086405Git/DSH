@@ -35,7 +35,7 @@ final connectorAccountsProvider = StreamProvider.autoDispose<List<ConnectorAccou
 final mcpServersProvider = StreamProvider.autoDispose<List<McpManagedServer>?>((ref) {
   final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
   return client == null ? Stream.value(null) : client.watchMcpServers();
-});
+}, retry: (_, _) => null);
 
 String _text(Object? json) => LocalizedText.fromJson(json)?.resolve(AppLocale.isEnglish ? 'en' : 'zh') ?? '';
 
@@ -146,8 +146,12 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
     setState(() => _busy.add(server.name));
     try {
       await client.restartMcpServer(server.name);
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.connectorsFailed);
+    } catch (error) {
+      if (!mounted) return;
+      final message = client.isOptionalEndpointAbsent(error, 'mcpManager/restart')
+          ? context.l10n.remoteWorkspaceErrUnsupported
+          : context.l10n.connectorsFailed;
+      ScaffoldMessenger.maybeOf(context)?.showBriefNotice(message);
     } finally {
       if (mounted) setState(() => _busy.remove(server.name));
     }
@@ -168,6 +172,10 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
       if (mounted) setState(() => _busy.remove(server.name));
     }
     if (!mounted) return;
+    if (error != null && client.isOptionalEndpointAbsent(error, 'mcpManager/probe')) {
+      ScaffoldMessenger.maybeOf(context)?.showBriefNotice(context.l10n.remoteWorkspaceErrUnsupported);
+      return;
+    }
     unawaited(
       showAppSheet<void>(
         context,
@@ -184,17 +192,32 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
     final servers = ref.watch(mcpServersProvider);
     final accountList = accounts.value ?? const <ConnectorAccount>[];
     final serverList = servers.value ?? const <McpManagedServer>[];
-    final loading = accounts.isLoading && servers.isLoading;
+    final empty = accountList.isEmpty && serverList.isEmpty;
     return AppPage.list(
       title: l10n.connectorsTitle,
       subtitle: Text(l10n.connectorsHint),
       children: [
-        if (loading)
+        if (empty && (accounts.hasError || servers.hasError))
+          EmptyView(
+            icon: AppIcons.plugin,
+            title: l10n.connectorsFailed,
+            actionLabel: l10n.commonRetry,
+            onAction: () {
+              if (accounts.hasError) ref.invalidate(connectorAccountsProvider);
+              if (servers.hasError) ref.invalidate(mcpServersProvider);
+            },
+          )
+        else if (empty && (accounts.isLoading || servers.isLoading))
           const Padding(
             padding: EdgeInsets.all(48),
             child: Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2))),
           )
-        else if (accountList.isEmpty && serverList.isEmpty)
+        else if (accounts.value == null && servers.value == null)
+          EmptyView(
+            icon: AppIcons.plugin,
+            title: _client == null ? l10n.commonEngineUnreachable : l10n.remoteWorkspaceErrUnsupported,
+          )
+        else if (empty)
           EmptyView(icon: AppIcons.plugin, title: l10n.connectorsEmpty, message: l10n.connectorsEmptyHint)
         else ...[
           if (accountList.isNotEmpty)

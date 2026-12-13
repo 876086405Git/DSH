@@ -56,7 +56,12 @@ void main() {
     expect(await client.listSessions(), isEmpty);
     final me = await clientId();
     final link = server.links.values.single;
-    expect(server.peers[me]!.capabilities, ['transport.relay.resume.v1', 'transport.relay', 'transport.relay.attach']);
+    expect(server.peers[me]!.capabilities, [
+      'transport.relay.resume.v1',
+      'transport.relay',
+      'transport.relay.attach',
+      'gateway.discovery.v1',
+    ]);
     expect(server.relayAttaches, [
       {
         'connectionId': link.id,

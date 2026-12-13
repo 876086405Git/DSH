@@ -422,9 +422,45 @@ void main() {
   });
 
   group('remote hosts', () {
+    List<Override> relayOverrides(FakeWorkspaceHost host) => workspaceOverrides(
+      host,
+      connection: HostConnection(
+        client: DshClient.withCarrier(host),
+        isLocal: false,
+        kind: HostKind.relay,
+        hostId: 'remote',
+      ),
+    );
+
+    testWidgets('Remote creation follows the current listing and never registers a workspace', (tester) async {
+      final host = FakeWorkspaceHost(folders: ['/root/code'])
+        ..createByPath['/root/code'] = true;
+      await _pump(tester, const DirectoryBrowserPage(), relayOverrides(host));
+      expect(find.byTooltip('新建文件夹'), findsNothing);
+      await tester.tap(find.text('code'));
+      await _settle(tester);
+      await tester.tap(find.byTooltip('新建文件夹'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), 'new-app');
+      await tester.tap(find.text('创建'));
+      await _settle(tester);
+      expect(host.argsOf('directoryPicker/createDirectory').single, {'path': '/root/code', 'name': 'new-app'});
+      expect(host.argsOf('workspace/create'), isEmpty);
+      expect(find.text('选择「new-app」'), findsOneWidget);
+      expect(find.byTooltip('新建文件夹'), findsNothing);
+    });
+
+    testWidgets('SSH does not require the Remote creation flag', (tester) async {
+      final host = FakeWorkspaceHost();
+      final overrides = workspaceOverrides(host, connection: workspaceHost(host, local: false));
+      await _pump(tester, const DirectoryBrowserPage(), overrides);
+      expect(find.byTooltip('新建文件夹'), findsOneWidget);
+    });
+
     testWidgets('listing-only carriers get no 新建文件夹', (tester) async {
       final relay = FakeWorkspaceHost(home: '/Users/me', folders: ['/Users/me/code'], canCreate: false);
-      await _pump(tester, const DirectoryBrowserPage(), workspaceOverrides(relay));
+      relay.createByPath[relay.home] = true;
+      await _pump(tester, const DirectoryBrowserPage(), relayOverrides(relay));
       expect(find.text('选择「主目录」'), findsOneWidget);
       expect(find.text('code'), findsOneWidget);
       expect(find.byTooltip('新建文件夹'), findsNothing);

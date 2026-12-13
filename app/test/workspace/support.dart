@@ -34,8 +34,9 @@ class FakeWorkspaceHost extends DshCarrier {
 
   final String home;
 
-  /// False imitates the DSH Remote allow-list (listing only).
+  /// The carrier can still block creation independently of the Host listing.
   final bool canCreate;
+  final Map<String, bool> createByPath = {};
 
   /// False imitates a Host that composes the native picker.
   final bool browse;
@@ -210,6 +211,7 @@ class FakeWorkspaceHost extends DshCarrier {
     return {
       'path': path,
       'home': home,
+      'canCreateDirectory': ?createByPath[path],
       'crumbs': crumbs,
       'entries': [
         for (final c in children)

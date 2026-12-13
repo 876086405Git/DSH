@@ -29,7 +29,11 @@ Future<bool> _decide(BuildContext context, WidgetRef ref, SessionAutoResumeDecis
   final messenger = ScaffoldMessenger.maybeOf(context);
   final client = ref.read(activeConnectionProvider).value?.client;
   try {
-    if (client != null && await client.decideSessionAutoResume(decision) == true) return true;
+    if (client != null) {
+      if (await client.decideSessionAutoResume(decision) == true) return true;
+      messenger?.showBriefNotice(l10n.remoteWorkspaceErrUnsupported);
+      return false;
+    }
   } catch (_) {
     // Reported below; the view stays as the Host last said.
   }

@@ -165,10 +165,11 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
   ) => _run(() async {
     final target = await _peer();
     if (!mounted || _stopped(session)) throw const SessionTransferCancelledException();
-    if (store.restores.any(
-      (e) => e.backupId == backup.id && e.pending && e.target.hostIdentity == target.hostIdentity,
-    )) {
-      _message = context.l10n.backupUnknown;
+    final unresolved = store.restores
+        .where((e) => e.backupId == backup.id && e.pending && e.target.hostIdentity == target.hostIdentity)
+        .firstOrNull;
+    if (unresolved != null) {
+      _message = _resultText(context.l10n, unresolved);
       return;
     }
     if (!await _confirm(context.l10n.backupRestoreConfirm(backup.title, workspace.title))) return;
@@ -199,11 +200,13 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
       );
     } on SessionImportOutcomeUnknownException {
       rethrow;
-    } catch (_) {
-      if (recorded) await store.forgetRestore(pending);
+    } catch (error) {
+      if (!recorded) rethrow;
+      if (pending.partialFailure(error) case final partial?) return _recordResult(partial, store);
+      await store.forgetRestore(pending);
       rethrow;
     }
-    await _recordResult(pending, result, store);
+    await _recordResult(pending.completed(result), store);
     if (mounted && !_stopped(session)) unawaited(ref.read(sessionsProvider.notifier).refresh());
   });
 
@@ -214,27 +217,36 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
       _message = context.l10n.backupOriginalDevice;
       return;
     }
-    final result = await RemoteSessionTransfer(session).status(batchId: pending.batchId, requestId: pending.requestId);
+    final SessionImportResult? result;
+    try {
+      result = await RemoteSessionTransfer(session).status(batchId: pending.batchId, requestId: pending.requestId);
+    } on RemoteRpcException catch (error) {
+      final partial = pending.partialFailure(error);
+      if (partial == null) rethrow;
+      return _recordResult(partial, store);
+    }
     if (result == null) {
       if (mounted) _message = context.l10n.backupUnknown;
       return;
     }
-    await _recordResult(pending, result, store);
+    await _recordResult(pending.completed(result), store);
   });
 
-  Future<void> _recordResult(BackupRestore pending, SessionImportResult result, SessionBackupStore store) async {
-    if (mounted) {
-      setState(
-        () => _message = result.workspaceAttached
-            ? context.l10n.backupRestored(result.sessionId)
-            : context.l10n.backupRestoredDetached(result.sessionId),
-      );
+  String _resultText(L10n l10n, BackupRestore restore) {
+    if (restore.sessionId case final id?) {
+      return restore.workspaceAttached == true ? l10n.backupRestored(id) : l10n.backupRestoredDetached(id);
     }
+    if (restore.partialSessionId case final id?) return l10n.backupPartial(id);
+    return l10n.backupUnknown;
+  }
+
+  Future<void> _recordResult(BackupRestore restore, SessionBackupStore store) async {
     try {
-      await store.saveRestore(pending.completed(result));
+      await store.saveRestore(restore);
+      if (mounted && !restore.pending) _message = _resultText(context.l10n, restore);
     } catch (_) {
-      // A local storage failure must not erase a known successful Host result.
-      if (mounted) setState(() => _message = '$_message\n${context.l10n.backupRecordFailed}');
+      // Even a partial session ID must remain visible if saving it fails.
+      if (mounted) _message = '${_resultText(context.l10n, restore)}\n${context.l10n.backupRecordFailed}';
     }
   }
 
@@ -361,7 +373,9 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
                 for (final p in pending)
                   ListTile(
                     title: Text(p.target.hostName),
-                    subtitle: Text(l10n.backupUnknown),
+                    subtitle: p.partialSessionId == null
+                        ? Text(l10n.backupUnknown)
+                        : SelectableText(_resultText(l10n, p)),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -396,10 +410,8 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
                     subtitle: SelectableText(
                       [
                         '${b.source.hostName} · ${MaterialLocalizations.of(context).formatShortDate(b.createdAt.toLocal())}',
-                        for (final r in store.restores.where((r) => r.backupId == b.id && !r.pending).take(1))
-                          r.workspaceAttached == true
-                              ? l10n.backupRestored(r.sessionId!)
-                              : l10n.backupRestoredDetached(r.sessionId!),
+                        for (final r in store.restores.where((r) => r.backupId == b.id).take(1))
+                          if (!r.pending) _resultText(l10n, r),
                       ].join('\n'),
                     ),
                     trailing: PopupMenuButton<String>(

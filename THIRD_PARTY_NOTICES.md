@@ -135,14 +135,17 @@ DS Bot 的 NOTICE 原文附在文末。
 | 许可 | MIT（全文另见 `packages/dsh_remote/LICENSE-ds-harness-remote`） |
 | 用途 | 远程连接：协议、分帧、校验、加密信道、直连（WebRTC）与连接逻辑 |
 | 对应上游版本 | `7e387df`（Host 插件 0.6.0）；工作区上传协议参考 `479b94341c0d0de63846f21d0fcca26997d158d1`（Host 插件 0.6.2）；Control 协议、lease 与恢复行为对齐 `77604776fbbc626caa9f95850bb3d5a3fd1248ba`（2026-11-22 main），Dart 移植保留本地 RPC 不重放语义 |
+| 路由及传输增量 | `7487b22b1412ff49baa55489b19bf40c1897e850`，按 Dart 客户端调用和回退语义适配；网关发现、只读重取、二进制分块及消息协商的上游样本见下表 |
 
 路径均相对 `packages/dsh_remote/`：
 
 | 本仓库文件 | 上游来源 |
 |---|---|
 | `lib/src/server/server_api.dart` | `apps/android/src/services/api.ts`（`RemoteServerApi`，含 `turnCredentials`）、`docs/protocol.md`、`docs/plugin-integration.md` |
+| `lib/src/server/gateway.dart`、`lib/src/account/gateway_cache.dart` | `packages/protocol/src/index.ts`、`packages/app-core/src/services/api.ts`、`packages/app-core/src/state/connection-actions.ts`（按 Host 选路、旧站兼容与失效） |
 | `lib/src/account/remote_account.dart` | `apps/android/src/services/server-session-manager.ts`、`device-directory.ts`、`connection.ts`、`packages/plugin/src/cli.ts`；初次选路失败在同一 tunnel 回落、已确认 lease 的 Control 恢复参考当前 `adaptive-transport.ts`、`server-connection.ts` |
 | `lib/src/carrier/tunnel_carrier.dart` | `packages/client-core/src/remote-gateway.ts`；白名单来自 `packages/plugin/src/harness-remote-bridge.ts`、`terminal-policy.ts`；工作区上传协议与文件名校验参考 `docs/protocol.md`、`packages/plugin/src/workspace-upload.ts`、`rpc-router.ts`（`479b943`），Dart 重写，遵守协议绝对上限，具体路径/版本限制以主机回复为准 |
+| `lib/src/carrier/remote_endpoints.dart`、`lib/src/carrier/workspace_download.dart` | `packages/client-core/src/remote-gateway.ts`、`workspace-download.ts`、`packages/protocol/src/binary-workspace-read.ts`（端点分类、重读与二进制工作区读取） |
 | `lib/src/crypto/noise_ik.dart` | `packages/crypto/src/noise.ts`、`packages/crypto/src/index.ts`（会话封装）；Noise IK 状态机为本项目自行实现，经上游作者同意 |
 | `lib/src/channel/secure_channel.dart` | `packages/plugin/src/client-secure-transport.ts`、`packages/plugin/src/server-connection.ts` |
 | `lib/src/channel/rpc_client.dart` | `packages/client-core/src/index.ts`（`RemoteClientCore`） |
@@ -156,7 +159,7 @@ DS Bot 的 NOTICE 原文附在文末。
 | `lib/src/transport/peer_connection.dart` | `packages/webrtc/src/rtc-data-channel.ts`（`inspectSelectedPath`、LAN 判定）、`packages/webrtc/src/rtc-adapter.ts`（地址范围、`stunOnlyIceServers`、DataChannel 名称） |
 | `lib/src/util/bytes.dart` | `packages/protocol/src/wire-json.ts`（拒绝重复字段）、`packages/protocol/src/index.ts`（规范 Base64URL） |
 | `test/fixtures/noise-ik.json` | `fixtures/crypto/v1/noise-ik.json`（原样复制） |
-| `test/fixtures/protocol-v1/` | `fixtures/protocol/v1`（原样复制） |
+| `test/fixtures/protocol-v1/` | `fixtures/protocol/v1`；网关、消息协商和二进制样本来自 `packages/protocol/fixtures/protocol/v1/{account/gateway-discovery,negotiation/secure-message-limit,workspace/binary-read}.json`（原样复制） |
 | `tool/e2e/patch-webrtc.mjs` | 不复制代码：在 E2E 时改写上游 `apps/server/src/gateway.ts`，按托管 Server 的行为打开 WebRTC 协商与 signaling 转发 |
 
 ### Libraries.dev（MIT）

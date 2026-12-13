@@ -141,7 +141,7 @@ extension SessionAutoResumeApi on DshClient {
           break;
         } on Object catch (error, stack) {
           if (!stopped) {
-            if (isRemoteEndpointAbsent(error, endpoint)) {
+            if (isOptionalEndpointAbsent(error, endpoint)) {
               controller.add(null);
             } else {
               controller.addError(error, stack);
@@ -173,7 +173,7 @@ extension SessionAutoResumeApi on DshClient {
       await rpc.call(endpoint, {'decision': decision.toJson()});
       return true;
     } on Object catch (error) {
-      if (isRemoteEndpointAbsent(error, endpoint)) return null;
+      if (isOptionalEndpointAbsent(error, endpoint)) return null;
       rethrow;
     }
   }

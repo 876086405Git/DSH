@@ -4575,6 +4575,27 @@ class L10nZh extends L10n {
   String get chatCommandCompactionCancelled => '已取消压缩';
 
   @override
+  String get chatCommandCompactionRunning => '正在压缩上下文…';
+
+  @override
+  String get chatCommandCompactionCancelling => '正在取消压缩，等待主机确认…';
+
+  @override
+  String get chatCommandCompactionUnconfirmed => '暂时无法确认压缩状态';
+
+  @override
+  String get chatCommandCompactionPrevious => '上次结果未确认，请先查看对话';
+
+  @override
+  String get chatCommandCompactionCheck => '查询状态';
+
+  @override
+  String get chatCommandCompactionResume => '恢复';
+
+  @override
+  String get chatCommandCompactionStorage => '无法保存压缩请求，未提交';
+
+  @override
   String get chatCommandCompactionBusy => '正在忙，稍后再压缩';
 
   @override
@@ -21803,6 +21824,11 @@ class L10nZh extends L10n {
   String get backupUnknown => '恢复结果未知，不会自动重导。请连回目标主机查询，或直接去目标端确认。';
 
   @override
+  String backupPartial(String id) {
+    return '目标主机已创建对话（ID：$id），但历史可能不完整。请先核对，别重复导入。';
+  }
+
+  @override
   String backupFailed(String code) {
     return '操作失败（$code），请检查网络和存储空间后重试。';
   }
@@ -31825,6 +31851,24 @@ class L10nZh extends L10n {
 
   @override
   String get voiceModeEngineHint => '用引擎里的语音模型识别';
+
+  @override
+  String get voiceRemoteHint => '录音会发到当前远程主机，由主机上的模型或云端服务识别';
+
+  @override
+  String get voiceRemoteNotReady => '远程主机的语音识别尚未就绪，请检查语音设置或更换识别方式';
+
+  @override
+  String get voiceRemoteUnavailable => '这台主机不支持或尚未启用语音识别';
+
+  @override
+  String get voiceRemoteFooter => '在主机上下载模型或更改默认识别服务，不会切换上面的识别方式。';
+
+  @override
+  String get voiceRemoteCloud => '云端服务';
+
+  @override
+  String get voiceRemoteUse => '设为默认';
 
   @override
   String get voiceFallbackStarted => '已改用语音模型，请再说一次';

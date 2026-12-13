@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_remote/dsh_remote.dart' show RemoteDshClient;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -77,6 +78,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     required this.input,
     required this.bridge,
     required this.client,
+    this.allowRemote,
     Object? Function()? inputOwner,
     Future<VoiceMode> Function()? mode,
     bool Function()? modelReady,
@@ -103,7 +105,11 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(refresh());
   }
 
-  String get _noRecognizer => _harmony() ? appL10n.harmonyVoiceSystemUnavailable : appL10n.voiceConfigureEither;
+  String get _noRecognizer {
+    if (_runClient?.isRemote ?? false) return appL10n.voiceRemoteNotReady;
+    if (_runMode == VoiceMode.engine) return appL10n.voiceConfigureEngine;
+    return _harmony() ? appL10n.harmonyVoiceSystemUnavailable : appL10n.voiceConfigureEither;
+  }
 
   static Future<VoiceMode> _automatic() async => VoiceMode.auto;
   static bool _noModel() => false;
@@ -113,6 +119,9 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   final TextEditingController input;
   final VoiceBridge bridge;
   final DshClient? Function() client;
+  final bool Function(DshClient client)? allowRemote;
+
+  bool _allowed(DshClient client) => !client.isRemote || allowRemote?.call(client) == true;
 
   /// The draft receiving phone recognition. Defaults to the client; the chat
   /// supplies its saved host selection, which survives transport replacement.
@@ -235,6 +244,11 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<_VoiceTarget?> _readCatalog(DshClient? c, MuxGeneration? generation) async {
     if (c == null || !_caps.recorder || !identical(client(), c) || !identical(c.mux.generation, generation)) {
+      return null;
+    }
+    if (!_allowed(c)) {
+      _catalogProbe++;
+      _catalog = null;
       return null;
     }
     final probe = ++_catalogProbe;
@@ -400,7 +414,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       if (!_current(operation)) return;
       if (target == null) {
         _finish();
-        _say(VoiceMessage(_runMode == VoiceMode.engine ? appL10n.voiceConfigureEngine : _noRecognizer, change: true));
+        _say(VoiceMessage(_noRecognizer, change: true));
         return;
       }
       await _startRecorder(operation, target);
@@ -626,7 +640,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (!_current(operation)) return;
-    if (target == null || !target.current(client())) {
+    if (target == null || !target.current(client()) || !_allowed(target.client)) {
       _finish();
       _say(VoiceMessage(appL10n.commonEngineUnreachable));
       return;
@@ -643,7 +657,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
         language: target.catalog.language,
       );
       if (!_current(operation)) return;
-      if (!target.current(client())) {
+      if (!target.current(client()) || !_allowed(target.client)) {
         _finish();
         return;
       }

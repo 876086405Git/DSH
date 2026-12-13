@@ -494,6 +494,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _voice = VoiceInputController(
       input: _input,
       bridge: ref.read(voiceBridgeProvider),
+      allowRemote: ref.read(voiceSettingsProvider.notifier).allowsRemote,
       mode: () async {
         final mode = await ref.read(voiceSettingsProvider.notifier).ready();
         return mounted && ref.read(harmonyLocalVoiceProvider) ? voiceModeOnHarmonyLocal(mode) : mode;
@@ -531,6 +532,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // A download or deletion changes capabilities without replacing the host.
     ref.listenManual(voiceModelProvider.select((s) => s.status == VoiceModelStatus.ready), (_, _) {
       if (mounted && (ref.read(activeConnectionProvider).value?.isLocal ?? false)) {
+        unawaited(_voice.refreshAfterModelChange());
+      }
+    });
+    // Opting into a Remote recognizer can make the microphone available.
+    ref.listenManual(voiceSettingsProvider, (_, _) {
+      if (mounted && ref.read(activeConnectionProvider).value?.kind == HostKind.relay) {
         unawaited(_voice.refreshAfterModelChange());
       }
     });

@@ -22,6 +22,7 @@ import '../../state/hosts_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
+import '../../state/session_list_refresh.dart';
 import '../../state/sessions_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../../state/read_list_identity.dart';
@@ -481,6 +482,9 @@ class _SessionList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final sessions = ref.watch(sessionsProvider);
+    if (TickerMode.valuesOf(context).enabled && ModalRoute.isCurrentOf(context) != false) {
+      ref.watch(sessionListRefreshProvider(SessionArchiveFilter.active));
+    }
     final identity = ref.watch(readListIdentityProvider);
     final workspace = ref.watch(selectedWorkspaceProvider);
     // Null while loading, or while a selected workspace's members haven't

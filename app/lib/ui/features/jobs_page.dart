@@ -219,7 +219,10 @@ class _JobOutputPageState extends ConsumerState<JobOutputPage> {
         messenger?.showSnackBar(SnackBar(content: Text(l10n.featuresJobAlreadyEnded)));
       }
     } catch (e) {
-      messenger?.showSnackBar(SnackBar(content: Text(featureErrorText(l10n.featuresJobStopFailed, e))));
+      final message = client.isOptionalEndpointAbsent(e, 'job/kill')
+          ? l10n.remoteWorkspaceErrUnsupported
+          : featureErrorText(l10n.featuresJobStopFailed, e);
+      messenger?.showSnackBar(SnackBar(content: Text(message)));
       if (mounted) setState(() => _stopping = false);
     }
   }
@@ -233,9 +236,7 @@ class _JobOutputPageState extends ConsumerState<JobOutputPage> {
       title: l10n.featuresJobOutput,
       subtitle: Text(jobSummary(_job)),
       actions: [
-        // The DSH Remote relay doesn't forward `job/kill`.
-        if (_job.live &&
-            (ref.watch(activeConnectionProvider).value?.client.carrier.allowsEndpoint('job/kill') ?? false))
+        if (_job.live && (ref.watch(activeConnectionProvider).value?.client.supportsEndpoint('job/kill') ?? false))
           GlassIconButton(
             icon: AppIcons.stop,
             tooltip: l10n.commonStop,

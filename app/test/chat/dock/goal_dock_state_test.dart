@@ -110,7 +110,7 @@ void main() {
       expect(backend.calls, isEmpty);
     });
 
-    test('without goals/get (relay) pause is still offered', () async {
+    test('without goals/get pause is still offered', () async {
       final backend = FakeGoalBackend(canRead: false);
       final s = _Setup(goal: goalOf(), backend: backend);
       addTearDown(s.dispose);

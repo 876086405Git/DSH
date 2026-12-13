@@ -21,15 +21,23 @@ String get reasoningUiLanguage => AppLocale.current.languageCode;
 /// a thinking block is open (auto-dispose), so a bundle switched on later
 /// shows up on the next open.
 final cotTranslationProvider = FutureProvider.autoDispose<CotTranslationLimits?>((ref) async {
+  const endpoint = 'cotTranslation/limits';
   final client = ref.watch(activeConnectionProvider).value?.client;
-  if (client == null) return null;
+  if (client == null || !client.supportsEndpoint(endpoint)) return null;
   try {
     final limits = await client.cotTranslationLimits();
     return limits.usable ? limits : null;
-  } catch (_) {
-    return null;
+  } on Object catch (error) {
+    if (client.isOptionalEndpointAbsent(error, endpoint)) return null;
+    // A disabled bundle has no Gateway lookup, not a failed translation.
+    if (error is DshRemoteException &&
+        error.code == 'gateway/lookup-not-found' &&
+        (error.details.isEmpty || error.details['endpoint'] == endpoint)) {
+      return null;
+    }
+    rethrow;
   }
-});
+}, retry: (_, _) => null);
 
 /// Translates one fragment with [limits]' accepted provider and language.
 typedef ReasoningTranslator = Future<String> Function(

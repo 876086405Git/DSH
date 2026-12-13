@@ -253,6 +253,7 @@ void main() {
         'transport.turn',
         'transport.relay',
         'transport.relay.attach',
+        'gateway.discovery.v1',
       ]);
       final request = clientFrames().firstWhere((f) => f['type'] == 'connect.request');
       expect((request['payload']! as Map)['preferredTransports'], ['lan', 'p2p', 'turn', 'relay']);
@@ -891,6 +892,7 @@ void main() {
         'transport.relay.resume.v1',
         'transport.relay',
         'transport.relay.attach',
+        'gateway.discovery.v1',
       ]);
       final request = clientFrames().firstWhere((f) => f['type'] == 'connect.request');
       expect((request['payload']! as Map)['preferredTransports'], ['relay']);

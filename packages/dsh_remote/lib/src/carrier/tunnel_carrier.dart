@@ -19,124 +19,10 @@ import '../state.dart';
 import '../transport/transport.dart';
 import '../util/bytes.dart';
 
-/// Endpoints this client can forward through the Host's fixed allow-list.
-/// Older Host plugins may still refuse entries added by newer versions.
-const Set<String> harnessRemoteAllowlist = {
-  r'$events',
-  r'$events/result',
-  'agentPresets/list',
-  'agentPresets/read',
-  'agentPresets/select',
-  'agentTeams/setEnabled',
-  'commands/execute',
-  'commands/list',
-  'credentials/describe',
-  'credentials/set',
-  'credentials/unset',
-  'deviceHub/list',
-  'deviceHub/requestLogout',
-  'deviceHub/presence',
-  'directoryPicker/list',
-  DsBotRpcTransport.callEndpoint,
-  DsBotRpcTransport.feedEndpoint,
-  'fileReferences/list',
-  'goals/clear',
-  'goals/complete',
-  'goals/create',
-  'goals/edit',
-  'goals/pause',
-  'goals/resume',
-  'job/list',
-  'job/follow',
-  'llm/discoverModels',
-  'llm/listConfigurableProviders',
-  'llm/listProviders',
-  'messageFeedback/delete',
-  'messageFeedback/list',
-  'messageFeedback/put',
-  'models/catalog',
-  'models/initializeDefaultModel',
-  'pluginInventory/list',
-  'pluginManager/listBundles',
-  'pluginManager/listPlugins',
-  'pluginManager/setBundleEnabled',
-  'pluginManager/setPluginEnabled',
-  'permissionPresets/catalog',
-  'schedule/list',
-  'schedule/catalog',
-  'schedule/history',
-  'schedule/update',
-  'schedule/delete',
-  'session/attachment',
-  'session/cancel',
-  'session/canOpenWorkspacePath',
-  'session/control',
-  'session/create',
-  'session/follow',
-  'session/fork',
-  'session/list',
-  'session/modelCatalog',
-  'session/page',
-  'session/prompt',
-  'remoteAccess/follow',
-  'session/projections',
-  'session/initializeDefaultModel',
-  'session/workspacePathApplications',
-  'session/rename',
-  'session/search',
-  'session/selectModel',
-  'session/updateQueue',
-  'sessionReferenceResolver/candidates',
-  'settings/describe',
-  'settings/mutate',
-  'settings/replace',
-  'settings/update',
-  'skills/list',
-  'subagents/interruptByParent',
-  'subagents/interruptByUser',
-  'subagents/list',
-  'subagents/prompt',
-  'userQuestions/answer',
-  'userQuestions/attachWait',
-  'claudeCodeMods/watchBand',
-  'claudeCodeMods/pressBand',
-  'workspaceFiles/list',
-  'workspaceFiles/stat',
-  'workspaceFiles/read',
-  'workspaceFiles/readBytes',
-  'workspaceFiles/readAll',
-  'workspaceFiles/readRelated',
-  'workspaceFiles/changes',
-  'officeToPdf/render',
-  'officeToPdf/generation',
-  'officeKit/render',
-  'officeKit/generation',
-  'workspace/archiveSession',
-  'workspace/create',
-  'workspace/delete',
-  'workspace/follow',
-  'workspace/insertBefore',
-  'workspace/insertSessionBefore',
-  'workspace/rename',
-  'workspace/unarchiveSession',
-  'workspace/initializeDefault',
-  'workspace/pinSession',
-  'workspace/unpinSession',
-  // Terminal endpoints (Host-configurable, `TERMINAL_DISABLED` when off).
-  'terminal/environment',
-  'terminal/shells',
-  'terminal/list',
-  'terminal/create',
-  'terminal/write',
-  'terminal/resize',
-  'terminal/rename',
-  'terminal/close',
-  'terminal/follow',
-  'terminal/retain',
-};
+part 'remote_endpoints.dart';
+part 'workspace_download.dart';
 
-/// Endpoints whose binary results arrive as a base64 `data` string over the
-/// tunnel (locally they are multipart, which the HTTP carrier rejects).
+/// Omit binary results from diagnostics, including base64 on older Hosts.
 const Set<String> base64ResultEndpoints = {'workspaceFiles/readBytes', 'officeToPdf/render', 'officeKit/render'};
 
 String _hostEndpoint(String endpoint, String? version) {
@@ -192,6 +78,9 @@ class RemoteHostSession {
   final RemoteNetworkDiagnostics? networkDiagnostics;
   final Future<RemoteNetworkDiagnostics> Function()? inspectNetwork;
 
+  // Generic transfer support is not evidence of file receipt support.
+  bool _hasIssuedReceipt = false;
+
   bool get supportsTransfer => capabilities.contains('harness.remote.transfer.v1');
   bool get supportsStreamTransfer => capabilities.contains('harness.remote.stream.transfer.v1');
 
@@ -213,15 +102,16 @@ typedef RemoteSessionOpener = Future<RemoteHostSession> Function(RemoteFailure? 
 /// Lease-backed Control recovery keeps this link and its existing streams.
 ///
 /// Differences from the local carrier that callers see:
-/// * only [harnessRemoteAllowlist] endpoints (others: `METHOD_NOT_ALLOWED`;
-///   receipt staging via `fileUploads/upload` remains unavailable);
+/// * only [harnessRemoteAllowlist] endpoints (others: `METHOD_NOT_ALLOWED`);
 /// * workspace files use the separate [WorkspaceUploadCarrier] protocol;
 /// * no uplink items on streams ([supportsUplink] is false);
 /// * requests above 2 MiB use chunked transfers (Host must declare
-///   `harness.remote.transfer.v1`), single messages are capped at 4 MiB;
+///   `harness.remote.transfer.v1`); the message limit starts at 4 MiB;
 /// * Host / tunnel refusals (`METHOD_NOT_ALLOWED`, `RPC_TIMEOUT`,
 ///   `RATE_LIMITED`, ...) surface as `{ok: false}` [DshRemoteException]s.
-class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
+class RemoteTunnelCarrier extends DshCarrier
+    with _WorkspaceDownload
+    implements WorkspaceUploadCarrier, InlineFileUploadCarrier, SessionListCarrier {
   RemoteTunnelCarrier({
     required this.hostId,
     required RemoteSessionOpener open,
@@ -236,7 +126,8 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
   final String hostId;
   final RemoteSessionOpener _open;
 
-  /// Unary deadline (the Host caps one call at 60 s).
+  /// Ordinary unary deadline. Speech recognition has its own budget.
+  @override
   final Duration callTimeout;
   final Duration streamControlTimeout;
 
@@ -273,6 +164,16 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
   bool allowsEndpoint(String endpoint) => harnessRemoteAllowlist.contains(endpoint);
 
   @override
+  bool canSendInlineFile(Map<String, Object?> args, int encodedDataBytes) {
+    final live = _session;
+    if (live != null && !live.isClosed && live.supportsTransfer && (!supportsWorkspaceUpload || live._hasIssuedReceipt)) {
+      return true;
+    }
+    final overhead = utf8ByteLength(jsonEncode(_request('fileUploads/upload', args)));
+    return overhead + encodedDataBytes <= directRemoteCallBytes;
+  }
+
+  @override
   bool get supportsWorkspaceUpload =>
       !_closed && _session?.isClosed == false && _session!.capabilities.contains('workspace.upload.v1');
 
@@ -282,6 +183,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
   int get maxWorkspaceUploadBytes => 1024 * 1024 * 1024;
 
   /// The live connection, if any.
+  @override
   RemoteHostSession? get session => _session;
 
   /// Capabilities of the live (or last) Host connection.
@@ -474,21 +376,41 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
   // Unary calls
 
   @override
-  Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
-    if (!allowsEndpoint(endpoint)) {
+  Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) =>
+      _call(endpoint, args, timeout: timeout);
+
+  @override
+  Future<RpcResult> callSessionList(SessionArchiveFilter archivedFilter) =>
+      _call('session/list', const {'_request': <String, Object?>{}}, archivedFilter: archivedFilter);
+
+  static Map<String, Object?> _request(String endpoint, Map<String, Object?> args) => {
+    'endpoint': endpoint,
+    'payload': {'args': args},
+  };
+
+  Future<RpcResult> _call(
+    String endpoint,
+    Map<String, Object?> args, {
+    Duration? timeout,
+    SessionArchiveFilter? archivedFilter,
+  }) async {
+    if (!allowsEndpoint(endpoint) || _streamEndpoints.contains(endpoint)) {
       return RpcError(
         DshRemoteException('METHOD_NOT_ALLOWED', 'The endpoint $endpoint is not available over ds-harness-remote.', {
           'endpoint': endpoint,
         }),
       );
     }
+    final speech = endpoint == 'speech/transcribe';
+    final clock = speech && timeout != null ? (Stopwatch()..start()) : null;
     final session = await _ensureSession();
     endpoint = _hostEndpoint(endpoint, session.harnessVersion);
-    final request = <String, Object?>{
-      'endpoint': endpoint,
-      'payload': {'args': args},
-    };
-    _tracer?.call(DshTraceEntry('out', 'rpc', {'endpoint': endpoint, 'args': args}));
+    final request = _request(endpoint, args);
+    if (archivedFilter != null && session.capabilities.contains(SessionArchiveFilter.capability)) {
+      request['archivedFilter'] = archivedFilter.name;
+    }
+    final privatePayload = speech || endpoint == 'fileUploads/upload';
+    _tracer?.call(DshTraceEntry('out', 'rpc', {'endpoint': endpoint, if (!privatePayload) 'args': args}));
     final isDsBotCall = endpoint == DsBotRpcTransport.callEndpoint;
     final forceTransfer = isDsBotCall && args['endpoint'] == 'state' && session.supportsTransfer;
     Uint8List? encoded;
@@ -497,25 +419,25 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
     }
     Object? response;
     try {
-      // The team snapshot can be large, but reading it can also bootstrap a Bot.
-      // Transfer it from the start rather than re-dispatching it on overflow.
-      if ((encoded != null && encoded.length > directRemoteCallBytes) || forceTransfer) {
-        response = await _callTransferred(session, endpoint, encoded!, timeout);
+      if (endpoint == 'workspaceFiles/readBytes' &&
+          _isCompleteWorkspaceRead(args) &&
+          session.capabilities.contains('workspace.read.binary.v1')) {
+        response = await _readWorkspaceBinary(session, args, timeout ?? callTimeout);
+      } else if ((encoded != null && encoded.length > directRemoteCallBytes) || forceTransfer) {
+        // A Bot state request may initialize the Bot. Choose transfer before dispatch.
+        response = await _callTransferred(session, endpoint, encoded!, timeout, clock: clock);
       } else {
         try {
-          response = await session.rpc.call('harness.remote.call', request, timeout: timeout ?? callTimeout);
+          final budget = clock != null ? _remaining(timeout!, clock) : timeout ?? (speech ? _speechTimeout : callTimeout);
+          response = await session.rpc.call('harness.remote.call', request, timeout: budget);
         } on RemoteRpcException catch (error) {
-          // The Host checks response size after executing the request. A
-          // transfer retry would execute it again, not retrieve its result.
+          if (!error.isLocal && _dispatchRefusals.contains(error.code)) {
+            return _foldRpcFailure(endpoint, error, direct: true);
+          }
           if (error.isLocal ||
               error.code != 'RESPONSE_TOO_LARGE' ||
-              endpoint == 'commands/execute' ||
-              endpoint == 'settings/mutate' ||
-              endpoint == 'settings/update' ||
-              endpoint == 'settings/replace' ||
-              endpoint == 'deviceHub/requestLogout' ||
-              endpoint == 'agentTeams/setEnabled' ||
-              isDsBotCall) {
+              !session.supportsTransfer ||
+              !_canReplay(endpoint, args)) {
             rethrow;
           }
           response = await _callTransferred(session, endpoint, encoded ?? utf8.encode(jsonEncode(request)), timeout);
@@ -527,14 +449,33 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       return result;
     }
     final result = _parseResult(endpoint, response);
-    _tracer?.call(DshTraceEntry('in', 'rpc', {'endpoint': endpoint, 'body': response}));
+    if (endpoint == 'fileUploads/upload' && result is RpcOk) {
+      final receipt = asString(asMap(result.value)?['receiptId']);
+      if (receipt != null && receipt.trim().isNotEmpty) session._hasIssuedReceipt = true;
+    }
+    _tracer?.call(DshTraceEntry('in', 'rpc', {
+      'endpoint': endpoint,
+      if (!privatePayload && !base64ResultEndpoints.contains(endpoint)) 'body': response,
+    }));
     return result;
+  }
+
+  static const _speechTimeout = Duration(minutes: 3);
+  static const _dispatchRefusals = {'METHOD_NOT_ALLOWED', 'gateway/invocation-unavailable'};
+
+  static Duration _remaining(Duration total, Stopwatch clock) {
+    final left = total - clock.elapsed;
+    if (left <= Duration.zero) {
+      throw const RemoteRpcException('RPC_TIMEOUT', 'The remote call timed out.', isLocal: true, retryable: true);
+    }
+    return left;
   }
 
   /// Host refusals become `{ok: false}`; local deadline/loss become
   /// [DshTransportException] (the call's outcome is unknown: do not blindly
   /// retry mutations).
-  RpcResult _foldRpcFailure(String endpoint, RemoteRpcException error) {
+  @override
+  RpcError _foldRpcFailure(String endpoint, RemoteRpcException error, {bool direct = false}) {
     if (error.isLocal && error.code != 'FRAME_TOO_LARGE' && error.code != 'RATE_LIMITED') {
       throw DshTransportException(
         error.code == 'RPC_TIMEOUT'
@@ -543,9 +484,15 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
         error,
       );
     }
+    final details = asMapOrEmpty(error.details);
+    // An RPC error from transfer.* names a failed transport step, not a
+    // pre-dispatch rejection of the enclosed operation. Keep its real code.
+    final indirectRefusal = !direct && _dispatchRefusals.contains(error.code);
     return RpcError(
       DshRemoteException(error.code, error.message, {
-        ...asMapOrEmpty(error.details),
+        if (direct && error.code == 'METHOD_NOT_ALLOWED') 'endpoint': endpoint,
+        for (final entry in details.entries)
+          if (!indirectRefusal || entry.key != 'endpoint') entry.key: entry.value,
         'remote': true,
         if (error.retryable) 'retryable': true,
       }),
@@ -558,7 +505,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
     if (map['ok'] == true) return RpcOk(map['value']);
     final error = asMap(map['error']);
     if (map['ok'] == false && error != null && error['code'] is String && error['message'] is String) {
-      return RpcError(DshRemoteException.fromJson(error));
+      return RpcError(DshRemoteException(error['code'] as String, error['message'] as String, _serviceDetails(error)));
     }
     throw DshProtocolException('$endpoint: invalid remote Gateway failure');
   }
@@ -567,8 +514,9 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
     RemoteHostSession session,
     String endpoint,
     Uint8List encoded,
-    Duration? timeout,
-  ) async {
+    Duration? timeout, {
+    Stopwatch? clock,
+  }) async {
     if (!session.supportsTransfer) {
       throw RemoteRpcException(
         'FRAME_TOO_LARGE',
@@ -584,15 +532,25 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       );
     }
     final rpc = session.rpc;
-    final perCall = timeout ?? callTimeout;
     final transferId = uuidV7();
     final totalChunks = (encoded.length + remoteTransferChunkBytes - 1) ~/ remoteTransferChunkBytes;
+    final speech = endpoint == 'speech/transcribe';
+    // The Host starts recognition at commit, after the audio upload.
+    final total = timeout ?? _speechTimeout + Duration(seconds: totalChunks > 30 ? totalChunks * 2 : 60);
+    final watch = clock ?? (speech ? (Stopwatch()..start()) : null);
+    Duration budget({bool commit = false}) {
+      if (watch == null) return timeout ?? callTimeout;
+      final left = _remaining(total, watch);
+      if (commit) return left;
+      return left < callTimeout ? left : callTimeout;
+    }
+
     try {
       await rpc.call('harness.remote.transfer.open', {
         'transferId': transferId,
         'totalBytes': encoded.length,
         'totalChunks': totalChunks,
-      }, timeout: perCall);
+      }, timeout: budget());
       for (var index = 0; index < totalChunks; index++) {
         final start = index * remoteTransferChunkBytes;
         final end = start + remoteTransferChunkBytes < encoded.length
@@ -602,10 +560,10 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
           'transferId': transferId,
           'index': index,
           'data': base64Encode(Uint8List.sublistView(encoded, start, end)),
-        }, timeout: perCall);
+        }, timeout: budget());
       }
       final committed = asMapOrEmpty(
-        await rpc.call('harness.remote.transfer.commit', {'transferId': transferId}, timeout: perCall),
+        await rpc.call('harness.remote.transfer.commit', {'transferId': transferId}, timeout: budget(commit: true)),
       );
       if (committed['kind'] == 'inline') return committed['response'];
       final totalBytes = asInt(committed['totalBytes']);
@@ -621,7 +579,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       final out = BytesBuilder(copy: false);
       for (var index = 0; index < responseChunks!; index++) {
         final chunk = asMapOrEmpty(
-          await rpc.call('harness.remote.transfer.read', {'transferId': transferId, 'index': index}, timeout: perCall),
+          await rpc.call('harness.remote.transfer.read', {'transferId': transferId, 'index': index}, timeout: budget()),
         );
         final data = asString(chunk['data']);
         if (chunk['transferId'] != transferId || chunk['index'] != index || data == null) {
@@ -760,7 +718,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       checkConnection();
       return result;
     } on RemoteRpcException catch (error) {
-      throw (_foldRpcFailure(method, error) as RpcError).error;
+      throw _foldRpcFailure(method, error).error;
     }
   }
 
@@ -823,6 +781,13 @@ extension RemoteDshClient on DshClient {
 
   /// Connection states of a remote client (`null` for a local one).
   Stream<RemoteConnectionState>? get remoteStates => remoteCarrier?.states;
+}
+
+// A service's arbitrary details cannot establish a tunnel-level refusal.
+Map<String, Object?> _serviceDetails(Map<String, Object?> error) {
+  final details = asMapOrEmpty(error['details']);
+  if (error['code'] != 'METHOD_NOT_ALLOWED' || details['remote'] != true) return details;
+  return {...details}..remove('remote');
 }
 
 /// One secure connection seen as a mux link.
@@ -982,7 +947,7 @@ class _TunnelLink implements DshMuxLink {
               'error': {
                 'code': asString(failure['code']) ?? 'internal',
                 'message': asString(failure['message']) ?? 'The remote Harness stream failed.',
-                'details': asMapOrEmpty(failure['details']),
+                'details': _serviceDetails(failure),
               },
             });
           case 'peer-disconnected':
@@ -998,7 +963,7 @@ class _TunnelLink implements DshMuxLink {
   @override
   void open(String streamId, String endpoint, Map<String, Object?> payload) {
     if (_closed) return;
-    if (!_carrier.allowsEndpoint(endpoint)) {
+    if (!_streamEndpoints.contains(endpoint) || !_carrier.allowsEndpoint(endpoint)) {
       scheduleMicrotask(
         () => _emit({
           'type': 'error',
@@ -1038,7 +1003,11 @@ class _TunnelLink implements DshMuxLink {
               'error': {
                 'code': code,
                 'message': message,
-                'details': error is RemoteRpcException ? asMapOrEmpty(error.details) : const {},
+                'details': {
+                  if (error is RemoteRpcException && !error.isLocal && code == 'METHOD_NOT_ALLOWED')
+                    ...{'endpoint': endpoint, 'remote': true},
+                  if (error is RemoteRpcException) ...asMapOrEmpty(error.details),
+                },
               },
             });
           },

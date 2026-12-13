@@ -39,54 +39,6 @@ Future<void> _eventually(bool Function() condition) async {
   }
 }
 
-// Keep the real socket behavior, but retain its registered receive callback to
-// deliver one old-generation frame after a replacement socket is established.
-class _LateControlSocket extends Stream<dynamic> implements WebSocket {
-  _LateControlSocket(this.socket);
-  final WebSocket socket;
-  void Function(dynamic)? _receive;
-
-  void inject(String frame) => _receive!(frame);
-
-  @override
-  StreamSubscription<dynamic> listen(
-    void Function(dynamic)? onData, {
-    Function? onError,
-    void Function()? onDone,
-    bool? cancelOnError,
-  }) {
-    _receive = onData;
-    return socket.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
-  }
-
-  @override
-  Future<dynamic> close([int? code, String? reason]) => socket.close(code, reason);
-  @override
-  void add(dynamic data) => socket.add(data);
-  @override
-  void addError(Object error, [StackTrace? stackTrace]) => socket.addError(error, stackTrace);
-  @override
-  Future<dynamic> addStream(Stream<dynamic> stream) => socket.addStream(stream);
-  @override
-  void addUtf8Text(List<int> bytes) => socket.addUtf8Text(bytes);
-  @override
-  Future<dynamic> get done => socket.done;
-  @override
-  int? get closeCode => socket.closeCode;
-  @override
-  String? get closeReason => socket.closeReason;
-  @override
-  String get extensions => socket.extensions;
-  @override
-  String? get protocol => socket.protocol;
-  @override
-  int get readyState => socket.readyState;
-  @override
-  Duration? get pingInterval => socket.pingInterval;
-  @override
-  set pingInterval(Duration? value) => socket.pingInterval = value;
-}
-
 void main() {
   late FakeRemoteServer server;
   late FakeRemoteHost host;
@@ -113,6 +65,7 @@ void main() {
     account = RemoteAccount(
       secrets: secrets,
       serverUrl: server.url,
+      socketConnector: (url, timeout) async => FakeControlSocket(await WebSocket.connect(url.toString()).timeout(timeout)),
       controlTracer: (direction, frame) => traced.add((direction: direction, frame: frame)),
     );
     await account.loginWithPassword(FakeRemoteServer.account, FakeRemoteServer.password);
@@ -216,6 +169,7 @@ void main() {
         expect(acknowledgements(), 1, reason: 'business traffic does not fake a lease acknowledgement');
         expect(states.where((state) => state == RemoteConnectionPhase.reconnecting), isEmpty);
         expect(recoveryHellos().single['recoveryTickets'], [firstTicket]);
+        expect(recoveryHellos().single['capabilities'], contains('gateway.discovery.v1'));
 
         expect(helloDeadlines.single.isActive, isTrue);
         expect(server.leaseRequests, hasLength(1), reason: 'no lease before the recovery hello.ack');
@@ -262,6 +216,17 @@ void main() {
       }
     }, helloDeadlines: helloDeadlines);
   });
+
+  test('ordinary 1013 retains the lease, gateway and Noise', () => _fastRecovery(() async {
+    final client = await connect();
+    await _eventually(() => acknowledgements() == 1);
+    await server.dropControl(await clientId(), code: 1013, reason: 'try again later');
+    await _eventually(() => acknowledgements() == 2);
+    expect(recoveryHellos(), hasLength(1));
+    expect(host.handshakes, hasLength(1));
+    expect(server.requests.where((r) => r.startsWith('GET /api/v1/routing/')), hasLength(1));
+    expect(await client.listSessions(), isEmpty);
+  }));
 
   for (final losesCapability in [false, true]) {
     test(
@@ -517,7 +482,7 @@ void main() {
     'a queued frame from the old Control socket cannot replace the recovered channel',
     () => _fastRecovery(() async {
       await account.close();
-      final controls = <_LateControlSocket>[];
+      final controls = <FakeControlSocket>[];
       account = RemoteAccount(
         secrets: secrets,
         serverUrl: server.url,
@@ -525,7 +490,7 @@ void main() {
         socketConnector: (url, timeout) async {
           final socket = await WebSocket.connect(url.toString()).timeout(timeout);
           if (url.path != '/ws/v1/connect') return socket;
-          final control = _LateControlSocket(socket);
+          final control = FakeControlSocket(socket);
           controls.add(control);
           return control;
         },

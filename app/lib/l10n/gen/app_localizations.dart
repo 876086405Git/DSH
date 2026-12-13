@@ -8462,6 +8462,48 @@ abstract class L10n {
   /// **'已取消压缩'**
   String get chatCommandCompactionCancelled;
 
+  /// No description provided for @chatCommandCompactionRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在压缩上下文…'**
+  String get chatCommandCompactionRunning;
+
+  /// No description provided for @chatCommandCompactionCancelling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在取消压缩，等待主机确认…'**
+  String get chatCommandCompactionCancelling;
+
+  /// No description provided for @chatCommandCompactionUnconfirmed.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时无法确认压缩状态'**
+  String get chatCommandCompactionUnconfirmed;
+
+  /// No description provided for @chatCommandCompactionPrevious.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次结果未确认，请先查看对话'**
+  String get chatCommandCompactionPrevious;
+
+  /// No description provided for @chatCommandCompactionCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'查询状态'**
+  String get chatCommandCompactionCheck;
+
+  /// No description provided for @chatCommandCompactionResume.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复'**
+  String get chatCommandCompactionResume;
+
+  /// No description provided for @chatCommandCompactionStorage.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法保存压缩请求，未提交'**
+  String get chatCommandCompactionStorage;
+
   /// No description provided for @chatCommandCompactionBusy.
   ///
   /// In zh, this message translates to:
@@ -40128,6 +40170,12 @@ abstract class L10n {
   /// **'恢复结果未知，不会自动重导。请连回目标主机查询，或直接去目标端确认。'**
   String get backupUnknown;
 
+  /// No description provided for @backupPartial.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标主机已创建对话（ID：{id}），但历史可能不完整。请先核对，别重复导入。'**
+  String backupPartial(String id);
+
   /// No description provided for @backupFailed.
   ///
   /// In zh, this message translates to:
@@ -57919,6 +57967,42 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'用引擎里的语音模型识别'**
   String get voiceModeEngineHint;
+
+  /// No description provided for @voiceRemoteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'录音会发到当前远程主机，由主机上的模型或云端服务识别'**
+  String get voiceRemoteHint;
+
+  /// No description provided for @voiceRemoteNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'远程主机的语音识别尚未就绪，请检查语音设置或更换识别方式'**
+  String get voiceRemoteNotReady;
+
+  /// No description provided for @voiceRemoteUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台主机不支持或尚未启用语音识别'**
+  String get voiceRemoteUnavailable;
+
+  /// No description provided for @voiceRemoteFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'在主机上下载模型或更改默认识别服务，不会切换上面的识别方式。'**
+  String get voiceRemoteFooter;
+
+  /// No description provided for @voiceRemoteCloud.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端服务'**
+  String get voiceRemoteCloud;
+
+  /// No description provided for @voiceRemoteUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为默认'**
+  String get voiceRemoteUse;
 
   /// No description provided for @voiceFallbackStarted.
   ///

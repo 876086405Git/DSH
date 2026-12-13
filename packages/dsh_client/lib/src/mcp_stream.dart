@@ -7,7 +7,7 @@ import 'session_api.dart';
 Stream<T?> watchMcpRemote<T>(DshClient client, String endpoint, T Function(Object?) read) {
   final controller = StreamController<T?>();
   void fail(Object error, StackTrace stack) {
-    if (isRemoteEndpointAbsent(error, endpoint)) {
+    if (client.isOptionalEndpointAbsent(error, endpoint)) {
       controller.add(null);
     } else {
       controller.addError(error, stack);
