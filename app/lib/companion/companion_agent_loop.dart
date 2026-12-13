@@ -95,7 +95,9 @@ bool _controlRetiresText(CompanionAgentToolCall call, CompanionAgentToolResult r
   }
   if (decoded is! Map || decoded['applied'] != true) return true;
   if (const ['remember', 'person', 'diary', 'impression'].contains(call.name)) {
-    return call.input['card'] != null;
+    // A blank card is a strict-mode placeholder for a new entry (#3661).
+    final card = call.input['card'];
+    return card != null && !(card is String && card.trim().isEmpty);
   }
   return !const ['ask_later', 'cancel', 'postpone'].contains(call.name);
 }
