@@ -2,7 +2,8 @@
 // signed in here, official_connectors.dart), other accounts (connector_accounts
 // .dart), and the MCP servers the Host runs with how each is doing. Custom
 // servers (the profile's own rows) are added, edited, switched, removed and
-// imported here.
+// imported here; servers in the Host's own settings (where tool loading,
+// timeouts, reconnecting and OAuth options are set) likewise.
 
 import 'dart:async';
 
@@ -14,6 +15,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart' show activeConnectionProvider;
 import '../../state/custom_mcp_state.dart';
+import '../../state/mcp_host_servers_state.dart';
 import '../../state/plugins_state.dart' show installedPluginsProvider;
 import '../common/brief_notice.dart';
 import '../common/empty_view.dart';
@@ -25,6 +27,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'connector_accounts.dart';
 import 'mcp/custom_mcp_errors.dart';
+import 'mcp/mcp_host_server_form_page.dart';
 import 'mcp/mcp_import_sheet.dart';
 import 'mcp/mcp_probe.dart';
 import 'mcp/mcp_server_form_page.dart';
@@ -141,6 +144,15 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
     await openMcpServerForm(context, existing: row);
   }
 
+  Future<void> _switchHost(McpHostServer server, bool on) async {
+    Feel.tick();
+    setState(() => _busy.add(server.name));
+    final refused = await ref.read(mcpHostActionsProvider).setEnabled(server.name, on);
+    if (!mounted) return;
+    setState(() => _busy.remove(server.name));
+    if (refused != null) ScaffoldMessenger.maybeOf(context)?.showBriefNotice(refused);
+  }
+
   Future<void> _switch(CustomMcpServer server, bool on) async {
     Feel.tick();
     setState(() => _busy.add(server.name));
@@ -160,17 +172,20 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
     final servers = ref.watch(mcpServersProvider);
     final custom = ref.watch(customMcpServersProvider).value;
     final manageable = ref.watch(customMcpManageableProvider);
+    final hosted = ref.watch(mcpHostServersProvider);
+    final hostWritable = ref.watch(mcpHostWritableProvider);
     final official = ref.watch(connectorsBundleProvider).value != null;
     final accountList = accounts.value ?? const <ConnectorAccount>[];
     final serverList = servers.value ?? const <McpManagedServer>[];
     final rows = custom != null && custom.available ? custom.servers : const <CustomMcpServer>[];
     final running = {for (final server in serverList) server.name: server};
+    final hostedList = hosted ?? const <McpHostServer>[];
     // Servers a connector registers have no row of their own.
     final others = [
       for (final server in serverList)
-        if (!rows.any((row) => row.name == server.name)) server,
+        if (!rows.any((row) => row.name == server.name) && !hostedList.any((h) => h.name == server.name)) server,
     ];
-    final empty = accountList.isEmpty && serverList.isEmpty && rows.isEmpty;
+    final empty = accountList.isEmpty && serverList.isEmpty && rows.isEmpty && hostedList.isEmpty;
     return AppPage.list(
       title: l10n.connectorsTitle,
       subtitle: Text(l10n.connectorsHint),
@@ -205,7 +220,7 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
             gap: 24,
             onOpen: _openPlugin,
           ),
-          if (rows.isNotEmpty || others.isNotEmpty || manageable) ...[
+          if (rows.isNotEmpty || others.isNotEmpty || manageable || hostedList.isNotEmpty || hostWritable) ...[
             ListPageCard(
               title: l10n.connectorsServers,
               children: [
@@ -217,6 +232,14 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
                       busy: _busy.contains(row.name),
                       onSwitch: (on) => _switch(row, on),
                       onOpen: () => openMcpServerForm(context, existing: row),
+                    ),
+                  for (final server in hostedList)
+                    _HostServerRow(
+                      server: server,
+                      running: running[server.name],
+                      busy: _busy.contains(server.name),
+                      onSwitch: hostWritable ? (on) => _switchHost(server, on) : null,
+                      onOpen: () => openMcpHostServerForm(context, existing: server),
                     ),
                   for (final server in others)
                     _ServerRow(
@@ -237,6 +260,13 @@ class _ConnectorsPageState extends ConsumerState<ConnectorsPage> {
                   ),
                   ListPageRow(icon: AppIcons.download, title: l10n.mcpImport, onTap: _enabling ? null : _import),
                 ],
+                if (hosted != null && hostWritable)
+                  ListPageRow(
+                    icon: AppIcons.configure,
+                    title: l10n.mcpHostAdd,
+                    subtitle: l10n.mcpHostAddHint,
+                    onTap: () => openMcpHostServerForm(context),
+                  ),
               ],
             ),
             const SizedBox(height: 24),
@@ -398,6 +428,56 @@ class _CustomServerRow extends StatelessWidget {
                 value: server.state != 'off',
                 onChanged: raw == null ? null : onSwitch,
               ),
+      ),
+    );
+  }
+}
+
+/// A server in the Host's settings: its state while it is on, what it
+/// reaches, and its switch. Opens its page (with the options only these have).
+class _HostServerRow extends StatelessWidget {
+  const _HostServerRow({
+    required this.server,
+    required this.running,
+    required this.busy,
+    required this.onSwitch,
+    required this.onOpen,
+  });
+
+  final McpHostServer server;
+  final McpManagedServer? running;
+  final bool busy;
+  final ValueChanged<bool>? onSwitch;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final dsh = DshColors.of(context);
+    final running = this.running;
+    final (tone, state) = switch (running) {
+      _ when !server.enabled => (StatusTone.idle, l10n.mcpOff),
+      final running? => (_runningTone(running), _runningText(l10n, running)),
+      null => (StatusTone.busy, l10n.connectorsStateConnecting),
+    };
+    final target = switch (server.entry) {
+      {'transport': 'stdio', 'command': final String command} => command,
+      {'url': final String url} => Uri.tryParse(url)?.host ?? url,
+      _ => null,
+    };
+    return ListPageRow(
+      key: ValueKey('mcp-host-${server.name}'),
+      leading: _dot(tone),
+      title: server.name,
+      subtitle: [state, ?target].join(' · '),
+      subtitleColor: tone == StatusTone.error || tone == StatusTone.warn ? dsh.warning : null,
+      subtitleMaxLines: 2,
+      onTap: onOpen,
+      trailing: AnimatedSwitcher(
+        duration: AppMotion.of(context, AppMotion.quick),
+        child: busy
+            ? _rowSpinner
+            : Switch.adaptive(key: const ValueKey('switch'), value: server.enabled, onChanged: onSwitch),
       ),
     );
   }

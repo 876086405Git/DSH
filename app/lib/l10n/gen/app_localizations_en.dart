@@ -14574,6 +14574,106 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get mcpHostAdd => 'Add to host settings';
+
+  @override
+  String get mcpHostAddHint => 'Set how tools load, timeouts and reconnecting';
+
+  @override
+  String get mcpHostHint => 'An MCP server written in the host\'s settings. Changes apply at once.';
+
+  @override
+  String get mcpHostPlainValues =>
+      'Headers and environment variables are stored as is in the host settings, not in the credential store. For tokens, use Add MCP server.';
+
+  @override
+  String get mcpHeaderLines => 'One per line, Name: value';
+
+  @override
+  String get mcpArgs => 'Arguments';
+
+  @override
+  String get mcpArgLines => 'One argument per line';
+
+  @override
+  String get mcpEnvLines => 'One per line, NAME=value';
+
+  @override
+  String get mcpToolLoading => 'Tool loading';
+
+  @override
+  String get mcpToolLoadingEager => 'All at start';
+
+  @override
+  String get mcpToolLoadingOnDemand => 'When needed';
+
+  @override
+  String get mcpToolLoadingHint =>
+      'For servers with many tools, load them when needed: the model sees a catalog first and fetches a tool when it uses it.';
+
+  @override
+  String get mcpTimeouts => 'Timeouts (seconds)';
+
+  @override
+  String get mcpDefaultsHint => 'Leave empty for the default.';
+
+  @override
+  String get mcpTimeoutToolCall => 'Each tool call';
+
+  @override
+  String get mcpTimeoutStartup => 'Startup';
+
+  @override
+  String get mcpTimeoutClose => 'Shutdown';
+
+  @override
+  String get mcpReconnect => 'Reconnecting';
+
+  @override
+  String get mcpReconnectOn => 'Reconnect when the connection drops';
+
+  @override
+  String get mcpReconnectAttempts => 'Most attempts';
+
+  @override
+  String get mcpReconnectFirst => 'First wait (seconds)';
+
+  @override
+  String get mcpReconnectLongest => 'Longest wait (seconds)';
+
+  @override
+  String get mcpUseOAuth => 'Sign in with OAuth';
+
+  @override
+  String get mcpHostOAuthHelp =>
+      'Only the OAuth options are set here. To sign in from the app, add the server with Add MCP server';
+
+  @override
+  String get mcpOAuthRequestTimeout => 'Request timeout (seconds)';
+
+  @override
+  String get mcpOAuthWait => 'Authorization wait (seconds)';
+
+  @override
+  String get mcpOpenAuthorization => 'Open the authorization page';
+
+  @override
+  String get mcpHostInherited =>
+      'This server comes from the host\'s defaults: it can be changed or switched off, not deleted';
+
+  @override
+  String get mcpHostDeleteBody => 'It is removed from the host settings. A saved OAuth authorization stays';
+
+  @override
+  String get mcpWholeNumber => 'Attempts must be a whole number above 0';
+
+  @override
+  String get mcpPositiveSeconds => 'Times must be seconds above 0';
+
+  @override
+  String get mcpSecondsTooLong => 'That is too long: about 24 days at most';
+
+  @override
   String get mediaGenerateTile => 'Create';
 
   @override

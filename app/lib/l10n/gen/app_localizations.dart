@@ -25710,6 +25710,198 @@ abstract class L10n {
   /// **'「{title}」还在卸载，等它卸完再装'**
   String connectorStillRemoving(String title);
 
+  /// No description provided for @mcpHostAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加到主机设置'**
+  String get mcpHostAdd;
+
+  /// No description provided for @mcpHostAddHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'能设工具怎么加载、超时和断线重连'**
+  String get mcpHostAddHint;
+
+  /// No description provided for @mcpHostHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'写在主机设置里的 MCP 服务器，改动立刻生效。'**
+  String get mcpHostHint;
+
+  /// No description provided for @mcpHostPlainValues.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求头和环境变量按原样存在主机设置里，不进密钥库；令牌请用「添加 MCP 服务器」。'**
+  String get mcpHostPlainValues;
+
+  /// No description provided for @mcpHeaderLines.
+  ///
+  /// In zh, this message translates to:
+  /// **'每行一个，名称: 值'**
+  String get mcpHeaderLines;
+
+  /// No description provided for @mcpArgs.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数'**
+  String get mcpArgs;
+
+  /// No description provided for @mcpArgLines.
+  ///
+  /// In zh, this message translates to:
+  /// **'每行一个参数'**
+  String get mcpArgLines;
+
+  /// No description provided for @mcpEnvLines.
+  ///
+  /// In zh, this message translates to:
+  /// **'每行一个，名称=值'**
+  String get mcpEnvLines;
+
+  /// No description provided for @mcpToolLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载工具'**
+  String get mcpToolLoading;
+
+  /// No description provided for @mcpToolLoadingEager.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动时全部加载'**
+  String get mcpToolLoadingEager;
+
+  /// No description provided for @mcpToolLoadingOnDemand.
+  ///
+  /// In zh, this message translates to:
+  /// **'用到时再加载'**
+  String get mcpToolLoadingOnDemand;
+
+  /// No description provided for @mcpToolLoadingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具很多的服务器适合「用到时再加载」：模型先只看到目录，要用时再取。'**
+  String get mcpToolLoadingHint;
+
+  /// No description provided for @mcpTimeouts.
+  ///
+  /// In zh, this message translates to:
+  /// **'超时（秒）'**
+  String get mcpTimeouts;
+
+  /// No description provided for @mcpDefaultsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'不填就用默认值。'**
+  String get mcpDefaultsHint;
+
+  /// No description provided for @mcpTimeoutToolCall.
+  ///
+  /// In zh, this message translates to:
+  /// **'每次工具调用'**
+  String get mcpTimeoutToolCall;
+
+  /// No description provided for @mcpTimeoutStartup.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动'**
+  String get mcpTimeoutStartup;
+
+  /// No description provided for @mcpTimeoutClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get mcpTimeoutClose;
+
+  /// No description provided for @mcpReconnect.
+  ///
+  /// In zh, this message translates to:
+  /// **'断线重连'**
+  String get mcpReconnect;
+
+  /// No description provided for @mcpReconnectOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'断线后自动重连'**
+  String get mcpReconnectOn;
+
+  /// No description provided for @mcpReconnectAttempts.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多重试次数'**
+  String get mcpReconnectAttempts;
+
+  /// No description provided for @mcpReconnectFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'第一次等待（秒）'**
+  String get mcpReconnectFirst;
+
+  /// No description provided for @mcpReconnectLongest.
+  ///
+  /// In zh, this message translates to:
+  /// **'最长等待（秒）'**
+  String get mcpReconnectLongest;
+
+  /// No description provided for @mcpUseOAuth.
+  ///
+  /// In zh, this message translates to:
+  /// **'用 OAuth 登录'**
+  String get mcpUseOAuth;
+
+  /// No description provided for @mcpHostOAuthHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'这里只改 OAuth 选项。要在 App 里登录，请用「添加 MCP 服务器」添加这个服务器'**
+  String get mcpHostOAuthHelp;
+
+  /// No description provided for @mcpOAuthRequestTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求超时（秒）'**
+  String get mcpOAuthRequestTimeout;
+
+  /// No description provided for @mcpOAuthWait.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待授权（秒）'**
+  String get mcpOAuthWait;
+
+  /// No description provided for @mcpOpenAuthorization.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开授权页'**
+  String get mcpOpenAuthorization;
+
+  /// No description provided for @mcpHostInherited.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个服务器来自主机的默认配置，可以改或关掉，不能删'**
+  String get mcpHostInherited;
+
+  /// No description provided for @mcpHostDeleteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'它会从主机设置里删掉，已保存的 OAuth 授权不受影响'**
+  String get mcpHostDeleteBody;
+
+  /// No description provided for @mcpWholeNumber.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试次数要填正整数'**
+  String get mcpWholeNumber;
+
+  /// No description provided for @mcpPositiveSeconds.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间要填大于 0 的秒数'**
+  String get mcpPositiveSeconds;
+
+  /// No description provided for @mcpSecondsTooLong.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间太长了，最多约 24 天'**
+  String get mcpSecondsTooLong;
+
   /// No description provided for @mediaGenerateTile.
   ///
   /// In zh, this message translates to:

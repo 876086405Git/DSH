@@ -13829,6 +13829,102 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get mcpHostAdd => '添加到主机设置';
+
+  @override
+  String get mcpHostAddHint => '能设工具怎么加载、超时和断线重连';
+
+  @override
+  String get mcpHostHint => '写在主机设置里的 MCP 服务器，改动立刻生效。';
+
+  @override
+  String get mcpHostPlainValues => '请求头和环境变量按原样存在主机设置里，不进密钥库；令牌请用「添加 MCP 服务器」。';
+
+  @override
+  String get mcpHeaderLines => '每行一个，名称: 值';
+
+  @override
+  String get mcpArgs => '参数';
+
+  @override
+  String get mcpArgLines => '每行一个参数';
+
+  @override
+  String get mcpEnvLines => '每行一个，名称=值';
+
+  @override
+  String get mcpToolLoading => '加载工具';
+
+  @override
+  String get mcpToolLoadingEager => '启动时全部加载';
+
+  @override
+  String get mcpToolLoadingOnDemand => '用到时再加载';
+
+  @override
+  String get mcpToolLoadingHint => '工具很多的服务器适合「用到时再加载」：模型先只看到目录，要用时再取。';
+
+  @override
+  String get mcpTimeouts => '超时（秒）';
+
+  @override
+  String get mcpDefaultsHint => '不填就用默认值。';
+
+  @override
+  String get mcpTimeoutToolCall => '每次工具调用';
+
+  @override
+  String get mcpTimeoutStartup => '启动';
+
+  @override
+  String get mcpTimeoutClose => '关闭';
+
+  @override
+  String get mcpReconnect => '断线重连';
+
+  @override
+  String get mcpReconnectOn => '断线后自动重连';
+
+  @override
+  String get mcpReconnectAttempts => '最多重试次数';
+
+  @override
+  String get mcpReconnectFirst => '第一次等待（秒）';
+
+  @override
+  String get mcpReconnectLongest => '最长等待（秒）';
+
+  @override
+  String get mcpUseOAuth => '用 OAuth 登录';
+
+  @override
+  String get mcpHostOAuthHelp => '这里只改 OAuth 选项。要在 App 里登录，请用「添加 MCP 服务器」添加这个服务器';
+
+  @override
+  String get mcpOAuthRequestTimeout => '请求超时（秒）';
+
+  @override
+  String get mcpOAuthWait => '等待授权（秒）';
+
+  @override
+  String get mcpOpenAuthorization => '打开授权页';
+
+  @override
+  String get mcpHostInherited => '这个服务器来自主机的默认配置，可以改或关掉，不能删';
+
+  @override
+  String get mcpHostDeleteBody => '它会从主机设置里删掉，已保存的 OAuth 授权不受影响';
+
+  @override
+  String get mcpWholeNumber => '重试次数要填正整数';
+
+  @override
+  String get mcpPositiveSeconds => '时间要填大于 0 的秒数';
+
+  @override
+  String get mcpSecondsTooLong => '时间太长了，最多约 24 天';
+
+  @override
   String get mediaGenerateTile => '生成';
 
   @override
