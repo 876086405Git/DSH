@@ -324,15 +324,19 @@ test('shaking the phone makes her dizzy once; a bump, a still hand and the float
   assert.equal(stage().windowEvents.has('devicemotion'), false);
 });
 
-test('dimmed float freezes without disposing; actual hidden state still releases the GL context', () => {
+test('dimmed float keeps moving at twelve frames; actual hidden state still releases the GL context', () => {
   const s = stage(); s.install(); s.render(0);
-  s.command({ type: 'freeze' });
-  assert.equal(s.frames.size, 0);
+  s.command({ type: 'dim', on: true });
+  const before = s.counts().draws;
+  for (let i = 1; i <= 120; i++) s.next(i * 1000 / 120);
+  const dimmed = s.counts().draws - before;
+  assert.ok(dimmed >= 10 && dimmed <= 13, `expected ~12 frames in 1 s dimmed, got ${dimmed}`);
+  assert.equal(s.frames.size, 1, 'dimmed is not paused');
   assert.equal(s.counts().releases, 0);
-  s.command({ type: 'thaw' });
-  assert.equal(s.frames.size, 1);
-  s.command({ type: 'thaw' });
-  assert.equal(s.frames.size, 1);
+  s.command({ type: 'dim', on: false });
+  const lit = s.counts().draws;
+  for (let i = 121; i <= 240; i++) s.next(i * 1000 / 120);
+  assert.ok(s.counts().draws - lit >= 25, 'lit again: back to thirty');
   s.document.hidden = true; s.documentEvents.get('visibilitychange')();
   assert.equal(s.frames.size, 0);
   assert.equal(s.counts().releases, 1);
@@ -435,7 +439,7 @@ test('a release exception cannot suppress context loss or the native fallback no
     [{ type: 'floatError', code: 'companion_context_lost' }]);
 });
 
-test('float reads every frame until first non-null bounds, then reads immediately on state, tap, resize or thaw', () => {
+test('float reads every frame until first non-null bounds, then reads immediately on state, tap, resize or edge', () => {
   let opaque = false;
   const s = stage(true, undefined, {
     readPixels(w, h, target) {
@@ -470,11 +474,13 @@ test('float reads every frame until first non-null bounds, then reads immediatel
   s.canvas.clientWidth = 6;
   s.next(240);
   assert.equal(s.counts().reads, 6);
-  // Freeze + thaw triggers immediate read on next frame.
-  s.command({ type: 'freeze' });
-  s.command({ type: 'thaw' });
+  // Leaning on the screen's edge, or peeking round it, changes her outline: read on the next frame.
+  s.command({ type: 'edge', side: 'left', peek: false });
   s.next(280);
   assert.equal(s.counts().reads, 7);
+  s.command({ type: 'edge', side: 'right', peek: true });
+  s.next(320);
+  assert.equal(s.counts().reads, 8);
 });
 
 test('float DPR cap stays at 4 normally and drops to 2 under gpuBudget=low', () => {

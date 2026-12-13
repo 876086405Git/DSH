@@ -42,8 +42,9 @@ internal class CompanionFloatView(
     private var seenBounds = false
     private var state = PetPack.IDLE
     private var reduced = false
-    private var webPaused = false
-    private val freezing = CompanionFloatFreeze()
+    private var dimmed = false
+    private var edgeSide: Side? = null
+    private var peeking = false
     private val timeout = Runnable { fail("companion_start_timeout") }
 
     val view = WebView(context.applicationContext)
@@ -129,6 +130,28 @@ internal class CompanionFloatView(
         command(JSONObject().put("type", "petState").put("state", state).put("reduceMotion", reduced))
     }
 
+    /** Dimmed she keeps moving, at fewer frames a second (the room's rate while she sleeps). */
+    fun dim(on: Boolean) {
+        if (on == dimmed) return
+        dimmed = on
+        if (ready) sendDim()
+    }
+
+    private fun sendDim() = command(JSONObject().put("type", "dim").put("on", dimmed))
+
+    /** Tucked against [side] (null: out), leaning on it; [peek]: leaning round it to look at the screen. */
+    fun edge(side: Side?, peek: Boolean) {
+        val looking = side != null && peek
+        if (side == edgeSide && looking == peeking) return
+        edgeSide = side
+        peeking = looking
+        if (ready) sendEdge()
+    }
+
+    private fun sendEdge() = command(JSONObject().put("type", "edge")
+        .put("side", when (edgeSide) { Side.LEFT -> "left"; Side.RIGHT -> "right"; null -> JSONObject.NULL })
+        .put("peek", peeking))
+
     /** Same stage commands used by the room; no script text is interpolated. False: the stage took nothing yet. */
     fun companionLine(emotion: String, chars: Int, speaking: Boolean): Boolean {
         if (!ready || closed) return false
@@ -150,27 +173,6 @@ internal class CompanionFloatView(
         if (ready) command(JSONObject().put("type", "tap").put("x", x.toDouble()).put("y", y.toDouble()))
     }
 
-    fun freeze(next: Boolean) {
-        freezeCommand(freezing.request(next))
-    }
-
-    private fun freezeCommand(type: String?) {
-        if (type == null || closed) return
-        if (type == "thaw") {
-            if (webPaused) {
-                webPaused = false
-                if (!rendererGone) runCatching { view.onResume() }
-            }
-            command(JSONObject().put("type", type))
-        } else if (type == "freeze") {
-            command(JSONObject().put("type", type))
-            if (!webPaused) {
-                webPaused = true
-                if (!rendererGone) runCatching { view.onPause() }
-            }
-        }
-    }
-
     private fun command(value: JSONObject) {
         if (!closed) view.evaluateJavascript("window.stage?.command($value)", null)
     }
@@ -181,7 +183,8 @@ internal class CompanionFloatView(
             "floatReady" -> {
                 ready = true
                 sendState()
-                freezeCommand(freezing.onReady())
+                if (dimmed) sendDim()
+                if (edgeSide != null) sendEdge()
             }
             "floatBounds" -> {
                 val value = json.optJSONObject("bounds")
@@ -197,7 +200,6 @@ internal class CompanionFloatView(
                     seenBounds = true
                     main.removeCallbacks(timeout)
                     listener.bounds(box)
-                    freezeCommand(freezing.onPicture())
                 }
             }
             "floatError" -> fail(if (json.optString("code") == "companion_context_lost")

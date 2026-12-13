@@ -41,6 +41,7 @@
 ## 5. 悬浮伙伴（宠物窗口的第二种画法）
 
 - 复用同一 Android 桌宠悬浮窗与本地服务，切换展示 Live2D 角色；复用宠物状态映射表（`idle→calm`、`thinking→confused/tilt`、`working/juggling/sweeping→calm/nodSmall`、`attention→happy/nod`、`notification→worried/lookUp`、`error→sad/shake`、`sleeping→sleepy/yawn`、`waking→calm/stretch`）。
+- 舞台命令：变淡时 `dim`（降到每秒 12 帧，不暂停）；贴边缩进去时 `edge {side, peek}`，她把头和肩靠在那条边上，探头时转过来朝屏幕看。规则见 [pets.md](pets.md) §2.7 的交互表。
 
 ## 最小验证命令
 

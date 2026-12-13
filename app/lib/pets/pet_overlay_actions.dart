@@ -76,6 +76,10 @@ class PetOverlayActions {
   Future<Object?> handle(MethodCall call) async {
     final args = call.arguments is Map ? call.arguments as Map : const {};
     switch (call.method) {
+      case 'touch':
+        // The floating pet touched: as a touch on the chat page's (it wakes, sleep waits again).
+        ref.read(petInteractionProvider.notifier).touch();
+        return null;
       case 'askTarget':
         return _target();
       case 'ask':

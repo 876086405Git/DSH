@@ -987,6 +987,8 @@
 
   function gazeTarget(now) {
     if (life.pointer) return life.pointer;
+    // Peeking round the screen's edge: at the screen.
+    if (FLOAT && floatEdge.peek) return [floatEdge.side * 0.7, 0.05];
     if (home.gaze) return home.gaze;
     if (life.glance) {
       if (now < life.glance.until) return life.glance.at;
@@ -1091,6 +1093,20 @@
         m.add('ParamBodyAngleX', sway * 4);
         m.add('ParamAngleZ', sway * 5);
         m.add('ParamAngleX', sway * -6);
+      }
+      if (FLOAT && (floatEdge.side || floatEdge.lean > 0.01 || floatEdge.look > 0.01)) {
+        // Tucked at the screen's edge she rests her head and shoulder on it; peeking, she leans
+        // round it the other way, towards the screen. wall: +1 the left edge, −1 the right
+        // (ParamAngleZ turns her head's top towards the viewer's left).
+        if (floatEdge.side) floatEdge.wall = floatEdge.side;
+        floatEdge.lean = ease(floatEdge.lean, floatEdge.side && !floatEdge.peek ? 1 : 0, 2.2, dt);
+        floatEdge.look = ease(floatEdge.look, floatEdge.peek ? 1 : 0, 3.2, dt);
+        const wall = floatEdge.wall;
+        m.add('ParamAngleZ', wall * (floatEdge.lean * 11 - floatEdge.look * 13));
+        // Asleep her head drops to the viewer's left: against the right edge, onto that edge.
+        if (wall < 0) m.add('ParamAngleZ', -16 * asleep * floatEdge.lean);
+        m.add('ParamBodyAngleZ', wall * (floatEdge.lean * 6 - floatEdge.look * 7));
+        m.add('ParamBodyAngleX', wall * floatEdge.look * 5);
       }
       if (life.hug > 0.01) {
         // Leaning into the hug, head a little down.
@@ -2115,6 +2131,10 @@
   let floatState = null;
   let floatEmotion = 'calm';
   let floatGazeUntil = 0;
+  // Dimmed out of the way: still breathing, at the frames she sleeps at.
+  let floatDim = false;
+  // side / wall: +1 the left edge, −1 the right, 0 out; lean / look ease in and out.
+  const floatEdge = { side: 0, wall: 1, peek: false, lean: 0, look: 0 };
   let floatHasBounds = false;
   let floatBoundsDirty = true;
   let floatBoundsReadAt = -Infinity;
@@ -2144,8 +2164,8 @@
   function renderFloat(ts) {
     if (paused || floatDisposed || document.hidden || !model) return;
     frame = requestAnimationFrame(render);
-    // Asleep on the desktop she breathes slowly: twelve frames, as in the room.
-    if (!floatGate.take(ts, life.sleep > 0.9 ? 12 : 30)) return;
+    // Asleep on the desktop, or dimmed, she breathes slowly: twelve frames, as in the room.
+    if (!floatGate.take(ts, life.sleep > 0.9 || floatDim ? 12 : 30)) return;
     try {
       const dt = clamp((ts - last) / 1000, 0.001, 0.05);
       last = ts;
@@ -2573,13 +2593,11 @@
       if (COVER) return;
       if (FLOAT) {
         if (message?.type === 'dispose' || message?.type === 'pause') releaseFloat();
-        else if (!floatDisposed && model && message?.type === 'freeze') pause();
-        else if (!floatDisposed && model && message?.type === 'thaw' && paused && !document.hidden) {
-          paused = false;
+        else if (!floatDisposed && model && message?.type === 'dim') floatDim = message.on === true;
+        else if (!floatDisposed && model && message?.type === 'edge') {
+          floatEdge.side = message.side === 'left' ? 1 : message.side === 'right' ? -1 : 0;
+          floatEdge.peek = floatEdge.side !== 0 && message.peek === true;
           floatBoundsDirty = true;
-          delete document.documentElement.dataset.paused;
-          last = performance.now();
-          frame = requestAnimationFrame(render);
         } else if (!floatDisposed && model && message?.type === 'petState') setFloatState(message.state, message.reduceMotion);
         else if (!floatDisposed && model && message?.type === 'tap') floatTap(message.x, message.y);
         return;

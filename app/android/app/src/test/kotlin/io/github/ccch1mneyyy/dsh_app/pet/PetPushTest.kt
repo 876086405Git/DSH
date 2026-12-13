@@ -46,6 +46,11 @@ class PetPushTest {
     @Test fun applicationReduceMotionIsOptionalAndExplicit() {
         assertFalse(PetPush.fromMap(emptyMap<String, Any>(), now).reduceMotion)
         assertTrue(PetPush.fromMap(mapOf("reduceMotion" to true), now).reduceMotion)
+        // Older senders say nothing of fading or the app's sound and touch: as before, on.
+        val old = PetPush.fromMap(emptyMap<String, Any>(), now)
+        assertTrue(old.fade && old.alertSound && old.alertHaptics)
+        val off = PetPush.fromMap(mapOf("fade" to false, "alertSound" to false, "alertHaptics" to false), now)
+        assertFalse(off.fade || off.alertSound || off.alertHaptics)
         assertFalse(PetPush.fromMap(mapOf("reduceMotion" to "true"), now).reduceMotion)
         assertFalse(PetPush.fromMap(mapOf("reduceMotion" to false), now).reduceMotion)
     }

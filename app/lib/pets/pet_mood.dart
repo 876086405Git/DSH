@@ -324,6 +324,15 @@ class PetTimings {
   final Duration sleepAfter;
   final Duration wake;
 
+  /// Out of the app the pet is on its own at the screen's edge, and nobody
+  /// pokes it as often as on the chat page: it naps after this long untouched.
+  static const awaySleepAfter = Duration(minutes: 5);
+
+  /// These timings while the app is in the background.
+  PetTimings away() => sleepAfter >= awaySleepAfter
+      ? this
+      : PetTimings(minDisplay: minDisplay, autoReturn: autoReturn, sleepAfter: awaySleepAfter, wake: wake);
+
   Duration minDisplayOf(PetStateName s) => Duration(milliseconds: minDisplay[s.name] ?? 0);
   Duration? autoReturnOf(PetStateName s) =>
       autoReturn[s.name] == null ? null : Duration(milliseconds: autoReturn[s.name]!);

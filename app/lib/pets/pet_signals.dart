@@ -12,6 +12,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../feel/feel.dart';
 import '../notify/chat_alerts.dart';
 import '../performance/performance_state.dart';
 import '../state/chat_state.dart';
@@ -583,7 +584,18 @@ final petSignalsProvider = Provider<PetSignals>((ref) {
   );
 });
 
-final petTimingsProvider = Provider<PetTimings>((ref) => PetTimings.of(ref.watch(currentPetPackProvider)));
+final petTimingsProvider = Provider<PetTimings>((ref) {
+  final timings = PetTimings.of(ref.watch(currentPetPackProvider));
+  return ref.watch(appForegroundProvider) ? timings : timings.away();
+});
+
+/// The app's 声音与触感 choices, for the floating pet's result bubble.
+final petFeelProvider = Provider<FeelPrefs>((ref) {
+  void changed() => ref.invalidateSelf();
+  Feel.prefs.addListener(changed);
+  ref.onDispose(() => Feel.prefs.removeListener(changed));
+  return Feel.prefs.value;
+});
 
 // ── The mood ─────────────────────────────────────────────────────────────────
 
@@ -684,6 +696,9 @@ final petScopedStateProvider = Provider.family<PetState, PetScope>((ref, scope) 
     reduceMotion: ref.watch(performanceDefaultsProvider.select((p) => p.reduceMotion)),
     canStop: signals.runs.any((r) => PetTarget(r.host, r.root) == petTarget(global, signals) && r.host == activeHost),
     hosts: ref.watch(petHostChoicesProvider),
+    fade: prefs.fade,
+    alertSound: ref.watch(petFeelProvider.select((f) => f.sounds)),
+    alertHaptics: ref.watch(petFeelProvider.select((f) => f.haptics)),
   );
 });
 

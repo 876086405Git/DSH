@@ -54,6 +54,24 @@ class EdgeSnapTest {
         assertEquals(2400 - m - w, p.x)
     }
 
+    @Test fun thePixelPetTucksHalfPastItsSideAndPeeksOutAFifthOfItself() {
+        val reach = FramePx(0, 0, w, h)
+        val right = Dock(Side.RIGHT, 0.5f)
+        val left = Dock(Side.LEFT, 0.5f)
+        val tr = EdgeSnap.tucked(right, w, reach, portrait, m)
+        val tl = EdgeSnap.tucked(left, w, reach, landscape, m)
+        // Half on screen, the cutout's inset kept on the left; the height as docked.
+        assertEquals(1080 - (w - w / 2), tr.x)
+        assertEquals(EdgeSnap.position(right, reach, portrait, m).y, tr.y)
+        assertEquals(96 - w / 2, tl.x)
+        // A peek leans out towards the middle, never further than the dock.
+        val pr = EdgeSnap.peek(tr, Side.RIGHT, w)
+        val pl = EdgeSnap.peek(tl, Side.LEFT, w)
+        assertTrue(pr.x < tr.x && pr.x > EdgeSnap.position(right, reach, portrait, m).x)
+        assertTrue(pl.x > tl.x)
+        assertEquals(tr.y, pr.y)
+    }
+
     @Test fun herFloatLeansOnTheSideOrTucksHalfPastIt() {
         val dock = Dock(Side.RIGHT, 0.5f)
         val y = EdgeSnap.position(dock, w, h, portrait, m).y

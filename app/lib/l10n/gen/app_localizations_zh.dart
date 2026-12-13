@@ -3019,6 +3019,12 @@ class L10nZh extends L10n {
   String get botsPetAlways => '一直显示';
 
   @override
+  String get botsPetFadeIdle => '闲着时变淡';
+
+  @override
+  String get botsPetFadeIdleHint => '没事时宠物和伙伴会淡一些，少挡屏幕';
+
+  @override
   String get botsPetOverlayShows => '悬浮窗里显示';
 
   @override
@@ -22007,6 +22013,9 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwPetDisplayWhen => '宠物显示,显示时机';
+
+  @override
+  String get searchKwPetFade => '变淡,渐隐,透明,一直清晰';
 
   @override
   String get searchKwPetOverlayShows => '悬浮伙伴,小屋里的她,像素宠物,Live2D';

@@ -302,6 +302,8 @@
   "botsPetDisplayWhen": "When to show",
   "botsPetWhenActive": "When active",
   "botsPetAlways": "Always",
+  "botsPetFadeIdle": "Fade when idle",
+  "botsPetFadeIdleHint": "With nothing going on, the pet and your companion fade back a little",
   "botsPetOverlayShows": "Show in the floating window",
   "botsPetOverlayPixel": "Pixel pet",
   "botsPetOverlayCompanion": "Room companion",

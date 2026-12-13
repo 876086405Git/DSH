@@ -3202,6 +3202,12 @@ class L10nEn extends L10n {
   String get botsPetAlways => 'Always';
 
   @override
+  String get botsPetFadeIdle => 'Fade when idle';
+
+  @override
+  String get botsPetFadeIdleHint => 'With nothing going on, the pet and your companion fade back a little';
+
+  @override
   String get botsPetOverlayShows => 'Show in the floating window';
 
   @override
@@ -23160,6 +23166,9 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwPetDisplayWhen => 'pet display,when to show';
+
+  @override
+  String get searchKwPetFade => 'fade,dim,transparent,always visible';
 
   @override
   String get searchKwPetOverlayShows => 'floating companion,room companion,pixel pet,live2d';

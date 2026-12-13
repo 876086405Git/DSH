@@ -5618,6 +5618,18 @@ abstract class L10n {
   /// **'一直显示'**
   String get botsPetAlways;
 
+  /// No description provided for @botsPetFadeIdle.
+  ///
+  /// In zh, this message translates to:
+  /// **'闲着时变淡'**
+  String get botsPetFadeIdle;
+
+  /// No description provided for @botsPetFadeIdleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'没事时宠物和伙伴会淡一些，少挡屏幕'**
+  String get botsPetFadeIdleHint;
+
   /// No description provided for @botsPetOverlayShows.
   ///
   /// In zh, this message translates to:
@@ -40487,6 +40499,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'宠物显示,显示时机'**
   String get searchKwPetDisplayWhen;
+
+  /// No description provided for @searchKwPetFade.
+  ///
+  /// In zh, this message translates to:
+  /// **'变淡,渐隐,透明,一直清晰'**
+  String get searchKwPetFade;
 
   /// No description provided for @searchKwPetOverlayShows.
   ///
