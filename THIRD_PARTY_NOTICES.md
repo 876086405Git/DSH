@@ -195,6 +195,16 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | 用途 | 不打扰模式特权进程的 `app_process` 入口 |
 | 文件 | `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/background/PrivilegedDisplayEntry.kt` |
 
+### DSH-better-sidebar（MIT）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | DSH-better-sidebar，https://github.com/omdsh-dev/DSH-better-sidebar （基于提交 `6a73474`） |
+| 版权人 | Copyright (c) 2026 dsh-external |
+| 许可 | MIT |
+| 用途 | 时间线的「时间脉络」：报告、任务演进、讨论合并到一条时间轴的做法（汇总报告收起下级、任务修订按 5 分钟成簇且不与报告重复、30 分钟以上的休止间隔、报告窗口内推进的任务），从 `src/client/timeline/chronicle-model.ts`、`model.ts` 改写成 Dart；卡片与详情页的信息组织参照其 `TimelineReports.tsx`、`TimelineDetailWindow.tsx` |
+| 文件 | `app/lib/state/timeline_chronicle.dart`；界面在 `app/lib/ui/chat/dock/timeline_chronicle_view.dart`、`timeline_detail.dart`（按手机重新排版，未复制样式代码） |
+
 ### discourse_docker（MIT）
 
 | 项 | 内容 |

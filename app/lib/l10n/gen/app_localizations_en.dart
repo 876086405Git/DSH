@@ -5492,6 +5492,172 @@ class L10nEn extends L10n {
   String get chatTimelineMsgUserNote => 'User message';
 
   @override
+  String get chatTimelineChronicle => 'Chronicle';
+
+  @override
+  String get chatTimelineChronicleAll => 'All';
+
+  @override
+  String get chatTimelineChronicleReports => 'Reports';
+
+  @override
+  String get chatTimelineChronicleMilestones => 'Task updates';
+
+  @override
+  String get chatTimelineChronicleDiscussions => 'Discussions';
+
+  @override
+  String get chatTimelineChronicleEmpty => 'Nothing here yet';
+
+  @override
+  String chatTimelineCalls(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count calls', one: '1 call');
+    return '$_temp0';
+  }
+
+  @override
+  String chatTimelineMoved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count tasks moved', one: '1 task moved');
+    return '$_temp0';
+  }
+
+  @override
+  String chatTimelineHiatus(String span) {
+    return 'Idle $span';
+  }
+
+  @override
+  String chatTimelineShowMore(int count) {
+    return '$count more';
+  }
+
+  @override
+  String get chatTimelineShowLess => 'Show less';
+
+  @override
+  String get chatTimelineReadMore => 'Read all';
+
+  @override
+  String get chatTimelineChildReports => 'Child reports';
+
+  @override
+  String chatTimelineInspectRollup(String levels) {
+    return 'Child reports ($levels)';
+  }
+
+  @override
+  String get chatTimelineAwaitingReply => 'Waiting for DSH';
+
+  @override
+  String get chatTimelineOpenDetails => 'Details';
+
+  @override
+  String get chatTimelineHistory => 'History';
+
+  @override
+  String get chatTimelineRelatedReports => 'Related reports';
+
+  @override
+  String get chatTimelineSubtasks => 'Subtasks';
+
+  @override
+  String get chatTimelineDescription => 'Description';
+
+  @override
+  String get chatTimelineDetailsText => 'Details';
+
+  @override
+  String get chatTimelineLatestNote => 'Latest note';
+
+  @override
+  String get chatTimelineUnits => 'Done';
+
+  @override
+  String get chatTimelineWeight => 'Weight';
+
+  @override
+  String get chatTimelineMode => 'Order';
+
+  @override
+  String get chatTimelineSerial => 'One by one';
+
+  @override
+  String get chatTimelineParallel => 'In parallel';
+
+  @override
+  String get chatTimelineCreated => 'Created';
+
+  @override
+  String get chatTimelineLastUpdate => 'Updated';
+
+  @override
+  String get chatTimelineActiveWindow => 'Active';
+
+  @override
+  String get chatTimelineCoverage => 'Covers';
+
+  @override
+  String get chatTimelineWorked => 'Worked';
+
+  @override
+  String chatTimelineWorkedFor(String span) {
+    return 'worked $span';
+  }
+
+  @override
+  String get chatTimelineToolCalls => 'Tool calls';
+
+  @override
+  String get chatTimelineCadence => 'Cadence';
+
+  @override
+  String get chatTimelineProgressLines => 'Progress';
+
+  @override
+  String get chatTimelineWindowTasks => 'Tasks moved in this period';
+
+  @override
+  String chatTimelineAllNotes(int count) {
+    return 'All $count discussions';
+  }
+
+  @override
+  String chatTimelineReportError(String error) {
+    return 'The latest report failed: $error';
+  }
+
+  @override
+  String get chatTimelineGone => 'This is no longer in the Timeline';
+
+  @override
+  String chatTimelineRenamed(String title) {
+    return 'Then called “$title”';
+  }
+
+  @override
+  String get chatTimelineMsgReport => 'Report';
+
+  @override
+  String get chatTimelineMsgProgress => 'Progress';
+
+  @override
+  String get chatTimelineMsgUncertain => 'Open questions';
+
+  @override
+  String get chatTimelineMsgUserActions => 'Things you can do';
+
+  @override
+  String chatTimelineSpanDays(int days, int hours) {
+    return '${days}d ${hours}h';
+  }
+
+  @override
+  String chatTimelineSpanDaysOnly(int days) {
+    String _temp0 = intl.Intl.pluralLogic(days, locale: localeName, other: '$days days', one: '1 day');
+    return '$_temp0';
+  }
+
+  @override
   String get chatRetrying => 'Retrying…';
 
   @override

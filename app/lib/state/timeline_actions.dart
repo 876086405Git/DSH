@@ -99,6 +99,38 @@ class TimelineEditor {
     return await _tell(message) ? TimelineSent.sent : TimelineSent.savedOnly;
   }
 
+  /// Leaves a note on a report and tells the agent, unless it has already
+  /// answered. The plugin's own client words it the same way.
+  Future<TimelineSent> noteReport(TimelineReport report, String text) async {
+    final client = _client;
+    if (client == null) return TimelineSent.unavailable;
+    final l10n = appL10n;
+    final result = await client.annotateTimeline(
+      sessionId,
+      target: TimelineTarget.report(report.id),
+      id: _noteId(),
+      text: text,
+    );
+    if (result == null) return TimelineSent.unavailable;
+    if (result.annotation.reply != null) return TimelineSent.sent;
+    final data = result.context is Map ? result.context! as Map : const {};
+    final (start, end) = (data['start'], data['end']);
+    final lines = [
+      '${l10n.chatTimelineMsgReport}: ${start is String && end is String ? '$start – $end (${report.id})' : report.id}',
+      '${l10n.chatTimelineMsgProgress}: ${report.progress.join(' ')}',
+      if (report.uncertainties.isNotEmpty) '${l10n.chatTimelineMsgUncertain}: ${report.uncertainties.join(' ')}',
+      if (report.userActions.isNotEmpty) '${l10n.chatTimelineMsgUserActions}: ${report.userActions.join(' ')}',
+      '${l10n.chatTimelineMsgReference}: ${result.annotation.id}',
+    ];
+    final message = [
+      '${l10n.chatTimeline} · ${l10n.chatTimelineMsgNotes}',
+      lines.join('\n'),
+      l10n.chatTimelineMsgNoteRequest,
+      '${l10n.chatTimelineMsgUserNote}:\n${result.annotation.text}',
+    ].join('\n\n');
+    return await _tell(message) ? TimelineSent.sent : TimelineSent.savedOnly;
+  }
+
   /// Sets or clears a task's priority. Null when the Host has no Timeline.
   Future<bool?> priority(TimelineTree tree, TimelineTask task, TimelinePriority? priority) async {
     final client = _client;

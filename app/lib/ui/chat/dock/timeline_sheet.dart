@@ -1,6 +1,8 @@
 // The Timeline sheet: the task tree the agent keeps (DSH 0.3 `dsh-timeline`)
-// under an overview of the plan, and the timed reports on a rail. It follows
-// the session live; editing the plan stays with the agent.
+// under an overview of the plan, and the chronicle (时间脉络): reports, task
+// updates and discussions on one axis. A task or a report opens on a page of
+// its own inside the sheet. It follows the session live; editing the plan
+// stays with the agent.
 
 import 'package:dsh_client/dsh_client.dart'
     show TimelineAnnotation, TimelineControlReceipt, TimelineIntent, TimelinePriority;
@@ -12,23 +14,34 @@ import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/session_detail_state.dart';
 import '../../../state/timeline_actions.dart';
+import '../../../state/timeline_chronicle.dart';
 import '../../../state/timeline_state.dart';
 import '../../common/app_sheet.dart';
 import '../../common/brief_notice.dart';
+import '../../common/capsule_chip.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/fade_in.dart';
+import '../../common/edge_fade.dart' show HorizontalEdgeFade;
 import '../../common/list_page_row.dart';
+import '../../common/pressable.dart';
+import '../../common/scroll_edge_fade.dart';
 import '../../common/segmented_pill.dart';
+import '../../common/sheet_navigator.dart';
 import '../../common/sheet_title_bar.dart';
+import '../../common/smooth_size.dart';
 import '../../forum/forum_widgets.dart' show forumAgo;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import '../run_info.dart' show formatSpan;
 import 'timeline_bar.dart';
+
+part 'timeline_chronicle_view.dart';
+part 'timeline_detail.dart';
 
 Future<void> showTimelineSheet(BuildContext context, String sessionId) =>
     showAppSheet<void>(context, heightFactor: 0.88, builder: (_) => TimelineSheet(sessionId: sessionId));
 
-enum _Tab { tasks, reports }
+enum _Tab { tasks, chronicle }
 
 const _inset = SheetTitleBar.inset;
 
@@ -44,42 +57,99 @@ String _ago(int millis) => millis <= 0 ? '' : forumAgo(DateTime.fromMilliseconds
 
 String _count(double value) => value == value.roundToDouble() ? '${value.round()}' : value.toStringAsFixed(1);
 
-class TimelineSheet extends ConsumerStatefulWidget {
+String _pct(double value) => '${(value * 100).round()}%';
+
+/// What the sheet keeps while a task or report page covers it, so coming
+/// back finds the same tab, filter and open rows.
+class _Memory {
+  _Tab tab = _Tab.tasks;
+  ChronicleFilter filter = ChronicleFilter.all;
+
+  /// Leaves with their details open.
+  final open = <String>{};
+
+  /// Groups folded shut; finished groups start that way.
+  Set<String>? folded;
+
+  /// Overview parts read in full: `facts`, `notes`.
+  final overview = <String>{};
+
+  /// Chronicle cards read in full, and reports showing the ones they sum up.
+  final read = <String>{};
+  final rollups = <String>{};
+
+  /// The task being worked on was brought into view once already.
+  bool scrolled = false;
+}
+
+/// The sheet: its own stack of pages, the tabs at the root.
+class TimelineSheet extends StatefulWidget {
   const TimelineSheet({super.key, required this.sessionId});
 
   final String sessionId;
 
   @override
-  ConsumerState<TimelineSheet> createState() => _TimelineSheetState();
+  State<TimelineSheet> createState() => _TimelineSheetState();
 }
 
-class _TimelineSheetState extends ConsumerState<TimelineSheet> {
-  _Tab _tab = _Tab.tasks;
+class _TimelineSheetState extends State<TimelineSheet> {
+  final _memory = _Memory();
 
+  @override
+  Widget build(BuildContext context) => SheetNavigator(
+    root: (_) => _Home(sessionId: widget.sessionId, memory: _memory),
+  );
+}
+
+void _openTask(BuildContext context, String sessionId, String tree, String task) {
+  Feel.tick();
+  SheetNavigator.of(context).push((_) => _TaskDetail(sessionId: sessionId, treeId: tree, taskId: task));
+}
+
+void _openReport(BuildContext context, String sessionId, String report) {
+  Feel.tick();
+  SheetNavigator.of(context).push((_) => _ReportDetail(sessionId: sessionId, reportId: report));
+}
+
+class _Home extends ConsumerStatefulWidget {
+  const _Home({required this.sessionId, required this.memory});
+
+  final String sessionId;
+  final _Memory memory;
+
+  @override
+  ConsumerState<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends ConsumerState<_Home> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final memory = widget.memory;
     final view = ref.watch(sessionPanelsProvider(widget.sessionId).select((p) => p.timeline));
     final tree = view?.shown;
-    final reports = [...?view?.reports]..sort((a, b) => b.end.compareTo(a.end));
-    final tab = reports.isEmpty ? _Tab.tasks : _tab;
+    final entries = view == null ? 0 : buildChronicle(view, ChronicleFilter.all).counts[ChronicleFilter.all]!;
+    final tab = entries == 0 && view?.error == null ? _Tab.tasks : memory.tab;
     final leaves = tree == null ? 0 : (measureTimeline(tree)[null]?.leaves.values.fold(0, (a, b) => a + b) ?? 0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SheetTitleBar(l10n.chatTimeline),
-        if (reports.isNotEmpty)
+        if (entries > 0 || view?.error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(_inset, 0, _inset, 10),
             child: SegmentedPill<_Tab>(
               segments: [
                 PillSegment(_Tab.tasks, leaves > 0 ? '${l10n.chatTimelineTasks} $leaves' : l10n.chatTimelineTasks),
-                PillSegment(_Tab.reports, '${l10n.chatTimelineReports} ${reports.length}'),
+                PillSegment(
+                  _Tab.chronicle,
+                  entries > 0 ? '${l10n.chatTimelineChronicle} $entries' : l10n.chatTimelineChronicle,
+                ),
               ],
               selected: tab,
               onChanged: (value) {
                 Feel.tick();
-                setState(() => _tab = value);
+                setState(() => memory.tab = value);
               },
             ),
           ),
@@ -89,7 +159,7 @@ class _TimelineSheetState extends ConsumerState<TimelineSheet> {
             switchInCurve: AppMotion.enter,
             switchOutCurve: AppMotion.exit,
             transitionBuilder: (child, animation) {
-              // Tasks come in from the left, reports from the right.
+              // Tasks come in from the left, the chronicle from the right.
               final from = child.key == const ValueKey(_Tab.tasks) ? -0.04 : 0.04;
               return FadeTransition(
                 opacity: animation,
@@ -107,11 +177,16 @@ class _TimelineSheetState extends ConsumerState<TimelineSheet> {
               _Tab.tasks => _TaskTree(
                 key: const ValueKey(_Tab.tasks),
                 tree: tree!,
-                asks: reports.firstOrNull?.userActions ?? const [],
-                notes: view?.annotations ?? const [],
+                view: view!,
                 sessionId: widget.sessionId,
+                memory: memory,
               ),
-              _Tab.reports => _Reports(key: const ValueKey(_Tab.reports), reports: reports),
+              _Tab.chronicle => _ChronicleView(
+                key: const ValueKey(_Tab.chronicle),
+                view: view!,
+                sessionId: widget.sessionId,
+                memory: memory,
+              ),
             },
           ),
         ),
@@ -138,35 +213,46 @@ typedef _Line = ({
   bool hidden,
 });
 
+/// Each task's part of its parent's weight, 0–1.
+Map<String, double> _shares(TimelineTree tree) {
+  final shares = <String, double>{};
+  for (final parent in {null, ...tree.tasks.map((t) => t.id)}) {
+    final siblings = tree.childrenOf(parent);
+    final sum = siblings.fold(0.0, (a, t) => a + t.timeShare);
+    for (final task in siblings) {
+      shares[task.id] = sum > 0 ? task.timeShare / sum : 0;
+    }
+  }
+  return shares;
+}
+
 class _TaskTree extends ConsumerStatefulWidget {
-  const _TaskTree({super.key, required this.tree, required this.asks, required this.notes, required this.sessionId});
+  const _TaskTree({super.key, required this.tree, required this.view, required this.sessionId, required this.memory});
 
   final TimelineTree tree;
-
-  /// What the latest report asks of the person.
-  final List<String> asks;
-  final List<TimelineAnnotation> notes;
+  final TimelineView view;
   final String sessionId;
+  final _Memory memory;
 
   @override
   ConsumerState<_TaskTree> createState() => _TaskTreeState();
 }
 
 class _TaskTreeState extends ConsumerState<_TaskTree> {
-  /// Details open on these leaves.
-  final _open = <String>{};
+  final _current = GlobalKey();
 
-  /// Groups folded shut; finished groups start that way.
-  late final Set<String> _folded = {
+  _Memory get _m => widget.memory;
+
+  Set<String> get _folded => _m.folded ??= {
     for (final MapEntry(:key, :value) in measureTimeline(widget.tree).entries)
       if (key != null && value.status == 'done' && widget.tree.childrenOf(key).isNotEmpty) key,
   };
 
-  final _current = GlobalKey();
-
   @override
   void initState() {
     super.initState();
+    if (_m.scrolled) return;
+    _m.scrolled = true;
     // Bring the task being worked on into view, if the tree runs past the screen.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _current.currentContext;
@@ -185,52 +271,12 @@ class _TaskTreeState extends ConsumerState<_TaskTree> {
     setState(() => set.contains(id) ? set.remove(id) : set.add(id));
   }
 
-  /// Pause or resume, a note, or a priority for the plan ([task] null) or a
-  /// task: [choice] when a button named it, else picked from a sheet.
-  Future<void> _act(TimelineTask? task, String status, [_Choice? choice]) async {
-    Feel.tick();
-    final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    choice ??= await showAppSheet<_Choice>(
-      context,
-      builder: (_) => _ActionsSheet(tree: widget.tree, task: task, status: status),
-    );
-    if (choice == null || !mounted) return;
-    final editor = TimelineEditor(ref, widget.sessionId);
-    String said(TimelineSent sent, String ok) => switch (sent) {
-      TimelineSent.sent => ok,
-      TimelineSent.savedOnly => l10n.chatTimelineSavedOnly,
-      TimelineSent.unavailable => l10n.chatTimelineUnavailable,
-    };
-    try {
-      switch (choice) {
-        case _Control(:final intent):
-          final sent = await editor.control(widget.tree, task, intent);
-          messenger?.showBriefNotice(said(sent, l10n.chatTimelineAsked));
-        case _Note():
-          final text = await showAppSheet<String>(
-            context,
-            isScrollControlled: true,
-            builder: (_) => _NoteComposer(about: task?.title ?? widget.tree.title),
-          );
-          if (text == null || !mounted) return;
-          final sent = await editor.note(widget.tree, task, text);
-          messenger?.showBriefNotice(said(sent, l10n.chatTimelineNoted));
-        case _Priority(:final priority):
-          if (await editor.priority(widget.tree, task!, priority) == null) {
-            messenger?.showBriefNotice(l10n.chatTimelineUnavailable);
-          }
-      }
-    } catch (_) {
-      messenger?.showBriefNotice(l10n.chatTimelineEditFailed);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final tree = widget.tree;
     final editable = ref.watch(timelineEditableProvider);
     final measures = measureTimeline(tree);
+    final folded = _folded;
     final lines = <_Line>[];
     void walk(String? parent, int depth, List<bool> trail, bool hidden) {
       final children = tree.childrenOf(parent);
@@ -238,63 +284,74 @@ class _TaskTreeState extends ConsumerState<_TaskTree> {
         final last = i == children.length - 1;
         final group = tree.childrenOf(task.id).isNotEmpty;
         lines.add((task: task, depth: depth, trail: trail, last: last, group: group, hidden: hidden));
-        walk(task.id, depth + 1, [...trail, !last], hidden || _folded.contains(task.id));
+        walk(task.id, depth + 1, [...trail, !last], hidden || folded.contains(task.id));
       }
     }
 
     walk(null, 0, const [], false);
     final working = tree.working;
     final current = working.firstOrNull?.id;
-    final shares = <String, double>{};
-    for (final parent in {null, ...tree.tasks.map((t) => t.id)}) {
-      final siblings = tree.childrenOf(parent);
-      final sum = siblings.fold(0.0, (a, t) => a + t.timeShare);
-      for (final task in siblings) {
-        shares[task.id] = sum > 0 ? task.timeShare / sum : 0;
-      }
-    }
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(_inset, 4, _inset, 40),
-      children: [
-        FadeSlideIn(
-          child: _Overview(
-            tree: tree,
-            measure: measures[null],
-            working: working,
-            asks: widget.asks,
-            notes: [
-              for (final note in widget.notes)
-                if (note.target.kind == 'tree' && note.target.treeId == tree.id) note,
-            ],
-            onActions: editable ? () => _act(null, measures[null]?.status ?? 'pending') : null,
-          ),
-        ),
-        const SizedBox(height: 18),
-        for (final (i, line) in lines.indexed)
+    final shares = _shares(tree);
+    final notes = widget.view.annotations;
+    final reports = [...widget.view.reports]..sort((a, b) => b.end.compareTo(a.end));
+    return ScrollEdgeFade(
+      child: ListView(
+        key: const PageStorageKey('timeline-tasks'),
+        padding: const EdgeInsets.fromLTRB(_inset, 4, _inset, 40),
+        children: [
           FadeSlideIn(
-            key: ValueKey(line.task.id),
-            index: i + 1,
-            child: ExpandReveal(
-              open: !line.hidden,
-              child: _TaskRow(
-                key: line.task.id == current ? _current : null,
-                line: line,
-                measure: measures[line.task.id],
-                share: shares[line.task.id] ?? 0,
-                current: line.task.id == current,
-                open: line.group ? !_folded.contains(line.task.id) : _open.contains(line.task.id),
-                notes: [
-                  for (final note in widget.notes)
-                    if (note.target.treeId == tree.id && note.target.taskId == line.task.id) note,
-                ],
-                onTap: () => _toggle(line.group ? _folded : _open, line.task.id),
-                onAct: editable
-                    ? ([choice]) => _act(line.task, measures[line.task.id]?.status ?? line.task.status, choice)
-                    : null,
-              ),
+            child: _Overview(
+              tree: tree,
+              measure: measures[null],
+              working: working,
+              asks: reports.where((r) => !r.quiet).firstOrNull?.userActions ?? const [],
+              notes: [
+                for (final note in notes)
+                  if (note.target.kind == 'tree' && note.target.treeId == tree.id) note,
+              ],
+              memory: _m,
+              onActions: editable
+                  ? () => _act(context, ref, widget.sessionId, tree, null, measures[null]?.status ?? 'pending')
+                  : null,
+              onTask: (task) => _openTask(context, widget.sessionId, tree.id, task.id),
             ),
           ),
-      ],
+          const SizedBox(height: 18),
+          for (final (i, line) in lines.indexed)
+            FadeSlideIn(
+              key: ValueKey(line.task.id),
+              index: i + 1,
+              child: ExpandReveal(
+                open: !line.hidden,
+                child: _TaskRow(
+                  key: line.task.id == current ? _current : null,
+                  line: line,
+                  measure: measures[line.task.id],
+                  share: shares[line.task.id] ?? 0,
+                  current: line.task.id == current,
+                  open: line.group ? !folded.contains(line.task.id) : _m.open.contains(line.task.id),
+                  notes: [
+                    for (final note in notes)
+                      if (note.target.treeId == tree.id && note.target.taskId == line.task.id) note,
+                  ],
+                  onTap: () => _toggle(line.group ? folded : _m.open, line.task.id),
+                  onOpen: () => _openTask(context, widget.sessionId, tree.id, line.task.id),
+                  onAct: editable
+                      ? ([choice]) => _act(
+                          context,
+                          ref,
+                          widget.sessionId,
+                          tree,
+                          line.task,
+                          measures[line.task.id]?.status ?? line.task.status,
+                          choice,
+                        )
+                      : null,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -302,13 +359,16 @@ class _TaskTreeState extends ConsumerState<_TaskTree> {
 /// The plan at a glance: a ring of the four parts round the percentage, the
 /// title and description, the bar with a legend of counts, then what is
 /// being worked on and what is stuck. A faint glow sits behind the ring.
-class _Overview extends StatelessWidget {
+/// The facts and the notes open in full on a tap.
+class _Overview extends StatefulWidget {
   const _Overview({
     required this.tree,
     required this.measure,
     required this.working,
     required this.asks,
     required this.notes,
+    required this.memory,
+    required this.onTask,
     this.onActions,
   });
 
@@ -319,9 +379,22 @@ class _Overview extends StatelessWidget {
 
   /// Notes left on the whole plan.
   final List<TimelineAnnotation> notes;
+  final _Memory memory;
+  final ValueChanged<TimelineTask> onTask;
 
   /// Pause or resume the plan, or leave a note; null where it cannot be changed.
   final VoidCallback? onActions;
+
+  @override
+  State<_Overview> createState() => _OverviewState();
+}
+
+class _OverviewState extends State<_Overview> {
+  void _toggle(String part) {
+    Feel.tick();
+    final open = widget.memory.overview;
+    setState(() => open.contains(part) ? open.remove(part) : open.add(part));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -329,7 +402,11 @@ class _Overview extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dsh = DshColors.of(context);
-    final m = measure;
+    final tree = widget.tree;
+    final working = widget.working;
+    final asks = widget.asks;
+    final notes = widget.notes;
+    final m = widget.measure;
     final parts = m?.parts ?? const <String, double>{};
     final progress = m?.progress ?? 0;
     final finished = progress >= 1;
@@ -347,6 +424,66 @@ class _Overview extends StatelessWidget {
     ];
     final updated = _ago(tree.updatedAt);
     final accent = finished ? dsh.success : colors.primary;
+    final factsOpen = widget.memory.overview.contains('facts');
+    final notesOpen = widget.memory.overview.contains('notes');
+    final duration = AppMotion.of(context, AppMotion.standard);
+
+    // One kind of fact: the first with its label, the rest under it once open.
+    List<Widget> facts<T>({
+      required List<T> items,
+      required Widget glyph,
+      required String label,
+      Color? color,
+      required String Function(T) text,
+      String Function(T)? extra,
+      ValueChanged<T>? onTap,
+    }) => [
+      for (final (i, item) in (factsOpen ? items : items.take(1)).indexed)
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
+          child: _Fact(
+            glyph: i == 0 ? glyph : const SizedBox.shrink(),
+            label: i == 0 ? label : '',
+            labelColor: color,
+            text: text(item),
+            full: factsOpen,
+            extra: [
+              ?extra?.call(item),
+              if (!factsOpen && items.length > 1) '+${items.length - 1}',
+            ].where((s) => s.isNotEmpty).join('  '),
+            onTap: factsOpen && onTap != null ? () => onTap(item) : null,
+          ),
+        ),
+    ];
+
+    final factGroups = [
+      if (working.isNotEmpty)
+        facts(
+          items: working,
+          glyph: const _Pulse(size: 8),
+          label: l10n.chatTimelineNow,
+          text: (t) => t.title,
+          extra: (t) => t.total > 1 ? '${_count(t.done)}/${_count(t.total)}' : '',
+          onTap: widget.onTask,
+        ),
+      if (blocked.isNotEmpty)
+        facts(
+          items: blocked,
+          glyph: Icon(AppIcons.error, size: 12, color: dsh.warning),
+          label: l10n.chatTimelineBlocked,
+          color: dsh.warning,
+          text: (t) => t.note.isEmpty ? t.title : '${t.title} · ${t.note}',
+          onTap: widget.onTask,
+        ),
+      if (asks.isNotEmpty)
+        facts(
+          items: asks,
+          glyph: Icon(AppIcons.info, size: 12, color: colors.primary),
+          label: l10n.chatTimelineAsk,
+          color: colors.primary,
+          text: (s) => s,
+        ),
+    ];
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
@@ -416,7 +553,7 @@ class _Overview extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                if (onActions != null)
+                                if (widget.onActions case final onActions?)
                                   SizedBox.square(
                                     dimension: 28,
                                     child: IconButton(
@@ -431,11 +568,20 @@ class _Overview extends StatelessWidget {
                             ),
                             if (tree.description.isNotEmpty) ...[
                               const SizedBox(height: 3),
-                              Text(
-                                tree.description,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary, height: 1.4),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _toggle('description'),
+                                child: SmoothSize(
+                                  duration: duration,
+                                  curve: AppMotion.glide,
+                                  alignment: Alignment.topLeft,
+                                  child: Text(
+                                    tree.description,
+                                    maxLines: widget.memory.overview.contains('description') ? null : 2,
+                                    overflow: TextOverflow.fade,
+                                    style: theme.textTheme.bodySmall!.copyWith(color: dsh.textTertiary, height: 1.4),
+                                  ),
+                                ),
                               ),
                             ],
                             const SizedBox(height: 6),
@@ -484,50 +630,57 @@ class _Overview extends StatelessWidget {
                           ),
                     ],
                   ),
-                  if (working.isNotEmpty || blocked.isNotEmpty || asks.isNotEmpty) ...[
+                  if (factGroups.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Divider(height: 1, thickness: 0.6, color: colors.outlineVariant.withValues(alpha: 0.5)),
                     const SizedBox(height: 10),
-                    if (working.isNotEmpty)
-                      _Fact(
-                        glyph: const _Pulse(size: 8),
-                        label: l10n.chatTimelineNow,
-                        text: working.first.title,
-                        extra: [
-                          if (working.first.total > 1) '${_count(working.first.done)}/${_count(working.first.total)}',
-                          if (working.length > 1) '+${working.length - 1}',
-                        ].join('  '),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _toggle('facts'),
+                      child: SmoothSize(
+                        duration: duration,
+                        curve: AppMotion.glide,
+                        alignment: Alignment.topCenter,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (i, group) in factGroups.indexed) ...[
+                              if (i > 0) const SizedBox(height: 6),
+                              ...group,
+                            ],
+                          ],
+                        ),
                       ),
-                    if (working.isNotEmpty && blocked.isNotEmpty) const SizedBox(height: 6),
-                    if (blocked.isNotEmpty)
-                      _Fact(
-                        glyph: Icon(AppIcons.error, size: 12, color: dsh.warning),
-                        label: l10n.chatTimelineBlocked,
-                        labelColor: dsh.warning,
-                        text: blocked.first.note.isEmpty
-                            ? blocked.first.title
-                            : '${blocked.first.title} · ${blocked.first.note}',
-                        extra: blocked.length > 1 ? '+${blocked.length - 1}' : '',
-                      ),
-                    if (asks.isNotEmpty && (working.isNotEmpty || blocked.isNotEmpty)) const SizedBox(height: 6),
-                    if (asks.isNotEmpty)
-                      _Fact(
-                        glyph: Icon(AppIcons.info, size: 12, color: colors.primary),
-                        label: l10n.chatTimelineAsk,
-                        labelColor: colors.primary,
-                        text: asks.first,
-                        extra: asks.length > 1 ? '+${asks.length - 1}' : '',
-                      ),
+                    ),
                   ],
                   // The latest notes on the plan, newest last, as in a conversation.
                   if (notes.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Divider(height: 1, thickness: 0.6, color: colors.outlineVariant.withValues(alpha: 0.5)),
                     const SizedBox(height: 10),
-                    for (final note in notes.skip(notes.length > 2 ? notes.length - 2 : 0))
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: _Thread(note: note),
+                    SmoothSize(
+                      duration: duration,
+                      curve: AppMotion.glide,
+                      alignment: Alignment.topCenter,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final note in notesOpen ? notes : notes.skip(notes.length > 2 ? notes.length - 2 : 0))
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: _Thread(note: note),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (notes.length > 2)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _MoreToggle(
+                          open: notesOpen,
+                          label: notesOpen ? l10n.chatTimelineShowLess : l10n.chatTimelineAllNotes(notes.length),
+                          onTap: () => _toggle('notes'),
+                        ),
                       ),
                   ],
                 ],
@@ -540,23 +693,37 @@ class _Overview extends StatelessWidget {
   }
 }
 
-/// 「● 正在做  错误码映射        2/5」 in the overview.
+/// 「● 正在做  错误码映射        2/5」 in the overview: one line, or the whole
+/// text when the facts are open.
 class _Fact extends StatelessWidget {
-  const _Fact({required this.glyph, required this.label, required this.text, this.extra = '', this.labelColor});
+  const _Fact({
+    required this.glyph,
+    required this.label,
+    required this.text,
+    this.extra = '',
+    this.labelColor,
+    this.full = false,
+    this.onTap,
+  });
 
   final Widget glyph;
   final String label;
   final String text;
   final String extra;
   final Color? labelColor;
+  final bool full;
+
+  /// Opens what the fact is about.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    return Row(
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 14, child: Center(child: glyph)),
+        SizedBox(width: 14, height: 18, child: Center(child: glyph)),
         const SizedBox(width: 6),
         SizedBox(
           width: 52,
@@ -565,6 +732,7 @@ class _Fact extends StatelessWidget {
             style: theme.textTheme.labelSmall!.copyWith(
               color: labelColor ?? dsh.textTertiary,
               fontWeight: FontWeight.w600,
+              height: 1.6,
             ),
           ),
         ),
@@ -572,22 +740,34 @@ class _Fact extends StatelessWidget {
           child: AnimatedSwitcher(
             duration: AppMotion.of(context, AppMotion.standard),
             layoutBuilder: (current, previous) =>
-                Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                Stack(alignment: Alignment.topLeft, children: [...previous, ?current]),
             child: Text(
               text,
               key: ValueKey(text),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface),
+              maxLines: full ? null : 1,
+              overflow: full ? null : TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurface, height: 1.45),
             ),
           ),
         ),
         if (extra.isNotEmpty) ...[
           const SizedBox(width: 8),
-          Text(extra, style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: dsh.textTertiary))),
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Text(extra, style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: dsh.textTertiary))),
+          ),
+        ],
+        if (onTap != null) ...[
+          const SizedBox(width: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Icon(AppIcons.disclosure, size: 11, color: dsh.textTertiary),
+          ),
         ],
       ],
     );
+    final tap = onTap;
+    return tap == null ? row : GestureDetector(behavior: HitTestBehavior.opaque, onTap: tap, child: row);
   }
 }
 
@@ -601,6 +781,7 @@ class _TaskRow extends StatelessWidget {
     required this.open,
     required this.notes,
     required this.onTap,
+    required this.onOpen,
     this.onAct,
   });
 
@@ -620,8 +801,10 @@ class _TaskRow extends StatelessWidget {
   final List<TimelineAnnotation> notes;
   final VoidCallback onTap;
 
-  /// Opens the task's actions ([choice] null) or takes one; null where the
-  /// Timeline cannot be changed.
+  /// Opens the task's own page (a long press, or 「详情」).
+  final VoidCallback onOpen;
+
+  /// Takes one of the task's actions; null where the Timeline cannot be changed.
   final void Function([_Choice? choice])? onAct;
 
   @override
@@ -646,7 +829,6 @@ class _TaskRow extends StatelessWidget {
       if (share > 0 && share < 1) l10n.chatTimelineShare('${(share * 100).round()}%'),
       if (task.updatedAt > 0) l10n.chatTimelineUpdated(_ago(task.updatedAt)),
     ].join(' · ');
-    final tappable = group || extra.isNotEmpty || meta.isNotEmpty || notes.isNotEmpty || onAct != null;
     // The caret marks what folds or has more to read; the time, share and buttons alone show on a tap.
     final caret = group || extra.isNotEmpty || notes.isNotEmpty;
     final act = onAct;
@@ -662,8 +844,11 @@ class _TaskRow extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(left: line.depth * _indent),
         child: InkWell(
-          onTap: tappable ? onTap : null,
-          onLongPress: act == null ? null : () => act(),
+          onTap: onTap,
+          onLongPress: () {
+            Feel.tick();
+            onOpen();
+          },
           borderRadius: BorderRadius.circular(12),
           child: AnimatedContainer(
             duration: duration,
@@ -699,7 +884,7 @@ class _TaskRow extends StatelessWidget {
                                 fontWeight: current || group ? FontWeight.w600 : FontWeight.w400,
                                 height: 1.35,
                               ),
-                              child: Text(task.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                              child: Text(task.title, maxLines: open ? 4 : 2, overflow: TextOverflow.ellipsis),
                             ),
                           ),
                           if (notes.isNotEmpty) ...[
@@ -760,12 +945,33 @@ class _TaskRow extends StatelessWidget {
                       if (group && task.description.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
-                          child: Text(task.description, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                          child: SmoothSize(
+                            duration: duration,
+                            curve: AppMotion.glide,
+                            alignment: Alignment.topLeft,
+                            child: Text(
+                              task.description,
+                              maxLines: open ? 4 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: small,
+                            ),
+                          ),
                         ),
                       if (status == 'blocked' && task.note.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
                           child: Text(l10n.chatTimelineBlockedBy(task.note), style: small.copyWith(color: dsh.warning)),
+                        ),
+                      // A group's discussion is read on its own page.
+                      if (group && open && notes.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: _MoreToggle(
+                            open: false,
+                            forward: true,
+                            label: l10n.chatTimelineAllNotes(notes.length),
+                            onTap: onOpen,
+                          ),
                         ),
                       if (!group)
                         ExpandReveal(
@@ -779,10 +985,16 @@ class _TaskRow extends StatelessWidget {
                                 for (final text in extra) SelectableText(text, style: small),
                                 if (meta.isNotEmpty) Text(meta, style: tiny),
                                 for (final note in notes) _Thread(note: note),
-                                if (act != null && !finished)
-                                  Wrap(
-                                    spacing: 6,
-                                    children: [
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    _ActionChip(
+                                      icon: AppIcons.info,
+                                      label: l10n.chatTimelineOpenDetails,
+                                      onTap: onOpen,
+                                    ),
+                                    if (act != null && !finished) ...[
                                       _ActionChip(
                                         icon: status == 'paused' ? AppIcons.play : AppIcons.pause,
                                         label: status == 'paused' ? l10n.chatTimelineResume : l10n.chatTimelinePause,
@@ -797,7 +1009,8 @@ class _TaskRow extends StatelessWidget {
                                       ),
                                       _ActionChip(icon: AppIcons.more, label: l10n.chatTimelinePriority, onTap: act),
                                     ],
-                                  ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -818,7 +1031,7 @@ class _TaskRow extends StatelessWidget {
 /// one pops in). Work in progress, a task or a whole group, is a thin ring
 /// that fills; the task being worked on sends out a slow ripple.
 class _StatusGlyph extends StatelessWidget {
-  const _StatusGlyph({required this.status, required this.progress, required this.current});
+  const _StatusGlyph({required this.status, required this.progress, this.current = false});
 
   final String status;
   final double progress;
@@ -866,10 +1079,13 @@ class _StatusGlyph extends StatelessWidget {
 /// A primary dot that breathes, or (as [ripple]) a ring that spreads and
 /// fades behind a glyph. Still when animations are off.
 class _Pulse extends StatefulWidget {
-  const _Pulse({required this.size, this.ripple = false});
+  const _Pulse({required this.size, this.ripple = false, this.color});
 
   final double size;
   final bool ripple;
+
+  /// The primary colour by default.
+  final Color? color;
 
   @override
   State<_Pulse> createState() => _PulseState();
@@ -896,7 +1112,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final primary = widget.color ?? Theme.of(context).colorScheme.primary;
     return AnimatedBuilder(
       animation: _t,
       builder: (context, _) {
@@ -1061,6 +1277,75 @@ final class _Priority extends _Choice {
   final TimelinePriority? priority;
 }
 
+String _said(L10n l10n, TimelineSent sent, String ok) => switch (sent) {
+  TimelineSent.sent => ok,
+  TimelineSent.savedOnly => l10n.chatTimelineSavedOnly,
+  TimelineSent.unavailable => l10n.chatTimelineUnavailable,
+};
+
+/// Pause or resume, a note, or a priority for the plan ([task] null) or a
+/// task: [choice] when a button named it, else picked from a sheet.
+Future<void> _act(
+  BuildContext context,
+  WidgetRef ref,
+  String sessionId,
+  TimelineTree tree,
+  TimelineTask? task,
+  String status, [
+  _Choice? choice,
+]) async {
+  Feel.tick();
+  final l10n = context.l10n;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  choice ??= await showAppSheet<_Choice>(
+    context,
+    builder: (_) => _ActionsSheet(tree: tree, task: task, status: status),
+  );
+  if (choice == null || !context.mounted) return;
+  final editor = TimelineEditor(ref, sessionId);
+  try {
+    switch (choice) {
+      case _Control(:final intent):
+        final sent = await editor.control(tree, task, intent);
+        messenger?.showBriefNotice(_said(l10n, sent, l10n.chatTimelineAsked));
+      case _Note():
+        final text = await showAppSheet<String>(
+          context,
+          isScrollControlled: true,
+          builder: (_) => _NoteComposer(about: task?.title ?? tree.title),
+        );
+        if (text == null || !context.mounted) return;
+        final sent = await editor.note(tree, task, text);
+        messenger?.showBriefNotice(_said(l10n, sent, l10n.chatTimelineNoted));
+      case _Priority(:final priority):
+        if (await editor.priority(tree, task!, priority) == null) {
+          messenger?.showBriefNotice(l10n.chatTimelineUnavailable);
+        }
+    }
+  } catch (_) {
+    messenger?.showBriefNotice(l10n.chatTimelineEditFailed);
+  }
+}
+
+/// A note on a report, for the agent to read and answer.
+Future<void> _noteOnReport(BuildContext context, WidgetRef ref, String sessionId, TimelineReport report) async {
+  Feel.tick();
+  final l10n = context.l10n;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final text = await showAppSheet<String>(
+    context,
+    isScrollControlled: true,
+    builder: (_) => _NoteComposer(about: _reportName(l10n, report)),
+  );
+  if (text == null || !context.mounted) return;
+  try {
+    final sent = await TimelineEditor(ref, sessionId).noteReport(report, text);
+    messenger?.showBriefNotice(_said(l10n, sent, l10n.chatTimelineNoted));
+  } catch (_) {
+    messenger?.showBriefNotice(l10n.chatTimelineEditFailed);
+  }
+}
+
 /// What can be done to the plan or a task: pause or pick up again, leave a
 /// note, and for a task its priority (applied on the tap).
 class _ActionsSheet extends StatelessWidget {
@@ -1153,8 +1438,8 @@ class _ActionsSheet extends StatelessWidget {
   }
 }
 
-/// A note to the agent about the plan or a task: a roomy field and a send
-/// button that wakes when there is something to send.
+/// A note to the agent about the plan, a task or a report: a roomy field and
+/// a send button that wakes when there is something to send.
 class _NoteComposer extends StatefulWidget {
   const _NoteComposer({required this.about});
 
@@ -1272,6 +1557,76 @@ class _ActionChip extends StatelessWidget {
   }
 }
 
+/// 「› 展开其余 3 项」 / 「⌄ 收起」: a quiet text toggle in the primary colour.
+/// [forward] makes it a link to another page instead.
+class _MoreToggle extends StatelessWidget {
+  const _MoreToggle({required this.open, required this.label, required this.onTap, this.forward = false});
+
+  final bool open;
+  final String label;
+  final VoidCallback onTap;
+  final bool forward;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedRotation(
+              turns: forward ? 0 : (open ? 0.25 : 0),
+              duration: AppMotion.of(context, AppMotion.standard),
+              curve: AppMotion.glide,
+              child: Icon(AppIcons.disclosure, size: 12, color: color),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: AnimatedSwitcher(
+                duration: AppMotion.of(context, AppMotion.quick),
+                layoutBuilder: (current, previous) =>
+                    Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                child: Text(
+                  label,
+                  key: ValueKey(label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium!.copyWith(color: color),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A small tinted word: 「已回复」, 「进行中」.
+class _Badge extends StatelessWidget {
+  const _Badge(this.text, {required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: AppMotion.of(context, AppMotion.standard),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+    child: Text(
+      text,
+      maxLines: 1,
+      style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
 /// One note and what came of it: who and when, the text, a receipt for a
 /// pause or resume, and the agent's reply under a small hook.
 class _Thread extends StatelessWidget {
@@ -1354,188 +1709,6 @@ class _Receipt extends StatelessWidget {
         _ => (l10n.chatTimelineReceiptWaiting, colors.primary),
       },
     };
-    return AnimatedContainer(
-      duration: AppMotion.of(context, AppMotion.standard),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-      child: Text(
-        '$action · $state',
-        style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w600),
-      ),
-    );
-  }
-}
-
-// ── Reports ──────────────────────────────────────────────────────────────────
-
-class _Reports extends StatelessWidget {
-  const _Reports({super.key, required this.reports});
-
-  /// Newest first.
-  final List<TimelineReport> reports;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(_inset, 8, _inset, 40),
-      children: [
-        for (final (i, r) in reports.indexed)
-          FadeSlideIn(
-            key: ValueKey(r.id),
-            index: i,
-            child: _ReportEntry(report: r, first: i == 0, last: i == reports.length - 1),
-          ),
-      ],
-    );
-  }
-}
-
-/// One report on the rail: a dot (filled and haloed for the latest), the
-/// period it covers, then what moved, what is unsure and what needs you.
-class _ReportEntry extends StatelessWidget {
-  const _ReportEntry({required this.report, required this.first, required this.last});
-
-  final TimelineReport report;
-  final bool first;
-  final bool last;
-
-  static const _rail = 22.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dsh = DshColors.of(context);
-    final small = theme.textTheme.labelSmall!.copyWith(color: dsh.textTertiary);
-    final body = theme.textTheme.bodyMedium!.copyWith(height: 1.5);
-    final start = DateTime.fromMillisecondsSinceEpoch(report.start);
-    final end = DateTime.fromMillisecondsSinceEpoch(report.end);
-    final sameDay = start.year == end.year && start.month == end.month && start.day == end.day;
-    final clock = DateFormat.Hm(l10n.localeName);
-    final day = DateFormat.Md(l10n.localeName);
-    final when = sameDay
-        ? '${day.format(start)} ${clock.format(start)} – ${clock.format(end)}'
-        : '${day.format(start)} ${clock.format(start)} – ${day.format(end)} ${clock.format(end)}';
-    final minutes = ((report.end - report.start) / 60000).round();
-    final period = minutes >= 60 && minutes % 60 == 0
-        ? l10n.chatTimelineReportHours(minutes ~/ 60)
-        : l10n.chatTimelineReportMinutes(minutes);
-    final line = colors.outlineVariant.withValues(alpha: 0.6);
-    // Summaries of longer periods carry a larger dot.
-    final dot = report.level > 0 ? 11.0 : 9.0;
-
-    Widget lines(List<String> items, Color mark) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6,
-      children: [
-        for (final text in items)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 9, right: 10),
-                child: Container(
-                  width: 4,
-                  height: 4,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: mark),
-                ),
-              ),
-              Expanded(child: SelectableText(text, style: body)),
-            ],
-          ),
-      ],
-    );
-
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: _rail,
-            child: Stack(
-              alignment: Alignment.topCenter,
-              children: [
-                // The rail runs through the dots and stops at the oldest.
-                Positioned(
-                  top: first ? 7 : 0,
-                  bottom: last ? null : 0,
-                  height: last ? 7 : null,
-                  child: Container(width: 1, color: line),
-                ),
-                if (first) const Positioned(top: 0, child: _Pulse(size: 14, ripple: true)),
-                Positioned(
-                  top: 7 - dot / 2,
-                  child: Container(
-                    width: dot,
-                    height: dot,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: first ? colors.primary : theme.scaffoldBackgroundColor,
-                      border: Border.all(color: first ? colors.primary : line, width: 1.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: last ? 0 : 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        period,
-                        style: small.copyWith(
-                          color: first ? colors.primary : dsh.textTertiary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(when, style: AppType.tabular(small))),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  lines(report.progress, colors.onSurfaceVariant.withValues(alpha: 0.45)),
-                  if (report.uncertainties.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(l10n.chatTimelineUncertain, style: small),
-                    const SizedBox(height: 4),
-                    lines(report.uncertainties, dsh.textTertiary),
-                  ],
-                  if (report.userActions.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                      decoration: BoxDecoration(
-                        color: dsh.warningContainer.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: dsh.warning.withValues(alpha: 0.2), width: 0.6),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.chatTimelineForYou,
-                            style: small.copyWith(color: dsh.warning, fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 4),
-                          lines(report.userActions, dsh.warning),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return _Badge('$action · $state', color: color);
   }
 }
