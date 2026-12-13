@@ -44,6 +44,7 @@ class _Streams extends FakeMuxLink {
   }
 
   void send(String endpoint, Object value) => _frame({'type': 'item', 'streamId': ids[endpoint]!, 'value': value});
+  void finish(String endpoint) => _frame({'type': 'end', 'streamId': ids[endpoint]!});
 }
 
 void main() {
@@ -108,6 +109,9 @@ void main() {
         'status': {'state': 'connected'},
       },
     ]);
+    // Deliver the end of this finite snapshot in the widget test zone, not
+    // a mux-closed error from the outer tearDown after the app is disposed.
+    relay.streams.finish('mcpManager/watch');
     await pumpFrames(tester);
     expect(find.text('writer'), findsOneWidget);
     for (final label in ['重启', '测试连接']) {
