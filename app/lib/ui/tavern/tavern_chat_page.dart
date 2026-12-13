@@ -9,7 +9,7 @@ import 'dart:convert';
 import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/foundation.dart' show DiagnosticPropertiesBuilder, IntProperty, ValueListenable, listEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,6 +93,7 @@ import 'tavern_reading.dart';
 import 'tavern_stage_panel.dart';
 import 'tavern_vn_view.dart';
 import 'tavern_tool_strip.dart';
+import 'tavern_transcript.dart';
 import 'tavern_widgets.dart';
 
 typedef _CanvasText = ({String source, String html, bool unmarked});
@@ -924,6 +925,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
               _thinkingTick = Timer.periodic(const Duration(seconds: 1), (_) => _thinking.value = _thinking.value! + 1);
             }
           case TavernTurnDone(:final message, :final finishReason):
+            _keepReply(message);
             _countTokens(message);
             // Cut short by the reply limit, or by the provider's filter: say
             // so over the composer, with the way on.
@@ -955,6 +957,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                 }
             }
           case TavernTurnFailed(:final kind, :final detail, :final partial, :final toolFailureCode):
+            _keepReply(partial);
             if (partial == null && draft != null && _input.text.isEmpty) _input.text = draft;
             if (kind == TavernFailure.cancelled) return _finish();
             final l10n = context.l10n;
@@ -1056,6 +1059,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
             _thinkingTick = Timer.periodic(const Duration(seconds: 1), (_) => _thinking.value = _thinking.value! + 1);
           }
         case TavernTurnDone(:final message):
+          _keepReply(message);
           _countTokens(message);
           if (_replyCost(message) case final cost? when cost > most) {
             costliest = message;
@@ -1069,8 +1073,10 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
           unawaited(_reload());
         case TavernToolActivity():
           _refreshTools();
+        case TavernTurnFailed(:final partial):
+          _keepReply(partial);
         default:
-        // A member's failure ends the batch: its Finished says how.
+          break;
       }
     }
 
@@ -1276,6 +1282,14 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
     if (!mounted) return;
     ref.invalidate(tavernMemoryIntentProvider(intent.proposalId));
     _refreshTools();
+  }
+
+  // The path can still hold the empty stub until the asynchronous reload.
+  // Don't collapse the reply for a frame and lose the reader's offset.
+  void _keepReply(TavernMessage? reply) {
+    final path = _messages;
+    if (reply == null || path == null || path.lastOrNull?.nodeId != reply.nodeId) return;
+    _messages = [...path.take(path.length - 1), reply];
   }
 
   void _finish({String? error, bool calm = false, ({String label, VoidCallback onPressed})? action}) {
@@ -2277,6 +2291,9 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                         _ => null,
                       };
                       if (metrics != null && metrics.axis == Axis.vertical) {
+                        // A layout correction can start a ballistic scroll synchronously.
+                        // Let the ensuing metrics notification update the chrome after layout.
+                        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) return false;
                         // Shaded whenever the story is longer than the screen, at either
                         // end too: the oldest message sits close under the header and an
                         // overscroll pulls the text under it.
@@ -2298,10 +2315,12 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
                       behavior: HitTestBehavior.translucent,
                       onTap: () => _immersive.value = false,
                       child: TavernIslandViewport(
-                        child: ListView(
+                        child: TavernTranscript(
                           key: const ValueKey('tavern-transcript'),
                           controller: _transcript,
-                          reverse: true,
+                          tail: rows.lastOrNull is _StreamingReply
+                              ? (id: _streamNode, live: !_drafting)
+                              : (id: shown.lastOrNull?.nodeId, live: false),
                           padding: EdgeInsets.fromLTRB(16, 12, 16, topInset + 8),
                           children: [
                             // Keyed by message: a new one below keeps each row's
