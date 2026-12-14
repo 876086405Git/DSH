@@ -105,6 +105,16 @@
   "stateChatModelUnavailable": "这个模型现在用不了",
   "stateChatAttachmentInvalid": "这个附件发不了",
   "stateChatForkUnavailable": "这里不能分叉",
+  "stateChatPresetBroken": "当前预设里有插件没加载成功",
+  "stateChatPresetMissing": "找不到当前预设",
+  "stateChatPresetGone": "找不到预设「{preset}」，提供它的插件可能已移除，或和当前引擎版本不兼容",
+  "@stateChatPresetGone": {
+    "placeholders": {
+      "preset": {
+        "type": "String"
+      }
+    }
+  },
   "stateChatImagesTooLarge": "图片太大，少选几张再发",
   "stateChatSyncInterrupted": "对话同步中断",
   "stateChatSynchronizing": "正在同步对话",

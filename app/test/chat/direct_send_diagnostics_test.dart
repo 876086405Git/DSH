@@ -425,6 +425,21 @@ void main() {
     expect(h.peer.carrier.prompts, hasLength(1));
   });
 
+  testWidgets('a Host-shaped code reaches the log, the raw error only the banner', (tester) async {
+    final h = await _Harness.start(tester);
+    h.peer.carrier.promptError = const DshRemoteException(
+      'gateway/internal',
+      'resume failed: SYNTHETIC_MESSAGE_PRIVATE',
+    );
+    final before = _before();
+    expect(await h.chat.send(_text), isFalse);
+    expect(_added(before).map((record) => record.message), [
+      'chat_send_failure stage=prompt host=ssh category=remote_other outcome_unknown=false code=gateway/internal',
+    ]);
+    expect(h.state.error, appL10n.stateSendFailed);
+    expect(h.state.errorDetail, 'gateway/internal\nresume failed: SYNTHETIC_MESSAGE_PRIVATE');
+  });
+
   testWidgets('unknown custom errors do not acquire another toString read for diagnostics', (tester) async {
     final h = await _Harness.start(tester);
     final error = _PrivateError();

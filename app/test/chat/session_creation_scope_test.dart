@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dsh_app/diagnostics/app_error_log.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/pets/pet_signals.dart';
 import 'package:dsh_app/pets/pet_state.dart';
@@ -10,6 +11,7 @@ import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/draft_store.dart';
 import 'package:dsh_app/state/drawer_view_state.dart';
+import 'package:dsh_app/state/hosts_state.dart' show HostRef, activeHostProvider;
 import 'package:dsh_app/state/models_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
@@ -30,16 +32,20 @@ class _HeldSessions extends FakeSessions {
   final pending = <Completer<String>>[];
 
   @override
-  Future<String> create({bool autoApprove = true}) {
+  Future<String> create({
+    bool autoApprove = true,
+    String? agentPreset,
+    void Function(String?, String)? onPresetFallback,
+  }) {
     final request = Completer<String>();
     pending.add(request);
     return request.future;
   }
 
-  void finish(int index, {String id = 'S', bool fail = false}) {
+  void finish(int index, {String id = 'S', bool fail = false, Object? error}) {
     final request = pending[index];
-    if (fail) {
-      request.completeError(StateError('Controlled create failure'));
+    if (fail || error != null) {
+      request.completeError(error ?? StateError('Controlled create failure'));
     } else {
       request.complete(id);
     }
@@ -332,6 +338,74 @@ void main() {
       await c.close(tester);
     }
   });
+
+  testWidgets('a create failure the App has no words for folds out its Host code and message', (tester) async {
+    final c = await _CreationHarness.start(tester);
+    try {
+      final before = Set<AppErrorRecord>.identity()..addAll(appErrorLog.snapshot());
+      await c.typeAndSend(tester, 'hello');
+      c.sessions.finish(
+        0,
+        error: const DshRemoteException('gateway/internal', 'failed to create session: EACCES /root/workspace'),
+      );
+      await pumpFrames(tester);
+      final banner = find.byType(ErrorBanner);
+      expect(tester.widget<ErrorBanner>(banner).message, appL10n.chatCreateFailed);
+      expect(find.textContaining('EACCES'), findsNothing);
+      await tester.tap(find.descendant(of: banner, matching: find.byTooltip(appL10n.commonDetails)));
+      await pumpFrames(tester);
+      expect(find.textContaining('gateway/internal\nfailed to create session: EACCES /root/workspace'), findsOneWidget);
+      final records = [
+        for (final record in appErrorLog.snapshot())
+          if (!before.contains(record) && record.message.startsWith('chat_create_failure ')) record,
+      ];
+      expect(records, hasLength(1));
+      expect(records.single.message, endsWith(' category=remote_other code=gateway/internal'));
+      expect(records.single.message, isNot(contains('EACCES')));
+
+      // Another client (another host, or this one again): that failure is not its own.
+      c.connection(null);
+      await tester.pump();
+      c.connection(HostConnection(client: c.h.client, isLocal: true));
+      await pumpFrames(tester);
+      expect(find.byType(ErrorBanner), findsNothing);
+      expect(find.textContaining('EACCES'), findsNothing);
+
+      // Another host on the same client (an unknown SSH host falls back to this one).
+      await c.typeAndSend(tester, 'again');
+      c.sessions.finish(1, error: const DshRemoteException('gateway/internal', 'EACCES again'));
+      await pumpFrames(tester);
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      c.h.container.read(activeHostProvider.notifier).select(const HostRef.ssh('gone'));
+      await pumpFrames(tester);
+      expect(find.byType(ErrorBanner), findsNothing);
+    } finally {
+      await c.close(tester);
+    }
+  });
+
+  for (final fail in [true, false]) {
+    testWidgets('a create still pending when the host changes is not the new host\'s (${fail ? 'failed' : 'made'})', (
+      tester,
+    ) async {
+      final c = await _CreationHarness.start(tester);
+      try {
+        await c.typeAndSend(tester, 'hello');
+        expect(c.busy(tester), isTrue);
+        // Same client: an unknown SSH host falls back to this one.
+        c.h.container.read(activeHostProvider.notifier).select(const HostRef.ssh('gone'));
+        await pumpFrames(tester);
+        expect(c.busy(tester), isFalse);
+        c.sessions.finish(0, error: fail ? const DshRemoteException('gateway/internal', 'EACCES old host') : null);
+        await pumpFrames(tester);
+        expect(find.byType(ErrorBanner), findsNothing);
+        expect(c.selected, isNull);
+        expect(c.input(tester), 'hello');
+      } finally {
+        await c.close(tester);
+      }
+    });
+  }
 
   testWidgets('a disposed creation cannot alter the remounted page or release its new creation', (tester) async {
     final c = await _CreationHarness.start(tester);

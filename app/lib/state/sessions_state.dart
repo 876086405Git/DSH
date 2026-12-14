@@ -293,7 +293,8 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     // A filtered read only updates a partition of this connection's full
     // inventory. The workspace stream owns the partition boundary.
     final generation = client.mux.generation;
-    final canFilter = view != null &&
+    final canFilter =
+        view != null &&
         generation != null &&
         identical(_origin?.client, client) &&
         client.carrier is SessionListCarrier &&
@@ -332,7 +333,10 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     if (filter == SessionArchiveFilter.archived) {
       // The Host caps archived roots and omits their subagent trees. Absence
       // here is not a deletion; the workspace registry still decides visibility.
-      final archived = {for (final s in incoming) if (_archived.contains(s.sessionId)) s.sessionId: s};
+      final archived = {
+        for (final s in incoming)
+          if (_archived.contains(s.sessionId)) s.sessionId: s,
+      };
       return archived.values.followedBy(_all.where((s) => !archived.containsKey(s.sessionId)));
     }
     // Active excludes subagent descendants of archived roots, but not
@@ -654,10 +658,18 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   /// Creates a session in the workspace the drawer shows (else the default
   /// directory) and returns its id. [autoApprove] false keeps the host's
   /// permission preset even when 自动批准命令 is on (the companion's).
-  Future<String> create({bool autoApprove = true}) async {
+  /// [agentPreset] (null: the Host's default) and [onPresetFallback]: see
+  /// createSessionInWorkspace.
+  Future<String> create({bool autoApprove = true, String? agentPreset, PresetFallback? onPresetFallback}) async {
     final conn = ref.read(activeConnectionProvider).value;
     if (conn == null) throw StateError('not connected');
-    return createForConnection(conn, autoApprove: autoApprove, isCurrent: () => true);
+    return createForConnection(
+      conn,
+      autoApprove: autoApprove,
+      isCurrent: () => true,
+      agentPreset: agentPreset,
+      onPresetFallback: onPresetFallback,
+    );
   }
 
   /// Creates for a captured connection. The caller retires its intent through
@@ -666,6 +678,8 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     HostConnection conn, {
     required bool Function() isCurrent,
     bool autoApprove = true,
+    String? agentPreset,
+    PresetFallback? onPresetFallback,
   }) async {
     final owner = ref;
     void checkCurrent() {
@@ -688,7 +702,9 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
       conn.client,
       workspaceId,
       cwd: conn.isLocal ? localWorkspaceDir : conn.workingDirectory,
+      agentPreset: agentPreset,
       checkCurrent: checkCurrent,
+      onPresetFallback: onPresetFallback,
     );
     checkCurrent();
     // Safe mode keeps the default preset: the agent there repairs the engine

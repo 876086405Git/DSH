@@ -4007,6 +4007,16 @@ class L10nZh extends L10n {
   String get chatCreateFailed => '新建对话失败';
 
   @override
+  String chatPresetFallback(String missing, String used) {
+    return '预设「$missing」没有加载，这次新对话先用「$used」';
+  }
+
+  @override
+  String chatPresetFallbackNoDefault(String used) {
+    return '没有设默认预设，这次新对话先用「$used」';
+  }
+
+  @override
   String get chatSendMode => '发送方式';
 
   @override
@@ -24829,6 +24839,17 @@ class L10nZh extends L10n {
 
   @override
   String get stateChatForkUnavailable => '这里不能分叉';
+
+  @override
+  String get stateChatPresetBroken => '当前预设里有插件没加载成功';
+
+  @override
+  String get stateChatPresetMissing => '找不到当前预设';
+
+  @override
+  String stateChatPresetGone(String preset) {
+    return '找不到预设「$preset」，提供它的插件可能已移除，或和当前引擎版本不兼容';
+  }
 
   @override
   String get stateChatImagesTooLarge => '图片太大，少选几张再发';

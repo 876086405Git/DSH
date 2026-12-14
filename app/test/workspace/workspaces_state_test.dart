@@ -203,6 +203,57 @@ void main() {
       expect(container.read(workspacesProvider).workspaces.single.sessionIds, hasLength(1));
     });
 
+    test('a Host default gone with its plugin (#3685) starts the chat in the offered preset', () async {
+      final host = FakeWorkspaceHost()
+        ..presets = [
+          {'id': 'standard'},
+          {'id': 'broken', 'broken': 'missing plugin'},
+          {'id': 'minimal'},
+        ]
+        ..defaultPreset = 'ops-ptc';
+      final client = DshClient.withCarrier(host);
+      final fallbacks = <(String?, String)>[];
+      final created = await createSessionInWorkspace(
+        client,
+        null,
+        cwd: '/root/workspace',
+        onPresetFallback: (missing, used) => fallbacks.add((missing, used)),
+      );
+      expect(created.sessionId, isNotEmpty);
+      expect(
+        [for (final a in host.argsOf('session/create')) a['request']],
+        [
+          {'cwd': '/root/workspace'},
+          {'cwd': '/root/workspace', 'agentPreset': 'standard'},
+        ],
+      );
+      expect(fallbacks, [('ops-ptc', 'standard')]);
+
+      // No default at all: the same, with nothing to name as missing.
+      host.defaultPreset = null;
+      await createSessionInWorkspace(
+        client,
+        null,
+        cwd: '/root/workspace',
+        onPresetFallback: (missing, used) => fallbacks.add((missing, used)),
+      );
+      expect(fallbacks.last, (null, 'standard'));
+      host.defaultPreset = 'ops-ptc';
+
+      // A preset that loads is asked for by name and never retried; with
+      // nothing left that loads, the Host's own error stands.
+      host.calls.clear();
+      await createSessionInWorkspace(client, null, cwd: '/root/workspace', agentPreset: 'minimal');
+      expect(host.argsOf('session/create'), hasLength(1));
+      host.presets = [
+        {'id': 'broken', 'broken': 'missing plugin'},
+      ];
+      await expectLater(
+        createSessionInWorkspace(client, null, cwd: '/root/workspace'),
+        throwsA(isA<DshRemoteException>().having((e) => e.code, 'code', 'agent-preset/not-found')),
+      );
+    });
+
     test('a workspace removed meanwhile falls back to the default folder', () async {
       final host = FakeWorkspaceHost();
       final client = DshClient.withCarrier(host);

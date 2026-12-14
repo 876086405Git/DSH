@@ -31,6 +31,25 @@
   "chatWaitingBackToBottom": "{count, plural, =1{1 item needs approval, back to bottom} other{{count} items need approval, back to bottom}}",
   "chatBackToBottom": "Back to bottom",
   "chatCreateFailed": "Couldn’t create chat",
+  "chatPresetFallback": "Preset “{missing}” isn’t loaded, so this chat starts in “{used}”",
+  "@chatPresetFallback": {
+    "placeholders": {
+      "missing": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "chatPresetFallbackNoDefault": "No default preset is set, so this chat starts in “{used}”",
+  "@chatPresetFallbackNoDefault": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
   "chatSendMode": "Send mode",
   "chatSteer": "Steer",
   "chatSteerHint": "The AI sees it next step, without interrupting",

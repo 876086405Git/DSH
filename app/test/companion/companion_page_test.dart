@@ -172,6 +172,8 @@ class _RestartLogSessions extends SessionsController {
     HostConnection conn, {
     required bool Function() isCurrent,
     bool autoApprove = true,
+    String? agentPreset,
+    void Function(String?, String)? onPresetFallback,
   }) async {
     if (!isCurrent()) throw StateError('retired room allocation');
     if (failCreate) throw const DshTransportException('screen-room-create-failed');

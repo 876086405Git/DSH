@@ -19,6 +19,7 @@ import '../agents/header_agents.dart' show HeaderBack;
 import '../common/edge_fade.dart';
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
+import '../../diagnostics/app_error_log.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
@@ -484,7 +485,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   /// 没有会话时的错误(建会话失败),会话内的错误走 ChatState.error。
-  String? _localError;
+  ChatError? _localError;
 
   @override
   void initState() {
@@ -559,14 +560,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     ref.listenManual(activeConnectionProvider.select((c) => c.value?.client), (_, _) {
       _dropPreparedPhoneSkill();
       _draftScope = Object();
-      if (_creating != null || _syncWait != null || _sendToolbar != null || _fullscreenDraft) {
+      // A create failure (and its Host's raw error) belongs to the old client.
+      if (_creating != null || _syncWait != null || _sendToolbar != null || _fullscreenDraft || _localError != null) {
         setState(() {
           _fullscreenDraft = false;
           _creating = null;
           _syncWait = null;
           _sendToolbar = null;
+          _localError = null;
         });
       }
+    });
+    // A create, and its failure, belong to their host, and another host may
+    // keep the client (an unknown SSH host falls back to this one).
+    ref.listenManual(activeHostProvider, (previous, next) {
+      if (previous == next || (_creating == null && _localError == null)) return;
+      setState(() {
+        _creating = null;
+        _localError = null;
+      });
     });
     // Saved drafts arrive a moment after launch.
     ref.listenManual(draftStoreProvider.select((s) => s.loaded), (_, loaded) {
@@ -712,6 +724,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (_creating != null) return null;
     final host = ref.read(activeHostProvider);
     final pendingFolder = ref.read(pendingSessionFolderProvider);
+    // What the chips show is what the session gets: a pick the Host no
+    // longer offers falls back to the default, a Host default not offered
+    // (hidden, or gone with its plugin) to the offered one. It goes with the
+    // create itself: a Host default that is gone would fail that first.
+    final presets = ref.read(agentPresetsProvider).value;
+    final picked = ref.read(pendingNewChatModesProvider).preset;
+    final preset = newChatPresetToApply(presets, picked);
     final attempt = Object();
     bool ownsCreation() => identical(_creating, attempt) && isCurrent();
     setState(() {
@@ -721,10 +740,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     try {
       final String sessionId;
       try {
-        sessionId = await ref.read(sessionsProvider.notifier).create();
+        sessionId = await ref
+            .read(sessionsProvider.notifier)
+            .create(
+              agentPreset: preset,
+              onPresetFallback: (missing, used) {
+                if (!ownsCreation()) return;
+                final name = presets?.where((p) => p.id == used).firstOrNull?.name ?? used;
+                _toast(
+                  missing == null
+                      ? appL10n.chatPresetFallbackNoDefault(name)
+                      : appL10n.chatPresetFallback(missing, name),
+                );
+              },
+            );
       } catch (e) {
         if (ownsCreation()) {
-          setState(() => _localError = chatErrorText(e, action: appL10n.chatCreateFailed));
+          // Like a failed send: the kind and Host code only, never its message.
+          appErrorLog.record(
+            AppErrorSource.session,
+            'chat_create_failure host=${host.kind.name} category=${chatFailureCategory(e)}${chatFailureCode(e)}',
+            StackTrace.empty,
+          );
+          setState(() => _localError = chatError(e, action: appL10n.chatCreateFailed));
         }
         return null;
       }
@@ -742,13 +780,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             );
         if (!ownsCreation() || ref.read(pendingSessionFolderProvider) != pendingFolder) return null;
       }
-      final pendingModes = ref.read(pendingNewChatModesProvider);
-      // What the chips show is what the session gets: a pick the Host no
-      // longer offers falls back to the default, a hidden Host default to
-      // the offered one.
+      // Picked again while the session was being made: switched to after,
+      // as any pick was before it went with the create.
+      final repicked = ref.read(pendingNewChatModesProvider).preset;
+      final latest = ref.read(agentPresetsProvider).value;
       final setup = OwedSetup(
-        preset: newChatPresetToApply(ref.read(agentPresetsProvider).value, pendingModes.preset),
-        permission: newChatPermissionToApply(ref.read(permissionStateProvider(null)).value, pendingModes.permission),
+        preset: repicked == picked
+            ? null
+            : newChatPresetToApply(latest, repicked) ?? defaultPreset(newChatPresets(latest))?.id,
+        permission: newChatPermissionToApply(
+          ref.read(permissionStateProvider(null)).value,
+          ref.read(pendingNewChatModesProvider).permission,
+        ),
         model: ref.read(pendingModelProvider),
       );
       _draftKey = sessionId;
@@ -761,11 +804,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       ref.read(generateModeProvider.notifier).move('new', sessionId);
       if (!ownsCreation() || _draftKey != sessionId) return null;
       _draftStore.clear('new');
-      if (!setup.isEmpty) {
+      if (preset != null || !setup.isEmpty) {
         if (!ownsCreation()) return null;
-        // The picks move to the session: owed until the Host confirms each.
+        // The picks move to the session: the preset came with it, the rest
+        // owed until the Host confirms each.
         ref.read(pendingNewChatModesProvider.notifier).clear();
         ref.read(pendingModelProvider.notifier).select(null);
+      }
+      if (!setup.isEmpty) {
         ref.read(owedSetupsProvider.notifier).put(host, sessionId, setup);
         if (!ownsCreation()) return null;
         if (!await _applyOwedSetup(host, sessionId, setup, ownsCreation)) return null;
@@ -1902,6 +1948,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                 singleQuestion: s.singleQuestion != null,
                 model: s.model,
                 error: s.error,
+                errorDetail: s.errorDetail,
                 syncError: s.syncError,
                 defaultModelSaveFailed: s.defaultModelSaveFailed,
                 notice: s.notice,
@@ -2117,8 +2164,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         (chat?.singleQuestion ?? false) && approval == null && _drafts.isEmpty && quote == null && generate == null;
     final modelDefaultWarning = sessionId != null && chat?.error == null && (chat?.defaultModelSaveFailed ?? false);
     final error = sessionId == null
-        ? _localError
+        ? _localError?.text
         : chat?.error ?? (modelDefaultWarning ? l10n.engineModelDefaultSaveFailed : null);
+    final errorDetail = sessionId == null ? _localError?.detail : chat?.errorDetail;
     // An error wins the slot; a notice shows when there is none.
     final notice = error == null && sessionId != null ? chat?.notice : null;
     // A phone on its side with the keyboard up keeps a strip of chat: the
@@ -2491,6 +2539,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                             padding: const EdgeInsets.only(bottom: 8),
                                             child: ErrorBanner(
                                               message: error!,
+                                              details: errorDetail,
                                               onDismiss: () {
                                                 if (sessionId == null) {
                                                   setState(() => _localError = null);
