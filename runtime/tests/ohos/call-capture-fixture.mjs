@@ -92,6 +92,7 @@ export function captureFixture(options = {}) {
     }},
     '@ohos.resourceschedule.backgroundTaskManager':{default:{
       BackgroundTaskMode:{MODE_AUDIO_PLAYBACK:2, MODE_AUDIO_RECORDING:3, MODE_TASK_KEEPING:9},
+      BackgroundTaskSubmode:{SUBMODE_NORMAL_NOTIFICATION:2},
       ContinuousTaskRequest: class { constructor(){ this.backgroundTaskModes = []; } },
       on(type, cb){ if(type==='continuousTaskCancel') bgTasks.cancelListeners.add(cb); if(type==='continuousTaskSuspend') bgTasks.suspendListeners.add(cb); },
       off(type, cb){ if(type==='continuousTaskCancel') bgTasks.cancelListeners.delete(cb); if(type==='continuousTaskSuspend') bgTasks.suspendListeners.delete(cb); },

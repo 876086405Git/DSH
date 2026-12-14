@@ -103,6 +103,28 @@ void main() {
     expect(container.read(remoteBackgroundOptionsProvider).value, (audio: false, location: true));
   });
 
+  test('HarmonyOS keeps the remote link with background audio unless turned off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final calls = <String>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      calls.add('${call.method}:${call.arguments}');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    final container = ProviderContainer(overrides: [operatingSystemProvider.overrideWithValue('ohos')]);
+    addTearDown(container.dispose);
+    container.listen(remoteBackgroundProvider, (_, _) {});
+    expect(await container.read(remoteBackgroundOptionsProvider.future), (audio: true, location: false));
+    await container.pump();
+    expect(calls, ['setRemoteAudio:true']);
+
+    await container.read(remoteBackgroundOptionsProvider.notifier).setAudio(false);
+    await container.pump();
+    expect(calls, ['setRemoteAudio:true', 'setRemoteAudio:false']);
+    expect(container.read(remoteBackgroundOptionsProvider).value?.audio, isFalse);
+  });
+
   test('arms only after the remote link connects, keeps recovery armed, then releases', () async {
     SharedPreferences.setMockInitialValues({ActiveHostController.prefsKey: _host.encode()});
     final signals = <bool>[];
@@ -301,10 +323,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await ohosContainer.pump();
     await host.proof(client, session: 'ohos-turn', running: true);
-    expect(calls, ['setRemoteActive:true']);
+    expect(calls, ['setRemoteAudio:true', 'setRemoteActive:true']);
     ohosContainer.dispose();
     await Future<void>.delayed(Duration.zero);
-    expect(calls, ['setRemoteActive:true', 'setRemoteActive:false']);
+    expect(calls, ['setRemoteAudio:true', 'setRemoteActive:true', 'setRemoteActive:false']);
 
     calls.clear();
     final androidContainer = ProviderContainer(

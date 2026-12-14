@@ -23,8 +23,12 @@ class RemoteBackgroundPreferences extends AsyncNotifier<RemoteBackgroundOptions>
   static const _audioKey = 'remote_background_audio';
   static const _locationKey = 'remote_background_location';
 
-  static RemoteBackgroundOptions _read(SharedPreferences prefs) =>
-      (audio: prefs.getBool(_audioKey) ?? false, location: prefs.getBool(_locationKey) ?? false);
+  // HarmonyOS freezes the app seconds after it leaves the foreground unless a
+  // continuous task holds it, and the audio task is the only one remote has.
+  RemoteBackgroundOptions _read(SharedPreferences prefs) => (
+    audio: prefs.getBool(_audioKey) ?? ref.read(operatingSystemProvider) == 'ohos',
+    location: prefs.getBool(_locationKey) ?? false,
+  );
 
   @override
   Future<RemoteBackgroundOptions> build() async => _read(await SharedPreferences.getInstance());

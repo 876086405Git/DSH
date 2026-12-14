@@ -38,6 +38,10 @@ export class OhosSpeechCallBackground {
         backgroundTaskManager.BackgroundTaskMode.MODE_AUDIO_RECORDING,
         backgroundTaskManager.BackgroundTaskMode.MODE_AUDIO_PLAYBACK
       ];
+      request.backgroundTaskSubmodes = [
+        backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION,
+        backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION
+      ];
       request.wantAgent = agent;
       const result = await backgroundTaskManager.startBackgroundRunning(this.context, request);
       const id = result.continuousTaskId;

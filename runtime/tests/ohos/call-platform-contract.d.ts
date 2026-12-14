@@ -33,11 +33,15 @@ declare module '@ohos.resourceschedule.backgroundTaskManager' {
       MODE_AUDIO_RECORDING = 3,
       MODE_TASK_KEEPING = 9,
     }
+    enum BackgroundTaskSubmode {
+      SUBMODE_NORMAL_NOTIFICATION = 2,
+    }
     interface ContinuousTaskCancelInfo { id: number; }
     interface ContinuousTaskSuspendInfo { continuousTaskId: number; }
     interface ContinuousTaskNotification { continuousTaskId?: number; }
     class ContinuousTaskRequest {
       backgroundTaskModes: BackgroundTaskMode[];
+      backgroundTaskSubmodes: BackgroundTaskSubmode[];
       wantAgent?: WantAgent;
     }
     function startBackgroundRunning(
