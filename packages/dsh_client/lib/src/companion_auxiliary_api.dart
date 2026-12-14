@@ -254,10 +254,14 @@ class CompanionAuxiliaryFailure implements Exception {
 final _auxiliaryCapabilityCache = Expando<Map<String, ({Object scope, CompanionAuxiliaryCapability? capability})>>(
   'companionAuxiliaryCapabilityCache',
 );
+// Bumped by every invalidation, so a read that was already in flight does not
+// put back what the invalidation removed (a capability names its model).
+final _auxiliaryCapabilityEpoch = Expando<int>('companionAuxiliaryCapabilityEpoch');
 
 extension CompanionAuxiliaryApi on DshClient {
   /// Clears cached auxiliary capability entries for this client (or [sessionId]).
   void invalidateCompanionAuxiliaryCapability([String? sessionId]) {
+    _auxiliaryCapabilityEpoch[this] = (_auxiliaryCapabilityEpoch[this] ?? 0) + 1;
     final cache = _auxiliaryCapabilityCache[this];
     if (cache == null) return;
     if (sessionId == null) {
@@ -287,6 +291,12 @@ extension CompanionAuxiliaryApi on DshClient {
       final cached = _auxiliaryCapabilityCache[this]?[sessionId];
       if (cached != null && identical(cached.scope, cacheScope)) return cached.capability;
     }
+    final epoch = _auxiliaryCapabilityEpoch[this];
+    void remember(CompanionAuxiliaryCapability? capability) {
+      if (cacheScope == null || _auxiliaryCapabilityEpoch[this] != epoch) return;
+      (_auxiliaryCapabilityCache[this] ??= {})[sessionId] = (scope: cacheScope, capability: capability);
+    }
+
     try {
       final response = await transport.connection.get(
         _path,
@@ -308,9 +318,7 @@ extension CompanionAuxiliaryApi on DshClient {
       // exact code for an unknown subroute. An auxiliary-specific 404 is still
       // an error from an existing route, not an older Host without the route.
       if (response.statusCode == 404 && (discoveryCode == null || discoveryCode == 'companion/not-found')) {
-        if (cacheScope != null) {
-          (_auxiliaryCapabilityCache[this] ??= {})[sessionId] = (scope: cacheScope, capability: null);
-        }
+        remember(null);
         return null;
       }
       if (response.statusCode != 200) {
@@ -361,13 +369,11 @@ extension CompanionAuxiliaryApi on DshClient {
         maxPhysicalRequests: supported ? detail!['maxPhysicalRequests'] as int? : null,
         agentSupported: supported && agent != null,
       );
-      if (cacheScope != null) {
-        if (supported) {
-          (_auxiliaryCapabilityCache[this] ??= {})[sessionId] = (scope: cacheScope, capability: capability);
-        } else {
-          // Leave unsupported responses uncached so Host-side credential fixes surface immediately.
-          invalidateCompanionAuxiliaryCapability(sessionId);
-        }
+      if (supported) {
+        remember(capability);
+      } else if (cacheScope != null) {
+        // Leave unsupported responses uncached so Host-side credential fixes surface immediately.
+        invalidateCompanionAuxiliaryCapability(sessionId);
       }
       return capability;
     } catch (_) {

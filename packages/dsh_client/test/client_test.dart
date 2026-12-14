@@ -80,6 +80,25 @@ void main() {
       );
     });
 
+    test('an accepted model selection drops the cached auxiliary capability', () async {
+      host.handlers['session/selectModel'] = (_) => {
+        'ok': true,
+        'result': {
+          'selected': {'provider': 'deepseek', 'model': 'deepseek-reasoner'},
+        },
+      };
+      final client = await connect(startMux: false);
+      addTearDown(client.close);
+      int reads() => host.requests.where((r) => r['path'] == '/dsh-go/v1/companion/auxiliary').length;
+      final scope = Object();
+      await client.readCompanionAuxiliaryCapability('s1', cacheScope: scope);
+      await client.readCompanionAuxiliaryCapability('s1', cacheScope: scope);
+      expect(reads(), 1);
+      await client.setModelResult('s1', provider: 'deepseek', model: 'deepseek-reasoner');
+      await client.readCompanionAuxiliaryCapability('s1', cacheScope: scope);
+      expect(reads(), 2);
+    });
+
     test('remote failures, void results and carrier refusals are typed', () async {
       host.handlers['session/selectModel'] = (_) => {
         'ok': false,

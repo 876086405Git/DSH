@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -105,5 +106,22 @@ void main() {
     await reconnected.readCompanionAuxiliaryCapability(_session, cacheScope: scopeB);
     expect(paths, hasLength(7));
     expect(paths.every((p) => p == 'GET $_path'), isTrue);
+  });
+
+  test('a read already in flight does not cache over an invalidation', () async {
+    final scope = Object();
+    final release = Completer<void>();
+    handler = (req) => release.future.then((_) => writeJson(req, capabilityPayload()));
+    final pending = client.readCompanionAuxiliaryCapability(_session, cacheScope: scope);
+    while (paths.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    client.invalidateCompanionAuxiliaryCapability(_session);
+    release.complete();
+    await pending;
+
+    handler = (req) => writeJson(req, capabilityPayload());
+    await client.readCompanionAuxiliaryCapability(_session, cacheScope: scope);
+    expect(paths, hasLength(2));
   });
 }

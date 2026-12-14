@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'agents_api.dart';
 import 'background_session_read.dart';
 import 'carrier.dart';
+import 'companion_auxiliary_api.dart';
 import 'session_activation.dart';
 import 'connection.dart';
 import 'endpoint_compat.dart';
@@ -846,7 +847,8 @@ class DshClient {
 
   /// `session/selectModel`; unavailable routes fail the request. A failure to
   /// save the next-session default does not undo an accepted session selection.
-  /// Older hosts omit [ModelSelectionResult.defaultSave].
+  /// Older hosts omit [ModelSelectionResult.defaultSave]. An accepted selection
+  /// drops the session's cached auxiliary capability, which names the old model.
   Future<ModelSelectionResult> setModelResult(
     String sessionId, {
     required String provider,
@@ -858,6 +860,7 @@ class DshClient {
         'request': {'sessionId': sessionId, 'provider': provider, 'model': model, 'reasoningEffort': ?reasoningEffort},
       }),
     );
+    invalidateCompanionAuxiliaryCapability(sessionId);
     return ModelSelectionResult(
       selected:
           ModelSelection.fromJson(value['selected']) ??
