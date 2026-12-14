@@ -17367,8 +17367,14 @@ abstract class L10n {
   /// No description provided for @engineProvidersUnsupported.
   ///
   /// In zh, this message translates to:
-  /// **'这台主机不支持自定义渠道'**
+  /// **'暂时读不到自定义渠道'**
   String get engineProvidersUnsupported;
+
+  /// No description provided for @engineProvidersUnavailableBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机没有提供自定义渠道的设置。常见原因是模型插件没有启动成功，比如导入的模型配置有误；也可能是主机上的 DSH 低于 0.2.1。可以到插件页看看哪个插件没加载成功，或重启引擎后再试。'**
+  String get engineProvidersUnavailableBody;
 
   /// No description provided for @engineProvidersNotConfiguredHere.
   ///

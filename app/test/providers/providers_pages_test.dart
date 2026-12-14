@@ -98,8 +98,14 @@ void main() {
       expect(find.text('没有连上引擎'), findsOneWidget);
       expect(find.text('DeepSeek'), findsWidgets, reason: 'the app-side DeepSeek row still shows');
 
-      await _pump(tester, const ProvidersPage(), providerOverrides(FakeProviderBackend(supported: false)));
-      expect(find.text('这台主机不支持自定义渠道'), findsOneWidget);
+      final missing = FakeProviderBackend(supported: false);
+      await _pump(tester, const ProvidersPage(), providerOverrides(missing));
+      expect(find.text('暂时读不到自定义渠道'), findsOneWidget);
+      expect(find.textContaining('0.2.1'), findsOneWidget, reason: 'an old host is only one of the causes');
+      missing.supported = true;
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('暂时读不到自定义渠道'), findsNothing);
 
       await _pump(tester, const ProvidersPage(), providerOverrides(FakeProviderBackend(writable: false)));
       expect(tester.widget<ListPageRow>(find.widgetWithText(ListPageRow, '添加渠道')).onTap, isNull);
