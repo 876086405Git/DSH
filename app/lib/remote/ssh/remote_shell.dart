@@ -17,7 +17,8 @@ class RemoteExecResult {
 /// session in production, a local `sh` in tests.
 abstract class RemoteShell {
   /// Runs [script] with `sh -lc` (login shell, so `~/.profile` PATH tweaks
-  /// apply whatever the account's own shell is).
+  /// apply whatever the account's own shell is), or a login Git Bash on a
+  /// Windows host.
   Future<RemoteExecResult> run(String script, {Duration timeout = const Duration(seconds: 30)});
 }
 
@@ -25,6 +26,12 @@ abstract class RemoteShell {
 /// session. Ordinary commands keep the full drain-and-exit contract of run.
 abstract interface class RemoteBootstrapShell implements RemoteShell {
   Future<RemoteExecResult> runBootstrap(String script, {required Duration timeout});
+}
+
+/// Scripts on a Windows host run in Git Bash, whose `$HOME` is an MSYS path
+/// (`/c/Users/me`) that the Windows-native DSH cannot open.
+abstract interface class RemotePlatformShell implements RemoteShell {
+  bool get windowsHost;
 }
 
 /// A URL query value ends at a query separator, fragment or whitespace.

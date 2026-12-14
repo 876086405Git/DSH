@@ -20860,7 +20860,7 @@ class L10nEn extends L10n {
   }
 
   @override
-  String get remoteErrNoShell => 'Host has no sh. Only Linux and macOS are supported.';
+  String get remoteErrNoShell => 'Host has no usable sh. A Windows host needs Git for Windows.';
 
   @override
   String get remoteErrFingerprintChanged => 'Host fingerprint changed. Disconnected.';

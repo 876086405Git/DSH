@@ -95,6 +95,19 @@ class RemoteDshBootstrap {
 
   bool get _defaultCommand => launchCommand == defaultDshLaunchCommand;
 
+  bool get _windows => switch (shell) {
+    RemotePlatformShell(windowsHost: true) => true,
+    _ => false,
+  };
+
+  /// The working directory is resolved against this home and opened by DSH
+  /// itself, which on Windows needs `C:/Users/me`, not Git Bash's `/c/Users/me`.
+  String get _homeLine => _windows
+      ? r'''printf 'DSHAPP home %s\n' "$(cygpath -m "$HOME" 2>/dev/null || printf '%s' "$HOME")"'''
+            '\n'
+      : r'''printf 'DSHAPP home %s\n' "$HOME"'''
+            '\n';
+
   /// Reuses the running instance when it's healthy, otherwise starts one.
   /// [onDetail] receives short progress notes for the UI.
   Future<RemoteDshEndpoint> ensureRunning({bool forceRestart = false, void Function(String)? onDetail}) async {
@@ -183,8 +196,7 @@ ours() {
   }
 
   String probeScript() {
-    return '${_prelude()}'
-        'printf \'$_tag home %s\\n\' "\$HOME"\n'
+    return '${_prelude()}$_homeLine'
         'if [ -f "\$D/web.pid" ]; then\n'
         '  P=\$(cat "\$D/web.pid" 2>/dev/null)\n'
         '  if [ -n "\$P" ] && ours "\$P"; then\n'
@@ -229,11 +241,18 @@ if ! command -v dsh >/dev/null 2>&1; then printf 'DSHAPP nodsh\n'; exit 127; fi
 printf 'DSHAPP dsh %s\n' "$(command -v dsh)"
 ''';
 
+  /// Git Bash keeps `$!` across `exec` but reports the start time of the
+  /// newest Windows process, so the sample taken right after `&` (before the
+  /// npm shim execs node) goes stale. Once the URL is up, node is the final
+  /// process and its start time is the one later probes will see. Renamed into
+  /// place, so a concurrent probe never reads a half-written sample.
+  String get _restamp => _windows ? '_st "\$P" > "\$D/web.st.new" && mv -f "\$D/web.st.new" "\$D/web.st"; ' : '';
+
   String startScript({bool forceRestart = false}) {
     final seconds = startTimeout.inSeconds.clamp(5, 600);
     final cwd = workingDirectory?.trim();
     final b = StringBuffer(_prelude())
-      ..writeln('printf \'$_tag home %s\\n\' "\$HOME"')
+      ..write(_homeLine)
       ..writeln('mkdir -p "\$D" || { printf \'$_tag nodir\\n\'; exit 70; }')
       ..writeln('chmod 700 "\$D" 2>/dev/null');
     if (forceRestart) {
@@ -261,7 +280,7 @@ fi''');
       ..writeln('i=0')
       ..writeln('while [ \$i -lt $seconds ]; do')
       ..writeln('  L=\$(grep -E \'https?://[^ ]*[?&]token=\' "\$D/web.log" 2>/dev/null | tail -n 1)')
-      ..writeln('  if [ -n "\$L" ]; then printf \'$_tag url %s\\n\' "\$L"; exit 0; fi')
+      ..writeln('  if [ -n "\$L" ]; then ${_restamp}printf \'$_tag url %s\\n\' "\$L"; exit 0; fi')
       ..writeln('  if ! kill -0 "\$P" 2>/dev/null; then')
       ..writeln(
         '    printf \'$_tag exited\\n\'; tail -n 20 "\$D/web.log" 2>/dev/null | sed \'s/^/$_tag log /\'; exit 1',
@@ -395,8 +414,10 @@ fi''');
 
   static bool _missingShell(RemoteExecResult result) =>
       !result.stdout.contains(_tag) &&
-      RegExp(r"'sh' is not recognized|sh: (command )?not found|command not found: sh|No such file or directory.*\bsh\b")
-          .hasMatch(result.stderr);
+      RegExp(
+        r"'sh' is not recognized|sh: (command )?not found|command not found: sh|No such file or directory.*\bsh\b"
+        '|found no Git Bash',
+      ).hasMatch(result.stderr);
 
   static HostLinkError _noShell(RemoteExecResult result) =>
       HostLinkError(HostLinkErrorKind.noShell, appL10n.remoteErrNoShell, detail: result.stderr.trim());
@@ -413,6 +434,9 @@ fi''');
   }
 
   /// [path] with `~` resolved against the remote [home] (for `session/create`).
+  /// A Windows host reports its home as `C:/Users/me`; there a Git Bash drive
+  /// path such as `/c/work` becomes `C:/work`, which the Windows-native DSH can
+  /// open.
   static String? absolutePath(String? path, String? home) {
     final p = path?.trim();
     if (p == null || p.isEmpty) return null;
@@ -420,6 +444,10 @@ fi''');
     if (p == '~') return home;
     if (p.startsWith('~/')) {
       return '${home.endsWith('/') ? home.substring(0, home.length - 1) : home}/${p.substring(2)}';
+    }
+    final drive = RegExp(r'^/([A-Za-z])(/.*)?$').firstMatch(p);
+    if (drive != null && RegExp(r'^[A-Za-z]:/').hasMatch(home)) {
+      return '${drive[1]!.toUpperCase()}:${drive[2] ?? '/'}';
     }
     return p;
   }

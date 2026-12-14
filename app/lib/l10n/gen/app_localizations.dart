@@ -36561,7 +36561,7 @@ abstract class L10n {
   /// No description provided for @remoteErrNoShell.
   ///
   /// In zh, this message translates to:
-  /// **'主机上没有 sh，只支持 Linux 和 macOS'**
+  /// **'主机上没有可用的 sh。Windows 主机要先装 Git for Windows'**
   String get remoteErrNoShell;
 
   /// No description provided for @remoteErrFingerprintChanged.

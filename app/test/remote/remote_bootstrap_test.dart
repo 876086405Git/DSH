@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:dsh_app/remote/link_status.dart';
 import 'package:dsh_app/remote/ssh/remote_bootstrap.dart';
 import 'package:dsh_app/remote/ssh/remote_shell.dart';
+import 'package:dsh_app/remote/ssh/windows_shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A stand-in `dsh`: records its args and normally delays the launch line.
@@ -20,6 +21,8 @@ case "$FAKE_DSH_MODE" in
   crash) echo "Error: listen EACCES" >&2; exit 3 ;;
   silent) i=0; while [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done; exit 0 ;;
   fast) ;;
+  # Git Bash: after the npm shim execs node, the same pid reports a new start time.
+  restamp) sleep 1; printf 'before-exec\n' > "$HOME/.dsh-app-remote/web.st" ;;
   *) sleep 1 ;;
 esac
 echo "dsh web: http://127.0.0.1:4${FAKE_DSH_PORT:-1234}/?token=tok-$$"
@@ -28,7 +31,7 @@ i=0; while [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done
 
 /// Only the tools the scripts use, so a dsh installed on this machine (in
 /// /usr/bin) can't leak into the test.
-const _tools = ['cat', 'grep', 'tail', 'sed', 'sleep', 'mkdir', 'chmod', 'rm', 'ps', 'pkill', 'nohup'];
+const _tools = ['cat', 'grep', 'tail', 'sed', 'sleep', 'mkdir', 'chmod', 'rm', 'mv', 'ps', 'pkill', 'nohup'];
 
 void main() {
   group('parsing', () {
@@ -144,6 +147,41 @@ DSHAPP url dsh web: http://127.0.0.1:51234/?token=launch-tok
       expect(script, contains('dsh web --host 127.0.0.1 --port 0 --no-open'));
       expect(script, contains('nohup'));
       expect(script, contains(r'$HOME/.dsh-app-remote'));
+    });
+
+    test('only Win32-OpenSSH counts as a Windows host', () {
+      expect(isWindowsSshServer('SSH-2.0-OpenSSH_for_Windows_9.5'), isTrue);
+      expect(isWindowsSshServer('SSH-2.0-OpenSSH_for_Windows_8.1'), isTrue);
+      expect(isWindowsSshServer('SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5'), isFalse);
+      // macOS, and Cygwin/MSYS2 sshd, which run commands with a POSIX shell.
+      expect(isWindowsSshServer('SSH-2.0-OpenSSH_9.8'), isFalse);
+      expect(isWindowsSshServer(null), isFalse);
+    });
+
+    test('only a Windows host reports its home as a Windows path', () {
+      final posix = RemoteDshBootstrap(LocalProcessShell());
+      for (final script in [posix.probeScript(), posix.startScript()]) {
+        expect(script, contains('printf \'DSHAPP home %s\\n\' "\$HOME"\n'));
+        expect(script, isNot(contains('cygpath')));
+      }
+      final windows = RemoteDshBootstrap(_WindowsShell());
+      for (final script in [windows.probeScript(), windows.startScript()]) {
+        expect(script, contains('cygpath -m "\$HOME"'));
+      }
+      expect(RemoteDshBootstrap.absolutePath('~/Documents/dsh', 'C:/Users/me'), 'C:/Users/me/Documents/dsh');
+      expect(RemoteDshBootstrap.absolutePath('/c/Users/me/proj', 'C:/Users/me'), 'C:/Users/me/proj');
+      expect(RemoteDshBootstrap.absolutePath('/d', 'C:/Users/me'), 'D:/');
+      expect(RemoteDshBootstrap.absolutePath('C:/work', 'C:/Users/me'), 'C:/work');
+      expect(RemoteDshBootstrap.absolutePath('/c/x', '/home/me'), '/c/x', reason: 'POSIX hosts unchanged');
+    });
+
+    test('only a Windows host records the start time again once the URL is up', () {
+      const url = "printf 'DSHAPP url %s\\n' \"\$L\"; exit 0; fi\n";
+      expect(RemoteDshBootstrap(LocalProcessShell()).startScript(), contains('; then $url'));
+      expect(
+        RemoteDshBootstrap(_WindowsShell()).startScript(),
+        contains('; then _st "\$P" > "\$D/web.st.new" && mv -f "\$D/web.st.new" "\$D/web.st"; $url'),
+      );
     });
   });
 
@@ -337,5 +375,34 @@ DSHAPP url dsh web: http://127.0.0.1:51234/?token=launch-tok
       await b.stop();
       expect(File('${alt.path}/.dsh-app-remote/web.pid').existsSync(), isFalse);
     });
+
+    test('a Windows host reports the cygpath form of its home', () async {
+      final windows = RemoteDshBootstrap(_WindowsShell(environment: env));
+      expect((await windows.probe()).home, home.path, reason: r'no cygpath: plain $HOME');
+      final cygpath = File('${bin.path}/cygpath')
+        ..writeAsStringSync('#!/bin/sh\n[ "\$1" = -m ] && printf \'C:/Users/me\\n\'\n');
+      Process.runSync('chmod', ['+x', cygpath.path]);
+      expect((await windows.probe()).home, 'C:/Users/me');
+    });
+
+    test('a Windows host still reuses its instance after the launcher execs node', () async {
+      RemoteDshBootstrap windows() => RemoteDshBootstrap(
+        _WindowsShell(environment: {...env, 'FAKE_DSH_MODE': 'restamp'}),
+        startTimeout: const Duration(seconds: 8),
+      );
+      final first = await windows().ensureRunning();
+      expect(first.reused, isFalse);
+      final second = await windows().ensureRunning();
+      expect(second.reused, isTrue);
+      expect(second.pid, first.pid);
+      expect(File('${home.path}/dsh-args.txt').readAsLinesSync(), hasLength(1));
+    });
   });
+}
+
+class _WindowsShell extends LocalProcessShell implements RemotePlatformShell {
+  _WindowsShell({super.environment});
+
+  @override
+  bool get windowsHost => true;
 }

@@ -19849,7 +19849,7 @@ class L10nZh extends L10n {
   }
 
   @override
-  String get remoteErrNoShell => '主机上没有 sh，只支持 Linux 和 macOS';
+  String get remoteErrNoShell => '主机上没有可用的 sh。Windows 主机要先装 Git for Windows';
 
   @override
   String get remoteErrFingerprintChanged => '主机指纹和上次不一致，已断开';
