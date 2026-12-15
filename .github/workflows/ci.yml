@@ -64,7 +64,7 @@ jobs:
           filters: |
             any: '**'
             ci: &ci .github/workflows/ci.yml
-            app: [*ci, 'app/**', 'tooling/companion/**', 'packages/**', 'sdk/plugin-kit/**', 'runtime/tests/direct/**', 'site/share/**', 'docs/guide/**', 'THIRD_PARTY_NOTICES.md', 'tooling/fixtures/diagnostic-redaction.json']
+            app: [*ci, 'app/**', 'tooling/companion/**', 'packages/**', 'runtime/agent-host/**', 'sdk/plugin-kit/**', 'runtime/tests/direct/**', 'site/share/**', 'docs/guide/**', 'THIRD_PARTY_NOTICES.md', 'tooling/fixtures/diagnostic-redaction.json']
             startup_policy: [*ci, 'app/android/**', 'runtime/tests/direct/**', '**/.gitattributes']
             # The JVM tests read only the Android project; the plugins come from the pubspec.
             android: [*ci, 'app/android/**', 'app/pubspec.*', 'tooling/phone_compare.py']

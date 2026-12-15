@@ -34,7 +34,7 @@ import 'whale_tail.dart';
 ///
 /// 只订阅 [runActivityOf] 的结果(值相等不重建)和 [RunPulse](换档、压缩
 /// 开始结束时才通知);走秒和文案轮换只重建文字那一段。
-class ActivityStripSlot extends ConsumerStatefulWidget {
+class ActivityStripSlot extends ConsumerWidget {
   const ActivityStripSlot({super.key, required this.sessionId, this.onTap, this.todoProgress = true});
 
   final String sessionId;
@@ -44,14 +44,64 @@ class ActivityStripSlot extends ConsumerStatefulWidget {
   final bool todoProgress;
 
   @override
-  ConsumerState<ActivityStripSlot> createState() => _ActivityStripSlotState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activity = ref.watch(runActivityProvider(sessionId));
+    final pulse = ref.watch(runPulseProvider(sessionId));
+    final operatingSystem = ref.watch(operatingSystemProvider);
+    return ListenableBuilder(
+      listenable: pulse,
+      builder: (context, _) {
+        final compacting = pulse.compactingSince;
+        final shown = compacting != null ? compactionActivity(ref.read(chatProvider(sessionId)), compacting) : activity;
+        return ActivityStripRise(
+          activity: shown,
+          // 等你时最慢的一档(0),不停下。
+          speedLevel: shown == null || shown.waiting || shown.kind == ActivityKind.stopping ? 0 : pulse.level,
+          tokensPerSecond: () => pulse.tokensPerSecond,
+          onTap: onTap,
+          todoProgress: todoProgress,
+          operatingSystem: operatingSystem,
+        );
+      },
+    );
+  }
 }
 
+/// The activity strip in its place above the composer, for any conversation
+/// (DSH's, an external agent's): [activity] null sinks it, a new one raises it.
+///
 /// 出现时胶囊从输入条背后升起,收起时沉回去:插槽高度跟着动画走(列表的
 /// 底边距随之变化),胶囊本身始终整颗画出、不裁不淡。露在插槽外的下半截
 /// 被后画的输入条盖住,隔着它的毛玻璃只看得到一团模糊,不会和后面的消息
 /// 文字叠在一起,也没有被裁出来的硬边。
-class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with SingleTickerProviderStateMixin {
+class ActivityStripRise extends StatefulWidget {
+  const ActivityStripRise({
+    super.key,
+    required this.activity,
+    this.speedLevel = 1,
+    this.tokensPerSecond,
+    this.onTap,
+    this.todoProgress = true,
+    this.operatingSystem,
+  });
+
+  /// Null: nothing runs.
+  final RunActivity? activity;
+
+  /// See [ActivityStrip.speedLevel]; kept from the last activity while it sinks.
+  final int speedLevel;
+  final double Function()? tokensPerSecond;
+  final VoidCallback? onTap;
+
+  /// See [ActivityStrip.todoProgress].
+  final bool todoProgress;
+  final String? operatingSystem;
+
+  @override
+  State<ActivityStripRise> createState() => _ActivityStripRiseState();
+}
+
+class _ActivityStripRiseState extends State<ActivityStripRise> with SingleTickerProviderStateMixin {
   late final AnimationController _rise = AnimationController(vsync: this, duration: AppMotion.standard)
     ..addStatusListener(_onStatus);
   // Sinking decelerates too (not the rise played backwards), in step with
@@ -101,53 +151,42 @@ class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with Sing
 
   @override
   Widget build(BuildContext context) {
-    final sessionId = widget.sessionId;
-    final activity = ref.watch(runActivityProvider(sessionId));
-    final pulse = ref.watch(runPulseProvider(sessionId));
-    final operatingSystem = ref.watch(operatingSystemProvider);
-    return ListenableBuilder(
-      listenable: pulse,
-      builder: (context, _) {
-        final compacting = pulse.compactingSince;
-        final shown = compacting != null ? compactionActivity(ref.read(chatProvider(sessionId)), compacting) : activity;
-        if (shown != null) {
-          _last = shown;
-          // 等你时最慢的一档(0),不停下。
-          _lastLevel = shown.waiting || shown.kind == ActivityKind.stopping ? 0 : pulse.level;
-        }
-        _drive(shown != null);
-        final strip = _last;
-        if (strip == null) return const SizedBox(width: double.infinity);
-        // The chat page's pet stands on the strip: one mascot a screen, so
-        // the whale tail steps aside while it does.
-        final perches = PetPerchScope.maybeOf(context);
-        return AnimatedBuilder(
-          animation: _height,
-          builder: (context, child) => Align(alignment: Alignment.topCenter, heightFactor: _height.value, child: child),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: PetPerch(
-              kind: PerchKind.strip,
-              active: shown != null,
-              child: DockCardFace(
-                stadium: true,
-                child: ValueListenableBuilder<PerchKind?>(
-                  valueListenable: perches?.occupied ?? _noPet,
-                  builder: (context, occupied, _) => ActivityStrip(
-                    activity: strip,
-                    speedLevel: _lastLevel,
-                    tokensPerSecond: () => pulse.tokensPerSecond,
-                    onTap: shown == null ? null : widget.onTap,
-                    todoProgress: widget.todoProgress,
-                    whale: occupied != PerchKind.strip,
-                    operatingSystem: operatingSystem,
-                  ),
-                ),
+    final shown = widget.activity;
+    if (shown != null) {
+      _last = shown;
+      _lastLevel = widget.speedLevel;
+    }
+    _drive(shown != null);
+    final strip = _last;
+    if (strip == null) return const SizedBox(width: double.infinity);
+    // The chat page's pet stands on the strip: one mascot a screen, so
+    // the whale tail steps aside while it does.
+    final perches = PetPerchScope.maybeOf(context);
+    return AnimatedBuilder(
+      animation: _height,
+      builder: (context, child) => Align(alignment: Alignment.topCenter, heightFactor: _height.value, child: child),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: PetPerch(
+          kind: PerchKind.strip,
+          active: shown != null,
+          child: DockCardFace(
+            stadium: true,
+            child: ValueListenableBuilder<PerchKind?>(
+              valueListenable: perches?.occupied ?? _noPet,
+              builder: (context, occupied, _) => ActivityStrip(
+                activity: strip,
+                speedLevel: _lastLevel,
+                tokensPerSecond: widget.tokensPerSecond,
+                onTap: shown == null ? null : widget.onTap,
+                todoProgress: widget.todoProgress,
+                whale: occupied != PerchKind.strip,
+                operatingSystem: widget.operatingSystem,
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

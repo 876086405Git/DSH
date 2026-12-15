@@ -130,7 +130,7 @@ test('bridge index defers companion tasks when companion_tasks.json is absent an
       if (name === 'storageDomain') return facility;
     },
     effect(fn) { const stop = fn(); if (typeof stop === 'function') dispose.push(stop); },
-    inject(_deps, fn) { fn(ctx); },
+    inject(deps, fn) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) fn(ctx); },
   };
   apply(ctx, { persist: false, guardRoutes: false });
   const server = createServer(async (req, res) => {

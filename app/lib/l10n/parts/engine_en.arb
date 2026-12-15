@@ -153,6 +153,7 @@
   "engineGeneralAppSidebar": "App sidebar",
   "engineGeneralDefaultBrowser": "Default browser",
   "engineGeneralBusySend": "Send while AI is working",
+  "engineGeneralBusySendHint": "Agent chats follow it too",
   "engineGeneralQueueSend": "Queue",
   "engineGeneralSteerSend": "Steer",
   "engineFieldTheme": "Theme",

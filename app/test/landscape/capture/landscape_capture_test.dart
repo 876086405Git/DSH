@@ -18,7 +18,7 @@ import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/model_sheet.dart' show ModelChip;
-import 'package:dsh_app/ui/chat/usage_sheet.dart' show ContextRing;
+import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart' show WhaleSprites;
 import 'package:dsh_app/ui/cordis/cordis_page.dart';
 import 'package:dsh_app/ui/engine/engine_screen.dart';
@@ -188,8 +188,12 @@ void main() {
     'usage_sheet',
     (_) => homeApp(),
     before: (tester, _) async {
-      await tester.tap(find.byType(ContextRing));
-      await pumpFrames(tester, 10);
+      await tester.tap(find.byType(AttachButton));
+      await pumpFrames(tester, 8);
+      await tester.ensureVisible(find.byKey(const ValueKey('plus-context')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('plus-context')));
+      await pumpFrames(tester, 12);
     },
   );
 
@@ -237,9 +241,7 @@ void main() {
   capture('share_panel', (_) {
     final state = shareChatState();
     return testApp(
-      _Launcher(
-        (context) => showSharePanel(context, ConversationSubject(sessionId: 's1', reply: firstReply(state))),
-      ),
+      _Launcher((context) => showSharePanel(context, ConversationSubject(sessionId: 's1', reply: firstReply(state)))),
       overrides: [chatProvider.overrideWith2((id) => FakeChatController(id, state))],
     );
   }, before: _tapOpen);

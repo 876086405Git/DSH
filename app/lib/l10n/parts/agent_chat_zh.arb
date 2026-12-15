@@ -1,0 +1,99 @@
+{
+  "agentSendSteer": "插话中",
+  "agentQueued": "排队中",
+  "agentCompactedTokens": "已压缩：{before} → {after} tokens",
+  "@agentCompactedTokens": {
+    "placeholders": {
+      "before": {
+        "type": "int"
+      },
+      "after": {
+        "type": "int"
+      }
+    }
+  },
+  "agentPlansTitle": "计划",
+  "agentPlanOpen": "待确认",
+  "agentRelaysTitle": "往来消息",
+  "agentRelayMain": "主 Agent",
+  "agentRelaySent": "已发出",
+  "agentRelayDelivered": "已送达",
+  "agentRelayHeld": "暂存中",
+  "agentRelayRefused": "被拒收",
+  "agentRelayExpired": "已过期",
+  "agentGoalPause": "暂停",
+  "agentLaneEarlier": "更早的内容",
+  "agentMcpReconnect": "重新连接",
+  "agentMcpEnable": "启用",
+  "agentMcpDisable": "停用",
+  "agentMcpActionFailed": "没能完成：{reason}",
+  "@agentMcpActionFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "agentContextTools": "工具",
+  "agentContextDetail": "看明细",
+  "agentContextMore": "另外 {count} 项",
+  "@agentContextMore": {"placeholders": {"count": {"type": "int"}}},
+  "agentRunningHintQueue": "生成中 · 发送后排队",
+  "agentRunningHintInterrupt": "生成中 · 发送会打断它",
+  "agentRunningHintBusy": "生成中 · 长按发送可打断",
+  "agentPlanReviewTitle": "计划待确认",
+  "agentPlanReviewExpand": "展开全部计划",
+  "agentPlanReviewCollapse": "收起",
+  "agentPlanReviewNoteHint": "想让它怎么改（可不填）",
+  "agentPlanReviewSendNote": "继续规划",
+  "agentAuthTitle": "需要登录",
+  "agentAuthOpenLink": "打开登录页",
+  "agentAuthInputHint": "粘贴到这里",
+  "agentAuthSubmit": "提交",
+  "agentLaneTitle": "子 Agent",
+  "agentLaneRunning": "进行中",
+  "agentLaneDone": "已完成",
+  "agentLaneFailed": "失败",
+  "agentLaneCancelled": "已停止",
+  "agentLaneUnknown": "等待开始",
+  "agentLaneTools": "{count} 次工具",
+  "@agentLaneTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentLaneTokens": "{count} tokens",
+  "@agentLaneTokens": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentSlashNewHint": "开一段新对话，原来的留在主机上",
+  "agentSlashLoginHint": "登录这个 Agent 的账号",
+  "agentSlashClearLabel": "清空",
+  "agentSlashLoginLabel": "登录",
+  "agentSlashModeHint": "切换这个 Agent 的工作模式",
+  "agentSlashInitLabel": "初始化",
+  "agentSlashInitHint": "让 Agent 读一遍项目，写下给自己的说明",
+  "agentSlashContextLabel": "上下文",
+  "agentSlashContextHint": "看看上下文用了多少",
+  "agentHandoffTitle": "换个 Agent 接着做",
+  "agentHandoffIntro": "选一个接手的 Agent。会先给你看要带过去的内容，你确认后才发出去。",
+  "agentHandoffNone": "这台主机上还没有别的可用 Agent。",
+  "agentHandoffTo": "交给 {name}",
+  "@agentHandoffTo": {"placeholders": {"name": {"type": "String"}}},
+  "agentHandoffPreview": "会作为第一条消息放进新对话的输入框，你可以改完再发。",
+  "agentHandoffStart": "在 {name} 里开始",
+  "@agentHandoffStart": {"placeholders": {"name": {"type": "String"}}},
+  "agentHandoffBack": "换一个",
+  "agentHandoffFailed": "没取到这次会话的记录，稍后再试。",
+  "agentHandoffLead": "我们之前在 {source} 里做到一半，请接着做。下面是那边会话里原样记下的内容：",
+  "@agentHandoffLead": {"placeholders": {"source": {"type": "String"}}},
+  "agentHandoffGoal": "目标：",
+  "agentHandoffAsked": "我提过的要求：",
+  "agentHandoffDone": "已完成：",
+  "agentHandoffTodo": "还没做：",
+  "agentHandoffFiles": "改过的文件：",
+  "agentHandoffChecks": "跑过的命令：",
+  "agentHandoffExit": "退出码 {code}",
+  "@agentHandoffExit": {"placeholders": {"code": {"type": "int"}}},
+  "agentHandoffAsk": "先看看现在的状态，再告诉我你打算怎么继续。"
+}

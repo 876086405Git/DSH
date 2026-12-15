@@ -1,0 +1,44 @@
+# Publishes runtime/agent-host to npm at its package.json version, on an
+# agent-host-v<version> tag or by hand from main:
+#
+#   gh workflow run publish-agent-host.yml --ref main
+#
+# NPM_TOKEN must allow publishing with provenance without a second factor.
+name: Publish agent host
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['agent-host-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check the publishing ref
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::manual publishing must run from main"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+          registry-url: https://registry.npmjs.org
+      - name: Check the tag against the package version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./runtime/agent-host/package.json').version")
+          [ "$GITHUB_REF_NAME" = "agent-host-v$version" ] || { echo "::error::release tag must be agent-host-v$version"; exit 1; }
+      - name: Test the host
+        run: node --test runtime/tests/agent-host-*.test.mjs
+      - name: Publish
+        working-directory: runtime/agent-host
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

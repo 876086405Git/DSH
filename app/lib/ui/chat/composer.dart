@@ -36,9 +36,10 @@ const _lineHeight = 1.45;
 ///
 /// 两颗 36 圆键是胶囊的"端盖":四周都留 [_keyGap],单行时胶囊高 48、
 /// 圆角 28 = 键半径 20 + 8,圆键与胶囊两端同心;文字在 40 高里居中。
-/// 多行时键贴底,底边和侧边仍是 8。
+/// 一行放不下时文字独占上面的整宽,键在下面自成一排,底边和侧边仍是 8。
 ///
-/// 语音([voice]):空输入框按住说、松手停;有草稿时麦克风移到发送键旁。
+/// 语音([voice]):空输入框或麦克风按住说、松手停;麦克风、发送、停止共用右边
+/// 这一颗键,有草稿时长按它([onSendOptions])接着说。
 /// 听写时 ＋ 换成 ✕(取消)、发送键换成主色的停止键,中间文字处显示
 /// 识别结果,停止键左边是音量条。
 class Composer extends StatefulWidget {
@@ -68,6 +69,7 @@ class Composer extends StatefulWidget {
     this.placeholder,
     this.waiting = false,
     this.waitHint,
+    this.runningHint,
     this.modeLabel,
     this.onContentInserted,
     this.maxLines = 6,
@@ -104,7 +106,7 @@ class Composer extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onStop;
 
-  /// 发送键左边的小件(上下文环),40dp 高,底对齐。
+  /// 发送键左边的小件,40dp 高,底对齐。
   final Widget? accessory;
 
   /// 输入框左边的 40dp 件(＋ 附件)。
@@ -139,6 +141,10 @@ class Composer extends StatefulWidget {
   /// plain one.
   final String? waitHint;
 
+  /// What the placeholder says while a turn runs; null: the message can be
+  /// told to it (「可直接插话」).
+  final String? runningHint;
+
   /// Persistent send intent, separate from the placeholder that typing hides.
   final String? modeLabel;
 
@@ -164,7 +170,7 @@ class Composer extends StatefulWidget {
   /// Shown beside the keys while the field is being typed in: the capsule opens into a
   /// rounded rectangle, the text on a line of its own and the keys and this in a row
   /// below. It closes again when the keyboard goes, unless the draft takes more than
-  /// one line between the keys. Null: the capsule stays as it is.
+  /// one line between the keys. Null: only such a draft opens it.
   final Widget? footer;
 
   /// The keyboard's height, from a page that still knows it: how [footer] tells the
@@ -197,6 +203,10 @@ class Composer extends StatefulWidget {
 const double _keySize = 36;
 const double _keyGap = 6;
 
+/// Under this height above the keyboard (a sliver of a split screen) the text
+/// stays between the keys: a row of their own would push it off the top.
+const double _rowsMinHeight = 150;
+
 /// The composer's own text, a step under body text.
 const double _fontSize = 15.0;
 
@@ -208,7 +218,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   void _draftChanged() {
     _draftEmpty.value = widget.controller.text.trimLeft().isEmpty;
-    if (widget.footer != null && !_typing) _syncOpen(fromDraft: true);
+    if (!_typing) _syncOpen(fromDraft: true);
   }
 
   // One value for everything that moves when the composer opens: the corners, the text's
@@ -227,7 +237,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   double _keyboardPeak = 0;
 
   /// Width the field would have on one row, between the leading and trailing keys.
-  /// Updated by [_RenderComposerRows.performLayout]; cleared when [footer] is removed.
+  /// Updated by [_RenderComposerRows.performLayout].
   double? _restWidth;
 
   /// Guards against queueing duplicate post-frame draft-wrap checks in one frame.
@@ -237,7 +247,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   /// is already queued, so we re-measure once the new text has actually rendered.
   bool _recheckAfterMeasure = false;
 
-  bool get _typing => (widget.focusNode?.hasFocus ?? false) && !_keyboardDown;
+  /// Being typed in, which opens a composer with a [Composer.footer] to show.
+  bool get _typing => widget.footer != null && (widget.focusNode?.hasFocus ?? false) && !_keyboardDown;
 
   void _clearHiddenKeyboardFocus() {
     if (_keyboardDown && (widget.focusNode?.hasFocus ?? false)) {
@@ -298,7 +309,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   }
 
   void _syncOpen({bool canMeasure = false, bool fromDraft = false}) {
-    if (!mounted || widget.footer == null || widget.fullscreen) return;
+    if (!mounted || widget.fullscreen) return;
     // A page or sheet over it (the model sheet) takes the focus and the keyboard for a
     // moment: they come back with it, and the composer waits as it is.
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
@@ -307,7 +318,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
       return;
     }
     final text = widget.controller.text;
-    if (text.isEmpty) {
+    if (text.isEmpty || MediaQuery.sizeOf(context).height - widget.keyboardInset < _rowsMinHeight) {
       _applyOpen(false);
       return;
     }
@@ -448,9 +459,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
       });
     }
     if ((oldWidget.footer == null) != (widget.footer == null) || (oldWidget.fullscreen && !widget.fullscreen)) {
-      if (widget.footer == null) _restWidth = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen(canMeasure: true));
-    } else if (oldWidget.maxLines != widget.maxLines && widget.footer != null && !_typing) {
+    } else if (oldWidget.maxLines != widget.maxLines && !_typing) {
       _scheduleMeasure();
     }
     if (oldWidget.voice != widget.voice) {
@@ -525,7 +535,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     return PetPerch(
       kind: PerchKind.composer,
       child: _ComposerGlass(
-        open: widget.footer == null ? null : _open,
+        open: _open,
         child: ListenableBuilder(
           // The editor listens to text, selection and composing changes itself.
           // Its surrounding controls only need the draft's empty/nonempty edge.
@@ -552,7 +562,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     ? l10n.stateChatSynchronizing
                     : widget.waitHint ??
                           (widget.running && !waiting
-                              ? l10n.chatGeneratingSteerHint
+                              ? widget.runningHint ?? l10n.chatGeneratingSteerHint
                               : widget.placeholder ?? themeHint ?? l10n.chatComposerHint),
             };
             final leading = dictating
@@ -702,52 +712,44 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
             );
             final actions = <Widget>[
               accessorySlot,
-              if (micAvailable && !empty && !keyBusy)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: _keyGap),
-                  child: _SendButton(mode: _KeyMode.mic, busy: false, enabled: true, onTap: _startVoice),
-                ),
-              sendKey,
+              // Holding the mic talks, as holding the empty field does.
+              VoicePressTarget(
+                onStart: voice?.holding == true || (mode == _KeyMode.mic && !keyBusy)
+                    ? () => _startVoice(hold: true)
+                    : null,
+                onEnd: (interrupted) => voice?.releaseHold(interrupted: interrupted),
+                child: sendKey,
+              ),
             ];
-            final row = footer == null
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (leadingKey != null) ...[leadingKey, const SizedBox(width: 8)],
-                      Expanded(child: field),
-                      const SizedBox(width: 8),
-                      ...actions,
-                    ],
-                  )
-                : _ComposerRows(
-                    open: _open,
-                    onRestWidthChanged: _onRestWidthChanged,
-                    // A new line grows the glass here: opening is its own motion, with no
-                    // second one chasing it.
-                    text: SmoothSize(
-                      duration: AppMotion.of(context, AppMotion.quick),
-                      curve: AppMotion.std,
-                      alignment: Alignment.bottomCenter,
-                      child: field,
+            final row = _ComposerRows(
+              open: _open,
+              onRestWidthChanged: _onRestWidthChanged,
+              // A new line grows the glass here: opening is its own motion, with no
+              // second one chasing it.
+              text: SmoothSize(
+                duration: AppMotion.of(context, AppMotion.quick),
+                curve: AppMotion.std,
+                alignment: Alignment.bottomCenter,
+                child: field,
+              ),
+              leading: leadingKey ?? const SizedBox.shrink(),
+              footer: dictating || footer == null
+                  ? const SizedBox.shrink()
+                  : FadeTransition(
+                      opacity: _footerFade,
+                      child: Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: (_) => _clearHiddenKeyboardFocus(),
+                        child: footer,
+                      ),
                     ),
-                    leading: leadingKey ?? const SizedBox.shrink(),
-                    footer: dictating
-                        ? const SizedBox.shrink()
-                        : FadeTransition(
-                            opacity: _footerFade,
-                            child: Listener(
-                              behavior: HitTestBehavior.translucent,
-                              onPointerDown: (_) => _clearHiddenKeyboardFocus(),
-                              child: footer,
-                            ),
-                          ),
-                    // Exactly a key tall, whatever sits beside the key: the row's height is
-                    // what keeps the gaps around it even.
-                    trailing: SizedBox(
-                      height: _keySize,
-                      child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-                    ),
-                  );
+              // Exactly a key tall, whatever sits beside the key: the row's height is
+              // what keeps the gaps around it even.
+              trailing: SizedBox(
+                height: _keySize,
+                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+              ),
+            );
             if (widget.modeLabel case final label?) _lastModeLabel = label;
             // The tray unfolds above the text and folds away again: the
             // glass grows and shrinks, the text row never jumps.
@@ -774,17 +776,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                     child: ClosingTrayChild(widget.tray),
                   ),
                 ),
-                // A new line grows the glass instead of popping it: anchored
-                // at the bottom, where the caret and the keys stay put.
-                if (footer != null)
-                  row
-                else
-                  SmoothSize(
-                    duration: AppMotion.of(context, AppMotion.quick),
-                    curve: AppMotion.std,
-                    alignment: Alignment.bottomCenter,
-                    child: row,
-                  ),
+                row,
               ],
             );
             final padded = Padding(
@@ -811,13 +803,11 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                       children: [
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: footer == null
-                                ? buildVoiceBeam(closedBeamRadius)
-                                : AnimatedBuilder(
-                                    animation: _open,
-                                    builder: (_, _) =>
-                                        buildVoiceBeam(ui.lerpDouble(closedBeamRadius, openedBeamRadius, _open.value)!),
-                                  ),
+                            child: AnimatedBuilder(
+                              animation: _open,
+                              builder: (_, _) =>
+                                  buildVoiceBeam(ui.lerpDouble(closedBeamRadius, openedBeamRadius, _open.value)!),
+                            ),
                           ),
                         ),
                         padded,
@@ -836,7 +826,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 class _ComposerGlass extends StatelessWidget {
   const _ComposerGlass({required this.open, required this.child});
 
-  final Animation<double>? open;
+  final Animation<double> open;
   final Widget child;
 
   static const _opened = BorderRadius.all(Radius.circular(AppShape.lg));
@@ -877,9 +867,6 @@ class _ComposerGlass extends StatelessWidget {
             fallbackFill: fill == null ? null : Color.alphaBlend(fill, scheme.surface),
             hairline: border,
           );
-    if (open == null) {
-      return GlassSurface(tier: GlassTier.chrome, style: overrideStyle, borderRadius: closedRadius, child: child);
-    }
     return AnimatedBuilder(
       animation: open,
       builder: (context, child) => GlassSurface(

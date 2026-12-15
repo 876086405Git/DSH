@@ -14,7 +14,7 @@ function bridge(t) {
       registerUpgrade() { return () => {}; },
     },
     on() {}, provide() {}, get() {},
-    inject(_deps, callback) { callback(ctx); },
+    inject(deps, callback) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) callback(ctx); },
     effect(start) { const stop = start(); if (typeof stop === 'function') stops.push(stop); },
   };
   const dispose = () => { while (stops.length) stops.pop()(); };

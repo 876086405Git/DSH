@@ -65,7 +65,7 @@ used under the MIT License with the author's permission.
 
 均在 `app/lib/ui/` 下：
 
-- `chat/`：`chat_header.dart`、`chat_list.dart`、`chat_screen.dart`、`composer.dart`、`model_sheet.dart`
+- `chat/`：`chat_chrome.dart`、`chat_header.dart`、`chat_list.dart`、`chat_screen.dart`、`composer.dart`、`model_sheet.dart`
 - `chat/render/`：`ansi_text.dart`、`code_block.dart`、`diff_view.dart`、`markdown_body.dart`
 - `chat/widgets/`：`approval_card.dart`、`assistant_message.dart`、`question_card.dart`、`thinking_pill.dart`、`tool_row.dart`、`user_bubble.dart`
 - `common/`：`app_sheet.dart`、`overscroll_forwarder.dart`、`sheet_navigator.dart`、`status_dot.dart`、`streaming_cursor.dart`、`tool_glyph.dart`
@@ -267,6 +267,16 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | 许可 | MIT（见其 `discourse-emojis.gemspec`） |
 | 用途 | 论坛表情的名称与别名表，只用数据，不含图片 |
 | 文件 | `app/lib/forum/emoji_data.g.dart`，由 `infra/forum/tools/gen_emoji_table.py` 从 `dist/emojis.json`、`dist/aliases.json` 生成 |
+
+### Lobe Icons（MIT）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | Lobe Icons 2.13.0，https://github.com/lobehub/lobe-icons （npm 包 `@lobehub/icons-static-png@2.13.0`） |
+| 版权人 | Copyright (c) 2023 LobeHub |
+| 许可 | MIT |
+| 用途 | 外部 Agent 的标志（主机面板「Agent 引擎」、自定义 Agent、换个 Agent 接着做、Agent 新对话页）；标志本身是各家的商标 |
+| 文件 | `app/assets/agents/` 下 8 张 PNG：取 `light/` 里的 `codex-color`、`claude-color`、`antigravity-color`、`gemini-color`、`qwen-color` 与单色的 `opencode`、`goose`、`pi`，裁边后按视觉大小缩放到 192×192（`codex-color` 自带的白色底板已去掉）；单色的三张只用透明度，App 按主题着色 |
 
 ### jQuery 3.7.1（MIT）
 
@@ -576,6 +586,7 @@ Copyright (c) 2020-present Silero Team                         (Silero VAD)
 Copyright (c) 2026 Jakub Antalik                               (Libraries.dev)
 Copyright (c) 2018 Civilized Discourse Construction Kit, Inc.  (discourse_docker)
 Copyright (c) 2023 Phosphor Icons                              (Phosphor Icons)
+Copyright (c) 2023 LobeHub                                     (Lobe Icons)
 Copyright (c) 2021 RikkaW                                      (Shizuku-API)
 Copyright (c) 2018 湖北捷智云技术有限公司                        (flutter_webrtc)
 Copyright (c) 2015 Howard Yang                                 (react-native-webrtc)

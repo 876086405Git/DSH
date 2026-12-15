@@ -1,0 +1,31 @@
+{
+  "agentCustomTitle": "Custom agents",
+  "agentCustomIntro": "Any command-line agent that speaks ACP can be added. It runs on this host.",
+  "agentCustomEmpty": "No custom agents yet",
+  "agentCustomAdd": "Add agent",
+  "agentCustomAdding": "Adding…",
+  "agentCustomLoadFailed": "Couldn't load custom agents",
+  "agentCustomPresets": "Common",
+  "agentCustomCommand": "Command",
+  "agentCustomCommandHelper": "Runs on the host. Install it there first.",
+  "agentCustomRuns": "Runs",
+  "agentCustomCopyCommand": "Copy command",
+  "agentCustomRemoveTitle": "Remove “{name}”?",
+  "@agentCustomRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentCustomRemoveBody": "It only leaves this host's agent list. The program stays installed.",
+  "agentCustomRemoveFailed": "Couldn't remove: {detail}",
+  "@agentCustomRemoveFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentCustomEntryHint": "Add any command-line agent that speaks ACP"
+}

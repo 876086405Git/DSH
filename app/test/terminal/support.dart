@@ -146,9 +146,9 @@ class FakeTerminalBackend implements TerminalBackend {
   }
 
   @override
-  Future<TerminalInfo> create(String id, {required int cols, required int rows, String? shellPath}) async {
+  Future<TerminalInfo> create(String id, {required int cols, required int rows, String? shellPath, String? cwd}) async {
     calls.add('create');
-    created.add({'id': id, 'cols': cols, 'rows': rows, 'shellPath': shellPath});
+    created.add({'id': id, 'cols': cols, 'rows': rows, 'shellPath': shellPath, 'cwd': ?cwd});
     if (createError case final error?) throw error;
     final info = infoJson(id, title: shellPath?.split('/').last ?? 'bash', cols: cols, rows: rows);
     host[id] = info;

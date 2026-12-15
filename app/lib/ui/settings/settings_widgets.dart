@@ -113,12 +113,14 @@ class SettingsTile extends StatelessWidget {
   const SettingsTile({
     super.key,
     this.icon,
+    this.leading,
     this.title,
     this.spot,
     this.subtitle,
     this.value,
     this.trailing,
     this.onTap,
+    this.onLongPress,
     this.tint = 0,
     this.danger = false,
     this.chevron,
@@ -128,6 +130,9 @@ class SettingsTile extends StatelessWidget {
 
   /// Null for a plain row that lines up with [InfoRow]s.
   final IconData? icon;
+
+  /// Drawn in the icon's 32dp slot instead of [icon] (a badge, an avatar).
+  final Widget? leading;
 
   /// Defaults to [spot]'s title.
   final String? title;
@@ -143,6 +148,7 @@ class SettingsTile extends StatelessWidget {
   /// Replaces the chevron (switches, spinners).
   final Widget? trailing;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final int tint;
   final bool danger;
 
@@ -170,6 +176,7 @@ class SettingsTile extends StatelessWidget {
       InkWell(
         // Felt as a tap unless the row's own handler feels it (a switch's toggle).
         onTap: feelTap(onTap),
+        onLongPress: feelPress(onLongPress),
         splashFactory: rowSplash(context),
         highlightColor: scheme.onSurface.withValues(alpha: 0.05),
         child: ConstrainedBox(
@@ -185,7 +192,13 @@ class SettingsTile extends StatelessWidget {
             ),
             child: Row(
               children: [
-                if (icon != null) ...[
+                if (leading != null) ...[
+                  SizedBox.square(
+                    dimension: SettingsMetrics.icon,
+                    child: Center(child: leading),
+                  ),
+                  const SizedBox(width: SettingsMetrics.iconGap),
+                ] else if (icon != null) ...[
                   tinted ? SettingsIcon(icon, tint: tint, danger: danger) : SettingsLineIcon(icon, danger: danger),
                   const SizedBox(width: SettingsMetrics.iconGap),
                 ],

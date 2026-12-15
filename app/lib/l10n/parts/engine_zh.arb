@@ -153,6 +153,7 @@
   "engineGeneralAppSidebar": "应用内侧栏",
   "engineGeneralDefaultBrowser": "默认浏览器",
   "engineGeneralBusySend": "AI 工作时发送",
+  "engineGeneralBusySendHint": "Agent 对话也按这项",
   "engineGeneralQueueSend": "排队发送",
   "engineGeneralSteerSend": "插话发送",
   "engineFieldTheme": "主题",

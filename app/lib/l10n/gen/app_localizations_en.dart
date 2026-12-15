@@ -1821,6 +1821,1743 @@ class L10nEn extends L10n {
   String get activityTipOhosWidget => 'Pin Companion card to home screen';
 
   @override
+  String get agentApiKeyUseAccount => 'Sign in with an account';
+
+  @override
+  String get agentApiKeyAccountSignedIn => 'Signed in';
+
+  @override
+  String get agentApiKeyAccountBrowser => 'Sign in to ChatGPT in a browser';
+
+  @override
+  String get agentApiKeyUse => 'Use an API key';
+
+  @override
+  String get agentApiKeyClaudeHint => 'Anthropic, or a compatible provider such as DeepSeek, Kimi or Zhipu';
+
+  @override
+  String get agentApiKeyCodexHint => 'OpenAI, or a service compatible with the Responses API';
+
+  @override
+  String get agentApiKeyUseGemini => 'Use a Gemini API key';
+
+  @override
+  String get agentApiKeyGeminiHint => 'A key created in Google AI Studio';
+
+  @override
+  String get agentApiKeyGeminiHelper => 'Created in Google AI Studio; kept only on the host and not shown again';
+
+  @override
+  String get agentApiKeyNewChatsOnly => 'Changes apply to new chats; chats already open keep theirs.';
+
+  @override
+  String agentApiKeySwitched(String name) {
+    return 'New chats will use the $name API key';
+  }
+
+  @override
+  String agentApiKeySwitchFailed(String reason) {
+    return 'Couldn\'t switch: $reason';
+  }
+
+  @override
+  String agentApiKeyRemoveTitle(String name) {
+    return 'Remove the $name API key?';
+  }
+
+  @override
+  String get agentApiKeyRemoveBody => 'The key saved on the Host is deleted too. Chats already open aren\'t affected.';
+
+  @override
+  String get agentApiKeyProvider => 'Provider';
+
+  @override
+  String get agentApiKeyOfficial => 'Official';
+
+  @override
+  String get agentApiKeyCustom => 'Custom';
+
+  @override
+  String get agentApiKeyCustomClaudeHint => 'An Anthropic-compatible endpoint';
+
+  @override
+  String get agentApiKeyCustomCodexHint => 'An endpoint that speaks the OpenAI Responses API';
+
+  @override
+  String get agentApiKeyUrlInvalid => 'Use an https:// address without credentials, a query or a key in it';
+
+  @override
+  String get agentApiKeyMissing => 'Enter the API key';
+
+  @override
+  String get agentApiKeyInvalid => 'The key can\'t contain spaces or non-ASCII characters';
+
+  @override
+  String get agentApiKeyStaysOnHost => 'Kept on the Host only and not shown again';
+
+  @override
+  String agentApiKeyReplaces(String tail) {
+    return 'Replaces the saved key ($tail)';
+  }
+
+  @override
+  String get agentApiKeyModel => 'Model (optional)';
+
+  @override
+  String get agentApiKeyModelHint => 'Leave empty for the provider\'s default';
+
+  @override
+  String get agentApiKeySaving => 'Saving…';
+
+  @override
+  String agentApiKeySaveFailed(String reason) {
+    return 'Couldn\'t save: $reason';
+  }
+
+  @override
+  String get agentBackendGroup => 'Agent engine';
+
+  @override
+  String get agentBackendDsh => 'DSH';
+
+  @override
+  String get agentBackendDshSubtitle => 'Built into DSH Go';
+
+  @override
+  String get agentBackendDetecting => 'Looking for agents on this host…';
+
+  @override
+  String get agentBackendReady => 'Ready';
+
+  @override
+  String get agentBackendNeedsLogin => 'Sign-in needed';
+
+  @override
+  String get agentBackendNotInstalled => 'Not installed';
+
+  @override
+  String get agentBackendInstallComponent => 'Tap to install';
+
+  @override
+  String get agentBackendInstalling => 'Installing…';
+
+  @override
+  String agentBackendInstallFailed(String detail) {
+    return 'Install failed: $detail';
+  }
+
+  @override
+  String agentBackendInstalled(String name) {
+    return '$name is ready';
+  }
+
+  @override
+  String get agentBackendStale => 'Outdated';
+
+  @override
+  String get agentBackendAcp => 'ACP';
+
+  @override
+  String agentBackendHowToInstall(String name) {
+    return 'Install $name on this host';
+  }
+
+  @override
+  String agentBackendLoginHint(String name) {
+    return '$name isn\'t signed in. Run it once on the host to sign in, or follow its prompt after you start a chat.';
+  }
+
+  @override
+  String get agentBackendBusy => 'Still working on the last message; send once it finishes';
+
+  @override
+  String get agentBackendOffline => 'Lost the connection to the host; reconnecting';
+
+  @override
+  String agentBackendStarting(String name) {
+    return 'Starting $name…';
+  }
+
+  @override
+  String get agentBackendRunning => 'Running';
+
+  @override
+  String agentBackendPlaceholder(String name) {
+    return 'Message $name…';
+  }
+
+  @override
+  String agentBackendEmptyHint(String name) {
+    return '$name runs this chat on the host and keeps going if you leave.';
+  }
+
+  @override
+  String get agentBackendHistory => 'Past sessions';
+
+  @override
+  String agentBackendHistoryTitle(String name) {
+    return '$name sessions';
+  }
+
+  @override
+  String get agentBackendHistoryEmpty => 'No sessions to continue yet';
+
+  @override
+  String get agentBackendHistoryFailed => 'Couldn\'t read past sessions';
+
+  @override
+  String get agentBackendDetectFailed => 'Couldn\'t check; tap to retry';
+
+  @override
+  String get agentBackendMore => 'More agents';
+
+  @override
+  String get agentBackendUseAnyway => 'Use anyway';
+
+  @override
+  String get agentOpenTooMany => 'The host is running as many agent sessions as it can; end one first';
+
+  @override
+  String agentOpenNotInstalled(String name) {
+    return '$name isn\'t installed on the host yet; install it and try again';
+  }
+
+  @override
+  String agentOpenSignIn(String name) {
+    return '$name isn\'t signed in; sign in and try again';
+  }
+
+  @override
+  String get agentOpenTimeout => 'The host hasn\'t answered; try again in a moment';
+
+  @override
+  String get agentSubmitUnsure => 'Not sure this message got through. Check the chat for it before sending again';
+
+  @override
+  String get agentProvidersNone => 'No model service connected yet';
+
+  @override
+  String agentProvidersReadyCount(int count) {
+    return '$count services connected';
+  }
+
+  @override
+  String get agentProvidersConnected => 'Connected';
+
+  @override
+  String get agentProvidersAccounts => 'Sign in with an account';
+
+  @override
+  String get agentProvidersPlan => 'Uses a plan you already pay for, with no separate per-use billing';
+
+  @override
+  String get agentProvidersKeys => 'Use an API key';
+
+  @override
+  String agentProvidersAll(int count) {
+    return 'All providers ($count)';
+  }
+
+  @override
+  String get agentProvidersCustom => 'Custom endpoint';
+
+  @override
+  String get agentProvidersCustomHint => 'A URL and a key for a service that speaks the OpenAI or Anthropic API';
+
+  @override
+  String get agentProvidersNote => 'Sign-ins and keys stay on the host and apply to new chats';
+
+  @override
+  String get agentProvidersViaAccount => 'Account';
+
+  @override
+  String get agentProvidersViaHost => 'Set up on the host';
+
+  @override
+  String agentProvidersFromHost(String source) {
+    return 'From $source on the host';
+  }
+
+  @override
+  String agentProvidersDisconnectTitle(String name) {
+    return 'Disconnect $name?';
+  }
+
+  @override
+  String get agentProvidersDisconnectBody => 'The sign-in or key the host saved for it is deleted.';
+
+  @override
+  String agentProvidersUnavailable(String name) {
+    return 'Can\'t read $name\'s sign-in; install or update it on the Agents page first';
+  }
+
+  @override
+  String agentProviderLoginTitle(String name) {
+    return 'Connect $name';
+  }
+
+  @override
+  String get agentProviderStarting => 'Getting ready…';
+
+  @override
+  String get agentProviderWorking => 'Working…';
+
+  @override
+  String get agentProviderOpen => 'Open sign-in page';
+
+  @override
+  String get agentProviderDeviceHint => 'Open the sign-in page and enter this code';
+
+  @override
+  String get agentProviderBrowserHint => 'Finish signing in in the browser, then come back';
+
+  @override
+  String get agentProviderPasteHint =>
+      'After signing in, paste the address in the browser\'s address bar, or the code the page shows, here';
+
+  @override
+  String agentProviderDone(String name) {
+    return '$name connected';
+  }
+
+  @override
+  String get agentProviderFailed => 'Couldn\'t connect';
+
+  @override
+  String get agentEndpointsTitle => 'Custom endpoints';
+
+  @override
+  String get agentEndpointsSaved => 'Saved endpoints';
+
+  @override
+  String get agentEndpointsAdd => 'Add an endpoint';
+
+  @override
+  String get agentEndpointsEdit => 'Edit endpoint';
+
+  @override
+  String get agentEndpointsHint => 'A service that speaks the OpenAI or Anthropic API: its URL, key and model names';
+
+  @override
+  String get agentEndpointsNote => 'Once saved, its models appear in a new chat\'s model list';
+
+  @override
+  String get agentEndpointName => 'Name';
+
+  @override
+  String get agentEndpointProtocol => 'API type';
+
+  @override
+  String get agentEndpointModels => 'Models';
+
+  @override
+  String get agentEndpointModelsHint => 'Model names from the provider\'s docs; separate several with commas';
+
+  @override
+  String get agentEndpointModelsMissing => 'Enter at least one model name';
+
+  @override
+  String agentEndpointSaved(String name) {
+    return 'Saved $name';
+  }
+
+  @override
+  String get modelChannelsTitle => 'Model channels';
+
+  @override
+  String get modelChannelsSubtitle => 'Enter a key once; every agent that can use it shares it';
+
+  @override
+  String modelChannelsOf(String name) {
+    return '$name\'s model channels';
+  }
+
+  @override
+  String get modelChannelsOneHint => 'New chats run on the account, or on one channel below';
+
+  @override
+  String get modelChannelsManyHint => 'Several channels at once; pick the model in the chat';
+
+  @override
+  String get modelChannelsKeys => 'API channels';
+
+  @override
+  String get modelChannelsAdd => 'Add a channel';
+
+  @override
+  String get modelChannelsAddHint => 'A provider\'s key, or your own endpoint and key';
+
+  @override
+  String get modelChannelsUnused => 'No agent uses it yet';
+
+  @override
+  String get modelChannelsAccounts => 'What each agent runs on';
+
+  @override
+  String get modelChannelsAccountsNote =>
+      'Account sign-ins belong to each agent and can\'t be shared; tap to sign in or switch.';
+
+  @override
+  String get modelChannelsAccount => 'Account sign-in';
+
+  @override
+  String get modelChannelsAll => 'Manage all channels';
+
+  @override
+  String get modelChannelsDshHint => 'DSH\'s own channels and subscriptions';
+
+  @override
+  String modelChannelsRunsOn(String name) {
+    return 'Runs on $name';
+  }
+
+  @override
+  String modelChannelsCount(int count) {
+    return '$count channels';
+  }
+
+  @override
+  String get modelChannelsLoadFailed => 'Couldn\'t read the model channels';
+
+  @override
+  String get modelChannelsUnsupported => 'This host doesn\'t support model channels yet; update it first';
+
+  @override
+  String get modelChannelAddresses => 'Addresses';
+
+  @override
+  String get modelChannelOfficial => 'official address';
+
+  @override
+  String get modelChannelGeminiUrlHint => 'Leave empty for Google\'s own address';
+
+  @override
+  String modelChannelKeyKeep(String tail) {
+    return 'Leave empty to keep the current key ($tail); a new one reaches every agent using it';
+  }
+
+  @override
+  String get modelChannelUsers => 'Who uses it';
+
+  @override
+  String get modelChannelNoUsers => 'As filled in, no agent can use this channel yet';
+
+  @override
+  String get modelChannelSwitches => 'Turned on, its new chats run on this channel';
+
+  @override
+  String get modelChannelDshNote => 'DSH keeps its own keys: to turn this on, type the key above again first';
+
+  @override
+  String get modelChannelDshNeedsKey => 'Type the key again to give it to DSH';
+
+  @override
+  String modelChannelGiveFailed(String names) {
+    return 'Saved, but couldn\'t hand it to $names';
+  }
+
+  @override
+  String get modelChannelModelsWait => 'Listed automatically once the address and key are in';
+
+  @override
+  String modelChannelModelsFound(int count) {
+    return '$count models found. Tap Choose to pick the ones to use';
+  }
+
+  @override
+  String get modelChannelModelsChoose => 'Choose';
+
+  @override
+  String modelChannelModelsUse(int count) {
+    return 'Use these $count';
+  }
+
+  @override
+  String get modelChannelModelsDefaultHint => 'The lit one is the default model. Tap another to change it';
+
+  @override
+  String modelChannelModelsManual(String reason) {
+    return 'Could not list the models ($reason). Type their names, separated by commas';
+  }
+
+  @override
+  String get modelChannelModelsPick => 'Choose the models to use';
+
+  @override
+  String get modelChannelRemove => 'Delete channel';
+
+  @override
+  String get modelChannelRemoveBody =>
+      'It is taken back from every agent using it; they return to their account sign-in.';
+
+  @override
+  String get agentSettingsChannels => 'Model channels';
+
+  @override
+  String get agentOpenGone => 'The host no longer has this session; start a new chat';
+
+  @override
+  String get agentSessionEnded => 'This session has stopped on the host; your next message picks it up again';
+
+  @override
+  String get agentOpeningSession => 'Opening the session';
+
+  @override
+  String get agentAsleep => 'Asleep';
+
+  @override
+  String get agentWaking => 'Waking';
+
+  @override
+  String agentLoginTitle(String name) {
+    return 'Sign in to $name';
+  }
+
+  @override
+  String get agentLoginChecking => 'Checking sign-in…';
+
+  @override
+  String agentLoginSignedIn(String name) {
+    return '$name is signed in on this host';
+  }
+
+  @override
+  String get agentLoginStarting => 'Getting a sign-in code…';
+
+  @override
+  String get agentLoginEnterCode => 'Sign in in your browser, then enter this code';
+
+  @override
+  String get agentLoginTapToCopy => 'Tap to copy';
+
+  @override
+  String get agentLoginOpenPage => 'Open sign-in page';
+
+  @override
+  String agentLoginOnHost(String name) {
+    return '$name signs in on the host: run this command in a terminal there.';
+  }
+
+  @override
+  String get agentLoginBusy => 'Another sign-in hasn\'t finished yet';
+
+  @override
+  String get agentLoginExpired => 'The code expired. Try again.';
+
+  @override
+  String get agentLoginFailed => 'Sign-in didn\'t go through';
+
+  @override
+  String get agentSendSteer => 'Steering';
+
+  @override
+  String get agentQueued => 'Queued';
+
+  @override
+  String agentCompactedTokens(int before, int after) {
+    return 'Compacted: $before → $after tokens';
+  }
+
+  @override
+  String get agentPlansTitle => 'Plans';
+
+  @override
+  String get agentPlanOpen => 'Awaiting approval';
+
+  @override
+  String get agentRelaysTitle => 'Messages between agents';
+
+  @override
+  String get agentRelayMain => 'Main agent';
+
+  @override
+  String get agentRelaySent => 'Sent';
+
+  @override
+  String get agentRelayDelivered => 'Delivered';
+
+  @override
+  String get agentRelayHeld => 'Held';
+
+  @override
+  String get agentRelayRefused => 'Refused';
+
+  @override
+  String get agentRelayExpired => 'Expired';
+
+  @override
+  String get agentGoalPause => 'Pause';
+
+  @override
+  String get agentLaneEarlier => 'Earlier';
+
+  @override
+  String get agentMcpReconnect => 'Reconnect';
+
+  @override
+  String get agentMcpEnable => 'Turn on';
+
+  @override
+  String get agentMcpDisable => 'Turn off';
+
+  @override
+  String agentMcpActionFailed(String reason) {
+    return 'That did not work: $reason';
+  }
+
+  @override
+  String get agentContextTools => 'Tools';
+
+  @override
+  String get agentContextDetail => 'Details';
+
+  @override
+  String agentContextMore(int count) {
+    return '$count more';
+  }
+
+  @override
+  String get agentRunningHintQueue => 'Working · your message will wait';
+
+  @override
+  String get agentRunningHintInterrupt => 'Working · sending interrupts it';
+
+  @override
+  String get agentRunningHintBusy => 'Working · hold send to interrupt';
+
+  @override
+  String get agentPlanReviewTitle => 'Plan ready for review';
+
+  @override
+  String get agentPlanReviewExpand => 'Show the whole plan';
+
+  @override
+  String get agentPlanReviewCollapse => 'Collapse';
+
+  @override
+  String get agentPlanReviewNoteHint => 'What to change (optional)';
+
+  @override
+  String get agentPlanReviewSendNote => 'Keep planning';
+
+  @override
+  String get agentAuthTitle => 'Sign-in needed';
+
+  @override
+  String get agentAuthOpenLink => 'Open sign-in page';
+
+  @override
+  String get agentAuthInputHint => 'Paste it here';
+
+  @override
+  String get agentAuthSubmit => 'Submit';
+
+  @override
+  String get agentLaneTitle => 'Subagent';
+
+  @override
+  String get agentLaneRunning => 'Running';
+
+  @override
+  String get agentLaneDone => 'Done';
+
+  @override
+  String get agentLaneFailed => 'Failed';
+
+  @override
+  String get agentLaneCancelled => 'Stopped';
+
+  @override
+  String get agentLaneUnknown => 'Not started';
+
+  @override
+  String agentLaneTools(int count) {
+    return '$count tool uses';
+  }
+
+  @override
+  String agentLaneTokens(int count) {
+    return '$count tokens';
+  }
+
+  @override
+  String get agentSlashNewHint => 'Start a new conversation; the current one stays on the Host';
+
+  @override
+  String get agentSlashLoginHint => 'Sign this agent in to its account';
+
+  @override
+  String get agentSlashClearLabel => 'Clear';
+
+  @override
+  String get agentSlashLoginLabel => 'Sign in';
+
+  @override
+  String get agentSlashModeHint => 'Switch this agent\'s working mode';
+
+  @override
+  String get agentSlashInitLabel => 'Init';
+
+  @override
+  String get agentSlashInitHint => 'Have the agent read the project and write notes for itself';
+
+  @override
+  String get agentSlashContextLabel => 'Context';
+
+  @override
+  String get agentSlashContextHint => 'See how much context is used';
+
+  @override
+  String get agentHandoffTitle => 'Continue in another agent';
+
+  @override
+  String get agentHandoffIntro =>
+      'Pick the agent that takes over. You\'ll see what goes along, and nothing is sent until you confirm.';
+
+  @override
+  String get agentHandoffNone => 'No other agent is ready on this Host yet.';
+
+  @override
+  String agentHandoffTo(String name) {
+    return 'Hand over to $name';
+  }
+
+  @override
+  String get agentHandoffPreview =>
+      'This goes into the new chat\'s composer as the first message; edit it before sending if you like.';
+
+  @override
+  String agentHandoffStart(String name) {
+    return 'Start in $name';
+  }
+
+  @override
+  String get agentHandoffBack => 'Pick another';
+
+  @override
+  String get agentHandoffFailed => 'Couldn\'t read this session\'s log. Try again in a moment.';
+
+  @override
+  String agentHandoffLead(String source) {
+    return 'We got partway through this in $source; please carry on. Here is what that session recorded, as is:';
+  }
+
+  @override
+  String get agentHandoffGoal => 'Goal: ';
+
+  @override
+  String get agentHandoffAsked => 'What I asked for:';
+
+  @override
+  String get agentHandoffDone => 'Done:';
+
+  @override
+  String get agentHandoffTodo => 'Still to do:';
+
+  @override
+  String get agentHandoffFiles => 'Files changed:';
+
+  @override
+  String get agentHandoffChecks => 'Commands run:';
+
+  @override
+  String agentHandoffExit(int code) {
+    return 'exit code $code';
+  }
+
+  @override
+  String get agentHandoffAsk => 'First look at where things stand, then tell me how you plan to continue.';
+
+  @override
+  String get agentControlModel => 'Model';
+
+  @override
+  String get agentControlMode => 'Permissions';
+
+  @override
+  String agentControlModeSemantics(String mode) {
+    return 'Permissions: $mode';
+  }
+
+  @override
+  String get agentControlModeDefault => 'Asks before editing files or running commands';
+
+  @override
+  String get agentControlModeAcceptEdits => 'Accepts file edits, still asks for everything else';
+
+  @override
+  String get agentControlModePlan => 'Read-only: proposes a plan and acts once you agree';
+
+  @override
+  String get agentControlModeAuto => 'Decides what is safe to run, asks when unsure';
+
+  @override
+  String get agentControlModeDontAsk => 'Denies anything not allowed in advance instead of asking';
+
+  @override
+  String get agentControlModeBypass => 'Skips every permission check; use with care';
+
+  @override
+  String get agentControlModeReadOnly => 'Reads files; commands and changes need your approval';
+
+  @override
+  String get agentControlModeWorkspace => 'Edits the workspace, asks before going outside it or online';
+
+  @override
+  String get agentControlModeFullAccess => 'No sandbox and no approvals; use with care';
+
+  @override
+  String get agentControlModeCodexPlan => 'Researches and plans first, keeping the current permissions';
+
+  @override
+  String get agentControlModeCustom => 'Uses the sandbox and approval settings from its config';
+
+  @override
+  String get agentControlCompact => 'Compact context';
+
+  @override
+  String get agentControlCompactHint => 'Summarizes earlier messages to free up room';
+
+  @override
+  String get agentControlCompactTitle => 'Compact the context?';
+
+  @override
+  String get agentControlCompactBody =>
+      'Earlier messages are replaced by a summary; from then on the model sees only the summary.';
+
+  @override
+  String get agentControlCompactConfirm => 'Compact';
+
+  @override
+  String get agentControlCompacting => 'Compacting context…';
+
+  @override
+  String get agentControlLimits => 'Usage limits';
+
+  @override
+  String get agentControlWindowFiveHour => '5-hour';
+
+  @override
+  String get agentControlWindowWeekly => 'Weekly';
+
+  @override
+  String get agentControlWindowWeeklyOpus => 'Weekly · Opus';
+
+  @override
+  String get agentControlWindowWeeklySonnet => 'Weekly · Sonnet';
+
+  @override
+  String agentControlLimitResets(String time) {
+    return 'Resets $time';
+  }
+
+  @override
+  String agentControlLimitUsed(String window, String percent) {
+    return '$window limit $percent used';
+  }
+
+  @override
+  String agentControlLimitReached(String window) {
+    return '$window limit reached';
+  }
+
+  @override
+  String get agentControlCost => 'Session cost';
+
+  @override
+  String get agentControlAccount => 'Account';
+
+  @override
+  String get agentControlAccountLoading => 'Loading account…';
+
+  @override
+  String get agentControlAccountUnavailable => 'Account details unavailable';
+
+  @override
+  String get agentControlAccountOrganization => 'Organization';
+
+  @override
+  String get agentControlAccountPlan => 'Plan';
+
+  @override
+  String get agentControlAccountProvider => 'Provider';
+
+  @override
+  String get agentControlAccountSignIn => 'Signed in via';
+
+  @override
+  String get agentControlAccountApiKey => 'API key from';
+
+  @override
+  String agentControlInit(String file) {
+    return 'Generate $file';
+  }
+
+  @override
+  String get agentControlTasks => 'Background tasks';
+
+  @override
+  String agentControlTasksRunning(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count background tasks running',
+      one: '1 background task running',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String agentControlTasksEnded(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count background tasks finished',
+      one: '1 background task finished',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get agentControlTaskPending => 'Waiting';
+
+  @override
+  String agentControlGoalBudget(String used, String budget) {
+    return '$used of $budget tokens used';
+  }
+
+  @override
+  String get agentControlQueuedDropped => 'Not delivered';
+
+  @override
+  String get agentControlResend => 'Resend';
+
+  @override
+  String get agentAccountViaKey => 'API key';
+
+  @override
+  String agentAccountViaKeyNamed(String name) {
+    return 'API key · $name';
+  }
+
+  @override
+  String get agentAccountViaAccount => 'Account sign-in';
+
+  @override
+  String get agentContextSystemPrompt => 'System prompt';
+
+  @override
+  String get agentContextSystemTools => 'System tools';
+
+  @override
+  String get agentContextMcpTools => 'MCP tools';
+
+  @override
+  String get agentContextCustomAgents => 'Custom agents';
+
+  @override
+  String get agentContextMemoryFiles => 'Memory files';
+
+  @override
+  String get agentContextSkills => 'Skills';
+
+  @override
+  String get agentContextMessages => 'Messages';
+
+  @override
+  String get agentContextAutocompact => 'Autocompact buffer';
+
+  @override
+  String get agentContextFree => 'Free space';
+
+  @override
+  String agentContextDeferred(String name) {
+    return '$name (loaded on demand)';
+  }
+
+  @override
+  String get agentModelDefault => 'Default model';
+
+  @override
+  String agentModelLater(String name) {
+    return 'Once you\'ve had a chat with $name, its models and thinking levels show here. Until then, new chats use its own defaults.';
+  }
+
+  @override
+  String agentModelOwn(String name) {
+    return '$name offers no models to pick here; it uses its own settings.';
+  }
+
+  @override
+  String agentImagesUnsupported(String name) {
+    return 'This chat with $name can\'t take pictures';
+  }
+
+  @override
+  String get agentImagesTooLarge => 'Too many large pictures to send at once. Try fewer.';
+
+  @override
+  String get agentCustomTitle => 'Custom agents';
+
+  @override
+  String get agentCustomIntro => 'Any command-line agent that speaks ACP can be added. It runs on this host.';
+
+  @override
+  String get agentCustomEmpty => 'No custom agents yet';
+
+  @override
+  String get agentCustomAdd => 'Add agent';
+
+  @override
+  String get agentCustomAdding => 'Adding…';
+
+  @override
+  String get agentCustomLoadFailed => 'Couldn\'t load custom agents';
+
+  @override
+  String get agentCustomPresets => 'Common';
+
+  @override
+  String get agentCustomCommand => 'Command';
+
+  @override
+  String get agentCustomCommandHelper => 'Runs on the host. Install it there first.';
+
+  @override
+  String get agentCustomRuns => 'Runs';
+
+  @override
+  String get agentCustomCopyCommand => 'Copy command';
+
+  @override
+  String agentCustomRemoveTitle(String name) {
+    return 'Remove “$name”?';
+  }
+
+  @override
+  String get agentCustomRemoveBody => 'It only leaves this host\'s agent list. The program stays installed.';
+
+  @override
+  String agentCustomRemoveFailed(String detail) {
+    return 'Couldn\'t remove: $detail';
+  }
+
+  @override
+  String get agentCustomEntryHint => 'Add any command-line agent that speaks ACP';
+
+  @override
+  String get agentHostUse => 'Run agents on this computer';
+
+  @override
+  String get agentHostUseHint =>
+      'Claude, Codex and others work on the computer itself and carry on when the phone disconnects';
+
+  @override
+  String get agentHostTitle => 'Agent service on the computer';
+
+  @override
+  String get agentHostInstalling => 'Installing on the computer…';
+
+  @override
+  String get agentHostStarting => 'Starting…';
+
+  @override
+  String get agentHostStopping => 'Stopping…';
+
+  @override
+  String get agentHostRemoving => 'Removing…';
+
+  @override
+  String agentHostRunning(String version) {
+    return 'Running · $version';
+  }
+
+  @override
+  String get agentHostUpdating => 'A new version is ready and takes over when agents are idle';
+
+  @override
+  String agentHostRolledBack(String version) {
+    return 'The new version did not start; still on $version';
+  }
+
+  @override
+  String get agentHostAutostart => 'Start with the computer';
+
+  @override
+  String get agentHostAutostartHint => 'Runs by itself after a restart';
+
+  @override
+  String get agentHostAutostartLogin => 'Starts when you sign in to the computer, stops when you sign out';
+
+  @override
+  String get agentHostAutostartUnsupported => 'This computer can’t start it automatically';
+
+  @override
+  String get agentHostAutoUpdate => 'Update automatically';
+
+  @override
+  String get agentHostAutoUpdateHint => 'Follows DSH Go; switches over when agents are idle';
+
+  @override
+  String get agentHostRemove => 'Remove from the computer';
+
+  @override
+  String get agentHostRemoveTitle => 'Remove the agent service from the computer?';
+
+  @override
+  String get agentHostRemoveBody =>
+      'Running agents stop, and the program and automatic start are deleted. Conversations, channels and settings stay on the computer.';
+
+  @override
+  String get agentHostRemoveAction => 'Remove';
+
+  @override
+  String get agentHostStopTitle => 'Stop the agents on the computer?';
+
+  @override
+  String get agentHostStopBody => 'An agent is still working, and this turn won’t finish. The conversation is kept.';
+
+  @override
+  String get agentHostStopAction => 'Stop';
+
+  @override
+  String get agentHostNoNode => 'Node.js was not found on the computer. Install version 22 or newer and try again';
+
+  @override
+  String agentHostOldNode(String version) {
+    return 'The computer has Node.js $version; version 22 or newer is needed';
+  }
+
+  @override
+  String get agentHostNoShell => 'Commands can’t run on the computer';
+
+  @override
+  String get agentHostFailed => 'The agent service could not run on the computer';
+
+  @override
+  String agentHostChangeFailed(String reason) {
+    return 'Couldn’t change it: $reason';
+  }
+
+  @override
+  String get agentInventoryGroup => 'Extensions & instructions';
+
+  @override
+  String get agentInventoryMcp => 'MCP servers';
+
+  @override
+  String get agentInventorySkills => 'Skills & subagents';
+
+  @override
+  String get agentInventoryInstructions => 'Instruction files';
+
+  @override
+  String get agentInventoryAll => 'MCP servers, skills and instruction files';
+
+  @override
+  String get agentInventoryLater => 'Shown after a conversation';
+
+  @override
+  String get agentInventoryUpdateHost => 'Update the host';
+
+  @override
+  String get agentInventoryUpdateHostHint => 'Shown once DSH Go on the host is updated';
+
+  @override
+  String get agentInventoryFailed => 'Couldn\'t read';
+
+  @override
+  String agentInventoryCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentInventoryNone => 'None';
+
+  @override
+  String get agentInventoryNoMcp => 'No MCP servers connected';
+
+  @override
+  String get agentInventoryNoSkills => 'No skills or subagents';
+
+  @override
+  String get agentInventoryNoInstructions => 'No instruction files';
+
+  @override
+  String agentInventoryNote(String name) {
+    return 'What $name loaded in this conversation.';
+  }
+
+  @override
+  String get agentMcpConnected => 'Connected';
+
+  @override
+  String get agentMcpFailed => 'Failed';
+
+  @override
+  String get agentMcpPending => 'Connecting';
+
+  @override
+  String get agentMcpNeedsAuth => 'Needs sign-in';
+
+  @override
+  String get agentMcpDisabled => 'Off';
+
+  @override
+  String agentMcpTools(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count tools', one: '1 tool');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentScopeProject => 'Project';
+
+  @override
+  String get agentScopeUser => 'User';
+
+  @override
+  String get agentScopeLocal => 'Local';
+
+  @override
+  String get agentInstructionNew => 'Not there yet; saving creates it';
+
+  @override
+  String get agentInstructionPlaceholder => 'Notes for the agent, like how to build and the conventions';
+
+  @override
+  String get agentInstructionLoadFailed => 'Couldn\'t read this file';
+
+  @override
+  String agentInstructionSaveFailed(String error) {
+    return 'Couldn\'t save: $error';
+  }
+
+  @override
+  String get agentSettingsTitle => 'Agent settings';
+
+  @override
+  String get agentSettingsEntryHint => 'Sign-in, API keys and new chat defaults';
+
+  @override
+  String get agentSettingsSignInGroup => 'Account and sign-in';
+
+  @override
+  String get agentSettingsSignIn => 'Sign-in';
+
+  @override
+  String get agentSettingsApi => 'API keys';
+
+  @override
+  String agentSettingsKeysSaved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count keys saved', one: '1 key saved');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentSettingsDefaults => 'New chat defaults';
+
+  @override
+  String get agentSettingsDefaultsUnknown => 'Model, thinking and permissions';
+
+  @override
+  String get agentSettingsDefaultsLater => 'Available after your first chat';
+
+  @override
+  String agentSettingsDefaultsHint(String name) {
+    return 'Only new chats start with these; “Default” leaves it to $name.';
+  }
+
+  @override
+  String agentSettingsDefaultChoice(String name) {
+    return 'Whatever $name uses';
+  }
+
+  @override
+  String get agentSettingsUpdate => 'Update';
+
+  @override
+  String get agentSettingsUpdateHint => 'This version is too old; update to the one DSH Go supports';
+
+  @override
+  String get agentSettingsUpdating => 'Updating…';
+
+  @override
+  String get agentSettingsInstall => 'Install';
+
+  @override
+  String agentSettingsUpdateUnsupported(String name) {
+    return '$name can\'t be updated automatically on this host';
+  }
+
+  @override
+  String get agentSettingsGone => 'This host doesn\'t have this agent anymore';
+
+  @override
+  String get agentSettingsUnavailable => 'This host can\'t run external agents';
+
+  @override
+  String get agentSignInAccount => 'Signed in with an account';
+
+  @override
+  String get agentSignInMissing => 'Not signed in';
+
+  @override
+  String get agentSignInUnknown => 'It asks in the chat if it needs you to sign in';
+
+  @override
+  String get agentSignInMethods => 'How it signs in';
+
+  @override
+  String agentSignInRunOnHost(String command) {
+    return 'Run $command on the host';
+  }
+
+  @override
+  String get agentSignInSwitchAccount => 'Switch account';
+
+  @override
+  String get agentSignInSwitchCodex => 'Signs out first, then in again in your browser';
+
+  @override
+  String get agentSignInSwitchTitle => 'Switch accounts?';
+
+  @override
+  String agentSignInSwitchBody(String name) {
+    return '$name signs out of the current account first; until the new one is in, it has no account on the host.';
+  }
+
+  @override
+  String get agentSignInSwitchConfirm => 'Switch';
+
+  @override
+  String get agentSignInSwitchOnHost =>
+      'Run this command in a terminal on the host and sign in with the other account.';
+
+  @override
+  String get agentSignInTerminal => 'Sign in from a terminal on the host';
+
+  @override
+  String get agentSignInTerminalOnce => 'Once is enough for every chat after';
+
+  @override
+  String agentSignInTerminalHint(String name) {
+    return '$name signs in on the host only: run this command in a terminal there, follow its prompts, then start a chat.';
+  }
+
+  @override
+  String get agentSignInGoogle => 'Sign in with Google';
+
+  @override
+  String get agentSignInGoogleHint => 'Sign in in the browser, then bring the code back';
+
+  @override
+  String get agentSignInGooglePaste =>
+      'Sign in in the browser, copy the authorization code the page shows, and come back here';
+
+  @override
+  String get agentSignInGoogleCode => 'Authorization code or callback URL';
+
+  @override
+  String get agentSignInGoogleReopen => 'Open the browser again';
+
+  @override
+  String get agentSignInGoogleCodeInvalid =>
+      'That doesn\'t look like the code. Copy the one on the page and try again.';
+
+  @override
+  String get agentSignInTerminalRun => 'Run this command in a terminal on the host and follow its prompts.';
+
+  @override
+  String get agentSignInDetails => 'Details';
+
+  @override
+  String get agentSignInBackToAccount => 'Back to the account';
+
+  @override
+  String agentSignInBackToAccountHint(String name) {
+    return 'New chats use $name\'s own sign-in';
+  }
+
+  @override
+  String get agentSignInUsesAccount => 'New chats will use the account';
+
+  @override
+  String get agentApiKeysSaved => 'Saved keys';
+
+  @override
+  String get agentApiKeysAdd => 'Add an API key';
+
+  @override
+  String get agentApiKeysEdit => 'Edit API key';
+
+  @override
+  String agentApiKeysUses(String name) {
+    return 'New chats use $name';
+  }
+
+  @override
+  String get agentApiKeysLoadFailed => 'Couldn\'t read the saved keys';
+
+  @override
+  String get agentApiKeysUnsupported => 'This host doesn\'t take API keys yet. Update DSH Go there and try again.';
+
+  @override
+  String get agentsTitle => 'Agents';
+
+  @override
+  String agentsReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count ready', one: '1 ready');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentsInUse => 'In use';
+
+  @override
+  String get agentsUse => 'Chat with it';
+
+  @override
+  String get agentsNote => 'Coding agents run on this host, each on its own account or API key.';
+
+  @override
+  String get agentsManage => 'Manage agents';
+
+  @override
+  String get agentsManageHint => 'Install, sign in, API keys and defaults';
+
+  @override
+  String agentsInstallHint(String name) {
+    return 'Install $name on this host';
+  }
+
+  @override
+  String get agentSignInClaude => 'Sign in with a Claude account';
+
+  @override
+  String get agentSignInCode => 'Authorization code';
+
+  @override
+  String get agentSignInSwitchPaste => 'Sign in to another account in the browser';
+
+  @override
+  String get agentModeAcceptEdits => 'Accept edits';
+
+  @override
+  String get agentModePlan => 'Plan mode';
+
+  @override
+  String get agentModeBypass => 'Bypass permissions';
+
+  @override
+  String get agentModeReadOnly => 'Read only';
+
+  @override
+  String get agentModeAuto => 'Auto';
+
+  @override
+  String get agentModeFullAccess => 'Full access';
+
+  @override
+  String get agentControlModeAgyDefault => 'Edits files on its own; asks before running commands';
+
+  @override
+  String get agentControlModeAgyAuto => 'Does most things on its own; still asks before what can\'t be undone';
+
+  @override
+  String get agentSettingsDefaultsUnknownModels => 'Model and thinking depth';
+
+  @override
+  String get agentsAfterInstall =>
+      'Once installed: sign in, set up API keys, and choose the model and permissions new chats start with here.';
+
+  @override
+  String get agentsPick => 'Choose an agent';
+
+  @override
+  String get agentLiveTitle => 'Running now';
+
+  @override
+  String get agentLiveWaiting => 'Waiting for you';
+
+  @override
+  String get agentLiveIdle => 'Idle';
+
+  @override
+  String get agentLiveEnd => 'End';
+
+  @override
+  String get agentLiveEndAll => 'End all';
+
+  @override
+  String get agentLiveEndSession => 'End session';
+
+  @override
+  String get agentLiveEndTitle => 'End this session?';
+
+  @override
+  String agentLiveEndAllTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'End these $count sessions?',
+      one: 'End this session?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get agentLiveEndBody =>
+      'It is still working; ending it leaves this turn unfinished. The conversation stays, and a later message picks it up again.';
+
+  @override
+  String agentLiveEndFailed(String detail) {
+    return 'Couldn\'t end it: $detail';
+  }
+
+  @override
+  String get agentLiveNote =>
+      'An agent starts only when a chat needs it and ends itself after idling a while. Its conversation stays; a later message picks it up again.';
+
+  @override
+  String get terminalOpenFailed => 'The terminal can\'t be opened right now';
+
+  @override
+  String get terminalRunThere => 'Run in the terminal';
+
+  @override
+  String get terminalCommandHint => 'Open the terminal in this chat\'s folder';
+
+  @override
+  String agentLiveIdleFor(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(minutes, locale: localeName, other: 'Idle $minutes min', one: 'Idle 1 min');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentLimitsTitle => 'Running and ending';
+
+  @override
+  String get agentLimitsIdle => 'End after idling for';
+
+  @override
+  String get agentLimitsIdleNow => 'At once';
+
+  @override
+  String agentLimitsIdleMinutes(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(minutes, locale: localeName, other: '$minutes minutes', one: '1 minute');
+    return '$_temp0';
+  }
+
+  @override
+  String get agentLimitsMax => 'Running together, at most';
+
+  @override
+  String get agentLimitsNote =>
+      'Only a session that is idle and not open anywhere is ended; one that is working or waiting for you is not.';
+
+  @override
+  String agentLimitsFailed(String detail) {
+    return 'Couldn\'t change it: $detail';
+  }
+
+  @override
+  String get agentSlashGroupApp => 'App';
+
+  @override
+  String get agentSlashModelHint => 'Change the model and thinking depth';
+
+  @override
+  String get agentSlashDetailsLabel => 'Details';
+
+  @override
+  String get agentSlashDetailsHint => 'Progress, subagents and changes';
+
+  @override
+  String get agentSlashHistoryHint => 'Pick up a past session';
+
+  @override
+  String get agentCmdCost => 'Cost';
+
+  @override
+  String get agentCmdCostHint => 'What this session has cost';
+
+  @override
+  String get agentCmdUsage => 'Usage';
+
+  @override
+  String get agentCmdUsageHint => 'How much of your quota is used';
+
+  @override
+  String get agentCmdReview => 'Review';
+
+  @override
+  String get agentCmdReviewHint => 'Review changes and find problems';
+
+  @override
+  String get agentCmdSecurityReview => 'Security review';
+
+  @override
+  String get agentCmdSecurityReviewHint => 'Check changes for security issues';
+
+  @override
+  String get agentCmdPrComments => 'PR comments';
+
+  @override
+  String get agentCmdPrCommentsHint => 'Read a pull request\'s comments';
+
+  @override
+  String get agentCmdMcp => 'MCP';
+
+  @override
+  String get agentCmdMcpHint => 'See the connected MCP servers';
+
+  @override
+  String get agentCmdAgents => 'Subagents';
+
+  @override
+  String get agentCmdAgentsHint => 'See the subagents it sent out';
+
+  @override
+  String get agentCmdMemory => 'Memory';
+
+  @override
+  String get agentCmdMemoryHint => 'Edit its standing instructions';
+
+  @override
+  String get agentCmdTodos => 'To-dos';
+
+  @override
+  String get agentCmdTodosHint => 'See the current to-do list';
+
+  @override
+  String get agentCmdExport => 'Export';
+
+  @override
+  String get agentCmdExportHint => 'Export this conversation as text';
+
+  @override
+  String get agentCmdHooks => 'Hooks';
+
+  @override
+  String get agentCmdHooksHint => 'Commands that run around tool calls';
+
+  @override
+  String get agentCmdPlugin => 'Plugins';
+
+  @override
+  String get agentCmdPluginHint => 'Install and manage plugins';
+
+  @override
+  String get agentCmdAddDir => 'Add folder';
+
+  @override
+  String get agentCmdAddDirHint => 'Give it another folder to work in';
+
+  @override
+  String get agentCmdDiff => 'Changes';
+
+  @override
+  String get agentCmdDiffHint => 'See uncommitted changes in the workspace';
+
+  @override
+  String get agentCmdPlan => 'Plan';
+
+  @override
+  String get agentCmdPlanHint => 'Plan first, then do';
+
+  @override
+  String get agentCmdMention => 'Mention a file';
+
+  @override
+  String get agentCmdMentionHint => 'Bring a file into the conversation';
+
+  @override
+  String get agentCmdUndo => 'Undo';
+
+  @override
+  String get agentCmdUndoHint => 'Undo the last turn\'s changes';
+
+  @override
+  String get agentCmdGoal => 'Goal';
+
+  @override
+  String get agentCmdGoalHint => 'Set a goal and keep at it until done';
+
+  @override
+  String get agentCmdSchedule => 'Schedule';
+
+  @override
+  String get agentCmdScheduleHint => 'Schedule a task';
+
+  @override
+  String get agentCmdBrowser => 'Browser';
+
+  @override
+  String get agentCmdBrowserHint => 'Open and read web pages in a browser';
+
+  @override
+  String get agentWelcomeStarting => 'Starting…';
+
+  @override
+  String get agentIntroClaude => 'A coding agent powered by Claude';
+
+  @override
+  String get agentIntroCodex => 'OpenAI\'s coding agent';
+
+  @override
+  String get agentIntroAgy => 'Google\'s coding agent';
+
+  @override
+  String get agentIntroPi => 'A lightweight open-source coding agent';
+
+  @override
+  String get agentTipDetails => 'Tap the title at the top for progress, subagents and changes';
+
+  @override
+  String get agentTipHistory => 'Past sessions are in the sidebar; tap one to pick it up';
+
+  @override
+  String get agentSuggestExplain => 'Explain this project';
+
+  @override
+  String get agentSuggestExplainHint => 'How it\'s built and run';
+
+  @override
+  String get agentSuggestExplainPrompt =>
+      'Read the project in this folder and explain what it does, how the code is organized, where it starts, and how to run it locally.';
+
+  @override
+  String get agentSuggestFix => 'Find and fix a bug';
+
+  @override
+  String get agentSuggestFixHint => 'Reproduce, fix, verify';
+
+  @override
+  String get agentSuggestFixPrompt =>
+      'Find a real bug in this project: show how to reproduce it, fix it, then run the relevant tests or checks to confirm it is fixed.';
+
+  @override
+  String get agentSuggestTests => 'Add tests';
+
+  @override
+  String get agentSuggestTestsHint => 'Where they\'re missing';
+
+  @override
+  String get agentSuggestTestsPrompt =>
+      'Find the most important logic in this project that has the fewest tests, add tests for it, and make them pass.';
+
+  @override
+  String get agentSuggestChanges => 'Review changes';
+
+  @override
+  String get agentSuggestChangesHint => 'Commits and local edits';
+
+  @override
+  String get agentSuggestChangesPrompt =>
+      'Look at this repository\'s recent commits and uncommitted changes, sum up what is being worked on, and point out any obvious problems.';
+
+  @override
   String get androidShellTitle => 'Android Shell';
 
   @override
@@ -4257,6 +5994,17 @@ class L10nEn extends L10n {
 
   @override
   String get chatQueueHint => 'Send after this turn';
+
+  @override
+  String get chatDictateMore => 'Keep talking';
+
+  @override
+  String get chatDictateMoreHint => 'Your words go into the draft';
+
+  @override
+  String chatKeyContextSemantics(String percent) {
+    return 'Context $percent used';
+  }
 
   @override
   String get chatWithdrawnEditable => 'Undone. Edit and send again.';
@@ -9414,6 +11162,9 @@ class L10nEn extends L10n {
 
   @override
   String get engineGeneralBusySend => 'Send while AI is working';
+
+  @override
+  String get engineGeneralBusySendHint => 'Agent chats follow it too';
 
   @override
   String get engineGeneralQueueSend => 'Queue';
@@ -23495,6 +25246,9 @@ class L10nEn extends L10n {
       'simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,pet,whale island,community,forum';
 
   @override
+  String get searchKwAgents => 'agents,Claude,Codex,Antigravity,agy,external agent,agent sign-in,permission mode';
+
+  @override
   String get selfUpdateTransport => 'Installation route';
 
   @override
@@ -32521,7 +34275,7 @@ class L10nEn extends L10n {
   String get viewTipTitleDetails => 'Tap the chat title for changes, files and a terminal';
 
   @override
-  String get viewTipContextRing => 'The ring by Send shows context use — tap it for details';
+  String get viewTipContextRing => 'The ring round + shows context use — tap it for details';
 
   @override
   String get viewTipDrawerMenu => 'Long-press a chat in the sidebar to pin, rename or archive it';

@@ -1,5 +1,5 @@
-// The composer's context ring (22dp; accent below 60%, warning to 85%, danger
-// above) and the usage sheet.
+// The usage sheet, and the figures and colours every context readout shares
+// (accent below 60%, warning to 85%, danger above).
 
 import 'dart:math' as math;
 
@@ -12,8 +12,6 @@ import '../../state/usage_state.dart';
 import '../../state/subscriptions_state.dart';
 import '../../state/providers_state.dart';
 import '../common/app_sheet.dart';
-import '../common/fluid_bits.dart';
-import '../common/pressable.dart';
 import '../common/sheet_title_bar.dart';
 import '../theme/theme.dart';
 import 'balance_widgets.dart';
@@ -65,103 +63,6 @@ Color contextTone(BuildContext context, double fraction) {
   if (fraction > 0.85) return dsh.danger;
   if (fraction >= 0.6) return dsh.warning;
   return Theme.of(context).colorScheme.primary;
-}
-
-/// 输入条里的上下文占用:小环 + 百分比(只画环在静止帧里像加载圈),
-/// 点开用量弹层。60% 起环和字一起变色。
-class ContextRing extends StatelessWidget {
-  const ContextRing({super.key, required this.fraction, this.onTap});
-
-  final double fraction;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final colors = Theme.of(context).colorScheme;
-    final tone = contextTone(context, fraction);
-    final labelColor = fraction >= 0.6 ? tone : DshColors.of(context).textTertiary;
-    final duration = AppMotion.of(context, AppMotion.standard);
-    return Semantics(
-      button: onTap != null,
-      label: l10n.activityUsageContextSemantics(formatPercent(fraction)),
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Pressable(
-        enabled: onTap != null,
-        behavior: HitTestBehavior.translucent,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 26,
-          child: SizedBox(
-            height: 36,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: fraction.clamp(0.0, 1.0)),
-                duration: duration,
-                curve: AppMotion.std,
-                builder: (context, value, _) => TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: tone),
-                  duration: duration,
-                  curve: AppMotion.std,
-                  builder: (context, animatedTone, _) {
-                    final fill = animatedTone ?? tone;
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CustomPaint(
-                          size: const Size.square(15),
-                          painter: _RingPainter(
-                            fraction: value,
-                            track: colors.onSurface.withValues(alpha: 0.12),
-                            fill: fill,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        RollingCount(
-                          formatPercent(fraction),
-                          style: AppType.monoLabel(
-                            color: fraction >= 0.6 ? fill : labelColor,
-                            weight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  const _RingPainter({required this.fraction, required this.track, required this.fill});
-
-  final double fraction;
-  final Color track;
-  final Color fill;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 2.2;
-    final rect = (Offset.zero & size).deflate(stroke / 2);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(rect, 0, math.pi * 2, false, paint..color = track);
-    // A visible sliver even at <1%: the ring should say "in use", not "empty".
-    final sweep = math.max(fraction.clamp(0.0, 1.0), 0.02) * math.pi * 2;
-    canvas.drawArc(rect, -math.pi / 2, sweep, false, paint..color = fill);
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) => old.fraction != fraction || old.track != track || old.fill != fill;
 }
 
 /// 用量弹层:上下文窗口、本对话的 token、DeepSeek 余额。

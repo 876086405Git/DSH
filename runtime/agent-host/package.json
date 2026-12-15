@@ -1,0 +1,15 @@
+{
+  "name": "dsh-go-agent-host",
+  "version": "0.1.0",
+  "description": "Standalone external-agent host for DSH Go",
+  "type": "module",
+  "bin": { "dsh-go-agents": "bin/dsh-go-agents.js" },
+  "files": ["bin", "lib", "README.md", "LICENSE"],
+  "engines": { "node": ">=22" },
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccch1mneyyy/dsh-Go.git",
+    "directory": "runtime/agent-host"
+  }
+}

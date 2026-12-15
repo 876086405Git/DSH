@@ -10,11 +10,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../remote/agent_engine_bar.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
+import '../../state/agent_backend_state.dart';
 import '../../state/bots_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/engine_control.dart';
@@ -57,6 +59,7 @@ import 'adaptive/adaptive_layout.dart' show WindowClass;
 import 'account_notice_card.dart';
 import 'auto_resume_banner.dart';
 import 'drawer_top_line.dart';
+import 'drawer/agent_session_list.dart';
 import 'drawer/drawer_actions.dart';
 import 'drawer/drawer_destination.dart';
 import 'drawer/archive_notice.dart';
@@ -122,7 +125,11 @@ class SessionsDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void newChat() {
-      ref.read(currentSessionProvider.notifier).select(null);
+      if (ref.read(activeAgentBackendProvider) != null) {
+        unawaited(ref.read(agentChatProvider.notifier).newChat());
+      } else {
+        ref.read(currentSessionProvider.notifier).select(null);
+      }
       onClose();
     }
 
@@ -216,6 +223,8 @@ class SessionsDrawer extends ConsumerWidget {
         onClose: onClose,
         trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
       ),
+      // Whose conversations the list below is.
+      AgentEngineBar(onLeave: onClose),
       // 伙伴小屋 has a fixed place here, whatever list or host is showing.
       if (companion)
         CompanionDrawerRow(
@@ -481,6 +490,7 @@ class _SessionList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    if (ref.watch(activeAgentBackendProvider) != null) return AgentSessionDrawerList(onClose: onClose);
     final sessions = ref.watch(sessionsProvider);
     if (TickerMode.valuesOf(context).enabled && ModalRoute.isCurrentOf(context) != false) {
       ref.watch(sessionListRefreshProvider(SessionArchiveFilter.active));

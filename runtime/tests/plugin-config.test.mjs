@@ -9,7 +9,7 @@ async function fixture(t,{connection=true,entries=[],addressable=entries}={}){
  const routes=[],dispose=[],hooks=new Map();let reads=0;
  const editor={canWrite:()=>true,entries:()=>addressable,configuration:()=>{reads++;return addressable.map(entry=>({entry,inherited:entry.options.config??{},override:entry.options.config??{}}));}};
  const ctx={logger:{warn(){}},get:n=>n==='loader'?{entries:()=>entries}:n==='configEditor'?editor:n==='connection'&&connection?{requestRejection:()=>undefined}:undefined,
- on(n,fn){const fns=hooks.get(n)??[];fns.push(fn);hooks.set(n,fns);},provide(){},effect(fn){const d=fn();if(typeof d==='function')dispose.push(d);},inject(_deps,fn){fn(ctx);},
+ on(n,fn){const fns=hooks.get(n)??[];fns.push(fn);hooks.set(n,fns);},provide(){},effect(fn){const d=fn();if(typeof d==='function')dispose.push(d);},inject(deps, fn) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) fn(ctx); },
  webServer:{tapIndex(){return ()=>{};},register(r){routes.push(r);return ()=>{};},registerUpgrade(){return ()=>{};}}};
  const source=withSources(ctx,entries);let resolutions=0;const resolve=source.internal.resolveSync;
  source.internal.resolveSync=function(...args){resolutions++;return resolve.apply(this,args);};

@@ -17,9 +17,10 @@ import 'package:dsh_app/ui/chat/diff_page.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/slash_palette.dart';
 import 'package:dsh_app/ui/chat/turn_summary.dart';
-import 'package:dsh_app/ui/chat/usage_sheet.dart';
+import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
 import 'package:dsh_app/ui/chat/widgets/change_card.dart';
 import 'package:dsh_app/ui/chat/widgets/command_row.dart';
+import 'package:dsh_app/ui/chat/widgets/context_ring.dart';
 import 'package:dsh_app/ui/chat/widgets/tool_row.dart';
 import 'package:dsh_app/ui/chat/widgets/turn_process.dart';
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart';
@@ -164,6 +165,14 @@ Widget _featureSheet(List<FileChange> turnOne) {
       ),
     ),
   );
+}
+
+/// ＋ › 上下文.
+Future<void> _openUsageSheet(WidgetTester tester) async {
+  await tester.tap(find.byType(AttachButton));
+  await pumpFrames(tester, 8);
+  await tester.tap(find.byKey(const ValueKey('plus-context')));
+  await pumpFrames(tester, 12);
 }
 
 void main() {
@@ -384,14 +393,14 @@ void main() {
       expect(harness.controllers['fresh']!.commandLines, ['/compact']);
     });
 
-    testWidgets('context ring opens the usage sheet with the balance', (tester) async {
+    testWidgets('the ring on ＋ shows the context; its panel opens the usage sheet with the balance', (tester) async {
       final harness = _changesHarness();
       await pumpChat(tester, harness);
-      expect(find.descendant(of: find.byType(ContextRing), matching: find.text('6%')), findsOneWidget);
-      await tester.tap(find.byType(ContextRing));
-      await pumpFrames(tester, 8);
+      expect(tester.widget<ContextRing>(find.byType(ContextRing)).fraction, closeTo(0.06, 0.01));
+      expect(find.text('6%'), findsNothing);
+      await _openUsageSheet(tester);
       expect(find.text('用量'), findsOneWidget);
-      expect(find.text('6%'), findsNWidgets(2)); // the ring and the sheet
+      expect(find.text('6%'), findsOneWidget);
       expect(find.text('71K'), findsOneWidget); // input incl. cache
       expect(find.text('74%'), findsOneWidget); // cache hit rate
       expect(find.text('¥110.00'), findsOneWidget);
@@ -469,8 +478,7 @@ void main() {
 
       testWidgets('usage sheet with balance', (tester) async {
         await pumpChat(tester, _changesHarness(), brightness: brightness);
-        await tester.tap(find.byType(ContextRing));
-        await pumpFrames(tester, 10);
+        await _openUsageSheet(tester);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/usage_sheet_$suffix.png'));
       });
 

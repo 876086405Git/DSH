@@ -1,0 +1,58 @@
+{
+  "agentHostUse": "Run agents on this computer",
+  "agentHostUseHint": "Claude, Codex and others work on the computer itself and carry on when the phone disconnects",
+  "agentHostTitle": "Agent service on the computer",
+  "agentHostInstalling": "Installing on the computer…",
+  "agentHostStarting": "Starting…",
+  "agentHostStopping": "Stopping…",
+  "agentHostRemoving": "Removing…",
+  "agentHostRunning": "Running · {version}",
+  "@agentHostRunning": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agentHostUpdating": "A new version is ready and takes over when agents are idle",
+  "agentHostRolledBack": "The new version did not start; still on {version}",
+  "@agentHostRolledBack": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agentHostAutostart": "Start with the computer",
+  "agentHostAutostartHint": "Runs by itself after a restart",
+  "agentHostAutostartLogin": "Starts when you sign in to the computer, stops when you sign out",
+  "agentHostAutostartUnsupported": "This computer can’t start it automatically",
+  "agentHostAutoUpdate": "Update automatically",
+  "agentHostAutoUpdateHint": "Follows DSH Go; switches over when agents are idle",
+  "agentHostRemove": "Remove from the computer",
+  "agentHostRemoveTitle": "Remove the agent service from the computer?",
+  "agentHostRemoveBody": "Running agents stop, and the program and automatic start are deleted. Conversations, channels and settings stay on the computer.",
+  "agentHostRemoveAction": "Remove",
+  "agentHostStopTitle": "Stop the agents on the computer?",
+  "agentHostStopBody": "An agent is still working, and this turn won’t finish. The conversation is kept.",
+  "agentHostStopAction": "Stop",
+  "agentHostNoNode": "Node.js was not found on the computer. Install version 22 or newer and try again",
+  "agentHostOldNode": "The computer has Node.js {version}; version 22 or newer is needed",
+  "@agentHostOldNode": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agentHostNoShell": "Commands can’t run on the computer",
+  "agentHostFailed": "The agent service could not run on the computer",
+  "agentHostChangeFailed": "Couldn’t change it: {reason}",
+  "@agentHostChangeFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
+}

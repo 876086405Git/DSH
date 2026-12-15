@@ -60,6 +60,9 @@ dependencies:
     path: ../packages/dsh_remote
   dsh_tavern:
     path: ../packages/dsh_tavern
+  # Files only: what the app installs on a computer to run agents there.
+  dsh_agent_host:
+    path: ../runtime/agent-host
   share_plus: ^13.3.1
   # dartssh2 4.1.0 with post-auth SSH compression; provenance is in the package.
   dartssh2:
@@ -200,6 +203,8 @@ flutter:
     - assets/islands/
     # The official connectors' marks (lib/ui/plugins/official_connectors.dart), from DSH's own catalog.
     - assets/connectors/
+    # External agents' marks (lib/ui/chat/agent/agent_mark.dart), from lobe-icons (MIT).
+    - assets/agents/
     # 声音与触感 (lib/feel/feel.dart), made by tool/make_feel_sounds.py.
     - assets/sounds/
     # 伙伴小屋's page (lib/ui/companion). Its Live2D runtime and models are a

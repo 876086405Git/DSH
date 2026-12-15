@@ -169,6 +169,7 @@ Map<String, Map<String, FieldCopy>> get namespaceCopy => <String, Map<String, Fi
   'ui-conversation': {
     'busyEnter': FieldCopy(
       label: appL10n.engineGeneralBusySend,
+      hint: appL10n.engineGeneralBusySendHint,
       choices: {'queue': appL10n.engineGeneralQueueSend, 'steer': appL10n.engineGeneralSteerSend},
     ),
     'maxConcurrentFileUploads': FieldCopy(

@@ -88,6 +88,16 @@
   "chatInterruptHint": "停下当前任务，先处理这条",
   "chatQueue": "排队",
   "chatQueueHint": "本轮结束后发送",
+  "chatDictateMore": "接着说",
+  "chatDictateMoreHint": "说的话加进草稿",
+  "chatKeyContextSemantics": "上下文已用 {percent}",
+  "@chatKeyContextSemantics": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
   "chatWithdrawnEditable": "已撤回，可修改后再发",
   "chatWithdrawn": "已撤回",
   "chatAttachmentLimit": "每条消息最多 {count} 个附件",

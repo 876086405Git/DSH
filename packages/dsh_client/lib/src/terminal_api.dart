@@ -27,6 +27,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
+import 'errors.dart';
 import 'json.dart';
 import 'mux.dart';
 import 'session_api.dart';
@@ -561,6 +562,19 @@ class TerminalAttachment {
 // Remote calls
 // -----------------------------------------------------------------------------
 
+/// The owner of the terminals that belong to the Host itself
+/// (`hostTerminal/*`) rather than to a conversation: goes where a session id
+/// goes. They start in any folder of the Host, and are always followed
+/// (`follow` plus unary `write` / `resize`), never attached duplex.
+const hostTerminalOwner = '@host';
+
+bool _onHost(String owner) => owner == hostTerminalOwner;
+
+String _terminalOp(String owner, String op) => '${_onHost(owner) ? 'hostTerminal' : 'terminal'}/$op';
+
+/// The conversation a call is about; a Host terminal call names none.
+Map<String, Object?> _ownerArg(String owner, [String key = 'agentId']) => _onHost(owner) ? const {} : {key: owner};
+
 extension TerminalApi on DshClient {
   /// Whether this connection can run terminals: a duplex `terminal/attach`,
   /// or on a carrier without uplink (ds-harness-remote) `terminal/follow`
@@ -582,37 +596,63 @@ extension TerminalApi on DshClient {
       carrier.allowsEndpoint('terminal/write') &&
       carrier.allowsEndpoint('terminal/resize');
 
+  /// Whether the Host offers terminals of its own ([hostTerminalOwner]): its
+  /// bridge has them and the engine it runs in can start one. False on a
+  /// Host without them, and on a connection that does not carry them.
+  Future<bool> hostTerminalsAvailable() async {
+    const needed = ['capabilities', 'create', 'retain', 'follow', 'write', 'resize'];
+    if (!needed.every((op) => carrier.allowsEndpoint('hostTerminal/$op'))) return false;
+    try {
+      return asMap(await rpc.call('hostTerminal/capabilities', const {}))?['hostTerminal'] == true;
+    } on DshException {
+      return false;
+    }
+  }
+
   /// `terminal/environment`: the conversation's directory and the limits.
   Future<TerminalEnvironment> terminalEnvironment(String sessionId) async =>
-      TerminalEnvironment.fromJson(await rpc.call('terminal/environment', {'agentId': sessionId}));
+      TerminalEnvironment.fromJson(await rpc.call(_terminalOp(sessionId, 'environment'), _ownerArg(sessionId)));
 
   /// `terminal/shells`: installed shells, the environment's default first.
-  Future<List<TerminalShell>> terminalShells(String sessionId) async => [
-    for (final shell in asListOrEmpty(await rpc.call('terminal/shells', {'agentId': sessionId})))
-      ?TerminalShell.fromJson(shell),
-  ];
+  /// The Host's own terminals start its default shell: none to pick from.
+  Future<List<TerminalShell>> terminalShells(String sessionId) async => _onHost(sessionId)
+      ? const []
+      : [
+          for (final shell in asListOrEmpty(await rpc.call('terminal/shells', {'agentId': sessionId})))
+            ?TerminalShell.fromJson(shell),
+        ];
 
   /// `terminal/list`: terminals the Host keeps for this conversation, exited
   /// ones included (they count toward the limit until closed).
   Future<List<TerminalInfo>> listTerminals(String sessionId) async => [
-    for (final info in asListOrEmpty(await rpc.call('terminal/list', {'sessionId': sessionId})))
+    for (final info in asListOrEmpty(
+      await rpc.call(_terminalOp(sessionId, 'list'), _ownerArg(sessionId, 'sessionId')),
+    ))
       ?TerminalInfo.fromJson(info),
   ];
 
   /// `terminal/create`: starts [shellPath] (a path from [terminalShells];
   /// null picks the default) in the conversation's directory. Idempotent for
   /// an open [id]. Fails with `terminal/limit-reached` (details `limit`) or
-  /// `terminal/unavailable` for a closed id.
+  /// `terminal/unavailable` for a closed id. A Host terminal starts in [cwd]
+  /// (the Host's home when null; a folder that does not exist is refused).
   Future<TerminalInfo> createTerminal(
     String sessionId, {
     required String id,
     required int cols,
     required int rows,
     String? shellPath,
+    String? cwd,
   }) async {
-    final value = await rpc.call('terminal/create', {
-      'agentId': sessionId,
-      'request': {'id': id, 'cols': cols, 'rows': rows, 'shellPath': ?shellPath},
+    final value = await rpc.call(_terminalOp(sessionId, 'create'), {
+      ..._ownerArg(sessionId),
+      'request': {
+        'id': id,
+        'cols': cols,
+        'rows': rows,
+        'shellPath': ?shellPath,
+        if (_onHost(sessionId)) 'cwd': ?cwd,
+      },
     });
     return TerminalInfo.fromJson(value) ??
         TerminalInfo(
@@ -626,12 +666,12 @@ extension TerminalApi on DshClient {
 
   /// `terminal/rename`: 1–120 characters, trimmed by the Host.
   Future<void> renameTerminal(String sessionId, String id, String title) =>
-      rpc.call('terminal/rename', {'agentId': sessionId, 'id': id, 'title': title});
+      rpc.call(_terminalOp(sessionId, 'rename'), {..._ownerArg(sessionId), 'id': id, 'title': title});
 
   /// `terminal/close`: ends the process tree and frees the slot; repeating it
   /// succeeds. The id can never be created again.
   Future<void> closeTerminal(String sessionId, String id) =>
-      rpc.call('terminal/close', {'agentId': sessionId, 'id': id});
+      rpc.call(_terminalOp(sessionId, 'close'), {..._ownerArg(sessionId), 'id': id});
 
   /// `terminal/retain`: holds [id] for as long as the subscription lasts
   /// (one event per acknowledged hold). Fails with `terminal/unavailable`
@@ -643,7 +683,7 @@ extension TerminalApi on DshClient {
     out = StreamController<void>(
       onListen: () {
         try {
-          stream = mux.open('terminal/retain', {'sessionId': sessionId, 'id': id});
+          stream = mux.open(_terminalOp(sessionId, 'retain'), {..._ownerArg(sessionId, 'sessionId'), 'id': id});
         } on Object catch (error, stack) {
           out.addError(error, stack);
           unawaited(out.close());
@@ -672,7 +712,7 @@ extension TerminalApi on DshClient {
     String id, {
     TerminalEnvironment environment = TerminalEnvironment.defaults,
   }) {
-    if (!carrier.supportsUplink) {
+    if (!carrier.supportsUplink || _onHost(sessionId)) {
       final link = _FollowLink(this, sessionId, id, maxInputBytes: environment.maxInputBytes);
       return TerminalAttachment.over(items: link.items, send: link.send, cancel: link.cancel, environment: environment);
     }
@@ -740,12 +780,12 @@ class _FollowLink {
 
   Stream<Object?> get items => _items.stream;
 
-  Map<String, Object?> get _target => {'agentId': _sessionId, 'id': _id, 'attachmentId': attachmentId};
+  Map<String, Object?> get _target => {..._ownerArg(_sessionId), 'id': _id, 'attachmentId': attachmentId};
 
   void _open() {
     final MuxStream stream;
     try {
-      stream = _stream = _client.mux.open('terminal/follow', _target);
+      stream = _stream = _client.mux.open(_terminalOp(_sessionId, 'follow'), _target);
     } on Object catch (error, stack) {
       _fail(error, stack);
       return;
@@ -801,9 +841,13 @@ class _FollowLink {
               bytes += moreBytes;
               sequences.add(asInt(_queue.removeFirst()['sequence']) ?? 0);
             }
-            await _client.rpc.call('terminal/write', {..._target, 'data': data.toString()});
+            await _client.rpc.call(_terminalOp(_sessionId, 'write'), {..._target, 'data': data.toString()});
           case 'resize':
-            await _client.rpc.call('terminal/resize', {..._target, 'cols': first['cols'], 'rows': first['rows']});
+            await _client.rpc.call(_terminalOp(_sessionId, 'resize'), {
+              ..._target,
+              'cols': first['cols'],
+              'rows': first['rows'],
+            });
           default:
             throw const TerminalStreamException('invalidOutput', 'unknown terminal input command');
         }

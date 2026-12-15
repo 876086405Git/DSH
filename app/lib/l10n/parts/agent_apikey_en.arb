@@ -1,0 +1,65 @@
+{
+  "agentApiKeyUseAccount": "Sign in with an account",
+  "agentApiKeyAccountSignedIn": "Signed in",
+  "agentApiKeyAccountBrowser": "Sign in to ChatGPT in a browser",
+  "agentApiKeyUse": "Use an API key",
+  "agentApiKeyClaudeHint": "Anthropic, or a compatible provider such as DeepSeek, Kimi or Zhipu",
+  "agentApiKeyCodexHint": "OpenAI, or a service compatible with the Responses API",
+  "agentApiKeyUseGemini": "Use a Gemini API key",
+  "agentApiKeyGeminiHint": "A key created in Google AI Studio",
+  "agentApiKeyGeminiHelper": "Created in Google AI Studio; kept only on the host and not shown again",
+  "agentApiKeyNewChatsOnly": "Changes apply to new chats; chats already open keep theirs.",
+  "agentApiKeySwitched": "New chats will use the {name} API key",
+  "@agentApiKeySwitched": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeySwitchFailed": "Couldn't switch: {reason}",
+  "@agentApiKeySwitchFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeyRemoveTitle": "Remove the {name} API key?",
+  "@agentApiKeyRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeyRemoveBody": "The key saved on the Host is deleted too. Chats already open aren't affected.",
+  "agentApiKeyProvider": "Provider",
+  "agentApiKeyOfficial": "Official",
+  "agentApiKeyCustom": "Custom",
+  "agentApiKeyCustomClaudeHint": "An Anthropic-compatible endpoint",
+  "agentApiKeyCustomCodexHint": "An endpoint that speaks the OpenAI Responses API",
+  "agentApiKeyUrlInvalid": "Use an https:// address without credentials, a query or a key in it",
+  "agentApiKeyMissing": "Enter the API key",
+  "agentApiKeyInvalid": "The key can't contain spaces or non-ASCII characters",
+  "agentApiKeyStaysOnHost": "Kept on the Host only and not shown again",
+  "agentApiKeyReplaces": "Replaces the saved key ({tail})",
+  "@agentApiKeyReplaces": {
+    "placeholders": {
+      "tail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeyModel": "Model (optional)",
+  "agentApiKeyModelHint": "Leave empty for the provider's default",
+  "agentApiKeySaving": "Saving…",
+  "agentApiKeySaveFailed": "Couldn't save: {reason}",
+  "@agentApiKeySaveFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
+}

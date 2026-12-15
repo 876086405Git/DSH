@@ -1,0 +1,152 @@
+{
+  "agentControlModel": "模型",
+  "agentControlMode": "权限模式",
+  "agentControlModeSemantics": "权限模式：{mode}",
+  "@agentControlModeSemantics": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "agentControlModeDefault": "改文件、跑命令前都先问你",
+  "agentControlModeAcceptEdits": "文件改动直接接受，其他操作仍会问你",
+  "agentControlModePlan": "只读，先拿出方案，你同意后再动手",
+  "agentControlModeAuto": "自己判断哪些操作可以直接做，拿不准再问你",
+  "agentControlModeDontAsk": "没有事先允许的操作一律拒绝，不再问你",
+  "agentControlModeBypass": "跳过所有权限确认，请谨慎使用",
+  "agentControlModeReadOnly": "只能读文件，跑命令和改动都要你同意",
+  "agentControlModeWorkspace": "可以改工作区，出工作区或联网要你同意",
+  "agentControlModeFullAccess": "不受沙箱限制，也不再请求同意，请谨慎使用",
+  "agentControlModeCodexPlan": "先调研和规划，沿用当前的权限",
+  "agentControlModeCustom": "沿用配置文件里的沙箱和审批设置",
+  "agentControlCompact": "压缩上下文",
+  "agentControlCompactHint": "把之前的对话总结成摘要，腾出空间",
+  "agentControlCompactTitle": "压缩上下文？",
+  "agentControlCompactBody": "之前的对话会换成一段摘要，之后模型只看得到这段摘要。",
+  "agentControlCompactConfirm": "压缩",
+  "agentControlCompacting": "正在压缩上下文…",
+  "agentControlLimits": "用量限制",
+  "agentControlWindowFiveHour": "5 小时",
+  "agentControlWindowWeekly": "7 天",
+  "agentControlWindowWeeklyOpus": "7 天 · Opus",
+  "agentControlWindowWeeklySonnet": "7 天 · Sonnet",
+  "agentControlLimitResets": "重置于 {time}",
+  "@agentControlLimitResets": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "agentControlLimitUsed": "{window}额度已用 {percent}",
+  "@agentControlLimitUsed": {
+    "placeholders": {
+      "window": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "agentControlLimitReached": "{window}额度已用完",
+  "@agentControlLimitReached": {
+    "placeholders": {
+      "window": {
+        "type": "String"
+      }
+    }
+  },
+  "agentControlCost": "本会话花费",
+  "agentControlAccount": "账号",
+  "agentControlAccountLoading": "正在读取账号信息…",
+  "agentControlAccountUnavailable": "读不到账号信息",
+  "agentControlAccountOrganization": "组织",
+  "agentControlAccountPlan": "订阅",
+  "agentControlAccountProvider": "服务方",
+  "agentControlAccountSignIn": "登录方式",
+  "agentControlAccountApiKey": "API Key 来源",
+  "agentControlInit": "生成 {file}",
+  "@agentControlInit": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "agentControlTasks": "后台任务",
+  "agentControlTasksRunning": "{count} 个后台任务运行中",
+  "@agentControlTasksRunning": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentControlTasksEnded": "{count} 个后台任务已结束",
+  "@agentControlTasksEnded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentControlTaskPending": "等待中",
+  "agentControlGoalBudget": "已用 {used} / {budget} tokens",
+  "@agentControlGoalBudget": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "budget": {
+        "type": "String"
+      }
+    }
+  },
+  "agentControlQueuedDropped": "未送达",
+  "agentControlResend": "重发",
+  "agentAccountViaKey": "API Key",
+  "agentAccountViaKeyNamed": "API Key · {name}",
+  "@agentAccountViaKeyNamed": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentAccountViaAccount": "账号登录",
+  "agentContextSystemPrompt": "系统提示词",
+  "agentContextSystemTools": "系统工具",
+  "agentContextMcpTools": "MCP 工具",
+  "agentContextCustomAgents": "自定义 Agent",
+  "agentContextMemoryFiles": "记忆文件",
+  "agentContextSkills": "技能",
+  "agentContextMessages": "消息",
+  "agentContextAutocompact": "自动压缩预留",
+  "agentContextFree": "剩余空间",
+  "agentContextDeferred": "{name}（按需加载）",
+  "@agentContextDeferred": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentModelDefault": "默认模型",
+  "agentModelLater": "开一次对话后，这里会列出 {name} 能用的模型和思考深度。在那之前，新对话用它自己的默认设置。",
+  "@agentModelLater": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentModelOwn": "{name} 没有给出可选的模型，用的是它自己的设置。",
+  "@agentModelOwn": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentImagesUnsupported": "{name} 这个对话收不了图片",
+  "@agentImagesUnsupported": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentImagesTooLarge": "图片太多太大，一次发不过去，少放几张再发"
+}

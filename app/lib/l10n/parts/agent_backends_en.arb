@@ -1,0 +1,233 @@
+{
+  "agentBackendGroup": "Agent engine",
+  "agentBackendDsh": "DSH",
+  "agentBackendDshSubtitle": "Built into DSH Go",
+  "agentBackendDetecting": "Looking for agents on this host…",
+  "agentBackendReady": "Ready",
+  "agentBackendNeedsLogin": "Sign-in needed",
+  "agentBackendNotInstalled": "Not installed",
+  "agentBackendInstallComponent": "Tap to install",
+  "agentBackendInstalling": "Installing…",
+  "agentBackendInstallFailed": "Install failed: {detail}",
+  "@agentBackendInstallFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendInstalled": "{name} is ready",
+  "@agentBackendInstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendStale": "Outdated",
+  "agentBackendAcp": "ACP",
+  "agentBackendHowToInstall": "Install {name} on this host",
+  "@agentBackendHowToInstall": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendLoginHint": "{name} isn't signed in. Run it once on the host to sign in, or follow its prompt after you start a chat.",
+  "@agentBackendLoginHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendBusy": "Still working on the last message; send once it finishes",
+  "agentBackendOffline": "Lost the connection to the host; reconnecting",
+  "agentBackendStarting": "Starting {name}…",
+  "@agentBackendStarting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendRunning": "Running",
+  "agentBackendPlaceholder": "Message {name}…",
+  "@agentBackendPlaceholder": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendEmptyHint": "{name} runs this chat on the host and keeps going if you leave.",
+  "@agentBackendEmptyHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendHistory": "Past sessions",
+  "agentBackendHistoryTitle": "{name} sessions",
+  "@agentBackendHistoryTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentBackendHistoryEmpty": "No sessions to continue yet",
+  "agentBackendHistoryFailed": "Couldn't read past sessions",
+  "agentBackendDetectFailed": "Couldn't check; tap to retry",
+  "agentBackendMore": "More agents",
+  "agentBackendUseAnyway": "Use anyway",
+  "agentOpenTooMany": "The host is running as many agent sessions as it can; end one first",
+  "agentOpenNotInstalled": "{name} isn't installed on the host yet; install it and try again",
+  "@agentOpenNotInstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenSignIn": "{name} isn't signed in; sign in and try again",
+  "@agentOpenSignIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentOpenTimeout": "The host hasn't answered; try again in a moment",
+  "agentSubmitUnsure": "Not sure this message got through. Check the chat for it before sending again",
+  "agentProvidersNone": "No model service connected yet",
+  "agentProvidersReadyCount": "{count} services connected",
+  "@agentProvidersReadyCount": {"placeholders": {"count": {"type": "int"}}},
+  "agentProvidersConnected": "Connected",
+  "agentProvidersAccounts": "Sign in with an account",
+  "agentProvidersPlan": "Uses a plan you already pay for, with no separate per-use billing",
+  "agentProvidersKeys": "Use an API key",
+  "agentProvidersAll": "All providers ({count})",
+  "@agentProvidersAll": {"placeholders": {"count": {"type": "int"}}},
+  "agentProvidersCustom": "Custom endpoint",
+  "agentProvidersCustomHint": "A URL and a key for a service that speaks the OpenAI or Anthropic API",
+  "agentProvidersNote": "Sign-ins and keys stay on the host and apply to new chats",
+  "agentProvidersViaAccount": "Account",
+  "agentProvidersViaHost": "Set up on the host",
+  "agentProvidersFromHost": "From {source} on the host",
+  "@agentProvidersFromHost": {"placeholders": {"source": {"type": "String"}}},
+  "agentProvidersDisconnectTitle": "Disconnect {name}?",
+  "@agentProvidersDisconnectTitle": {"placeholders": {"name": {"type": "String"}}},
+  "agentProvidersDisconnectBody": "The sign-in or key the host saved for it is deleted.",
+  "agentProvidersUnavailable": "Can't read {name}'s sign-in; install or update it on the Agents page first",
+  "@agentProvidersUnavailable": {"placeholders": {"name": {"type": "String"}}},
+  "agentProviderLoginTitle": "Connect {name}",
+  "@agentProviderLoginTitle": {"placeholders": {"name": {"type": "String"}}},
+  "agentProviderStarting": "Getting ready…",
+  "agentProviderWorking": "Working…",
+  "agentProviderOpen": "Open sign-in page",
+  "agentProviderDeviceHint": "Open the sign-in page and enter this code",
+  "agentProviderBrowserHint": "Finish signing in in the browser, then come back",
+  "agentProviderPasteHint": "After signing in, paste the address in the browser's address bar, or the code the page shows, here",
+  "agentProviderDone": "{name} connected",
+  "@agentProviderDone": {"placeholders": {"name": {"type": "String"}}},
+  "agentProviderFailed": "Couldn't connect",
+  "agentEndpointsTitle": "Custom endpoints",
+  "agentEndpointsSaved": "Saved endpoints",
+  "agentEndpointsAdd": "Add an endpoint",
+  "agentEndpointsEdit": "Edit endpoint",
+  "agentEndpointsHint": "A service that speaks the OpenAI or Anthropic API: its URL, key and model names",
+  "agentEndpointsNote": "Once saved, its models appear in a new chat's model list",
+  "agentEndpointName": "Name",
+  "agentEndpointProtocol": "API type",
+  "agentEndpointModels": "Models",
+  "agentEndpointModelsHint": "Model names from the provider's docs; separate several with commas",
+  "agentEndpointModelsMissing": "Enter at least one model name",
+  "agentEndpointSaved": "Saved {name}",
+  "@agentEndpointSaved": {"placeholders": {"name": {"type": "String"}}},
+  "modelChannelsTitle": "Model channels",
+  "modelChannelsSubtitle": "Enter a key once; every agent that can use it shares it",
+  "modelChannelsOf": "{name}'s model channels",
+  "@modelChannelsOf": {"placeholders": {"name": {"type": "String"}}},
+  "modelChannelsOneHint": "New chats run on the account, or on one channel below",
+  "modelChannelsManyHint": "Several channels at once; pick the model in the chat",
+  "modelChannelsKeys": "API channels",
+  "modelChannelsAdd": "Add a channel",
+  "modelChannelsAddHint": "A provider's key, or your own endpoint and key",
+  "modelChannelsUnused": "No agent uses it yet",
+  "modelChannelsAccounts": "What each agent runs on",
+  "modelChannelsAccountsNote": "Account sign-ins belong to each agent and can't be shared; tap to sign in or switch.",
+  "modelChannelsAccount": "Account sign-in",
+  "modelChannelsAll": "Manage all channels",
+  "modelChannelsDshHint": "DSH's own channels and subscriptions",
+  "modelChannelsRunsOn": "Runs on {name}",
+  "@modelChannelsRunsOn": {"placeholders": {"name": {"type": "String"}}},
+  "modelChannelsCount": "{count} channels",
+  "@modelChannelsCount": {"placeholders": {"count": {"type": "int"}}},
+  "modelChannelsLoadFailed": "Couldn't read the model channels",
+  "modelChannelsUnsupported": "This host doesn't support model channels yet; update it first",
+  "modelChannelAddresses": "Addresses",
+  "modelChannelOfficial": "official address",
+  "modelChannelGeminiUrlHint": "Leave empty for Google's own address",
+  "modelChannelKeyKeep": "Leave empty to keep the current key ({tail}); a new one reaches every agent using it",
+  "@modelChannelKeyKeep": {"placeholders": {"tail": {"type": "String"}}},
+  "modelChannelUsers": "Who uses it",
+  "modelChannelNoUsers": "As filled in, no agent can use this channel yet",
+  "modelChannelSwitches": "Turned on, its new chats run on this channel",
+  "modelChannelDshNote": "DSH keeps its own keys: to turn this on, type the key above again first",
+  "modelChannelDshNeedsKey": "Type the key again to give it to DSH",
+  "modelChannelGiveFailed": "Saved, but couldn't hand it to {names}",
+  "@modelChannelGiveFailed": {"placeholders": {"names": {"type": "String"}}},
+  "modelChannelModelsWait": "Listed automatically once the address and key are in",
+  "modelChannelModelsFound": "{count} models found. Tap Choose to pick the ones to use",
+  "@modelChannelModelsFound": {"placeholders": {"count": {"type": "int"}}},
+  "modelChannelModelsChoose": "Choose",
+  "modelChannelModelsUse": "Use these {count}",
+  "@modelChannelModelsUse": {"placeholders": {"count": {"type": "int"}}},
+  "modelChannelModelsDefaultHint": "The lit one is the default model. Tap another to change it",
+  "modelChannelModelsManual": "Could not list the models ({reason}). Type their names, separated by commas",
+  "@modelChannelModelsManual": {"placeholders": {"reason": {"type": "String"}}},
+  "modelChannelModelsPick": "Choose the models to use",
+  "modelChannelRemove": "Delete channel",
+  "modelChannelRemoveBody": "It is taken back from every agent using it; they return to their account sign-in.",
+  "agentSettingsChannels": "Model channels",
+  "agentOpenGone": "The host no longer has this session; start a new chat",
+  "agentSessionEnded": "This session has stopped on the host; your next message picks it up again",
+  "agentOpeningSession": "Opening the session",
+  "agentAsleep": "Asleep",
+  "agentWaking": "Waking",
+  "agentLoginTitle": "Sign in to {name}",
+  "@agentLoginTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentLoginChecking": "Checking sign-in…",
+  "agentLoginSignedIn": "{name} is signed in on this host",
+  "@agentLoginSignedIn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentLoginStarting": "Getting a sign-in code…",
+  "agentLoginEnterCode": "Sign in in your browser, then enter this code",
+  "agentLoginTapToCopy": "Tap to copy",
+  "agentLoginOpenPage": "Open sign-in page",
+  "agentLoginOnHost": "{name} signs in on the host: run this command in a terminal there.",
+  "@agentLoginOnHost": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentLoginBusy": "Another sign-in hasn't finished yet",
+  "agentLoginExpired": "The code expired. Try again.",
+  "agentLoginFailed": "Sign-in didn't go through"
+}

@@ -137,6 +137,54 @@ void main() {
     await _until(() => socket.received.any((f) => f['type'] == 'cancel' && f['streamId'] == followId));
   });
 
+  test('the Host\'s own terminals name no conversation, start in a folder, and are followed on any connection', () async {
+    final client = await DshClient.connect(baseUri: host.baseUri, token: FakeDsh.token, muxOptions: fastMux);
+    addTearDown(client.close);
+    expect(await client.hostTerminalsAvailable(), isFalse, reason: 'a Host without them refuses the question');
+
+    Map<String, Object?>? created;
+    host.handlers
+      ..['hostTerminal/capabilities'] = (_) {
+        return ok({'hostTerminal': true});
+      }
+      ..['hostTerminal/create'] = (args) {
+        created = args;
+        return ok(infoJson());
+      }
+      ..['hostTerminal/write'] = (args) {
+        writes.add({'endpoint': 'hostTerminal/write', ...args});
+        return ok(null);
+      };
+    host.onOpen = (s, streamId, endpoint, payload) {
+      if (endpoint != 'hostTerminal/follow') return;
+      socket = s;
+      followId = streamId;
+      followArgs = (payload['args']! as Map).cast<String, Object?>();
+      followOpened = true;
+    };
+    expect(await client.hostTerminalsAvailable(), isTrue);
+    await client.createTerminal(hostTerminalOwner, id: 't1', cols: 80, rows: 24, cwd: '/work');
+    expect(created, {
+      'request': {'id': 't1', 'cols': 80, 'rows': 24, 'cwd': '/work'},
+    });
+
+    final attachment = client.attachTerminal(hostTerminalOwner, 't1');
+    final frames = <TerminalFrame>[];
+    attachment.frames.listen(frames.add);
+    await _until(() => followOpened);
+    socket.item(followId, snapshotJson(controllerId: followArgs['attachmentId']! as String));
+    await _until(() => frames.isNotEmpty);
+    expect(attachment.write('ls\r'), isTrue);
+    await _until(() => writes.isNotEmpty);
+    expect(writes.single, {
+      'endpoint': 'hostTerminal/write',
+      'id': 't1',
+      'attachmentId': followArgs['attachmentId'],
+      'data': 'ls\r',
+    });
+    await attachment.close();
+  });
+
   test('another attachment holding input leaves this one read-only', () async {
     final client = await connect();
     final (attachment, _, _) = await attach(client, controlled: false);

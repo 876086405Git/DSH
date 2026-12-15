@@ -1,0 +1,117 @@
+// The host's program files on this computer (docs/design/agent-host.md): versions side
+// by side under ~/.dsh-go/host, named by what is in them, and which one to run.
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { callHost, findHost } from '../instance.js';
+import { readAutostart, setAutostart } from './autostart.js';
+
+const PACKAGE = fileURLToPath(new URL('../../', import.meta.url));
+const PARTS = ['bin', 'lib', 'package.json'];
+export const PROGRAM_ROOT = process.env.DSH_GO_HOST_HOME?.trim() || join(homedir(), '.dsh-go', 'host');
+const stateFile = join(PROGRAM_ROOT, 'state.json');
+const versions = join(PROGRAM_ROOT, 'versions');
+export const RUNNER = join(PROGRAM_ROOT, 'run.mjs');
+
+/** `{current: {id, hash}, previous?, failed?}`, or undefined when nothing is installed. */
+export async function readInstalled() {
+  try { return JSON.parse(await readFile(stateFile, 'utf8')); } catch { return undefined; }
+}
+
+/** What a version is: its paths and bytes. The App computes the same for the one it carries. */
+export async function contentHash(root = PACKAGE) {
+  const files = [];
+  for (const part of PARTS) {
+    if (part.includes('.')) { files.push(join(root, part)); continue; }
+    for (const entry of await readdir(join(root, part), { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) files.push(join(entry.parentPath, entry.name));
+    }
+  }
+  const hash = createHash('sha256');
+  const named = files.map(file => [relative(root, file).replaceAll('\\', '/'), file]).sort(([a], [b]) => (a < b ? -1 : 1));
+  for (const [name, file] of named) {
+    const bytes = await readFile(file);
+    hash.update(`${name}\0${bytes.length}\0`).update(bytes);
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
+const ask = (running, action) => callHost(running, '/dsh-go/v1/agent-host', { method: 'POST', body: JSON.stringify({ action }) });
+
+/** Puts [text] at [file] in one step, for whoever reads it meanwhile. */
+async function replace(file, text) {
+  const next = `${file}.${randomUUID()}`;
+  await writeFile(next, text, { mode: 0o600 });
+  await rename(next, file);
+}
+
+/** Makes the package this file is in the version to run; a running host moves to it once no agent is working. */
+export async function install({ id, dataRoot }) {
+  const hash = await contentHash(), state = await readInstalled();
+  await mkdir(versions, { recursive: true, mode: 0o700 });
+  if (state?.current.hash !== hash) {
+    const copy = join(versions, `.${randomUUID()}`);
+    for (const part of PARTS) await cp(join(PACKAGE, part), join(copy, part), { recursive: true });
+    await rm(join(versions, hash), { recursive: true, force: true });
+    await rename(copy, join(versions, hash));
+  }
+  const previous = state?.current.hash === hash ? state.previous : state?.current;
+  await replace(RUNNER, await readFile(new URL('./run.mjs', import.meta.url), 'utf8'));
+  await replace(stateFile, JSON.stringify({ current: { id, hash }, ...(previous ? { previous } : {}) }));
+  // A Node upgrade may have moved the one the login item names.
+  if ((await readAutostart()).on) await setAutostart(true, RUNNER);
+  const running = await findHost(dataRoot);
+  if (running && running.build !== hash) await ask(running, 'restart-idle');
+  // A copy that was cut short, and versions neither running nor next.
+  const kept = new Set([hash, previous?.hash, running?.build]);
+  for (const name of await readdir(versions)) if (!kept.has(name)) await rm(join(versions, name), { recursive: true, force: true }).catch(() => {});
+  // What the app sent to get here, and uploads that were cut short (app/lib/remote/ssh/agent_host_link.dart).
+  for (const name of await readdir(dirname(PROGRAM_ROOT))) {
+    if (!/^incoming-[0-9a-f]{1,8}(\.tgz)?$/.test(name)) continue;
+    const path = join(dirname(PROGRAM_ROOT), name);
+    // Another phone may be sending its own right now.
+    const own = name.replace('.tgz', '') === basename(PACKAGE);
+    if (own || Date.now() - (await stat(path)).mtimeMs > 3600_000) await rm(path, { recursive: true, force: true }).catch(() => {});
+  }
+  return { id, hash };
+}
+
+/** Starts the installed host in the background unless it runs, and answers where it is. */
+export async function start(dataRoot, args = []) {
+  let running = await findHost(dataRoot);
+  if (running) return running;
+  const child = spawn(process.execPath, [RUNNER, ...args], { detached: true, stdio: 'ignore', windowsHide: true, cwd: homedir() });
+  let ended;
+  child.once('error', failure => { ended = failure.message; });
+  child.once('exit', () => { ended ??= 'it ended at once'; });
+  child.unref();
+  for (const until = Date.now() + 45_000; !(running = await findHost(dataRoot)); await delay(100)) {
+    if (!ended && Date.now() < until) continue;
+    const log = (await readFile(join(PROGRAM_ROOT, 'last-run.log'), 'utf8').catch(() => '')).trim().split('\n').slice(-5).join('\n');
+    throw new Error(`the agent host did not start: ${log || ended || 'no answer'}`);
+  }
+  return running;
+}
+
+/** Ends the host, with its agents, and waits until it is gone. */
+export async function stop(dataRoot) {
+  if (await readInstalled()) await writeFile(join(PROGRAM_ROOT, 'stop'), '');
+  const running = await findHost(dataRoot);
+  if (!running) return false;
+  await ask(running, 'stop');
+  for (const until = Date.now() + 30_000; ; await delay(100)) {
+    try { process.kill(running.pid, 0); } catch { return true; }
+    if (Date.now() > until) throw new Error(`the agent host is still closing (pid ${running.pid})`);
+  }
+}
+
+/** Takes the program and its login item off this computer; the agents' data stays. */
+export async function uninstall(dataRoot) {
+  await stop(dataRoot);
+  if ((await readAutostart()).on) await setAutostart(false, RUNNER);
+  await rm(PROGRAM_ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

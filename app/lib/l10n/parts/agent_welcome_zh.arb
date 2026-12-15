@@ -1,0 +1,21 @@
+{
+  "agentWelcomeStarting": "正在启动…",
+  "agentIntroClaude": "由 Claude 驱动的编程 Agent",
+  "agentIntroCodex": "OpenAI 的编程 Agent",
+  "agentIntroAgy": "Google 的编程 Agent",
+  "agentIntroPi": "轻量的开源编程 Agent",
+  "agentTipDetails": "点顶部的标题，看进度、子代理和改动",
+  "agentTipHistory": "之前的会话在侧栏里，点一下就能接着做",
+  "agentSuggestExplain": "讲讲这个项目",
+  "agentSuggestExplainHint": "结构、入口和运行",
+  "agentSuggestExplainPrompt": "读一下当前目录里的项目，讲讲它是做什么的、代码怎么组织、入口在哪，以及怎么在本地跑起来。",
+  "agentSuggestFix": "找个 bug 修掉",
+  "agentSuggestFixHint": "复现、修好再验证",
+  "agentSuggestFixPrompt": "在这个项目里找一个真实存在的 bug：先说明怎么复现，再修好它，最后跑相关的测试或检查，确认已经修好。",
+  "agentSuggestTests": "补几个测试",
+  "agentSuggestTestsHint": "挑最缺测试的地方",
+  "agentSuggestTestsPrompt": "找出这个项目里最重要、又最缺测试的一处逻辑，给它补上测试并跑通。",
+  "agentSuggestChanges": "看看最近的改动",
+  "agentSuggestChangesHint": "提交和本地修改",
+  "agentSuggestChangesPrompt": "看看这个仓库最近的提交和还没提交的改动，概括一下在做什么，指出明显的问题。"
+}

@@ -23,6 +23,21 @@ final String windowsGitBashCommand =
 Uint8List windowsGitBashInput(String script) =>
     ascii.encode('${base64.encode(utf8.encode('unset DSHAPP_SCRIPT\n$script\n'))}\n');
 
+/// Writes the bytes of [windowsReceiveInput] to [folder]/[name] in the user's profile: a script
+/// argument or an environment variable would be too short for a file.
+String windowsReceiveCommand(String folder, String name) {
+  final script = '''
+\$ProgressPreference = 'SilentlyContinue'
+try {
+  \$dir = [IO.Directory]::CreateDirectory([IO.Path]::Combine(\$env:USERPROFILE, '$folder')).FullName
+  [IO.File]::WriteAllBytes([IO.Path]::Combine(\$dir, '$name'), [Convert]::FromBase64String((@(\$input) -join '')))
+} catch { [Console]::Error.WriteLine(\$_); exit 1 }
+''';
+  return 'powershell -NoProfile -NonInteractive -EncodedCommand ${base64.encode(_utf16le(script))}';
+}
+
+Uint8List windowsReceiveInput(Uint8List bytes) => ascii.encode('${base64.encode(bytes)}\n');
+
 Uint8List _utf16le(String text) {
   final bytes = Uint8List(text.length * 2);
   for (var i = 0; i < text.length; i++) {

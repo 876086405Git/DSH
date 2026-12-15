@@ -1,0 +1,22 @@
+# The agent host's files as Flutter assets: the app installs them on a computer over SSH
+# (docs/design/agent-host.md). Not part of the npm package.
+name: dsh_agent_host
+description: The standalone agent host, carried by the app.
+publish_to: none
+
+environment:
+  sdk: ^3.13.4
+  flutter: any
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  assets:
+    - package.json
+    - bin/
+    - lib/
+    - lib/agents/
+    - lib/service/
+    - lib/vendor/agent-backends/

@@ -1,0 +1,31 @@
+{
+  "agentCustomTitle": "自定义 Agent",
+  "agentCustomIntro": "任何支持 ACP 的命令行 agent 都能加进来，在这台主机上运行。",
+  "agentCustomEmpty": "还没有自定义 Agent",
+  "agentCustomAdd": "添加 Agent",
+  "agentCustomAdding": "正在添加…",
+  "agentCustomLoadFailed": "没能读取自定义 Agent",
+  "agentCustomPresets": "常用",
+  "agentCustomCommand": "命令",
+  "agentCustomCommandHelper": "在主机上运行，要先在主机上装好它。",
+  "agentCustomRuns": "将运行",
+  "agentCustomCopyCommand": "复制命令",
+  "agentCustomRemoveTitle": "删除「{name}」？",
+  "@agentCustomRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentCustomRemoveBody": "只是从这台主机的 Agent 列表里拿掉，不会卸载程序。",
+  "agentCustomRemoveFailed": "没能删除：{detail}",
+  "@agentCustomRemoveFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentCustomEntryHint": "加一个支持 ACP 的命令行 agent"
+}

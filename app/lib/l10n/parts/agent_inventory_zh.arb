@@ -1,0 +1,58 @@
+{
+  "agentInventoryGroup": "扩展与指令",
+  "agentInventoryMcp": "MCP 服务器",
+  "agentInventorySkills": "技能与子代理",
+  "agentInventoryInstructions": "指令文件",
+  "agentInventoryAll": "MCP 服务器、技能和指令文件",
+  "agentInventoryLater": "开一次对话后可看",
+  "agentInventoryUpdateHost": "需要更新主机",
+  "agentInventoryUpdateHostHint": "更新主机上的 DSH Go 后就能看到",
+  "agentInventoryFailed": "没读到",
+  "agentInventoryCount": "{count, plural, other{{count} 个}}",
+  "@agentInventoryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentInventoryNone": "没有",
+  "agentInventoryNoMcp": "没有连上 MCP 服务器",
+  "agentInventoryNoSkills": "没有技能和子代理",
+  "agentInventoryNoInstructions": "没有指令文件",
+  "agentInventoryNote": "这次对话里 {name} 加载的内容。",
+  "@agentInventoryNote": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentMcpConnected": "已连接",
+  "agentMcpFailed": "连接失败",
+  "agentMcpPending": "连接中",
+  "agentMcpNeedsAuth": "需要登录",
+  "agentMcpDisabled": "已停用",
+  "agentMcpTools": "{count, plural, other{{count} 个工具}}",
+  "@agentMcpTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentScopeProject": "项目",
+  "agentScopeUser": "用户",
+  "agentScopeLocal": "本地",
+  "agentInstructionNew": "还没有，保存后创建",
+  "agentInstructionPlaceholder": "写给 Agent 的说明，比如构建方式和约定",
+  "agentInstructionLoadFailed": "没读到这个文件",
+  "agentInstructionSaveFailed": "没保存上：{error}",
+  "@agentInstructionSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
+}
