@@ -363,8 +363,8 @@ final class RuntimeInstaller {
   }
 }
 
-/// Strips DSH 0.2.x config keys rejected by DSH 0.3.0-rc.1 (`z.never()`) from user
-/// `cordis.patch.yml` layers before engine launch so installed runtimes recover in place.
+/// Strips legacy DSH 0.2.x config keys removed (`z.never()`) or deprecated (`agent-loop.agents`)
+/// in DSH 0.3.0-rc.2 from user `cordis.patch.yml` layers before launch so installed runtimes recover in place.
 enum ProfilePatchMigration {
   struct Result: Equatable {
     let text: String

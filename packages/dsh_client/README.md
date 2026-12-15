@@ -1,6 +1,6 @@
 # dsh_client
 
-Pure-Dart client for the DeepSeek Harness `dsh web` API (current engine pin: DSH 0.3.0-rc.1; baseline capture fixtures in `test/fixtures/`).
+Pure-Dart client for the DeepSeek Harness `dsh web` API (current engine pin: DSH 0.3.0-rc.2; baseline capture fixtures in `test/fixtures/`).
 
 ## Layers
 

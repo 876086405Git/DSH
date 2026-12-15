@@ -25,7 +25,7 @@ DSH Go 主机侧媒体生成插件（`0.3.3`，兼容 DSH `0.2.1-rc.4`、`0.2.2-
 (cd runtime/media/dsh-media && npm test)
 ```
 
-`test/headless-v2/prepare.mjs --out <新建绝对路径>` 从仓库的 `0.3.0-rc.1` lock 准备独立测试目录，仅追加同版 mock-server 和 image-size，不重新解析原运行时条目。`--dsh-version 0.2.1-rc.4` 或 `0.2.2-rc.1` 保留旧主机基线。安装该目录的锁定依赖后，让测试包使用它的 `node_modules`，运行 `TZ=Asia/Shanghai node test/headless-v2/run.mjs --out <新建结果目录>`；图片和视频流程使用真实 CLI、工具、审批、任务和会话服务，模型与供应商响应由本地服务提供。`DSH_PREFIX=<测试目录> npm test` 另启用真实服务的任务归属、取消和回收测试。
+`test/headless-v2/prepare.mjs --out <新建绝对路径>` 从仓库的 `0.3.0-rc.2` lock 准备独立测试目录，仅追加同版 mock-server 和 image-size，不重新解析原运行时条目。`--dsh-version 0.2.1-rc.4` 或 `0.2.2-rc.1` 保留旧主机基线。安装该目录的锁定依赖后，让测试包使用它的 `node_modules`，运行 `TZ=Asia/Shanghai node test/headless-v2/run.mjs --out <新建结果目录>`；图片和视频流程使用真实 CLI、工具、审批、任务和会话服务，模型与供应商响应由本地服务提供。`DSH_PREFIX=<测试目录> npm test` 另启用真实服务的任务归属、取消和回收测试。
 
 0.3 主机由 `tool-registry-native` 选择原生工具根；0.2.2 使用 `tool-executor-native`，0.2.1 使用原有 `tools.mode`。插件的工具注册与媒体结果协议保持一致；声明的兼容范围不等于每个中间版本都做过运行验证。
 

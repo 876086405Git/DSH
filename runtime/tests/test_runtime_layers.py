@@ -159,9 +159,8 @@ class LayerPackaging(unittest.TestCase):
     def test_android_packages_keep_office_and_session_locks_without_desktop_bundles(self):
         packages = self.root / 'dsh/node_modules/@deepseek-ai'
         common = {'node-addon-system/lib/flock.js', 'libreoffice-kit/lib/index.js',
-                  'dsh-office-kit/lib/index.js'}
-        desktop = {'dsh-cua', 'dsh-cua-animations', 'dsh-cua-bundle',
-                   'dsh-cua-mcp', 'dsh-cua-windows'}
+                  'dsh-office-kit/lib/index.js', 'dsh-cua/lib/runtime-group.js'}
+        desktop = {'dsh-cua-animations', 'dsh-cua-mcp', 'dsh-cua-windows'}
         paths = common | {name + '/lib/index.js' for name in desktop}
         for cpu in ('arm64', 'x64'):
             paths |= {f'node-addon-system-linux-{cpu}/bin/glibc/system.node',
@@ -178,8 +177,8 @@ class LayerPackaging(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(relative)
         (packages / 'dsh-cua-macos').symlink_to('dsh-office-kit')
-        dependencies = {'@deepseek-ai/' + name: '0.3.0-rc.1' for name in desktop | {'dsh-cua-macos'}}
-        kept_dependencies = {'@deepseek-ai/dsh-office-kit': '0.3.0-rc.1'}
+        dependencies = {'@deepseek-ai/' + name: '0.3.0-rc.2' for name in desktop | {'dsh-cua-macos'}}
+        kept_dependencies = {'@deepseek-ai/dsh-office-kit': '0.3.0-rc.2', '@deepseek-ai/dsh-cua': '0.3.0-rc.2'}
         manifest = packages / 'dsh/package.json'
         manifest.parent.mkdir()
         manifest.write_text(json.dumps({'dependencies': {**dependencies, **kept_dependencies}}))
@@ -194,7 +193,7 @@ class LayerPackaging(unittest.TestCase):
                     f'libreoffice-kit-linux-{cpu}-glibc/'))}
                 for path in paths:
                     self.assertEqual(prefix + path in contents, path in retained, path)
-                self.assertFalse(any(path.startswith(prefix + 'dsh-cua') for path in contents))
+                self.assertFalse(any(path.startswith(prefix + 'dsh-cua-') for path in contents))
                 self.assertEqual(json.loads(contents[prefix + 'dsh/package.json'][3])['dependencies'],
                                  kept_dependencies)
                 self.assertEqual(json.loads(manifest.read_text())['dependencies'],

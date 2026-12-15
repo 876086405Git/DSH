@@ -889,11 +889,13 @@ def base_drop(path):
 # their .ts sources are build-only and safe to prune from packaged runtimes.
 TS_SOURCE_DIRS = ("node_modules/openai/src/", "node_modules/@anthropic-ai/sdk/src/",
                   "node_modules/@js-temporal/polyfill/lib/", "node_modules/minisearch/src/")
-# These optional bundles only provide macOS/Windows computer control. Phone
-# control uses its own MCP bridge, so neither the bundles nor their payload ship.
+# These desktop CUA helper/overlay packages only apply on macOS/Windows; phone
+# control uses its own MCP bridge. `@deepseek-ai/dsh-cua` stays bundled because
+# `dsh-web-app`'s `cua.patch.yml` mounts its runtime-group on every platform
+# (with zero children while `ui-cua` is disabled on Linux).
 ANDROID_DESKTOP_PACKAGES = {
-    "@deepseek-ai/dsh-cua", "@deepseek-ai/dsh-cua-animations", "@deepseek-ai/dsh-cua-bundle",
-    "@deepseek-ai/dsh-cua-macos", "@deepseek-ai/dsh-cua-mcp", "@deepseek-ai/dsh-cua-windows",
+    "@deepseek-ai/dsh-cua-animations", "@deepseek-ai/dsh-cua-macos",
+    "@deepseek-ai/dsh-cua-mcp", "@deepseek-ai/dsh-cua-windows",
 }
 
 

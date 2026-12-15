@@ -173,7 +173,7 @@
 
 ## 可以做什么
 
-DSH Go 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 构建的社区非官方移动客户端，完整支持 **Android、iOS 与鸿蒙**（内置 DSH `0.3.0-rc.1` 引擎；模型请求由你配置的提供方处理）。
+DSH Go 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 构建的社区非官方移动客户端，完整支持 **Android、iOS 与鸿蒙**（内置 DSH `0.3.0-rc.2` 引擎；模型请求由你配置的提供方处理）。
 
 - **本机运行与远程遥控**：三端均内置本机引擎（Android 含 Ubuntu 环境，iOS / 鸿蒙支持可选 Linux），也可通过 SSH 或李国宝老师开发的 [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) 随时切到电脑、服务器上的 DSH。
 - **聊天、交互卡片与语音**：支持多模型与第三方渠道、语音输入与语音通话、时间线任务干预、流式交互卡片（计算器/图表/表单/HTML 小应用），原生界面与网页版一键切换。
@@ -217,7 +217,7 @@ DSH Go 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harn
 <summary><b>Android、iOS、鸿蒙三端功能有什么区别？</b></summary>
 <br>
 
-三端共用同一套 Flutter 界面、DSH `0.3.0-rc.1` 本机引擎、SSH / DSH Remote 远程连接、插件/MCP 与连接器、伙伴小屋与门廊、酒馆和分享回放。主要系统差异：
+三端共用同一套 Flutter 界面、DSH `0.3.0-rc.2` 本机引擎、SSH / DSH Remote 远程连接、插件/MCP 与连接器、伙伴小屋与门廊、酒馆和分享回放。主要系统差异：
 
 - **Android**：内置完整 Ubuntu 环境；支持无障碍 + Shizuku/ADB 手机操控（Android 14+ 支持不打扰模式）、App 外悬浮桌宠与应用内 APK 自更新。
 - **iOS**：同进程 NodeMobile + 可选 Alpine Linux（iSH）；支持 CoreDevice / 可选 XCTest 手机操控与内置浏览器/系统工具、画中画（PiP）宠物、桌面小组件、灵动岛实时活动与 Siri 快捷指令。
@@ -310,7 +310,7 @@ DSH Go 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harn
 
 ## 从源码构建
 
-- **Android**（Linux x86_64，默认安装 JDK 17、Flutter 3.47.7 与 Android SDK/NDK，构建 DSH `0.3.0-rc.1` 运行时；环境与依赖细则见 [CONTRIBUTING.md](CONTRIBUTING.md)）：
+- **Android**（Linux x86_64，默认安装 JDK 17、Flutter 3.47.7 与 Android SDK/NDK，构建 DSH `0.3.0-rc.2` 运行时；环境与依赖细则见 [CONTRIBUTING.md](CONTRIBUTING.md)）：
 
 ```bash
 git clone https://github.com/ccch1mneyyy/dsh-go.git && cd dsh-go

@@ -31,7 +31,7 @@ export async function ownerPrerequisites() {
   if (!supported.has(filesystem.type)) return { blocked: `Unsupported real filesystem 0x${filesystem.type.toString(16)}; no statfs override is permitted` };
   const target = process.env.COMPANION_TASK_TARGET ?? 'android';
   assert(['android', 'ohos'].includes(target), 'known prefix target');
-  const engine = '0.3.0-rc.1';
+  const engine = '0.3.0-rc.2';
   const pins = JSON.parse(await readFile(new URL('./companion-receipts-engine-pins.json', import.meta.url), 'utf8'));
   assert.equal(pins.engine, engine, 'known owner fixture engine');
   const lock = JSON.parse(await readFile(join(runtime, `locks/dsh-${engine}/package-lock.json`), 'utf8'));

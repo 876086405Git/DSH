@@ -4,12 +4,13 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
-const { values } = parseArgs({ options: { out: { type: 'string' }, 'dsh-version': { type: 'string', default: '0.3.0-rc.1' } } });
+const { values } = parseArgs({ options: { out: { type: 'string' }, 'dsh-version': { type: 'string', default: '0.3.0-rc.2' } } });
 const version = values['dsh-version'];
 const mockIntegrity = {
   '0.2.1-rc.4': 'sha512-XgQQ1GaBBEhKYSv3+rwhJuuf0OuVvX/PBO9WloYsG70V93aSabVvZBR3r/Y5+D5G0KIYaehe6qSMAvPcPmE6Tw==',
   '0.2.2-rc.1': 'sha512-hxBNmQEGeibDdmdEtWv3Pmm/11omcnvWbyh6RULkasUQoNVfgppJbrBtres2EaqUjaEULIRuMFhdLZcX13zMhQ==',
   '0.3.0-rc.1': 'sha512-B33rRWjEBzpGNRdUqmmGmywvWgvBdayZSk0X0T6lBGQCecA9aQn5BEShyhljfMSZzh5WUEeCaokT7sQsG62Hgw==',
+  '0.3.0-rc.2': 'sha512-WWdLrt7XLIaVYwRKfNDND2jAyVmLkAmjV68Ruiuewuc33k7Q+20XGuA0vO24hC4wl97nGzRnSQjnCGfpWvTLtg==',
 };
 assert.ok(Object.hasOwn(mockIntegrity, version), 'unsupported test DSH version');
 assert.ok(isAbsolute(values.out ?? ''), '--out must be a new absolute directory');

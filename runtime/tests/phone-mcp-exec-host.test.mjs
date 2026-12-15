@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 if (!process.env.DSH_PREFIX) throw new Error('Set DSH_PREFIX to the prepared patched runtime');
-const expectedVersion = '0.3.0-rc.1';
+const expectedVersion = '0.3.0-rc.2';
 const require = createRequire(join(resolve(process.env.DSH_PREFIX), 'package.json'));
 const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
 const version = JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-mcp-client/package.json'), 'utf8')).version;

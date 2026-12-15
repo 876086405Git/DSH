@@ -97,7 +97,7 @@ Cards live in the conversation log; a chat opened a year later must still draw. 
 
 | DSH | Status |
 |---|---|
-| 0.3.0-rc.1 | Current adaptation baseline: 150 official web slots; new HOCs do not automatically become native app entries; Node requires `^24.22.3 || >=26.13.1` |
+| 0.3.0-rc.2 | Current adaptation baseline: 151 official web slots; new HOCs do not automatically become native app entries; Node requires `^24.22.3 || >=26.13.1` |
 | 0.2.2-rc.1 | Retained legacy-host baseline with 109 catalog entries; HarmonyOS on-device supports toggling bundled plugins only (no on-device install/remove) |
 | 0.2.1-rc.2 / rc.4 | Compatibility-verified baseline (tool card path, plugin install, bridge) |
 | Other 0.2.x | Declare in `engines.dsh`; `presentationMeta` exists since 0.2.0 |
@@ -111,4 +111,4 @@ If the official `@dsh-std/ui` settles a panel format, we move to it; the rendere
 - The web UI removed `settings.plugins.tab`. Use `settings.section`, which both generations declare, for settings contributions. The new plugin manager and the former settings tab are different owners. Native `dshGo` view and protocol versions are unchanged.
 - To support both generations, retain the old range and explicitly add the prerelease range, for example `>=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`. Passing `engines.dsh` only proves version admission; validate the services the plugin actually uses. A plugin depending on 0.3-only APIs cannot simply copy this two-generation range.
 
-Repository examples retain their old ranges and use the real 0.3 compatibility checker for manifest admission. Tool execution, native app views and web loading require separate validation. See the [0.3.0-rc.1 release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) and the corresponding npm package declarations for authoritative APIs.
+Repository examples retain their old ranges and use the real 0.3 compatibility checker for manifest admission. Tool execution, native app views and web loading require separate validation. See the [0.3.0-rc.2 release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) and the corresponding npm package declarations for authoritative APIs.

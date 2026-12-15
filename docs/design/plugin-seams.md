@@ -24,7 +24,7 @@
    - **安全前置**：启用网页岛前，inventory 的 `routeGuard` 必须测得为 true；新版宿主使用 WebServer 原生路由认证，旧宿主使用补丁或桥的路由守卫，阻断本机其他 App 无鉴权调用插件路由；Relay 中转主机无 HTTP 通道，不启网页岛。
    - **审美边界**：插件只提供意图（结构、语义色调、`accent: "app"` 与白名单图标名），几何尺寸、边距与动效归 App 统一控制。
 
-插槽目录按 DSH `0.3.0-rc.1` 官方 client runner 的 150 项声明记录 kind、scope 与替换风险，另加 App 自有的 `dsh-go.panel`。相较 `0.2.2-rc.1` 新增 42 项、删除 `settings.plugins.tab`，无已确认的重命名；删除项仍由兼容查询保留，供旧远程主机实际报告占用时使用，不计入当前官方目录。目录只描述声明，不能替代宿主当前的注册状态或 bridge 的占用报告。
+插槽目录按 DSH `0.3.0-rc.2` 官方 client runner 的 151 项声明记录 kind、scope 与替换风险，另加 App 自有的 `dsh-go.panel`。相较 `0.2.2-rc.1` 新增 43 项（含 `0.3.0-rc.2` 新增的 `plugins.item.control`）、删除 `settings.plugins.tab`，无已确认的重命名；删除项仍由兼容查询保留，供旧远程主机实际报告占用时使用，不计入当前官方目录。目录只描述声明，不能替代宿主当前的注册状态或 bridge 的占用报告。
 
 `hoc` 表示可包裹宿主内容的组件；`conversation.chat.markdown.fence`、`conversation.hero.frame`、`sidebar.session.action` 的 `wraps-owner-content` 风险单独记录，不混成普通 list 或无风险项。新增插槽沿用未接线项的网页版入口策略，不增加原生座位或网页岛。`plugins.row.config` 与 `conversation.chat.commandview` 的官方风险变为 `shadows-shipped-ui`；前者保留既有插件行配置座位，风险标记不封闭其开放 key 域。
 

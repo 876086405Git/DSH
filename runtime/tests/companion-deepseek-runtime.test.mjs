@@ -40,9 +40,9 @@ async function fixture(t, options = {}) {
   const pins = JSON.parse(await readFile(new URL('../patches/pins.json', import.meta.url), 'utf8'));
   for (const pkg of ['dsh-llm', 'dsh-llm-deepseek']) {
     const relative = `node_modules/@deepseek-ai/${pkg}/lib/index.js`;
-    assert.equal(JSON.parse(await readFile(join(base, pkg, 'package.json'), 'utf8')).version, '0.3.0-rc.1');
+    assert.equal(JSON.parse(await readFile(join(base, pkg, 'package.json'), 'utf8')).version, '0.3.0-rc.2');
     assert.equal(createHash('sha256').update(await readFile(join(resolve(prefix), relative))).digest('hex'),
-      pins.patches[`companion/${pkg}.diff`]['0.3.0-rc.1'][relative].after);
+      pins.patches[`companion/${pkg}.diff`]['0.3.0-rc.2'][relative].after);
   }
   const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')).href);
   const [cordis, engine, data, projections, agents, provider] = await Promise.all([

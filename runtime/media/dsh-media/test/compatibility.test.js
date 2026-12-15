@@ -9,7 +9,7 @@ import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot';
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url)));
 test('host accepts legacy baselines and the 0.3 series without exemptions', () => {
-  for (const version of ['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']) {
+  for (const version of ['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0']) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined);
   }
   const original = structuredClone(manifest);
@@ -24,7 +24,7 @@ test('host accepts legacy baselines and the 0.3 series without exemptions', () =
 });
 
 const prepare = fileURLToPath(new URL('./headless-v2/prepare.mjs', import.meta.url));
-for (const version of ['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-rc.1']) {
+for (const version of ['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-rc.1', '0.3.0-rc.2']) {
   test(`compatibility prefix preserves pinned DSH ${version}`, async t => {
     const root = await mkdtemp(join(tmpdir(), 'media-compat-'));
     t.after(() => rm(root, { recursive: true, force: true }));

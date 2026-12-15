@@ -17,7 +17,7 @@ const PLUGIN = fileURLToPath(new URL('./plugin.mjs', import.meta.url));
 const require = createRequire(import.meta.url);
 const cliPackage = require.resolve('@deepseek-ai/dsh/package.json');
 const dshVersion = JSON.parse(await readFile(cliPackage)).version;
-assert.ok(['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-rc.1'].includes(dshVersion), 'unsupported test DSH version');
+assert.ok(['0.2.1-rc.4', '0.2.2-rc.1', '0.3.0-rc.1', '0.3.0-rc.2'].includes(dshVersion), 'unsupported test DSH version');
 const legacyToolMode = semver.lt(dshVersion, '0.2.2-0');
 const toolProvider = semver.gte(dshVersion, '0.3.0-alpha.1') ? 'tool-registry' : 'tool-executor';
 const cli = join(dirname(cliPackage), 'lib/bin.js');

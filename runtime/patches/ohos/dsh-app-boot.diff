@@ -81,12 +81,12 @@
 +	if (managed !== void 0) return managed;
  	const resolvePaths = parent.resolvePaths ??= createRequire(anchor).resolve.paths;
  	/* v8 ignore next */
-@@ -9614,4 +9626,5 @@
+@@ -3050,4 +3062,5 @@
  */
  function loadProfileDirectory(binName, dir, installAnchor, options = {}) {
 +	if (process.platform === "openharmony") globalThis[Symbol.for("dsh.go.ohos.plugins")]?.recoverProfile(dir);
  	const manifest = readProfileManifest(binName, dir);
- 	const bundles = options.readOnly === true ? (manifest.dsh?.profile?.bundles ?? []).filter((bundle) => !RETIRED_BUNDLES.has(bundle)) : dropRetiredBundles(dir, manifest).dsh?.profile?.bundles ?? [];
+ 	const bundles = options.readOnly === true ? (manifest.dsh?.profile?.bundles ?? []).filter((bundle) => bundle !== retired && !RETIRED_BUNDLES.has(bundle)) : dropRetiredBundles(dir, migrateCuaBundle(dir, manifest, () => resolveBundleDir(binName, "@deepseek-ai/dsh-web-app", installAnchor, dir))).dsh?.profile?.bundles ?? [];
 @@ -9667,4 +9680,5 @@
  function loadProfile(binName, name, installAnchor, home = resolveDshHome(), options = {}) {
  	const dir = resolveProfileDir(name, home);

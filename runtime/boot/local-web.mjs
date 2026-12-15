@@ -14,7 +14,7 @@ const [{ initProfile, readProfileManifest, resolveProfileDir }, { PROFILE_TEMPLA
   ]);
 
 // DSH 0.2.x settings writes persisted inherited non-volatile defaults (such as
-// agent-loop.agents: []) into cordis.patch.yml; DSH 0.3.0-rc.1 rejects them with z.never().
+// agent-loop.agents: []) into cordis.patch.yml; DSH 0.3 rejects removed keys (0.3.0-rc.2 deprecates agent-loop.agents).
 const REMOVED_CONFIG_KEYS = {
   'agent-loop': ['agents'],
   tools: ['mode', 'maxParallelSubCalls'],

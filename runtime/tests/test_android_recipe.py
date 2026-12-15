@@ -11,7 +11,7 @@ RUNTIME = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("android_recipe", RUNTIME / "lib/android_recipe.py")
 recipe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(recipe)
-VERSION = "0.3.0-rc.1"
+VERSION = "0.3.0-rc.2"
 
 
 class AndroidRecipe(unittest.TestCase):

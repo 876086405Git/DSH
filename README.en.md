@@ -173,7 +173,7 @@
 
 ## Features
 
-DSH Go is an unofficial community mobile client built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) for **Android, iOS, and HarmonyOS** (bundling DSH `0.3.0-rc.1`; model requests go to the provider you configure).
+DSH Go is an unofficial community mobile client built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) for **Android, iOS, and HarmonyOS** (bundling DSH `0.3.0-rc.2`; model requests go to the provider you configure).
 
 - **On-device runtime & remote hosts:** built-in local engine on all three platforms (Ubuntu on Android; optional Linux on iOS and HarmonyOS), plus one-tap switching to computers or servers over SSH or [DSHarness Remote](https://github.com/liguobao/ds-harness-remote) by Li Guobao (liguobao).
 - **Chat, interactive cards & voice:** switch models and custom providers, use voice dictation or live voice calls, steer multi-step runs from the Timeline, render live interactive cards and HTML mini-apps, and toggle between native UI and the web interface.
@@ -217,7 +217,7 @@ No. DSH Go is a free, open-source community client built on [DeepSeek Harness](h
 <summary><b>How do Android, iOS, and HarmonyOS differ?</b></summary>
 <br>
 
-All three share the same Flutter UI, DSH `0.3.0-rc.1` local engine, SSH / DSH Remote connections, plugins/MCP/connectors, Companion room & Porch, Tavern, and encrypted sharing. Key OS-level differences:
+All three share the same Flutter UI, DSH `0.3.0-rc.2` local engine, SSH / DSH Remote connections, plugins/MCP/connectors, Companion room & Porch, Tavern, and encrypted sharing. Key OS-level differences:
 
 - **Android:** full built-in Ubuntu runtime, Accessibility + Shizuku/ADB phone control (plus non-disruptive mode on Android 14+), floating home-screen pets, and in-app APK updates.
 - **iOS:** in-process NodeMobile + optional Alpine Linux (iSH), CoreDevice / optional XCTest phone control with built-in browser and system tools, Picture-in-Picture (PiP) pets, home-screen widgets, Live Activities, and Siri Shortcuts.
@@ -310,7 +310,7 @@ Yes. The core code is licensed under [AGPL-3.0](LICENSE), and `sdk/` and `exampl
 
 ## Build from source
 
-- **Android** (Linux x86_64; installs JDK 17, Flutter 3.47.7, and Android SDK/NDK for the DSH `0.3.0-rc.1` runtime — see [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for prerequisites):
+- **Android** (Linux x86_64; installs JDK 17, Flutter 3.47.7, and Android SDK/NDK for the DSH `0.3.0-rc.2` runtime — see [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for prerequisites):
 
 ```bash
 git clone https://github.com/ccch1mneyyy/dsh-go.git && cd dsh-go

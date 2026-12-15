@@ -162,11 +162,11 @@ void main() {
   setUp(() {
     host = _Host();
     client = DshClient.withCarrier(host);
-    // As rc.1 lists it: carried by the installation, not a profile dependency.
+    // As rc.2 lists it: carried by the installation, not a profile dependency.
     host.handlers['pluginManager/listBundles'] = (_) => [
       bundleJson(
         connectorsBundle,
-        version: '0.3.0-rc.1',
+        version: '0.3.0-rc.2',
         installed: false,
         enabled: host.enabled,
         official: true,
@@ -421,7 +421,7 @@ void main() {
 
   testWidgets('official connectors install at the Host version and switch as bundles', (tester) async {
     host.bundles = [
-      bundleJson('@deepseek-ai/dsh-feishu', version: '0.3.0-rc.1', official: true, title: {'zh': '飞书'}),
+      bundleJson('@deepseek-ai/dsh-feishu', version: '0.3.0-rc.2', official: true, title: {'zh': '飞书'}),
     ];
     host.handlers['pluginManager/installBundle'] = (_) => installResult(target: '@deepseek-ai/dsh-dingtalk');
     await show(tester);
@@ -435,12 +435,12 @@ void main() {
 
     await tapShown(tester, find.descendant(of: dingtalk, matching: find.text('安装')));
     await pumpFrames(tester, 4);
-    expect(host.argsOf('pluginManager/installBundle').single['spec'], '@deepseek-ai/dsh-dingtalk@0.3.0-rc.1');
+    expect(host.argsOf('pluginManager/installBundle').single['spec'], '@deepseek-ai/dsh-dingtalk@0.3.0-rc.2');
     await close(tester);
   });
 
   testWidgets("a connector's account signs in on its sheet, not under 账号", (tester) async {
-    host.bundles = [bundleJson('@deepseek-ai/dsh-feishu', version: '0.3.0-rc.1', title: {'zh': '飞书'})];
+    host.bundles = [bundleJson('@deepseek-ai/dsh-feishu', version: '0.3.0-rc.2', title: {'zh': '飞书'})];
     host.accounts = [
       _account('@deepseek-ai/dsh-feishu', package: '@deepseek-ai/dsh-feishu'),
       _account('mcp:docs', title: 'docs'),
@@ -467,7 +467,7 @@ void main() {
 
   testWidgets("switched on, a connector offers its account's own prompt", (tester) async {
     host.handlers['pluginManager/installBundle'] = (_) {
-      host.bundles = [bundleJson('@deepseek-ai/dsh-dingtalk', version: '0.3.0-rc.1', title: {'zh': '钉钉'})];
+      host.bundles = [bundleJson('@deepseek-ai/dsh-dingtalk', version: '0.3.0-rc.2', title: {'zh': '钉钉'})];
       host.accounts = [_account('dingtalk', package: '@deepseek-ai/dsh-dingtalk', title: '钉钉账号')];
       scheduleMicrotask(host.streams.pushAccounts);
       return installResult(target: '@deepseek-ai/dsh-dingtalk');

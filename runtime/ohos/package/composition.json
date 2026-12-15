@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "target": "ohos",
-  "dshVersion": "0.3.0-rc.1",
+  "dshVersion": "0.3.0-rc.2",
   "nodeVersion": "24.22.1",
   "installation": {
     "npmVersion": "11.9.0",
@@ -18,7 +18,7 @@
     "dshClone": "none: fresh locked npm install in a new directory",
     "hardlinks": "reject shared regular files in both prepared prefixes"
   },
-  "dshLockSha256": "c2e3919ab79cf71e9c032e6768d737646ff03bd742776ae81f72446649ca8756",
+  "dshLockSha256": "7512ededed05b0266274d0272fe4f8f1129d29f5197aa4ee58c9a2dbd9f1d545",
   "processLockSha256": "5a815fc00cafc62fca834fe3e2abf6792bd3263c1a386cb2948d6a4063ed8f30",
   "regexSha256": "2e057267e3a1895e67ec5dd1564f8766ef018560937d79973365b38eaf7af8b5",
   "dshRemovePackages": {

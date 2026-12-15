@@ -11,7 +11,7 @@ import * as fullContext from '../bridge/dsh-go-bridge/lib/companion/full-context
 
 const prefix = process.env.DSH_SYSTEM_PROMPT_PREFIX;
 const integration = (name, run) => test(name, {
-  skip: !prefix && 'Set DSH_SYSTEM_PROMPT_PREFIX to the verified 0.3.0-rc.1 runtime prefix',
+  skip: !prefix && 'Set DSH_SYSTEM_PROMPT_PREFIX to the verified 0.3.0-rc.2 runtime prefix',
   concurrency: false, timeout: 15000,
 }, run);
 const section = { name: 'dsh-go:confirmed-memory', order: 100,
@@ -20,7 +20,7 @@ const section = { name: 'dsh-go:confirmed-memory', order: 100,
 async function fixture(t) {
   const base = join(resolve(prefix), 'node_modules', '@deepseek-ai');
   const manifest = JSON.parse(await readFile(join(base, 'dsh-system-prompt', 'package.json'), 'utf8'));
-  assert.equal(manifest.version, '0.3.0-rc.1');
+  assert.equal(manifest.version, '0.3.0-rc.2');
   const load = (name) => import(pathToFileURL(join(base, name, 'lib/index.js')).href);
   const [cordis, scopes, prompt, data, projections] = await Promise.all([
     load('cordis'), load('dsh-scope'), load('dsh-system-prompt'),
