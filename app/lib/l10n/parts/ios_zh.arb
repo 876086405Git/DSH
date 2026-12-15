@@ -6,6 +6,7 @@
   "iosCommandExportDescription": "把这个对话的完整记录打包成 ZIP，分享或存到「文件」",
   "iosEnableBanners": "横幅不弹时，到系统设置打开「横幅」",
   "iosNotificationSettingsFailed": "没能打开系统设置。到「设置 → DSH Go → 通知」里开启",
+  "iosRemoteAlertsRequirement": "远程主机提醒需保持 App 在前台，切到后台片刻后会被系统挂起；本机任务可借助后台保活继续运行",
   "iosVoiceSystemHint": "使用系统的语音识别",
   "iosVoiceAllowSystem": "请在系统设置里允许语音识别",
   "iosPluginsPermissionLocalThirdParty": "插件与 DSH 同权：可读写文件、执行命令、读 API Key，不受工作区沙箱限制。\n\n第三方提供，未经 DSH 官方审核。",

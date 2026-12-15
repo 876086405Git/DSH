@@ -88,6 +88,30 @@ void main() {
       expect(deliveryFor(ask, prefs: const NotifyPrefs(approval: false), foreground: false), AlertDelivery.system);
       expect(deliveryFor(ask, prefs: const NotifyPrefs(question: false), foreground: false), AlertDelivery.none);
     });
+
+    test('user-initiated stop is silent while non-user stop and failed still alert', () {
+      const userStop = ChatAlert(
+        host: HostRef.local,
+        sessionId: 's1',
+        kind: AlertKind.stopped,
+        key: turnKey,
+        title: 't',
+        text: '已停止',
+        cancelCause: 'user',
+      );
+      const hookStop = ChatAlert(
+        host: HostRef.local,
+        sessionId: 's1',
+        kind: AlertKind.stopped,
+        key: turnKey,
+        title: 't',
+        text: '已停止',
+        cancelCause: 'hook',
+      );
+      expect(deliveryFor(userStop, prefs: prefs, foreground: false), AlertDelivery.none);
+      expect(deliveryFor(hookStop, prefs: prefs, foreground: false), AlertDelivery.system);
+      expect(deliveryFor(_alert('s1', AlertKind.failed), prefs: prefs, foreground: false), AlertDelivery.system);
+    });
   });
 
   test('postFor: grouping, channel and lock-screen text', () {
@@ -522,6 +546,158 @@ void main() {
       c.read(appForegroundProvider.notifier).set(true);
       c.read(callChatProvider.notifier).set(null);
       expect(c.read(viewedChatProvider), isNull);
+    });
+  });
+
+  group('Package 1 reAlert, failed channel, banner queue, inactive buffer, and send failure', () {
+    test('postFor sets reAlert true by default and false on reconnect reannounce; failed channel status parses', () {
+      final fresh = postFor(_alert('s1', AlertKind.failed));
+      expect(fresh.reAlert, isTrue);
+      expect(fresh.toMap(), containsPair('reAlert', true));
+
+      final quiet = postFor(_alert('s1', AlertKind.approval, key: 'e1'), reAlert: false);
+      expect(quiet.reAlert, isFalse);
+      expect(quiet.toMap(), containsPair('reAlert', false));
+
+      final failedOff = NotifySystemStatus.fromMap({'enabled': true, 'done': true, 'failed': false, 'attention': true});
+      expect(failedOff.failed, isFalse);
+      expect(failedOff.allOpen, isFalse);
+      expect(NotifySystemStatus.fromMap({'enabled': true}).failed, isTrue);
+    });
+
+    test('banner queue prevents done from overwriting failed and migrates queued terminals on background', () async {
+      SharedPreferences.setMockInitialValues({});
+      final channel = FakeNotifyChannel();
+      final local = FakeAlertSource()..sessions = [session('s1', title: 'A'), session('s2', title: 'B')];
+      final localConn = fakeHostConnection();
+      final container = ProviderContainer(
+        overrides: [
+          notifyChannelProvider.overrideWithValue(channel),
+          alertSourceFactoryProvider.overrideWithValue((_) => local),
+          alertTimingProvider.overrideWithValue((announce: Duration.zero, reconcile: const Duration(milliseconds: 30))),
+          localConnectionProvider.overrideWith(() => _Local(localConn)),
+          activeConnectionProvider.overrideWithValue(AsyncData(localConn)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(chatAlertsProvider, (_, _) {});
+      await settle();
+
+      local.outcomes['s1'] = outcome(10, 'error', error: const LlmFailure(message: 'boom', code: 'RATE_LIMIT'));
+      local.outcomes['s2'] = outcome(11, 'completed', reply: 'OK');
+      local.emit(const SessionStatusEvent('s1', true));
+      local.emit(const SessionStatusEvent('s1', false));
+      await settle();
+      final failedBanner = container.read(chatAlertsProvider)!;
+      expect(failedBanner.kind, AlertKind.failed);
+
+      // Lower-priority done arrives while failed is showing: failed stays on screen, done waits in queue.
+      local.emit(const SessionStatusEvent('s2', true));
+      local.emit(const SessionStatusEvent('s2', false));
+      await settle();
+      expect(container.read(chatAlertsProvider), same(failedBanner));
+
+      // Dismissing failed advances to the queued done banner.
+      container.read(chatAlertsProvider.notifier).dismissBanner(failedBanner);
+      expect(container.read(chatAlertsProvider)?.sessionId, 's2');
+      expect(container.read(chatAlertsProvider)?.kind, AlertKind.done);
+
+      // Leaving the app migrates the active banner to system notification.
+      container.read(appForegroundProvider.notifier).set(false);
+      await settle();
+      expect(channel.shown.single.sessionId, 's2');
+      expect(channel.shown.single.reAlert, isTrue);
+    });
+
+    test('terminal alert during inactive screen-lock transition is delivered once paused follows', () async {
+      SharedPreferences.setMockInitialValues({});
+      final channel = FakeNotifyChannel();
+      final local = FakeAlertSource()..sessions = [session('s1', title: '锁屏任务')];
+      final localConn = fakeHostConnection();
+      final container = ProviderContainer(
+        overrides: [
+          notifyChannelProvider.overrideWithValue(channel),
+          alertSourceFactoryProvider.overrideWithValue((_) => local),
+          alertTimingProvider.overrideWithValue((announce: Duration.zero, reconcile: const Duration(milliseconds: 30))),
+          localConnectionProvider.overrideWith(() => _Local(localConn)),
+          activeConnectionProvider.overrideWithValue(AsyncData(localConn)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(chatAlertsProvider, (_, _) {});
+      container.read(currentSessionProvider.notifier).select('s1');
+      await settle();
+
+      // User starts locking screen: lifecycle is inactive before paused.
+      container.read(appInactiveProvider.notifier).set(true);
+      local.outcomes['s1'] = outcome(30, 'completed', reply: '锁屏瞬间完成');
+      local.emit(const SessionStatusEvent('s1', true));
+      local.emit(const SessionStatusEvent('s1', false));
+      await settle();
+      expect(channel.shown, isEmpty, reason: 'buffered until paused confirms leaving');
+
+      container.read(appForegroundProvider.notifier).set(false);
+      container.read(appInactiveProvider.notifier).set(false);
+      await settle();
+      expect(channel.shown, hasLength(1));
+      expect(channel.shown.single.sessionId, 's1');
+      expect(channel.shown.single.kind, 'done');
+
+      // Returning to resumed instead of pausing clears the inactive buffer cleanly.
+      container.read(appForegroundProvider.notifier).set(true);
+      container.read(appInactiveProvider.notifier).set(true);
+      local.outcomes['s1'] = outcome(31, 'completed', reply: '只是拉了下通知栏');
+      local.emit(const SessionStatusEvent('s1', true));
+      local.emit(const SessionStatusEvent('s1', false));
+      await settle();
+      container.read(appInactiveProvider.notifier).set(false); // back to resumed
+      container.read(appForegroundProvider.notifier).set(false); // later leaves app
+      await settle();
+      expect(channel.shown, hasLength(1));
+    });
+
+    test('reportSendFailure alerts when backgrounded and stays silent on the active chat screen', () async {
+      SharedPreferences.setMockInitialValues({});
+      final channel = FakeNotifyChannel();
+      final local = FakeAlertSource()..sessions = [session('s1', title: '发消息')];
+      final localConn = fakeHostConnection();
+      final container = ProviderContainer(
+        overrides: [
+          notifyChannelProvider.overrideWithValue(channel),
+          alertSourceFactoryProvider.overrideWithValue((_) => local),
+          alertTimingProvider.overrideWithValue((announce: Duration.zero, reconcile: const Duration(milliseconds: 30))),
+          localConnectionProvider.overrideWith(() => _Local(localConn)),
+          activeConnectionProvider.overrideWithValue(AsyncData(localConn)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(chatAlertsProvider, (_, _) {});
+      container.read(currentSessionProvider.notifier).select('s1');
+      await settle();
+
+      // Foreground on same chat: silent (error banner in chat already shows it).
+      container.read(chatAlertsProvider.notifier).reportSendFailure(
+        host: HostRef.local,
+        sessionId: 's1',
+        title: '发消息',
+        text: '发送失败',
+      );
+      expect(channel.shown, isEmpty);
+      expect(container.read(chatAlertsProvider), isNull);
+
+      // Backgrounded before RPC failed: posts failed system notification!
+      container.read(appForegroundProvider.notifier).set(false);
+      await settle();
+      container.read(chatAlertsProvider.notifier).reportSendFailure(
+        host: HostRef.local,
+        sessionId: 's1',
+        title: '发消息',
+        text: '发送失败',
+        detail: 'HTTP 401 unauthorized',
+      );
+      expect(channel.shown.single.kind, 'failed');
+      expect(channel.shown.single.reAlert, isTrue);
+      expect(channel.shown.single.fullText, contains('HTTP 401'));
     });
   });
 }

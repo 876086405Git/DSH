@@ -304,6 +304,9 @@ class _RootGateState extends ConsumerState<RootGate> {
     if (_beside) _leaveBeside();
     unawaited(ref.read(appModeProvider.notifier).setStartup(AppMode.tavern));
     unawaited(_prefs.setLocalDeclined(true));
+    // Parity with local & remote paths: create channels early so Android 13+
+    // asks about notifications before the first reply arrives.
+    unawaited(ref.read(notifyChannelProvider).status().then<void>((_) {}, onError: (_) {}));
     _autoStartDone = true;
     _goTo(null);
   }

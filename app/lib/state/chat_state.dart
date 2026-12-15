@@ -17,7 +17,7 @@ import 'chat_error_text.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
-import 'notify_state.dart' show appForegroundProvider, callChatProvider;
+import 'notify_state.dart' show appForegroundProvider, callChatProvider, chatAlertsProvider;
 import 'run_pulse.dart';
 import 'sessions_state.dart';
 import 'session_detail_state.dart';
@@ -1555,6 +1555,9 @@ class ChatController extends Notifier<ChatState> {
         deliveryAllowed: deliveryAllowed,
       );
       _sent();
+      if (ref.exists(chatAlertsProvider)) {
+        ref.read(chatAlertsProvider.notifier).markPromptActivity(ref.read(activeHostProvider), sessionId);
+      }
       // Delivered: sent, even if the watch moved on meanwhile (its echo comes on the new one).
       if (!_currentOperation(operation)) return true;
       state = state.copyWith(error: stopFailed, notice: notice);
@@ -1581,6 +1584,17 @@ class ChatController extends Notifier<ChatState> {
       _pending = List.unmodifiable(_pending.where((p) => p.requestId != requestId));
       final failure = _sendFailure(e);
       state = state.copyWith(pending: _placePending(), error: failure.text, errorDetail: failure.detail);
+      if (ref.exists(chatAlertsProvider)) {
+        ref
+            .read(chatAlertsProvider.notifier)
+            .reportSendFailure(
+              host: ref.read(activeHostProvider),
+              sessionId: sessionId,
+              title: state.title,
+              text: failure.text,
+              detail: failure.detail,
+            );
+      }
       return false;
     } finally {
       _delivering.remove(requestId);

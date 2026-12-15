@@ -6,6 +6,7 @@
   "iosCommandExportDescription": "Export this chat’s full history as a ZIP to share or save to Files",
   "iosEnableBanners": "Turn on Banners in Settings if they don’t appear",
   "iosNotificationSettingsFailed": "Couldn’t open system settings. Turn on notifications in Settings → DSH Go → Notifications.",
+  "iosRemoteAlertsRequirement": "Remote host alerts need the app open — iOS suspends remote connections shortly after leaving; local tasks keep running with background protection",
   "iosVoiceSystemHint": "Use the system’s speech recognition",
   "iosVoiceAllowSystem": "Allow speech recognition in Settings",
   "iosPluginsPermissionLocalThirdParty": "Runs with DSH's permissions: can read/write files, run commands, and read API keys outside the sandbox.\n\nThird-party; not reviewed by DSH.",

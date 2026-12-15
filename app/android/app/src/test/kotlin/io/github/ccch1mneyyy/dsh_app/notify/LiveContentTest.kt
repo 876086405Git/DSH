@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.notify
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -19,7 +20,7 @@ class LiveContentTest {
         "packId" to "deepy",
         "mood" to "working",
         "sessionId" to "s1",
-        "host" to "local",
+        "host" to "{\"kind\":\"local\",\"id\":\"local\"}",
     )
 
     @Test fun readsTheAgentsActivity() {
@@ -32,6 +33,93 @@ class LiveContentTest {
         assertEquals("s1", c.sessionId)
         assertTrue(c.busy)
         assertFalse(c.ending)
+        assertTrue(c.canStop)
+        assertFalse(c.canApprove)
+        assertTrue(c.hasActiveRuns)
+        assertEquals(0, c.badgeCount)
+    }
+
+    @Test fun readsWireContractFieldsFromNestedAndTopLevelExtras() {
+        val topLevel = mapOf(
+            "focusChip" to "Wait",
+            "requestId" to "req-42",
+            "approveLabel" to "Allow",
+            "declineLabel" to "Deny",
+            "hasActiveRuns" to true,
+            "accentArgb" to 0xFF4D6BFE.toInt(),
+            "badgeCount" to 3,
+            "locale" to "en",
+        )
+        val waiting = LiveContent.fromMap(
+            running + ("kind" to "waiting") + ("chip" to "Approve"),
+            topLevel,
+        )!!
+        assertEquals("Wait", waiting.focusChip)
+        assertEquals("req-42", waiting.requestId)
+        assertEquals("Allow", waiting.approveLabel)
+        assertEquals("Deny", waiting.declineLabel)
+        assertTrue(waiting.hasActiveRuns)
+        assertEquals(0xFF4D6BFE.toInt(), waiting.accentArgb)
+        assertEquals(3, waiting.badgeCount)
+        assertEquals("en", waiting.locale)
+        assertTrue(waiting.canApprove)
+        assertFalse(waiting.canStop)
+
+        // Nested fields take precedence over top-level extras when both are present, and unsigned 32-bit Longs convert cleanly.
+        val overridden = LiveContent.fromMap(
+            running + ("kind" to "waiting") + ("focusChip" to "待确认") + ("badgeCount" to 1),
+            topLevel + ("accentArgb" to 0xFF4D6BFEL),
+        )!!
+        assertEquals("待确认", overridden.focusChip)
+        assertEquals(1, overridden.badgeCount)
+        assertEquals("req-42", overridden.requestId)
+        assertEquals(0xFF4D6BFE.toInt(), overridden.accentArgb)
+    }
+
+    @Test fun requestIdOnlyAppliesToWaitingKind() {
+        val c = LiveContent.fromMap(running + ("requestId" to "req-1"))!!
+        assertNull(c.requestId)
+        assertFalse(c.canApprove)
+    }
+
+    @Test fun canStopFollowsDartEligibilityFlagAndNonBlankTarget() {
+        // Legacy callers omitting canStop default to allowed when host & sessionId are present.
+        val defaultAllowed = LiveContent.fromMap(running)!!
+        assertTrue(defaultAllowed.stopAllowed)
+        assertTrue(defaultAllowed.canStop)
+
+        // Explicit top-level canStop = false suppresses the Stop action and participates in equality.
+        val blockedTopLevel = LiveContent.fromMap(running, mapOf("canStop" to false))!!
+        assertFalse(blockedTopLevel.stopAllowed)
+        assertFalse(blockedTopLevel.canStop)
+        assertNotEquals(defaultAllowed, blockedTopLevel)
+
+        // Explicit nested canStop = false also suppresses Stop.
+        val blockedNested = LiveContent.fromMap(running + ("canStop" to false))!!
+        assertFalse(blockedNested.canStop)
+
+        // Blank host or sessionId suppresses Stop even when canStop = true.
+        val blankHost = LiveContent.fromMap(running + ("host" to "   "), mapOf("canStop" to true))!!
+        assertFalse(blankHost.canStop)
+        val blankSession = LiveContent.fromMap(running + ("sessionId" to "   "), mapOf("canStop" to true))!!
+        assertFalse(blankSession.canStop)
+    }
+
+    @Test fun equalityTracksAccentRequestBadgeFocusChipAndLocale() {
+        val base = LiveContent.fromMap(running + ("kind" to "waiting") + ("requestId" to "r1"))!!
+        assertNotEquals(base, base.copy(accentArgb = 0xFF123456.toInt()))
+        assertNotEquals(base, base.copy(requestId = "r2"))
+        assertNotEquals(base, base.copy(badgeCount = 2))
+        assertNotEquals(base, base.copy(focusChip = "Wait"))
+        assertNotEquals(base, base.copy(locale = "en"))
+    }
+
+    @Test fun derivesNotifyGroupMatchingDartFormat() {
+        val local = LiveContent.fromMap(running)!!
+        assertEquals("local:local|s1", local.notifyGroup())
+        val ssh = LiveContent.fromMap(running + ("host" to "{\"kind\":\"ssh\",\"id\":\"lab\"}") + ("sessionId" to "r9"))!!
+        assertEquals("ssh:lab|r9", ssh.notifyGroup())
+        assertEquals("live|s1", LiveContent.groupFor("plain-host", "s1"))
     }
 
     @Test fun rejectsWhatDartNeverSends() {
@@ -44,9 +132,10 @@ class LiveContentTest {
     }
 
     @Test fun noPetAndNoClockAreReadAsNone() {
-        val c = LiveContent.fromMap(running + ("packId" to "none") + ("sinceMs" to 0))!!
+        val c = LiveContent.fromMap(running + ("packId" to "none") + ("sinceMs" to 0) + ("badgeCount" to -4))!!
         assertNull(c.packId)
         assertNull(c.sinceMs)
+        assertEquals(0, c.badgeCount)
     }
 
     @Test fun longTextIsCut() {
@@ -78,7 +167,7 @@ class LiveContentTest {
         val c = LiveContent.fromMap(running + ("kind" to "waiting") + ("chip" to "待确认") + ("text" to "运行：git push"))!!
         @Suppress("UNCHECKED_CAST")
         val v2 = (Json.parse(XiaomiFocus.param(c)) as Map<String, Any?>)["param_v2"] as Map<String, Any?>
-        assertEquals("dsh_live_waiting", v2["business"])
+        assertEquals(XiaomiFocus.BUSINESS_ID, v2["business"])
         assertEquals(true, v2["updatable"])
         assertEquals(false, v2["enableFloat"])
         assertEquals("待确认", v2["aodTitle"])

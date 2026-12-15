@@ -22,13 +22,13 @@ class _Unsupported extends FakeNotifyChannel {
   _Unsupported({super.system});
 
   @override
-  Future<LiveSystemStatus> liveStatus() async => const LiveSystemStatus();
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async => const LiveSystemStatus();
 }
 
 /// What NotifyPlugin.ets reports: no live card, a plain notification instead.
 class _Ordinary extends FakeNotifyChannel {
   @override
-  Future<LiveSystemStatus> liveStatus() async =>
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async =>
       const LiveSystemStatus(settings: true, ordinaryFallback: true, ordinaryAllowed: true, backend: 'ordinary');
 }
 
@@ -39,7 +39,7 @@ class _SlotOff extends FakeNotifyChannel {
   bool allowed = false;
 
   @override
-  Future<LiveSystemStatus> liveStatus() async =>
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async =>
       LiveSystemStatus(settings: true, ordinaryFallback: true, ordinaryAllowed: allowed, backend: 'ordinary');
 
   @override
@@ -52,13 +52,30 @@ class _SlotOff extends FakeNotifyChannel {
 /// The native side is there and the read threw.
 class _ReadFailed extends FakeNotifyChannel {
   @override
-  Future<LiveSystemStatus> liveStatus() async => const LiveSystemStatus(readFailed: true);
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async => const LiveSystemStatus(readFailed: true);
 }
 
 /// What Android's page does with a live activity the system holds back.
 class _AndroidBlocked extends FakeNotifyChannel {
   @override
-  Future<LiveSystemStatus> liveStatus() async => const LiveSystemStatus(supported: true, settings: true);
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async =>
+      const LiveSystemStatus(supported: true, settings: true);
+}
+
+class _FixedLive extends FakeNotifyChannel {
+  _FixedLive(this.fixedLive);
+
+  final LiveSystemStatus fixedLive;
+  int openedLiveSettings = 0;
+
+  @override
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async => fixedLive;
+
+  @override
+  Future<bool> openLiveSettings() async {
+    openedLiveSettings++;
+    return true;
+  }
 }
 
 /// Notifications off; the system's panel either turns them on or won't open.
@@ -297,5 +314,109 @@ void main() {
         }
       }
     }
+  });
+
+  group('Android live diagnostics, vendor guidance, failed channel, and test notification', () {
+    testWidgets('channelBlocked warns and jumps to live channel settings', (tester) async {
+      final ch = _FixedLive(const LiveSystemStatus(supported: true, allowed: true, channelBlocked: true));
+      await pump(tester, 'android', channel: ch);
+      expect(find.text(zh.liveChannelBlockedTitle), findsOneWidget);
+      expect(find.text(zh.liveChannelBlockedText), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, zh.pluginsTurnOn));
+      await tester.pumpAndSettle();
+      expect(ch.openedLiveSettings, 1);
+      expect(ch.openedSettings, isEmpty);
+    });
+
+    testWidgets('focusNeedsEnable keeps the live switch enabled and guides HyperOS users', (tester) async {
+      final ch = _FixedLive(
+        const LiveSystemStatus(supported: false, allowed: false, settings: true, focusNeedsEnable: true),
+      );
+      await pump(tester, 'android', channel: ch);
+      expect(find.text(zh.liveUnsupported), findsNothing);
+      expect(find.text(zh.liveFocusBlockedTitle), findsOneWidget);
+      expect(find.text(zh.liveFocusBlockedText), findsOneWidget);
+      final toggle = tester.widget<Switch>(
+        find.descendant(
+          of: find.ancestor(of: find.text(zh.liveSettingsSwitch), matching: find.byType(SettingsSwitchTile)),
+          matching: find.byType(Switch),
+        ),
+      );
+      expect(toggle.onChanged, isNotNull);
+      await tester.tap(find.widgetWithText(TextButton, zh.pluginsTurnOn));
+      await tester.pumpAndSettle();
+      expect(ch.openedLiveSettings, 1);
+    });
+
+    testWidgets('vendor-tailored blocked guidance and Android diagnostic line show accurately', (tester) async {
+      for (final (vendor, expectedText) in [
+        ('xiaomi', zh.liveBlockedTextXiaomi),
+        ('oppo', zh.liveBlockedTextOppo),
+        ('honor', zh.liveBlockedTextHonor),
+        ('samsung', zh.liveBlockedTextSamsung),
+      ]) {
+        await pump(
+          tester,
+          'android',
+          channel: _FixedLive(LiveSystemStatus(supported: true, settings: true, vendor: vendor)),
+        );
+        expect(find.text(expectedText), findsOneWidget, reason: vendor);
+      }
+
+      await pump(
+        tester,
+        'android',
+        channel: _FixedLive(
+          const LiveSystemStatus(supported: true, allowed: true, backend: 'android16', canPromote: true, sdk: 36),
+        ),
+      );
+      expect(find.text(zh.liveSettingsFooter), findsOneWidget);
+      expect(find.text('${zh.liveDiagBackendAndroid16} · ${zh.liveDiagAllowed} · API 36'), findsOneWidget);
+    });
+
+    testWidgets('blocked failed channel warns and opens the failed channel settings', (tester) async {
+      final ch = _Unsupported(system: const NotifySystemStatus(failed: false));
+      await pump(tester, 'android', channel: ch);
+      expect(find.text(zh.pluginsFailedNotificationsOff), findsOneWidget);
+      expect(find.text(zh.pluginsBackgroundNoFailedAlerts), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, zh.pluginsTurnOn));
+      await tester.pumpAndSettle();
+      expect(ch.openedSettings, ['failed']);
+    });
+
+    testWidgets('send test notification posts a re-alerting test notification', (tester) async {
+      final ch = _Unsupported();
+      await pump(tester, 'android', channel: ch);
+      await tester.tap(find.widgetWithText(TextButton, zh.pluginsSendTestAction));
+      await tester.pumpAndSettle();
+      expect(ch.shown, hasLength(1));
+      expect(ch.shown.single.kind, 'test');
+      expect(ch.shown.single.reAlert, isTrue);
+      expect(find.text(zh.pluginsTestNotificationSent), findsOneWidget);
+    });
+
+    testWidgets('blocked HarmonyOS slot does not report test notification as sent', (tester) async {
+      final ch = _SlotOff();
+      await pump(tester, 'ohos', channel: ch);
+      await tester.tap(find.widgetWithText(TextButton, zh.pluginsSendTestAction));
+      await tester.pumpAndSettle();
+      expect(ch.shown, isEmpty);
+      expect(find.text(zh.pluginsTestNotificationSent), findsNothing);
+      expect(find.text(zh.pluginsTestNotificationBlocked), findsOneWidget);
+    });
+
+    testWidgets('on iOS: shows honest remote background footer and requests permission directly before settings', (
+      tester,
+    ) async {
+      final ch = _Unsupported(system: const NotifySystemStatus(enabled: false))..permissionGrant = true;
+      await pump(tester, 'ios', channel: ch);
+      expect(find.text(zh.iosRemoteAlertsRequirement), findsOneWidget);
+      expect(find.text(zh.pluginsSystemNotificationsOff), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, zh.pluginsTurnOn));
+      await tester.pumpAndSettle();
+      expect(ch.permissionRequests, 1);
+      expect(ch.openedSettings, isEmpty);
+      expect(find.text(zh.pluginsSystemNotificationsOff), findsNothing);
+    });
   });
 }

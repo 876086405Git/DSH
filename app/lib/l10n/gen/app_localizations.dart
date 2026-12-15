@@ -22986,6 +22986,12 @@ abstract class L10n {
   /// **'没能打开系统设置。到「设置 → DSH Go → 通知」里开启'**
   String get iosNotificationSettingsFailed;
 
+  /// No description provided for @iosRemoteAlertsRequirement.
+  ///
+  /// In zh, this message translates to:
+  /// **'远程主机提醒需保持 App 在前台，切到后台片刻后会被系统挂起；本机任务可借助后台保活继续运行'**
+  String get iosRemoteAlertsRequirement;
+
   /// No description provided for @iosVoiceSystemHint.
   ///
   /// In zh, this message translates to:
@@ -24294,6 +24300,66 @@ abstract class L10n {
   /// **'出错'**
   String get liveChipFailed;
 
+  /// No description provided for @liveFocusChipThinking.
+  ///
+  /// In zh, this message translates to:
+  /// **'思考中'**
+  String get liveFocusChipThinking;
+
+  /// No description provided for @liveFocusChipWorking.
+  ///
+  /// In zh, this message translates to:
+  /// **'干活中'**
+  String get liveFocusChipWorking;
+
+  /// No description provided for @liveFocusChipJuggling.
+  ///
+  /// In zh, this message translates to:
+  /// **'协作中'**
+  String get liveFocusChipJuggling;
+
+  /// No description provided for @liveFocusChipSweeping.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理中'**
+  String get liveFocusChipSweeping;
+
+  /// No description provided for @liveFocusChipApproval.
+  ///
+  /// In zh, this message translates to:
+  /// **'待确认'**
+  String get liveFocusChipApproval;
+
+  /// No description provided for @liveFocusChipQuestion.
+  ///
+  /// In zh, this message translates to:
+  /// **'待回答'**
+  String get liveFocusChipQuestion;
+
+  /// No description provided for @liveFocusChipDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get liveFocusChipDone;
+
+  /// No description provided for @liveFocusChipFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'出错'**
+  String get liveFocusChipFailed;
+
+  /// No description provided for @liveApprove.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许'**
+  String get liveApprove;
+
+  /// No description provided for @liveDecline.
+  ///
+  /// In zh, this message translates to:
+  /// **'拒绝'**
+  String get liveDecline;
+
   /// No description provided for @livePublicRunning.
   ///
   /// In zh, this message translates to:
@@ -24339,7 +24405,7 @@ abstract class L10n {
   /// No description provided for @liveSettingsFooter.
   ///
   /// In zh, this message translates to:
-  /// **'基于 Android 16 Live Updates：支持小米 HyperOS 3.1+、OPPO/一加 ColorOS 16、荣耀 MagicOS 10 与 Pixel。vivo 原子岛和三星 Now Bar 暂仅开放给厂商合作应用。'**
+  /// **'基于 Android 16 Live Updates 与 HyperOS 焦点通知：支持 Pixel、OPPO/一加/realme ColorOS 16（流体云）、荣耀 MagicOS 10（灵动胶囊）、小米/Redmi HyperOS 3.1+（超级岛）与焦点通知、三星 One UI 8+（Now Bar）及海外版 vivo OriginOS 6。'**
   String get liveSettingsFooter;
 
   /// No description provided for @liveUnsupported.
@@ -24359,6 +24425,108 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'请到系统设置为 DSH Go 开启「实时活动」（部分机型叫「流体云」）。'**
   String get liveBlockedText;
+
+  /// No description provided for @liveBlockedTextXiaomi.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在系统设置为 DSH Go 开启「实时活动」或「焦点通知」（超级岛）。'**
+  String get liveBlockedTextXiaomi;
+
+  /// No description provided for @liveBlockedTextOppo.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在系统设置为 DSH Go 开启「流体云」（实时活动）。'**
+  String get liveBlockedTextOppo;
+
+  /// No description provided for @liveBlockedTextHonor.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在系统设置为 DSH Go 开启「灵动胶囊」（实时活动）。'**
+  String get liveBlockedTextHonor;
+
+  /// No description provided for @liveBlockedTextSamsung.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在系统设置为 DSH Go 开启「实时通知」（Now Bar）。'**
+  String get liveBlockedTextSamsung;
+
+  /// No description provided for @liveChannelBlockedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'实时活动通知渠道已关闭或静默'**
+  String get liveChannelBlockedTitle;
+
+  /// No description provided for @liveChannelBlockedText.
+  ///
+  /// In zh, this message translates to:
+  /// **'请到系统通知设置开启「实时活动」渠道，并将重要性设为默认及以上。'**
+  String get liveChannelBlockedText;
+
+  /// No description provided for @liveFocusBlockedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'HyperOS 焦点通知未开启'**
+  String get liveFocusBlockedTitle;
+
+  /// No description provided for @liveFocusBlockedText.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在系统通知设置为 DSH Go 开启「焦点通知」或「超级岛」权限。'**
+  String get liveFocusBlockedText;
+
+  /// No description provided for @liveDiagBackendAndroid16.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 16 Live Updates'**
+  String get liveDiagBackendAndroid16;
+
+  /// No description provided for @liveDiagBackendFocus.
+  ///
+  /// In zh, this message translates to:
+  /// **'HyperOS 焦点通知'**
+  String get liveDiagBackendFocus;
+
+  /// No description provided for @liveDiagBackendBoth.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 16 Live Updates + HyperOS 焦点通知'**
+  String get liveDiagBackendBoth;
+
+  /// No description provided for @liveDiagBackendIos.
+  ///
+  /// In zh, this message translates to:
+  /// **'ActivityKit 灵动岛'**
+  String get liveDiagBackendIos;
+
+  /// No description provided for @liveDiagBackendNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到系统实时活动通道'**
+  String get liveDiagBackendNone;
+
+  /// No description provided for @liveDiagAllowed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已就绪'**
+  String get liveDiagAllowed;
+
+  /// No description provided for @liveDiagChannelMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'渠道已关闭或静默'**
+  String get liveDiagChannelMuted;
+
+  /// No description provided for @liveDiagPermissionOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'权限未开'**
+  String get liveDiagPermissionOff;
+
+  /// No description provided for @liveDiagFocusOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'焦点通知未开'**
+  String get liveDiagFocusOff;
 
   /// No description provided for @liveStop.
   ///
@@ -30051,7 +30219,7 @@ abstract class L10n {
   /// No description provided for @phoneSystemIslandHint.
   ///
   /// In zh, this message translates to:
-  /// **'在小米超级岛、ColorOS 流体云和荣耀 MagicOS 上，用系统灵动岛替代悬浮条展示进度'**
+  /// **'在支持 Android 16 实时更新或 HyperOS 焦点通知的机型上（小米、OPPO/一加/realme、荣耀、Pixel、三星等），用系统灵动岛或状态栏胶囊替代悬浮条'**
   String get phoneSystemIslandHint;
 
   /// No description provided for @phoneSystemIslandOff.
@@ -34235,6 +34403,66 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'后台运行时，任务完成或出错不会提醒'**
   String get pluginsBackgroundNoDoneAlerts;
+
+  /// No description provided for @pluginsFailedNotificationsOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'「出错提醒」通知已关闭'**
+  String get pluginsFailedNotificationsOff;
+
+  /// No description provided for @pluginsBackgroundNoFailedAlerts.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台运行时，任务出错不会提醒'**
+  String get pluginsBackgroundNoFailedAlerts;
+
+  /// No description provided for @pluginsSendTestNotification.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送测试通知'**
+  String get pluginsSendTestNotification;
+
+  /// No description provided for @pluginsSendTestNotificationSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证声音、横幅和锁屏提醒是否正常'**
+  String get pluginsSendTestNotificationSubtitle;
+
+  /// No description provided for @pluginsSendTestAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'测试'**
+  String get pluginsSendTestAction;
+
+  /// No description provided for @pluginsTestNotificationTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'测试通知'**
+  String get pluginsTestNotificationTitle;
+
+  /// No description provided for @pluginsTestNotificationBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'通知、声音与横幅已正常工作'**
+  String get pluginsTestNotificationBody;
+
+  /// No description provided for @pluginsTestNotificationPublic.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH 通知测试'**
+  String get pluginsTestNotificationPublic;
+
+  /// No description provided for @pluginsTestNotificationSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'已发送测试通知'**
+  String get pluginsTestNotificationSent;
+
+  /// No description provided for @pluginsTestNotificationBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统通知未开启，无法显示测试通知'**
+  String get pluginsTestNotificationBlocked;
 
   /// No description provided for @pluginsTurnOn.
   ///

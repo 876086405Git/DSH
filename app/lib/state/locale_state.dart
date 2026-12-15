@@ -52,8 +52,10 @@ class AppLanguageController extends Notifier<AppLanguage> {
     state = language;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(prefsKey, language.name);
-    // Android re-registers the notification channels under the new language.
-    unawaited(ref.read(notifyChannelProvider).status());
+    // Android re-registers the notification channels (including `dsh-live`) under the new language.
+    final channel = ref.read(notifyChannelProvider);
+    unawaited(channel.status());
+    unawaited(channel.refreshChannels(locale: language.locale?.languageCode));
   }
 }
 

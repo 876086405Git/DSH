@@ -30,17 +30,19 @@ final petOverlayBridgeProvider = Provider<void>((ref) {
   ref.watch(petOverlayActionBridgeProvider);
   // The status bar's live activity tells the same state in words.
   ref.watch(liveActivityBridgeProvider);
-  // 停止 on the iOS live activity is the pet's own stop, with its checks.
-  if (ref.read(operatingSystemProvider) == 'ios') {
-    ref
-        .read(notifyChannelProvider)
-        .onLiveStop(
-          (host, session) async =>
-              await ref
-                  .read(petOverlayActionsProvider)
-                  .handle(MethodCall('stop', {'host': host, 'sessionId': session})) ==
-              true,
-        );
+  // 停止 on the Android or iOS live activity is the pet's own stop, with its checks.
+  final os = ref.read(operatingSystemProvider);
+  if (os == 'ios' || os == 'android') {
+    ref.read(notifyChannelProvider).onLiveStop((host, session) async {
+      final fallback = ref.read(petStateProvider).target;
+      final resolvedHost = host ?? fallback?.host.encode();
+      final resolvedSession = session ?? fallback?.sessionId;
+      if (resolvedHost == null || resolvedSession == null || resolvedSession.isEmpty) return false;
+      return await ref
+              .read(petOverlayActionsProvider)
+              .handle(MethodCall('stop', {'host': resolvedHost, 'sessionId': resolvedSession})) ==
+          true;
+    });
   }
   ref.listen<PetState>(petStateProvider, (previous, next) {
     if (previous == next) return;

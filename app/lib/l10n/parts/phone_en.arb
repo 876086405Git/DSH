@@ -455,7 +455,7 @@
   "phoneEdgeGlow": "Screen edge glow",
   "phoneEdgeGlowHint": "Light round the screen while DSH works",
   "phoneSystemIsland": "Show in the system island",
-  "phoneSystemIslandHint": "Uses the system island instead of the floating bar on HyperOS, ColorOS, and MagicOS",
+  "phoneSystemIslandHint": "Uses the system island or status-bar chip instead of the floating bar on Android 16 Live Updates and HyperOS Focus devices (Xiaomi, OPPO/OnePlus/realme, Honor, Pixel, Samsung, etc.)",
   "phoneSystemIslandOff": "Enable “Live activity” in notification settings first; falls back to the floating bar until then",
   "phoneSystemIslandUnsupported": "This phone has no system island to use; the floating bar shows",
   "phoneDeveloperOptions": "Developer options",

@@ -389,4 +389,143 @@ void main() {
       expect(alertTitle('〔生成图像 · 1:1 · 1 张〕 橘猫'), '橘猫');
     });
   });
+
+  group('Package 1 reliability upgrades', () {
+    test('done fullText preserves up to ~360 masked chars and failed fullText includes masked detail', () async {
+      const key = 'sk-1234567890abcdefghijklmnopqrstuvwxyz';
+      source.outcomes['s1'] = outcome(18, 'completed', reply: '结果 $key ${'字' * 400}');
+      source.outcomes['s2'] = outcome(
+        19,
+        'error',
+        error: const LlmFailure(message: 'HTTP 429 rate limited $key', code: 'RATE_LIMIT'),
+      );
+      start();
+      source.emit(const SessionStatusEvent('s1', true));
+      source.emit(const SessionStatusEvent('s1', false));
+      source.emit(const SessionStatusEvent('s2', true));
+      source.emit(const SessionStatusEvent('s2', false));
+      await settle();
+
+      final done = out.alerts.singleWhere((a) => a.sessionId == 's1');
+      expect(done.fullText, isNotNull);
+      expect(done.fullText!.length, greaterThan(done.text.length));
+      expect(done.fullText, isNot(contains(key.substring(8))));
+
+      final failed = out.alerts.singleWhere((a) => a.sessionId == 's2');
+      expect(failed.fullText, contains('请求太频繁'));
+      expect(failed.fullText, isNot(contains(key.substring(8))));
+    });
+
+    test('disconnect-spanning turn recovery detects idle sessions whose updatedAt advanced', () async {
+      source.sessions = [session('s1', title: '后台任务', updatedAt: DateTime(2026, 10, 24, 10, 0))];
+      source.outcomes['s1'] = outcome(55, 'completed', reply: '断网期间完成了');
+      start();
+      await settle(); // seeded while idle
+      expect(out.alerts, isEmpty);
+
+      // Turn started and finished while disconnected: still idle on reconnect, but updatedAt advanced.
+      source.sessions = [session('s1', title: '后台任务', updatedAt: DateTime(2026, 10, 24, 10, 2))];
+      source.emit(const HostReadyEvent('client-2', '/root'));
+      await settle();
+      expect(out.alerts, hasLength(1));
+      expect(out.alerts.single.text, '已完成 · 断网期间完成了');
+
+      // Reconnecting again without another turn is deduped by seq.
+      source.sessions = [session('s1', title: '后台任务', updatedAt: DateTime(2026, 10, 24, 10, 3))];
+      source.emit(const HostReadyEvent('client-3', '/root'));
+      await settle();
+      expect(out.alerts, hasLength(1));
+    });
+
+    test('markPromptActivity catches a fast-fail idle edge even when running=true was missed', () async {
+      source.outcomes['s1'] = outcome(11, 'completed', reply: '第一轮');
+      start();
+      source.emit(const SessionStatusEvent('s1', false));
+      await settle();
+      expect(out.alerts, hasLength(1));
+
+      // Second turn fails before running=true arrives, after prompt was sent.
+      source.outcomes['s1'] = outcome(12, 'error', error: const LlmFailure(message: 'quota', code: 'RATE_LIMIT'));
+      tracker.markPromptActivity('s1');
+      source.emit(const SessionStatusEvent('s1', false));
+      await settle();
+      expect(out.alerts, hasLength(2));
+      expect(out.alerts.last.kind, AlertKind.failed);
+    });
+
+    test('bounded retry backoff recovers after two transient failures without reconnect', () async {
+      var calls = 0;
+      final flaky = _FlakyLastTurnSource(
+        () {
+          calls++;
+          if (calls <= 2) throw const DshTransportException('handoff');
+          return outcome(77, 'completed', reply: '网络切完好了');
+        },
+      )..sessions = [session('s1', title: '切网任务', running: true)];
+      tracker = HostAlertTracker(
+        host: HostRef.local,
+        source: flaky,
+        onAlert: out.alerts.add,
+        onWithdraw: (_, _, _) {},
+        onSessionGone: (_, _) {},
+        announceDelay: Duration.zero,
+        retryDelays: const [Duration(milliseconds: 10), Duration(milliseconds: 15)],
+      )..start();
+      await settle();
+      flaky.emit(const SessionStatusEvent('s1', false));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(calls, 3);
+      expect(out.alerts.single.endSeq, 77);
+    });
+
+    test('cancelCause is carried on stopped turn alerts', () async {
+      source.outcomes['s1'] = outcome(21, 'aborted', cause: 'user');
+      source.outcomes['s2'] = outcome(22, 'aborted', cause: 'hook');
+      start();
+      source.emit(const SessionStatusEvent('s1', false));
+      source.emit(const SessionStatusEvent('s2', false));
+      await settle();
+      expect(out.alerts.singleWhere((a) => a.sessionId == 's1').cancelCause, 'user');
+      expect(out.alerts.singleWhere((a) => a.sessionId == 's2').cancelCause, 'hook');
+    });
+
+    test('non-retryable lastTurn error clears _pendingIdle so reconnect does not loop forever', () async {
+      var calls = 0;
+      final permanent = _FlakyLastTurnSource(() {
+        calls++;
+        throw const DshRemoteException('session/not-found', 'gone');
+      })..sessions = [session('s1', title: '已删任务', running: true)];
+      tracker = HostAlertTracker(
+        host: HostRef.local,
+        source: permanent,
+        onAlert: out.alerts.add,
+        onWithdraw: (_, _, _) {},
+        onSessionGone: (_, _) {},
+        announceDelay: Duration.zero,
+      )..start();
+      await settle();
+      permanent.emit(const SessionStatusEvent('s1', false));
+      await settle();
+      expect(calls, 1);
+      expect(out.alerts, isEmpty);
+
+      // Reconnecting with the session still idle and unchanged must not re-query it.
+      permanent.sessions = [session('s1', title: '已删任务')];
+      permanent.emit(const HostReadyEvent('client-2', '/root'));
+      await settle();
+      expect(calls, 1);
+      expect(out.alerts, isEmpty);
+    });
+  });
+}
+
+class _FlakyLastTurnSource extends FakeAlertSource {
+  _FlakyLastTurnSource(this.handler);
+  final TurnOutcome? Function() handler;
+
+  @override
+  Future<TurnOutcome?> lastTurn(String sessionId) async {
+    lastTurnCalls.add(sessionId);
+    return handler();
+  }
 }

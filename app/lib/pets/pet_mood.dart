@@ -98,16 +98,37 @@ class PetRun {
 /// Something waiting on the person: an approval or a question.
 @immutable
 class PetPending {
-  const PetPending({required this.host, required this.sessionId, required this.key, this.question = false});
+  const PetPending({
+    required this.host,
+    required this.sessionId,
+    required this.key,
+    this.question = false,
+    this.approvable = true,
+    this.syntheticKey = false,
+    this.detail,
+  });
 
   final HostRef host;
 
   /// The top-level conversation.
   final String sessionId;
 
-  /// The request's identity (its eventId).
+  /// The request's identity (its eventId, or a synthetic kind fallback when
+  /// derived only from [pendingInteractionsProvider]).
   final String key;
   final bool question;
+
+  /// True when this pending request is an inline-approvable tool approval.
+  final bool approvable;
+
+  /// True when [key] is a synthetic fallback label rather than a real host eventId.
+  final bool syntheticKey;
+
+  /// Optional masked one-line preview of what waits on the person.
+  final String? detail;
+
+  /// Real host eventId; null when [syntheticKey] is true or [key] is empty.
+  String? get realEventId => syntheticKey || key.isEmpty ? null : key;
 
   String get id => '${host.kind.name}:${host.id}|$sessionId|$key';
 
@@ -119,10 +140,13 @@ class PetPending {
       other.host == host &&
       other.sessionId == sessionId &&
       other.key == key &&
-      other.question == question;
+      other.question == question &&
+      other.approvable == approvable &&
+      other.syntheticKey == syntheticKey &&
+      other.detail == detail;
 
   @override
-  int get hashCode => Object.hash(host, sessionId, key, question);
+  int get hashCode => Object.hash(host, sessionId, key, question, approvable, syntheticKey, detail);
 }
 
 /// The conversation the chat page shows.
@@ -136,6 +160,7 @@ class PetFocus {
     this.compacting = false,
     this.waitingKey,
     this.waitingQuestion = false,
+    this.waitingApprovable = true,
   });
 
   final HostRef host;
@@ -149,6 +174,7 @@ class PetFocus {
   /// The open approval (or question) card's eventId, if one waits.
   final String? waitingKey;
   final bool waitingQuestion;
+  final bool waitingApprovable;
 
   bool get running => activity != PetActivity.none;
 
@@ -165,10 +191,12 @@ class PetFocus {
       other.activity == activity &&
       other.compacting == compacting &&
       other.waitingKey == waitingKey &&
-      other.waitingQuestion == waitingQuestion;
+      other.waitingQuestion == waitingQuestion &&
+      other.waitingApprovable == waitingApprovable;
 
   @override
-  int get hashCode => Object.hash(host, sessionId, title, activity, compacting, waitingKey, waitingQuestion);
+  int get hashCode =>
+      Object.hash(host, sessionId, title, activity, compacting, waitingKey, waitingQuestion, waitingApprovable);
 }
 
 /// The level signals at one moment.

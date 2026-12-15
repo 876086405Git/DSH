@@ -29,6 +29,8 @@
     <string name="notify_group_chats">对话</string>
     <string name="notify_channel_done">一轮结束</string>
     <string name="notify_channel_done_description">App 在后台时，一轮对话完成、出错或被停下</string>
+    <string name="notify_channel_failed">出错提醒</string>
+    <string name="notify_channel_failed_description">App 在后台时，一轮对话出错或失败</string>
     <string name="notify_channel_attention">等你确认</string>
     <string name="notify_channel_attention_description">AI 等你确认一步操作，或等你回答问题</string>
     <string name="notify_action_failed">没能处理</string>

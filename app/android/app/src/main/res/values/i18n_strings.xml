@@ -30,6 +30,8 @@
     <string name="notify_group_chats">Chats</string>
     <string name="notify_channel_done">Turn finished</string>
     <string name="notify_channel_done_description">A chat turn finishes, fails or stops while the app is in the background</string>
+    <string name="notify_channel_failed">Turn failed</string>
+    <string name="notify_channel_failed_description">A chat turn fails or errors while the app is in the background</string>
     <string name="notify_channel_attention">Needs approval</string>
     <string name="notify_channel_attention_description">The agent needs approval or an answer</string>
     <string name="notify_action_failed">Couldn’t complete</string>

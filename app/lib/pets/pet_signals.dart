@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../feel/feel.dart';
 import '../notify/chat_alerts.dart';
 import '../performance/performance_state.dart';
+import '../state/bots_state.dart' show dsBotSessionFilterProvider;
 import '../state/chat_state.dart';
 import '../state/connection_state.dart';
 import '../state/hosts_state.dart';
@@ -535,11 +536,211 @@ class PetFocusController extends Notifier<PetFocus?> {
 
 final petFocusProvider = NotifierProvider<PetFocusController, PetFocus?>(PetFocusController.new);
 
+/// Tools whose exact call preview supports inline Allow/Deny actions (`approvalPreview`).
+const _inlineApprovableTools = {'bash', 'pwsh', 'write', 'edit', 'str_replace_editor', 'web_fetch'};
+
+bool _isPlanReview(UserQuestionRequest request) =>
+    request.questions.any((q) => q.intent?['kind'] == 'plan-review');
+
+/// Pending approvals and questions on one host, with real host `eventId`s and
+/// subagent-to-root lineage resolution.
+class _HostPending {
+  _HostPending(this.host, this.client, this.settle, this.onChange) {
+    _sub = client.hostEvents.listen(_onEvent, onError: (_) {});
+    _refresh();
+  }
+
+  final HostRef host;
+  final DshClient client;
+  final Duration settle;
+  final void Function() onChange;
+  late final StreamSubscription<HostEvent> _sub;
+  final Map<String, _Lineage> _info = {};
+  final Set<String> _ripe = {};
+  final Map<String, Timer> _timers = {};
+  List<PetPending> _pending = const [];
+  bool _disposed = false;
+  bool _listing = false;
+
+  List<PetPending> get pending => _pending;
+
+  String _root(String id) {
+    var current = id;
+    for (var depth = 0; depth < 8; depth++) {
+      final parent = _info[current]?.parentSessionId;
+      if (!(_info[current]?.isSubagent ?? false) || parent == null || parent.isEmpty) return current;
+      current = parent;
+    }
+    return current;
+  }
+
+  void _onEvent(HostEvent event) {
+    if (_disposed) return;
+    switch (event) {
+      case ApprovalRequestedEvent() || UserQuestionRequestedEvent() || HostRequestCancelledEvent() || HostReadyEvent():
+        _refresh();
+      case SessionAddedEvent(:final summary):
+        _info[summary.sessionId] = _lineage(summary);
+        if (_pending.isNotEmpty) _refresh();
+      case SessionRemovedEvent(:final sessionId):
+        _info.remove(sessionId);
+        _refresh();
+      default:
+        break;
+    }
+  }
+
+  void _refresh() {
+    if (_disposed) return;
+    final live = <String>{};
+    final out = <PetPending>[];
+    var needLineage = false;
+    for (final event in client.mux.pendingRequests) {
+      final String eventId;
+      final String sessionId;
+      final bool question;
+      final bool approvable;
+      final String? detail;
+      switch (event) {
+        case ApprovalRequestedEvent(:final request):
+          eventId = request.eventId;
+          sessionId = request.sessionId;
+          question = false;
+          approvable = request.callId != null && _inlineApprovableTools.contains(request.toolName);
+          detail = approvalText(request);
+        case UserQuestionRequestedEvent(:final request):
+          eventId = request.eventId;
+          sessionId = request.sessionId;
+          final plan = _isPlanReview(request);
+          question = !plan;
+          approvable = false;
+          detail = plan ? null : questionText(request);
+        default:
+          continue;
+      }
+      if (eventId.isEmpty) continue;
+      live.add(eventId);
+      if (!_info.containsKey(sessionId)) needLineage = true;
+      if (settle > Duration.zero && !_ripe.contains(eventId)) {
+        _timers.putIfAbsent(
+          eventId,
+          () => Timer(settle, () {
+            _timers.remove(eventId);
+            _ripe.add(eventId);
+            _refresh();
+          }),
+        );
+        continue;
+      }
+      out.add(
+        PetPending(
+          host: host,
+          sessionId: _root(sessionId),
+          key: eventId,
+          question: question,
+          approvable: approvable,
+          detail: detail,
+        ),
+      );
+    }
+    _ripe.retainAll(live);
+    for (final id in [..._timers.keys]) {
+      if (!live.contains(id)) _timers.remove(id)?.cancel();
+    }
+    if (needLineage && live.isNotEmpty && client.mux.generation != null) {
+      unawaited(_list());
+    }
+    if (out.length != _pending.length || !out.toSet().containsAll(_pending)) {
+      _pending = out;
+      onChange();
+    }
+  }
+
+  Future<void> _list() async {
+    if (_disposed || _listing) return;
+    _listing = true;
+    try {
+      for (final s in await client.listSessions()) {
+        if (_disposed) return;
+        _info[s.sessionId] = _lineage(s);
+      }
+      if (!_disposed) _refresh();
+    } catch (_) {
+      // Unreachable for now: raw session id remains usable until lineage arrives.
+    } finally {
+      _listing = false;
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+    unawaited(_sub.cancel());
+  }
+}
+
+/// Pending approvals and questions across BOTH the on-device engine and the
+/// active remote host, preserving real host `eventId`s.
+class PetHostPendingController extends Notifier<List<PetPending>> {
+  final Map<HostRef, _HostPending> _hosts = {};
+  bool _built = false;
+
+  @override
+  List<PetPending> build() {
+    _built = false;
+    final settle = ref.watch(pendingSettleProvider);
+    ref.onDispose(() {
+      for (final h in _hosts.values) {
+        h.dispose();
+      }
+      _hosts.clear();
+    });
+    ref.listen(localConnectionProvider, (_, next) => _attach(HostRef.local, next.value, settle), fireImmediately: true);
+    ref.listen(activeConnectionProvider, (_, next) {
+      final conn = next.value;
+      final host = conn == null || conn.isLocal ? null : ref.read(activeHostProvider);
+      for (final other in [..._hosts.keys]) {
+        if (!other.isLocal && other != host) _attach(other, null, settle);
+      }
+      if (host != null && !host.isLocal) _attach(host, conn, settle);
+    }, fireImmediately: true);
+    _built = true;
+    return _collect();
+  }
+
+  void _attach(HostRef host, HostConnection? connection, Duration settle) {
+    final current = _hosts[host];
+    if (current != null && identical(current.client, connection?.client)) return;
+    current?.dispose();
+    _hosts.remove(host);
+    if (connection != null) {
+      _hosts[host] = _HostPending(host, connection.client, settle, _changed);
+    }
+    _changed();
+  }
+
+  List<PetPending> _collect() => [for (final h in _hosts.values) ...h.pending];
+
+  void _changed() {
+    if (!_built) return;
+    final next = _collect();
+    if (next.length != state.length || !next.toSet().containsAll(state)) state = next;
+  }
+}
+
+final petHostPendingProvider = NotifierProvider<PetHostPendingController, List<PetPending>>(
+  PetHostPendingController.new,
+);
+
 /// What the conversation [s] is doing, for the pet; [activity] is
 /// [runActivityOf] of [s].
 PetFocus petFocusOf(HostRef host, String sessionId, ChatState s, RunActivity? activity, {bool compacting = false}) {
   final approval = s.openApproval;
   final question = approval == null ? s.questions.firstOrNull : null;
+  final isPlan = question != null && _isPlanReview(question);
   return PetFocus(
     host: host,
     sessionId: sessionId,
@@ -547,37 +748,83 @@ PetFocus petFocusOf(HostRef host, String sessionId, ChatState s, RunActivity? ac
     activity: petActivityOf(activity?.kind),
     compacting: compacting,
     waitingKey: approval?.eventId ?? question?.eventId,
-    waitingQuestion: question != null,
+    waitingQuestion: question != null && !isPlan,
+    waitingApprovable: approval != null && approval.callId != null && _inlineApprovableTools.contains(approval.toolName),
   );
 }
 
-/// What waits on the person: the active host's pending requests (by their
-/// top-level conversation) and the open card of the conversation on screen.
+/// What waits on the person across BOTH local and active remote hosts (with real
+/// host `eventId`s), falling back to [pendingInteractionsProvider] when only it
+/// is populated (e.g. unit/golden tests).
 final petPendingProvider = Provider<List<PetPending>>((ref) {
   final host = ref.watch(activeHostProvider);
+  final hostPending = ref.watch(petHostPendingProvider);
   final pending = ref.watch(pendingInteractionsProvider);
   final focus = ref.watch(petFocusProvider);
   final own = focus?.waitingKey;
-  return [
-    if (focus != null && own != null)
-      PetPending(host: focus.host, sessionId: focus.sessionId, key: own, question: focus.waitingQuestion),
-    for (final MapEntry(:key, :value) in pending.entries)
-      if (own == null || focus == null || key != focus.sessionId || host != focus.host)
-        PetPending(host: host, sessionId: key, key: value.name, question: value != PendingKind.approval),
-  ];
+  final out = <PetPending>[];
+  final covered = <(HostRef, String)>{};
+  if (focus != null && own != null) {
+    final matched = hostPending
+        .where((p) => p.host == focus.host && p.sessionId == focus.sessionId && p.key == own)
+        .firstOrNull;
+    out.add(
+      PetPending(
+        host: focus.host,
+        sessionId: focus.sessionId,
+        key: own,
+        question: focus.waitingQuestion,
+        approvable: focus.waitingApprovable,
+        detail: matched?.detail,
+      ),
+    );
+    covered.add((focus.host, focus.sessionId));
+  }
+  for (final item in hostPending) {
+    if (focus != null && own != null && item.host == focus.host && item.sessionId == focus.sessionId && item.key == own) {
+      continue;
+    }
+    out.add(item);
+    covered.add((item.host, item.sessionId));
+  }
+  for (final MapEntry(:key, :value) in pending.entries) {
+    if (covered.contains((host, key))) continue;
+    out.add(
+      PetPending(
+        host: host,
+        sessionId: key,
+        key: value.name,
+        question: value == PendingKind.question,
+        approvable: false,
+        syntheticKey: true,
+      ),
+    );
+  }
+  return out;
 });
 
 /// A pet pack is being unpacked: the pet carries it in (docs/design/pets.md §4.2).
 final petCarryingProvider = NotifierProvider<FlagController, bool>(() => FlagController(false));
 
-/// All level signals.
+/// All level signals, excluding DS Bot's private sessions (DS Bot owns its own
+/// inbox and notifications).
 final petSignalsProvider = Provider<PetSignals>((ref) {
-  final focus = ref.watch(petFocusProvider);
+  final rawFocus = ref.watch(petFocusProvider);
+  final skipDsBot = ref.watch(dsBotSessionFilterProvider);
+  final focus = rawFocus != null && skipDsBot(rawFocus.host, rawFocus.sessionId) ? null : rawFocus;
+  final runs = [
+    for (final r in ref.watch(petRunsProvider))
+      if (!skipDsBot(r.host, r.sessionId) && !skipDsBot(r.host, r.root)) r,
+  ];
+  final pending = [
+    for (final p in ref.watch(petPendingProvider))
+      if (!skipDsBot(p.host, p.sessionId)) p,
+  ];
   return PetSignals(
     focus: focus,
     viewed: focus != null && ref.watch(appForegroundProvider) && ref.watch(chatOnScreenProvider),
-    runs: ref.watch(petRunsProvider),
-    pending: ref.watch(petPendingProvider),
+    runs: runs,
+    pending: pending,
     lastInteraction: ref.watch(petInteractionProvider),
     carrying: ref.watch(petCarryingProvider),
     quiet: ref.watch(petPrefsProvider.select((p) => p.quiet)),
