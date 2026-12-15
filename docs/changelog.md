@@ -2,6 +2,54 @@
 
 每个版本先中文、后英文。发版时把对应版本的正文（不含版本标题）作为 Release 正文，见 `docs/release.md`。
 
+## 2.0.0 · 2026-12-16
+
+### 中文
+
+DSH Go 迎来 `2.0.0` 里程碑大版本：正式引入**多 Agent 后端切换**与**电脑端独立 Agent 主机部署**，内置引擎升级至 **DSH `0.3.0-rc.2`**，并全面升级全平台灵动岛通知、悬浮桌宠提醒、全栈续航温控以及触感交互细节。如果 DSH Go 帮到了你，欢迎去 [GitHub 给仓库点一颗 Star](https://github.com/ccch1mneyyy/dsh-go) 支持一下！
+
+#### 新功能
+
+- **多 Agent 后端无缝切换（Claude Code / Codex / ACP）。** 主机面板新增「Agent 引擎」分组，可在同一套原生聊天界面中自由切换 **DSH**、**Claude Code**、**Codex** 以及各类 **ACP 智能体**（Antigravity、Gemini、OpenCode、Qwen、Goose、Pi 及自定义 ACP），支持在 App 内直接检测与安装、账号登录、一次配置**模型渠道并跨 Agent 共享 API Key**，以及完整的模型、权限模式、推理强度、斜杠命令、计划审阅、子代理树、上下文占用环、插话排队、MCP 控制、用量额度与主机终端操控；侧边栏同步列出所选后端的历史对话，手机切走后会话继续在主机端保活。
+- **电脑端独立 Agent 主机一键部署。** 即使电脑未安装 DSH，现在也可以在 App 内通过 SSH 一键安装并后台拉起独立 Agent 主机服务，支持开机自启、崩溃自动恢复与空闲时自动更新及回滚，随时直连电脑运行各类 Agent。
+- **内置引擎升级至 DSH `0.3.0-rc.2`。** 同步升级内置运行时核心、官方插件槽位目录与三端适配，持续提升新版本生态兼容性。
+- **全平台灵动岛与会话结果通知体系。** 全面统一 iOS 灵动岛、Android 实时更新、小米 HyperOS 焦点通知及应用内通知在多会话并发、等待审批、锁屏隐私与会话完成/失败提醒上的表现，通知设置页新增「发送测试通知」与状态诊断入口。
+- **悬浮桌宠体验全面增强。** 宠物悬浮在 App 外时，任务完成或出错的气泡提醒新增弹性动效、通知级音效与震动并延长停留时间，不再轻易错过结果；后台待机时保持鲜活动作并支持点按唤醒，新增「闲着时变淡」开关以及空闲 30 秒自动贴边探头。
+- **自定义 MCP 高级设置原生补齐。** 自定义添加或导入的 MCP 服务器现也可直接在 App 内编辑工具加载方式、各项超时、断线重连与 OAuth 超时，清空子项时精准恢复默认值。
+
+#### 优化
+
+- **第二轮全栈性能与续航温控优化。** 优化息屏唤醒锁策略、高刷锁定、本地与远程轮询开销以及隐藏页面的渲染暂停机制，同步降低大角色卡内存驻留，发热、掉帧、耗电与冷启动速度显著改善。
+- **触感反馈与动效细节精雕。** 按设备马达档位智能区分细腻连震与清脆单震，为常用控件、弹窗拖拽越线与滑块刻度补齐精准触感；滚动数字与横向标签新增边缘渐隐效果，环境准备与各类下载/安装完成打勾同步带来音效与完成震动；聊天输入框整合语音与发送键，实时环显上下文占用，宽屏多行输入空间更舒展。
+
+#### 修复
+
+- **远程连接与兼容加固。** Windows 远程主机托管启动改走 Git Bash 避免命令行转义问题；旧版 Claude Code 兼容借用 MCP 服务且单个后端启动异常不再影响整台主机；鸿蒙远程后台保活补齐配置并默认开启。
+- **日常体验细节修复。** 新建对话不再被失效的默认预设阻断，请求失败时可展开查看原始错误信息；切换模型后及时清理旧辅助能力缓存；自定义渠道读取异常提示更准确，strict 模式下新建记忆不再因空可选参数失败。
+
+### English
+
+DSH Go `2.0.0` is a major milestone release introducing **multi-backend Agent switching** and **standalone Agent Host deployment over SSH**, upgrading the bundled engine to **DSH `0.3.0-rc.2`**, and delivering major upgrades across Live Activities & notifications, floating status pets, thermal/battery performance, and haptic polish. If DSH Go has been helpful, please consider [giving the repository a Star on GitHub](https://github.com/ccch1mneyyy/dsh-go)!
+
+#### New Features
+
+- **Multi-backend Agents (Claude Code / Codex / ACP).** Pick an **Agent engine** per host right in the host sheet — **DSH**, **Claude Code**, **Codex**, or **ACP agents** (Antigravity, Gemini, OpenCode, Qwen, Goose, Pi, and custom ACP) — inside the same native chat experience. Detect, install, and sign in from the app, share API keys across agents via **Model Channels**, and control models, permission modes, reasoning effort, slash commands, plan review, subagent trees, context ring, steering/queueing, MCP servers, usage limits, and the host terminal while sessions stay alive on the host.
+- **Standalone Agent Host over SSH.** Run agents on your computer even without DSH installed: deploy and start the background agent host directly from the app over SSH, with start-on-boot, crash recovery, idle auto-update with rollback, and per-computer toggles.
+- **Bundled DSH `0.3.0-rc.2` engine.** Updated runtime core, official plugin slot catalog, and cross-platform compatibility.
+- **Unified Live Activities & completion/failure notifications.** Consistent lifecycle, approval prompts, lock-screen privacy, and deduplicated result alerts across iOS Live Activities, Android Live Updates, Xiaomi HyperOS Focus notifications, and in-app banners, plus a new **Send test notification** entry in Notification settings.
+- **Upgraded floating status pets.** Outside-the-app completion and error bubbles now bounce with notification-level sound/haptics and stay visible longer; pets stay animated in the background, wake on touch, peek from the screen edge after 30 s idle, and gain a **Fade when idle** toggle.
+- **Native advanced settings for custom MCP servers.** Edit tool loading, timeouts, reconnection, and OAuth timeouts for custom and imported MCP servers directly in the app, with clean fallback to defaults when clearing sub-fields.
+
+#### Improvements
+
+- **Round 2 thermal, jank, battery, memory, and cold-start optimizations.** Tightened wake-lock holding, refresh-rate locking, loopback/remote polling, hidden WebView/3D stage pausing, and large card memory footprint for cooler, smoother, longer-lasting sessions.
+- **Haptics & motion polish.** Hardware-aware motor tiers distinguish fine continuous ticks from crisp taps across controls, sheets, and sliders; rolling numbers and horizontal strips fade smoothly at their edges; environment setup and completion checkmarks play completion sound + haptics; the composer merges mic/send with a live context ring and full-width multiline drafting on wide screens.
+
+#### Fixes
+
+- **Remote & agent reliability.** Windows SSH host bootstrap now runs through Git Bash cleanly; older Claude Code versions can use the borrowed MCP server without a startup failure taking down the host; HarmonyOS remote background keep-alive is enabled by default with full submode support.
+- **Everyday fixes.** New chats are no longer blocked by stale default presets and allow expanding raw errors on failure; switching models invalidates stale auxiliary capability caches; clearer custom provider errors; strict-mode memory creation handles empty optional fields properly.
+
 ## 1.9.2 · 2026-12-14
 
 ### 中文
