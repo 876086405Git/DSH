@@ -414,6 +414,59 @@ void main() {
     expect(fallbackPlan.realEventId, isNull);
   });
 
+  test('petPendingProvider handles null focus and deduplicates focused hostPending item', () {
+    final container = ProviderContainer(
+      overrides: [
+        activeHostProvider.overrideWith(() => _StaticHost(_local)),
+        petHostPendingProvider.overrideWith(
+          () => _StaticHostPending(const [
+            PetPending(host: _local, sessionId: 's-focus', key: 'ev-1', detail: 'run bash'),
+            PetPending(host: _local, sessionId: 's-other', key: 'ev-2', question: true),
+          ]),
+        ),
+        pendingInteractionsProvider.overrideWith(
+          () => _StaticPendingInteractions(const {'s-focus': PendingKind.approval, 's-fallback': PendingKind.question}),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // Null focus keeps all hostPending items plus uncovered fallback entries.
+    final withoutFocus = container.read(petPendingProvider);
+    expect(withoutFocus.map((p) => (p.sessionId, p.key)), [
+      ('s-focus', 'ev-1'),
+      ('s-other', 'ev-2'),
+      ('s-fallback', 'question'),
+    ]);
+
+    // Focused session without a waitingKey takes the same non-dedup path as null focus.
+    container.read(petFocusProvider.notifier).report(const PetFocus(host: _local, sessionId: 's-focus'));
+    final withoutOwn = container.read(petPendingProvider);
+    expect(withoutOwn.map((p) => (p.sessionId, p.key)), [
+      ('s-focus', 'ev-1'),
+      ('s-other', 'ev-2'),
+      ('s-fallback', 'question'),
+    ]);
+
+    // Focused waiting item leads the list, carries matched host detail, and is not duplicated.
+    container.read(petFocusProvider.notifier).report(
+      const PetFocus(
+        host: _local,
+        sessionId: 's-focus',
+        waitingKey: 'ev-1',
+        waitingApprovable: true,
+      ),
+    );
+    final withFocus = container.read(petPendingProvider);
+    expect(withFocus.map((p) => (p.sessionId, p.key)), [
+      ('s-focus', 'ev-1'),
+      ('s-other', 'ev-2'),
+      ('s-fallback', 'question'),
+    ]);
+    expect(withFocus.first.approvable, isTrue);
+    expect(withFocus.first.detail, 'run bash');
+  });
+
   test('petSignalsProvider filters out DS Bot owned sessions while keeping normal sessions', () {
     SharedPreferences.setMockInitialValues({});
     final container = ProviderContainer(
@@ -567,4 +620,12 @@ class _StaticRuns extends PetRunsController {
 
   @override
   List<PetRun> build() => initial;
+}
+
+class _StaticHostPending extends PetHostPendingController {
+  _StaticHostPending(this.initial);
+  final List<PetPending> initial;
+
+  @override
+  List<PetPending> build() => initial;
 }
