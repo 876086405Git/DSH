@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemEntity, FileSystemEntityType;
 
 import 'package:dsh_client/companion.dart';
 import 'package:dsh_client/dsh_client.dart' show DshClosedException;
@@ -236,6 +237,19 @@ class CompanionMemoryWorker {
   void Function()? _retryDrainedReceipt;
   String? _maintenanceTurn;
   int? _maintenanceControl;
+  int? _lastOrganizeClaimAtMs;
+  ({
+    String archiveId,
+    int controlRevision,
+    int memoryRevision,
+    int nextSeq,
+    int historyAfterSeq,
+    bool screenMemoryEnabled,
+    String localDay,
+    String zoneId,
+    int cachedAtMs,
+    int? unlockAtMs,
+  })? _organizeIdle;
 
   bool get busy => _cancelled != null;
   /// A cancelled request still owns the lane until its physical stream settles.
@@ -267,6 +281,7 @@ class CompanionMemoryWorker {
   /// Call on a control change or room exit. The queue is retained; a late
   /// provider answer cannot commit after this cancellation or a source edit.
   void cancel() {
+    _organizeIdle = null;
     final signal = _cancelled;
     if (signal != null && !signal.isCompleted) signal.complete();
     final request = _request;
@@ -296,6 +311,8 @@ class CompanionMemoryWorker {
   }
 
   void _settleDrainedReceipt() {
+    if (_retryDrainedReceipt == null) return;
+    _organizeIdle = null;
     _retryDrainedReceipt?.call();
     _retryDrainedReceipt = null;
   }
@@ -536,6 +553,115 @@ class CompanionMemoryWorker {
   Future<CompanionMemoryWork> consolidate({int? offsetMinutes}) =>
       _maintain(kind: 'organize', offsetMinutes: offsetMinutes);
 
+  ({String localDay, String zoneId}) _organizeDayKey(int at, int? offsetMinutes) {
+    final local = offsetMinutes == null
+        ? DateTime.fromMillisecondsSinceEpoch(at)
+        : DateTime.fromMillisecondsSinceEpoch(at + offsetMinutes * 60000, isUtc: true);
+    final zoneId = 'offset:${offsetMinutes ?? local.timeZoneOffset.inMinutes}';
+    final today = DateTime.utc(local.year, local.month, local.day);
+    final localDay = today.subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+    return (localDay: localDay, zoneId: zoneId);
+  }
+
+  bool _hasRecoveryJournal() {
+    final path = store.databasePath;
+    if (path.isEmpty) return false;
+    for (final suffix in const ['screen-usage.sqlite', 'host-usage.sqlite']) {
+      if (FileSystemEntity.typeSync('$path.$suffix', followLinks: false) != FileSystemEntityType.notFound) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Earliest timestamp after [at] when any active 24h organize cooldown expires,
+  /// or [at] when a future-dated receipt requires store clock handling.
+  int? _nextOrganizeUnlockMs(int at) {
+    int? earliest;
+    final cutoff = at - Duration.millisecondsPerDay;
+    void consider(int ts) {
+      if (ts <= cutoff) return;
+      if (ts > at) {
+        earliest = at;
+        return;
+      }
+      final unlock = ts + Duration.millisecondsPerDay;
+      if (unlock > at && (earliest == null || unlock < earliest!)) earliest = unlock;
+    }
+
+    if (_lastOrganizeClaimAtMs case final claimAt?) {
+      consider(claimAt);
+      if (earliest == at) return at;
+    }
+    for (final claimAt in store.activeOrganizeClaimCreatedAtMs(cutoff)) {
+      consider(claimAt);
+      if (earliest == at) return at;
+    }
+    for (final row in store.requests()) {
+      if (row['category'] != 'organize') continue;
+      int? minTs;
+      for (final field in const ['reserved_at_ms', 'sent_at_ms', 'uncertain_at_ms']) {
+        final ts = row[field];
+        if (ts is! int) continue;
+        if (ts > at) return at;
+        if (minTs == null || ts < minTs) minTs = ts;
+      }
+      if (minTs != null) {
+        consider(minTs);
+        if (earliest == at) return at;
+      }
+    }
+    return earliest;
+  }
+
+  bool _organizeStillIdle(int? offsetMinutes) {
+    final cached = _organizeIdle;
+    if (cached == null) return false;
+    if (offsetMinutes != null && offsetMinutes.abs() > 1440) return false;
+    if (_hasRecoveryJournal()) return false;
+    final at = nowMilliseconds();
+    if (at < cached.cachedAtMs) return false;
+    if (cached.unlockAtMs != null && at >= cached.unlockAtMs!) return false;
+    final archive = store.archive;
+    if (archive['id'] != cached.archiveId ||
+        archive['control_revision'] != cached.controlRevision ||
+        archive['memory_revision'] != cached.memoryRevision ||
+        archive['next_seq'] != cached.nextSeq ||
+        archive['history_after_seq'] != cached.historyAfterSeq ||
+        store.screenMemoryEnabled != cached.screenMemoryEnabled) {
+      return false;
+    }
+    final day = _organizeDayKey(at, offsetMinutes);
+    return day.localDay == cached.localDay && day.zoneId == cached.zoneId;
+  }
+
+  void _recordOrganizeIdle(int? offsetMinutes) {
+    if (_hasRecoveryJournal()) {
+      _organizeIdle = null;
+      return;
+    }
+    final at = nowMilliseconds();
+    final unlockAtMs = _nextOrganizeUnlockMs(at);
+    if (unlockAtMs != null && unlockAtMs <= at) {
+      _organizeIdle = null;
+      return;
+    }
+    final archive = store.archive;
+    final day = _organizeDayKey(at, offsetMinutes);
+    _organizeIdle = (
+      archiveId: archive['id']! as String,
+      controlRevision: archive['control_revision']! as int,
+      memoryRevision: archive['memory_revision']! as int,
+      nextSeq: archive['next_seq']! as int,
+      historyAfterSeq: archive['history_after_seq']! as int,
+      screenMemoryEnabled: store.screenMemoryEnabled,
+      localDay: day.localDay,
+      zoneId: day.zoneId,
+      cachedAtMs: at,
+      unlockAtMs: unlockAtMs,
+    );
+  }
+
   /// One fixed scope of the real parent claim per opportunity. Later scopes
   /// use the same parent budget, but never inherit another role's transcript.
   Future<CompanionMemoryWork> _maintain({
@@ -545,6 +671,12 @@ class CompanionMemoryWorker {
   }) async {
     if (busy) return CompanionMemoryWork.idle;
     _settleDrainedReceipt();
+    // Read-only idle short-circuit before taking SQLite write lock or calling
+    // transport() when nothing changed since the last idle organize check.
+    if (kind == 'organize' && maintenanceTools != null && _organizeStillIdle(offsetMinutes)) {
+      return CompanionMemoryWork.idle;
+    }
+    if (kind == 'organize') _organizeIdle = null;
     if (kind == 'organize' && store.mergeAgentExactDuplicates() > 0) {
       onLocalMerge?.call();
       return CompanionMemoryWork.committed;
@@ -584,13 +716,22 @@ class CompanionMemoryWorker {
           {'role': 'user', 'content': jsonEncode(_maintenanceContext(kind, context))},
         ], CompanionAgentMemoryTools.definitionsFor(originKind: kind, characterId: context['character_id'] as String?)),
       );
-      if (claim == null) return CompanionMemoryWork.idle;
+      if (claim == null) {
+        if (kind == 'organize') _recordOrganizeIdle(offsetMinutes);
+        return CompanionMemoryWork.idle;
+      }
+      if (kind == 'organize' && claim['created_at_ms'] is int) {
+        _lastOrganizeClaimAtMs = claim['created_at_ms']! as int;
+      }
       final completed = (claim['completed_scopes']! as List).cast<String>().toSet();
       final scopes = (claim['scope_characters']! as List)
           .cast<String?>()
           .where((scope) => !completed.contains(scope ?? ''))
           .toList();
-      if (scopes.isEmpty) return CompanionMemoryWork.idle;
+      if (scopes.isEmpty) {
+        if (kind == 'organize') _recordOrganizeIdle(offsetMinutes);
+        return CompanionMemoryWork.idle;
+      }
       final characterId = scopes.first;
       final claimId = claim['id']! as String;
       final turn = store.beginAgentMaintenance(kind: kind, claimId: claimId, characterId: characterId);

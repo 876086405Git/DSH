@@ -141,6 +141,7 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
     final l10n = context.l10n;
     switch (now.phase) {
       case WorkshopInstallPhase.succeeded:
+        Feel.finished();
         showBriefNotice(
           context,
           now.refreshError != null

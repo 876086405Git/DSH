@@ -105,6 +105,16 @@
   "stateChatModelUnavailable": "This model is unavailable",
   "stateChatAttachmentInvalid": "Can’t send this attachment",
   "stateChatForkUnavailable": "Can’t branch here",
+  "stateChatPresetBroken": "A plugin in this preset didn’t load",
+  "stateChatPresetMissing": "This preset can’t be found",
+  "stateChatPresetGone": "Preset “{preset}” isn’t available. The plugin that provides it may have been removed or may not work with this engine version",
+  "@stateChatPresetGone": {
+    "placeholders": {
+      "preset": {
+        "type": "String"
+      }
+    }
+  },
   "stateChatImagesTooLarge": "Images are too large. Send fewer at once.",
   "stateChatSyncInterrupted": "Chat sync interrupted",
   "stateChatSynchronizing": "Syncing chat",

@@ -21,8 +21,8 @@ async function fixture(t) {
   const base = join(resolve(prefix), 'node_modules', '@deepseek-ai');
   const pins = JSON.parse(await fs.readFile(new URL('../patches/pins.json', import.meta.url), 'utf8'));
   for (const name of ['dsh-llm', 'dsh-session', 'dsh-session-store', 'dsh-session-data-persisted', 'dsh-tools', 'dsh-tool-bash']) {
-    assert.equal(JSON.parse(await fs.readFile(join(base, name, 'package.json'), 'utf8')).version, '0.3.0-rc.1');
-    for (const [relative, pin] of Object.entries(pins.patches[`companion/${name}.diff`]['0.3.0-rc.1'])) {
+    assert.equal(JSON.parse(await fs.readFile(join(base, name, 'package.json'), 'utf8')).version, '0.3.0-rc.2');
+    for (const [relative, pin] of Object.entries(pins.patches[`companion/${name}.diff`]['0.3.0-rc.2'])) {
       assert.equal(createHash('sha256').update(await fs.readFile(join(resolve(prefix), relative))).digest('hex'), pin.after);
     }
   }

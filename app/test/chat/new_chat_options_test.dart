@@ -3,6 +3,8 @@
 // session before its prompt — and does not send under defaults the person
 // did not choose when applying fails, not even after a restart.
 
+import 'dart:async';
+
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/models_state.dart' show pendingModelProvider;
 import 'package:dsh_app/state/new_chat_modes.dart';
@@ -24,9 +26,9 @@ import 'support/harness.dart';
 /// A Host with three presets (one hidden from new chats) and three
 /// permission presets; commands succeed unless [failPermission] says not.
 class _Host {
-  _Host({bool companionDefault = false})
+  _Host({bool companionDefault = false, bool defaultGone = false})
     : presets = [
-        {'id': 'standard', 'isDefault': !companionDefault},
+        {'id': 'standard', 'isDefault': !companionDefault && !defaultGone},
         {'id': 'minimal'},
         {'id': 'dsh-go-companion-full', 'name': 'Companion', 'isDefault': companionDefault},
       ];
@@ -126,10 +128,28 @@ void main() {
 
     await _send(tester, '你好');
     expect(harness.sessions.creates, 1);
-    expect(host.calls('agentPresets/select'), [
-      {'agentId': 'fresh', 'agentPreset': 'minimal'},
-    ]);
+    expect(harness.sessions.createdPresets, ['minimal'], reason: 'the preset goes with the create');
+    expect(host.calls('agentPresets/select'), isEmpty);
     expect(host.calls('commands/execute').map((a) => (a['agentId'], a['line'])), [('fresh', '/permission read-only')]);
+    expect(harness.controllers['fresh']!.sent, ['你好']);
+    expect(_container(tester).read(pendingNewChatModesProvider).isEmpty, isTrue);
+  });
+
+  testWidgets('a pick changed while the session is being made is switched to before the prompt', (tester) async {
+    final host = _Host();
+    final harness = ChatHarness(created: 'fresh', newChatCatalogs: true);
+    final gate = harness.sessions.gate = Completer<void>();
+    await _pump(tester, harness, host);
+    await _pick(tester, '标准模式', '极简模式');
+    await _send(tester, '你好');
+    expect(harness.sessions.createdPresets, ['minimal']);
+
+    await _pick(tester, '极简模式', '标准模式');
+    gate.complete();
+    await pumpFrames(tester, 8);
+    expect(host.calls('agentPresets/select'), [
+      {'agentId': 'fresh', 'agentPreset': 'standard'},
+    ]);
     expect(harness.controllers['fresh']!.sent, ['你好']);
     expect(_container(tester).read(pendingNewChatModesProvider).isEmpty, isTrue);
   });
@@ -143,6 +163,7 @@ void main() {
     expect(_container(tester).read(pendingNewChatModesProvider).isEmpty, isTrue);
 
     await _send(tester, '你好');
+    expect(harness.sessions.createdPresets, [null]);
     expect(host.calls('agentPresets/select'), isEmpty);
     expect(host.calls('commands/execute'), isEmpty);
     expect(harness.controllers['fresh']!.sent, ['你好']);
@@ -160,7 +181,7 @@ void main() {
     await _send(tester, '你好');
     expect(harness.controllers['fresh']?.sent ?? const <String>[], isEmpty, reason: 'never under the default');
     expect(find.textContaining('没能设置预设或权限'), findsOneWidget);
-    expect(host.calls('agentPresets/select'), hasLength(1));
+    expect(harness.sessions.createdPresets, ['minimal']);
 
     host.failPermission = false;
     // The notice sits over the composer for a moment; the message waits in it.
@@ -169,7 +190,8 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
     await tester.tap(find.byIcon(AppIcons.send));
     await pumpFrames(tester, 8);
-    expect(host.calls('agentPresets/select'), hasLength(1), reason: 'the preset already applied');
+    expect(harness.sessions.createdPresets, ['minimal']);
+    expect(host.calls('agentPresets/select'), isEmpty, reason: 'the preset came with the session');
     expect(host.calls('commands/execute'), hasLength(2));
     expect(harness.controllers['fresh']!.sent, ['你好']);
   });
@@ -229,9 +251,20 @@ void main() {
     expect(find.text('标准模式'), findsOneWidget);
 
     await _send(tester, '你好');
-    expect(host.calls('agentPresets/select'), [
-      {'agentId': 'fresh', 'agentPreset': 'standard'},
-    ], reason: 'what the chip shows, not the hidden preset');
+    expect(harness.sessions.createdPresets, ['standard'], reason: 'what the chip shows, not the hidden preset');
+    expect(harness.controllers['fresh']!.sent, ['你好']);
+  });
+
+  testWidgets('a Host default gone with its plugin (#3685): the create names the preset the chip shows', (
+    tester,
+  ) async {
+    final host = _Host(defaultGone: true);
+    final harness = ChatHarness(created: 'fresh', newChatCatalogs: true);
+    await _pump(tester, harness, host);
+    expect(find.text('标准模式'), findsOneWidget);
+
+    await _send(tester, '你好');
+    expect(harness.sessions.createdPresets, ['standard'], reason: 'a create under the gone default fails');
     expect(harness.controllers['fresh']!.sent, ['你好']);
   });
 
@@ -249,7 +282,7 @@ void main() {
     expect(find.text('标准模式'), findsOneWidget);
 
     await _send(tester, '你好');
-    expect(host.calls('agentPresets/select'), isEmpty);
+    expect(harness.sessions.createdPresets, [null]);
     expect(harness.controllers['fresh']!.sent, ['你好']);
   });
 
@@ -287,6 +320,12 @@ void main() {
     expect(newChatPresetToApply([standard, broken], 'broken'), isNull);
     expect(newChatPresetToApply(null, 'minimal'), 'minimal', reason: 'nothing known to check against');
     expect(newChatPresetToApply([const AgentPresetInfo(id: 'standard'), minimal, companion], null), 'standard');
+    expect(
+      newChatPresetToApply([const AgentPresetInfo(id: 'standard'), minimal], null),
+      'standard',
+      reason: 'no listed preset is the Host default: it went with its plugin',
+    );
+    expect(newChatPresetToApply(const [], null), isNull, reason: 'a Host without presets');
 
     const state = PermissionState(
       options: [PermissionOption('read-only', 'Read only')],

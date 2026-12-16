@@ -170,4 +170,43 @@ for (const mode of ['shim', 'direct']) {
     assert.match(result.stderr, /SyntaxError/);
     assert.equal(await readFile(f.manifestPath, 'utf8'), '{broken');
   });
+
+  test(`${mode}: strips removed 0.2.x z.never config keys while keeping user settings and !!js tags`, async t => {
+    const f = await fixture(t, mode, { dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, bundle] } } });
+    const webPatch = join(dirname(f.manifestPath), 'cordis.patch.yml');
+    const homePatch = join(dirname(dirname(dirname(f.manifestPath))), 'cordis.patch.yml');
+    await writeFile(webPatch, [
+      '# keep user comment',
+      '- id: sandbox-policy',
+      '  config:',
+      '    mode: !!js process.env.DSH_PERMISSION_MODE ?? "workspace-write"',
+      '- id: agent-loop',
+      '  name: "@deepseek-ai/dsh-agent-loop"',
+      '  config:',
+      '    agents: []',
+      '    maxParallelToolCalls: 20',
+      '- id: tools',
+      '  config:',
+      '    mode: native',
+      '',
+    ].join('\n'), { mode: 0o640 });
+    await writeFile(homePatch, '- id: api-session-controller\n  config:\n    nativeOpen: true\n', { mode: 0o600 });
+
+    started(f.start());
+    const afterWeb = await readFile(webPatch, 'utf8');
+    assert.match(afterWeb, /# keep user comment/);
+    assert.match(afterWeb, /!!js/);
+    assert.match(afterWeb, /maxParallelToolCalls: 20/);
+    assert.doesNotMatch(afterWeb, /\bagents:/);
+    assert.doesNotMatch(afterWeb, /\bmode: native/);
+    assert.equal((await stat(webPatch)).mode & 0o777, 0o640);
+    const afterHome = await readFile(homePatch, 'utf8');
+    assert.doesNotMatch(afterHome, /nativeOpen/);
+    assert.equal((await stat(homePatch)).mode & 0o777, 0o600);
+
+    // Idempotent on second start.
+    started(f.start());
+    assert.equal(await readFile(webPatch, 'utf8'), afterWeb);
+    assert.equal(await readFile(homePatch, 'utf8'), afterHome);
+  });
 }

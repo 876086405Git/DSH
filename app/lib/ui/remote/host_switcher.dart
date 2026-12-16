@@ -17,6 +17,7 @@ import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'agent_backend_section.dart';
 import 'host_key_dialog.dart';
 import 'host_status.dart';
 
@@ -161,6 +162,7 @@ class HostSheet extends ConsumerWidget {
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
                   ),
                 ),
+              const AgentBackendSection(),
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [

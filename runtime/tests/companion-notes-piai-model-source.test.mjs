@@ -10,14 +10,14 @@ import {mountPiAi, loadLlmPackage} from '../tools/llm-protocol-fixture.mjs';
 import {fixture, proposal} from './fixtures/companion-notes-runner-fixture.mjs';
 
 const prefix = resolve(process.env.DSH_TEST_PREFIX ?? process.env.DSH_PREFIX);
-const lock = JSON.parse(await readFile(new URL('../locks/dsh-0.3.0-rc.1/package-lock.json', import.meta.url), 'utf8'));
+const lock = JSON.parse(await readFile(new URL('../locks/dsh-0.3.0-rc.2/package-lock.json', import.meta.url), 'utf8'));
 const pins = JSON.parse(await readFile(new URL('../patches/pins.json', import.meta.url), 'utf8'));
 for (const name of ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-llm-pi-ai', '@earendil-works/pi-ai', '@anthropic-ai/sdk']) {
   assert.equal(JSON.parse(await readFile(join(prefix, 'node_modules', name, 'package.json'), 'utf8')).version,
     lock.packages['node_modules/' + name].version, name + ' must match the current runtime lock');
 }
 for (const patch of ['companion/dsh-llm.diff', 'companion/dsh-llm-pi-ai.diff', 'pi-ai.diff']) {
-  for (const [relative, identity] of Object.entries(pins.patches[patch]['0.3.0-rc.1'])) {
+  for (const [relative, identity] of Object.entries(pins.patches[patch]['0.3.0-rc.2'])) {
     assert.equal(createHash('sha256').update(await readFile(join(prefix, relative))).digest('hex'),
       identity.after, 'complete active producer source: ' + relative);
   }

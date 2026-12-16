@@ -62,6 +62,25 @@
   },
   "chatBackToBottom": "回到底部",
   "chatCreateFailed": "新建对话失败",
+  "chatPresetFallback": "预设「{missing}」没有加载，这次新对话先用「{used}」",
+  "@chatPresetFallback": {
+    "placeholders": {
+      "missing": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "chatPresetFallbackNoDefault": "没有设默认预设，这次新对话先用「{used}」",
+  "@chatPresetFallbackNoDefault": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
   "chatSendMode": "发送方式",
   "chatSteer": "插话",
   "chatSteerHint": "不打断，AI 下一步会看到",
@@ -69,6 +88,16 @@
   "chatInterruptHint": "停下当前任务，先处理这条",
   "chatQueue": "排队",
   "chatQueueHint": "本轮结束后发送",
+  "chatDictateMore": "接着说",
+  "chatDictateMoreHint": "说的话加进草稿",
+  "chatKeyContextSemantics": "上下文已用 {percent}",
+  "@chatKeyContextSemantics": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
   "chatWithdrawnEditable": "已撤回，可修改后再发",
   "chatWithdrawn": "已撤回",
   "chatAttachmentLimit": "每条消息最多 {count} 个附件",

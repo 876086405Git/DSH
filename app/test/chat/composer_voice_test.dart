@@ -206,16 +206,34 @@ void main() {
     });
   }
 
-  testWidgets('a draft keeps the mic next to send; dictation inserts at the caret', (tester) async {
+  testWidgets('holding the mic talks until release, as the field does', (tester) async {
+    final rig = _Rig();
+    await rig.pump(tester);
+    final touch = await tester.startGesture(tester.getCenter(_mic));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(rig.bridge.calls, ['permission', 'recognizer']);
+    rig.bridge.emit(const VoicePartial('先看'));
+    await _settle(tester);
+    expect(rig.voice.phase, VoicePhase.listening);
+    await touch.up();
+    await _settle(tester);
+    expect(rig.bridge.calls, ['permission', 'recognizer', 'stop']);
+    rig.bridge.emit(const VoiceFinal('先看一下'));
+    await _settle(tester);
+    expect(rig.input.text, '先看一下');
+    expect(rig.sent, 0);
+  });
+
+  testWidgets('the mic and send share one key; dictation inserts at the caret', (tester) async {
     final rig = _Rig();
     await rig.pump(tester);
     expect(_mic, findsOneWidget);
     expect(find.bySemanticsLabel('语音输入'), findsOneWidget);
     rig.input.value = const TextEditingValue(text: '今天见', selection: TextSelection.collapsed(offset: 2));
     await _settle(tester);
-    expect(_mic, findsOneWidget);
+    expect(_mic, findsNothing);
     expect(find.byIcon(AppIcons.send), findsOneWidget);
-    await tester.tap(_mic);
+    unawaited(rig.voice.start());
     await _settle(tester);
     rig.bridge.emit(const VoiceFinal('下午'));
     await _settle(tester);
@@ -231,7 +249,7 @@ void main() {
     const draft = TextEditingValue(text: '一二三', selection: TextSelection.collapsed(offset: 1));
     rig.input.value = draft;
     await rig.pump(tester, withFooter: true);
-    await tester.tap(_mic);
+    unawaited(rig.voice.start());
     await _settle(tester);
     rig.bridge.emit(const VoicePartial('加'));
     await tester.pump();
@@ -244,10 +262,7 @@ void main() {
 
   testWidgets('dictating a chip label keeps the words; cancel restores the chip and selection', (tester) async {
     final rig = _Rig();
-    const draft = TextEditingValue(
-      text: '@README.md tail',
-      selection: TextSelection(baseOffset: 10, extentOffset: 0),
-    );
+    const draft = TextEditingValue(text: '@README.md tail', selection: TextSelection(baseOffset: 10, extentOffset: 0));
     rig.input.value = draft;
     await rig.pump(tester);
     await rig.voice.start();

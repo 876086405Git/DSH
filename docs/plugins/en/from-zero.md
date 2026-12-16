@@ -8,7 +8,7 @@ The sequence is: write the bundle, test and check its view, install it on a host
 
 ## 1. Prepare the development environment
 
-The development baseline is **DSH and dsh-tools 0.3.0-rc.1**, whose host requires Node `^24.22.3 || >=26.13.1`. The manifest retains the old 0.2.x range starting at 0.2.1-rc.2; declared admission does not replace validation of the services used on each target host. HarmonyOS does not support installing or removing third-party plugin packages on-device—develop and test on a desktop or Android host.
+The development baseline is **DSH and dsh-tools 0.3.0-rc.2**, whose host requires Node `^24.22.3 || >=26.13.1`. The manifest retains the old 0.2.x range starting at 0.2.1-rc.2; declared admission does not replace validation of the services used on each target host. HarmonyOS does not support installing or removing third-party plugin packages on-device—develop and test on a desktop or Android host.
 
 `engines.dsh` and the dsh-tools dependencies name the **version range you intend to support and validate**, the same as the example plugins in this repository: `">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"`. DSH compares versions with semver when it installs a plugin, so a single exact version gets the plugin refused as soon as the engine moves on (rc.2 → rc.4, say) even if not a line changed. The lower bound is the oldest version you tested; each range stops before the next minor version, because a 0.x minor may break things. Include an explicit lower bound for prereleases. To support a version outside the range, run the same tests on it first, then widen the range.
 
@@ -54,7 +54,7 @@ The input limit counts UTF-16 code units. Output code points are not grapheme cl
   "scripts": { "test": "node --test test/*.test.js" },
   "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0" },
   "peerDependencies": { "@deepseek-ai/dsh-tools": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0" },
-  "devDependencies": { "@deepseek-ai/dsh-tools": "0.3.0-rc.1" },
+  "devDependencies": { "@deepseek-ai/dsh-tools": "0.3.0-rc.2" },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
 }
 ```
@@ -222,7 +222,7 @@ card; the DSH web client keeps the ordinary text result.
 `text_metrics` 统计码点、UTF-8 字节和行数，不保存输入、不发网络请求。
 码点不是字形；空文本为0行。输入上限8000个UTF-16码元。
 
-Development baseline: DSH and dsh-tools 0.3.0-rc.1; host Node ^24.22.3 || >=26.13.1. Supports DSH >=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0.
+Development baseline: DSH and dsh-tools 0.3.0-rc.2; host Node ^24.22.3 || >=26.13.1. Supports DSH >=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0.
 Run `npm install --ignore-scripts` and `npm test` before installing this local bundle.
 This tutorial package is private; choose a unique name and a license before publishing.
 ```

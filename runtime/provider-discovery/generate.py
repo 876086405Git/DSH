@@ -10,7 +10,7 @@ import re
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-DSH_VERSION = '0.3.0-rc.1'
+DSH_VERSION = '0.3.0-rc.2'
 FILES = {
     'llm-index.js': 'dsh-llm/lib/index.js',
     'llm-types-index.js': 'dsh-llm/lib/types/index.js',

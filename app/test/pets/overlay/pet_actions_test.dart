@@ -73,7 +73,11 @@ class _Sessions extends SessionsController {
   @override
   Future<List<SessionSummary>> build() async => list;
   @override
-  Future<String> create({bool autoApprove = true}) async {
+  Future<String> create({
+    bool autoApprove = true,
+    String? agentPreset,
+    void Function(String?, String)? onPresetFallback,
+  }) async {
     creates++;
     return creation?.future ?? 'new-chat';
   }

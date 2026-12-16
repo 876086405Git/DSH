@@ -107,12 +107,18 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "probe" -> result.success(
-                mapOf(
-                    "haptics" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator?.hasVibrator() == true),
-                    "sounds" to true,
-                ),
-            )
+            "probe" -> {
+                val usable = vibrator?.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && it.hasVibrator() }
+                result.success(
+                    mapOf(
+                        "haptics" to (usable != null),
+                        "sounds" to true,
+                        // How finely the motor plays: Dart keeps the faint, quick beats (a reply's texture, a
+                        // slider's steps) to a linear motor's primitives or tuned clicks.
+                        "motor" to (usable?.let { motor(it).name.lowercase() } ?: "basic"),
+                    ),
+                )
+            }
             "patterns" -> {
                 (call.arguments as? Map<*, *>)?.let(::setPatterns)
                 result.success(null)

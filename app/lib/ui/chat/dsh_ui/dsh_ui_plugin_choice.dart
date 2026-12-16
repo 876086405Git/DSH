@@ -7,6 +7,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 
+import '../../../feel/feel.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import 'dsh_ui_plugin_controls.dart' show DshUiControlChoices;
@@ -42,7 +43,8 @@ class _DshUiPressableState extends State<DshUiPressable> {
     onFocusChange: (v) => setState(() => _focused = v),
     onHover: (v) => setState(() => _hovered = v),
     onHighlightChanged: (v) => setState(() => _pressed = v),
-    onTap: widget.onTap,
+    // A choice: felt as a selection moving, unless the handler feels its own way.
+    onTap: feelTap(widget.onTap, Haptic.tick),
     child: widget.builder(context, widget.onTap != null && (_focused || _hovered || _pressed)),
   );
 }

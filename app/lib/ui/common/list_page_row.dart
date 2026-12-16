@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../settings/index/spot_anchor.dart' show anchorSpot;
 import '../settings/index/spots.dart' show SettingSpot;
@@ -140,7 +141,7 @@ class ListPageRow extends StatelessWidget {
             style: resolvedTitleStyle,
           );
     Widget row(double maxValueWidth) => InkWell(
-      onTap: onTap,
+      onTap: feelTap(onTap),
       splashFactory: rowSplash(context),
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: two ? 64 : 52),

@@ -14,16 +14,17 @@ Future<void> settle() async {
   }
 }
 
-SessionSummary session(String id, {String? title, bool running = false, String? parent}) => SessionSummary(
-  sessionId: id,
-  updatedAt: DateTime(2026, 10, 24),
-  running: running,
-  blank: false,
-  agentAvailable: true,
-  parentSessionId: parent,
-  origin: parent == null ? null : 'subagent',
-  projections: SessionProjections(1, {'title': title}),
-);
+SessionSummary session(String id, {String? title, bool running = false, String? parent, DateTime? updatedAt}) =>
+    SessionSummary(
+      sessionId: id,
+      updatedAt: updatedAt ?? DateTime(2026, 10, 24),
+      running: running,
+      blank: false,
+      agentAvailable: true,
+      parentSessionId: parent,
+      origin: parent == null ? null : 'subagent',
+      projections: SessionProjections(1, {'title': title}),
+    );
 
 ApprovalRequestedEvent approval(String eventId, String sessionId, {String tool = 'bash', String? reason}) =>
     ApprovalRequestedEvent(ApprovalRequest(eventId: eventId, sessionId: sessionId, toolName: tool, reason: reason));
@@ -95,6 +96,9 @@ class FakeNotifyChannel extends NotifyChannel {
   final List<String> cancelledGroups = [];
   int cancelledAll = 0;
   final List<String?> openedSettings = [];
+  int permissionRequests = 0;
+  bool permissionGrant = false;
+  final List<String?> refreshedChannels = [];
   final actionController = StreamController<NotifyAction>.broadcast(sync: true);
   final actionResults = <(NotifyAction, NotifyActionResult)>[];
   final tapController = StreamController<NotifyTap>.broadcast(sync: true);
@@ -103,15 +107,37 @@ class FakeNotifyChannel extends NotifyChannel {
   Future<NotifySystemStatus> status() async => system;
 
   @override
+  Future<bool> requestPermission() async {
+    permissionRequests++;
+    if (permissionGrant) {
+      system = NotifySystemStatus(
+        native: system.native,
+        enabled: true,
+        done: system.done,
+        failed: system.failed,
+        attention: system.attention,
+      );
+    }
+    return permissionGrant;
+  }
+
+  @override
   Future<void> show(NotifyPost post) async => shown.add(post);
 
   @override
   Future<bool> tryShow(NotifyPost post, {bool Function()? stillCurrent}) async {
     if (stillCurrent?.call() == false) return false;
-    if (!system.native || !system.enabled || !(post.attention ? system.attention : system.done)) return false;
+    final open = post.attention ? system.attention : (post.kind == 'failed' ? system.failed : system.done);
+    if (!system.native || !system.enabled || !open) return false;
     await show(post);
     return true;
   }
+
+  @override
+  Future<void> refreshLive(LivePush push) => live(push);
+
+  @override
+  Future<void> refreshChannels({String? locale}) async => refreshedChannels.add(locale);
 
   @override
   Future<void> cancel(String group, String key) async => cancelled.add((group, key));

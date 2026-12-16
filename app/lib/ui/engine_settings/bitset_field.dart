@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import 'field_sheets.dart';
 
@@ -98,10 +99,10 @@ class _BitsetFieldSheetState extends State<BitsetFieldSheet> {
           contentPadding: EdgeInsets.zero,
           onChanged: _busy || entry.value == 0
               ? null
-              : (checked) => setState(() {
+              : feelCheck((checked) => setState(() {
                   _value = (checked == true ? _value | entry.value : _value & ~entry.value).toSigned(32);
                   _failed = false;
-                }),
+                })),
         ),
       SheetHelper(error: _failed ? context.l10n.commonSaveFailed : null),
     ],

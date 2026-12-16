@@ -79,8 +79,8 @@ object CrashClassifier {
     private val FATAL = listOf(
         Regex("^dsh: startup failed:"),
         Regex("^dsh: fatal (uncaught exception|load failure):"),
-        // Thrown before startup proper: a malformed patch layer, a .env with a launch-only variable, ...
-        Regex("^[A-Za-z]*Error: dsh: "),
+        // Thrown before startup proper: a malformed patch layer, a .env with a launch-only variable, or local-web prep.
+        Regex("^[A-Za-z]*Error: dsh(?:-app)?: "),
         Regex("^dsh: profile startup and cleanup failed"),
     )
     private val HEAP_OOM = Regex(

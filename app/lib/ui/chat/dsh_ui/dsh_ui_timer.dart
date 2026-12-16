@@ -14,7 +14,6 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
@@ -151,9 +150,21 @@ class DshUiTimerView extends StatefulWidget {
   State<DshUiTimerView> createState() => _DshUiTimerViewState();
 }
 
-class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick);
+class _DshUiTimerViewState extends State<DshUiTimerView> {
+  /// Minimum interval between ring updates (>= 50 ms stays above RefreshRateService's
+  /// 45 ms motionGap so a running timer never pins 120 Hz).
+  static const _minTick = Duration(milliseconds: 50);
+
+  /// Longest poll interval while visible; ring only repaints when arc moves >= 0.5 dp.
+  static const _maxVisibleTick = Duration(milliseconds: 100);
+
+  /// 0.5 dp along the 140 dp-diameter ring (~440 dp circumference).
+  static const _minSweepDelta = 0.5 / (math.pi * 140);
+
   _Clock _clock = _Clock();
+
+  /// Active UI update timer (50–100 ms while onscreen, or one-shot end timer offscreen).
+  Timer? _uiTimer;
 
   /// A countdown's wake-up at the next change of its digits.
   Timer? _second;
@@ -165,6 +176,9 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
   String _shown = '';
 
   late final AppLifecycleListener _lifecycle;
+  final _scrollPositions = <ScrollPosition>[];
+  bool _offscreen = false;
+  bool _visibilityCheckQueued = false;
 
   @override
   void initState() {
@@ -176,6 +190,10 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Register ModalRoute dependency on first mount so pushing/popping a route
+    // triggers didChangeDependencies() even before initial layout completes.
+    ModalRoute.isCurrentOf(context);
+    _attachScrollListeners();
     final shown = _clock;
     if (dshUiCardMemoryKey(context) case final key?) _clock = _remembered('$key/${widget.node.path}', _clock);
     if (!identical(shown, _clock)) {
@@ -188,9 +206,11 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
           ..sync();
       }
     }
+    final now = clock.now();
     // Ran out while the card was away: done, without a late buzz.
-    _settle(clock.now(), quietly: true);
-    _sync(clock.now());
+    _settle(now, quietly: true);
+    _watch(now);
+    _sync(now, forceSweep: true);
     _schedule();
     _compose();
   }
@@ -204,7 +224,7 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
         ..banked = Duration.zero
         ..finished = false;
     }
-    _sync(clock.now());
+    _sync(clock.now(), forceSweep: true);
     _schedule();
     _compose();
   }
@@ -214,22 +234,102 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
     // Scrolled away just before the end: the alarm says it after all. Unless
     // nothing remembers the timer (no memory key, or forgotten while shown):
     // then it can't be shown or paused again, and its alarm goes.
+    _detachScrollListeners();
     _clock.watched = false;
     if (--_clock.owners == 0 && !_clocks.containsValue(_clock)) _clock.alarm = null;
     _clock.sync();
     _lifecycle.dispose();
-    _ticker.dispose();
+    _uiTimer?.cancel();
     _second?.cancel();
     _sweep.dispose();
     super.dispose();
   }
 
+  void _attachScrollListeners() {
+    _detachScrollListeners();
+    for (var scroll = Scrollable.maybeOf(context); scroll != null; scroll = Scrollable.maybeOf(scroll.context)) {
+      final position = scroll.position;
+      position.addListener(_onScroll);
+      _scrollPositions.add(position);
+    }
+  }
+
+  void _detachScrollListeners() {
+    for (final position in _scrollPositions) {
+      position.removeListener(_onScroll);
+    }
+    _scrollPositions.clear();
+  }
+
+  void _onScroll() {
+    if (!mounted || widget.node.mode == DshUiTimerMode.until || !_clock.running) return;
+    _queueVisibilityCheck();
+  }
+
+  void _queueVisibilityCheck() {
+    if (_visibilityCheckQueued) return;
+    _visibilityCheckQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityCheckQueued = false;
+      if (!mounted) return;
+      _onVisibilityChanged();
+    });
+  }
+
+  void _onVisibilityChanged() {
+    if (widget.node.mode == DshUiTimerMode.until || !_clock.running) return;
+    final now = clock.now();
+    _watch(now);
+    if (_settle(now, quietly: !_clock.watched)) {
+      _uiTimer?.cancel();
+      _uiTimer = null;
+      setState(() => _sync(now, forceSweep: true));
+      return;
+    }
+    final inSight = _inSight();
+    if (inSight == !_offscreen) return;
+    _offscreen = !inSight;
+    if (inSight) {
+      final before = _shown;
+      _sync(now, forceSweep: true);
+      if (_shown != before) setState(() {});
+    }
+    _schedule();
+  }
+
   void _schedule() {
+    _uiTimer?.cancel();
+    _uiTimer = null;
     final running = widget.node.mode != DshUiTimerMode.until && _clock.running;
-    if (running && !_ticker.isActive) {
-      _ticker.start();
-    } else if (!running && _ticker.isActive) {
-      _ticker.stop();
+    if (running) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      final background = state != null && state != AppLifecycleState.resumed;
+      final box = context.findRenderObject();
+      if (background) {
+        _offscreen = true;
+      } else if (box is RenderBox && box.hasSize) {
+        _offscreen = !_inSight();
+      } else {
+        _offscreen = false;
+        _queueVisibilityCheck();
+      }
+      final now = clock.now();
+      if (_offscreen) {
+        if (_clock.watched) {
+          _clock
+            ..watched = false
+            ..sync();
+        }
+        // Offscreen: pause UI ticking; for down timers keep one-shot completion timer
+        // so the card settles quietly if it expires while built offscreen.
+        if (widget.node.mode == DshUiTimerMode.down) {
+          final left = Duration(seconds: widget.node.seconds) - _clock.elapsed(now);
+          _uiTimer = Timer(left <= Duration.zero ? Duration.zero : left, _tick);
+        }
+      } else {
+        final step = _visibleStep();
+        _uiTimer = Timer(step, _tick);
+      }
     }
     _second?.cancel();
     _second = null;
@@ -239,10 +339,17 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
       final wait = left >= 0 ? left % 1000 : 1000 - (-left % 1000);
       _second = Timer(Duration(milliseconds: wait + 1), () {
         if (!mounted) return;
-        setState(() => _sync(clock.now()));
+        setState(() => _sync(clock.now(), forceSweep: true));
         _schedule();
       });
     }
+  }
+
+  Duration _visibleStep() {
+    if (widget.node.mode == DshUiTimerMode.up) return _minTick;
+    final arcMs = (widget.node.seconds * 1000 * _minSweepDelta).round();
+    final clamped = arcMs.clamp(_minTick.inMilliseconds, _maxVisibleTick.inMilliseconds);
+    return Duration(milliseconds: clamped);
   }
 
   /// A down timer whose time has run out is done: stopped at zero, and (not
@@ -269,7 +376,10 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
     final node = widget.node;
     if (node.mode != DshUiTimerMode.down || !_clock.running) return;
     final left = Duration(seconds: node.seconds) - _clock.elapsed(now);
-    if (left <= Duration.zero) return;
+    if (left <= Duration.zero) {
+      if (_clock.watched && !_inSight()) _clock.watched = false;
+      return;
+    }
     final watched = left <= _takeOver && _inSight();
     if (watched == _clock.watched) return;
     _clock
@@ -304,6 +414,15 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
   void _onLifecycle(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) _clock.watched = false;
     _clock.sync();
+    if (!mounted) return;
+    if (state == AppLifecycleState.resumed) {
+      final now = clock.now();
+      _settle(now, quietly: !_clock.watched);
+      final before = _shown;
+      _sync(now, forceSweep: true);
+      if (_shown != before) setState(() {});
+    }
+    _schedule();
   }
 
   /// Puts the alarm in step with the timer: what it says (the timer's label
@@ -358,22 +477,23 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
     if (on && mounted) _clock.sync();
   }
 
-  void _tick(Duration _) {
+  void _tick() {
+    _uiTimer = null;
     if (!mounted) return;
     final now = clock.now();
     _watch(now);
     if (_settle(now, quietly: !_clock.watched)) {
-      _ticker.stop();
-      setState(() => _sync(now));
+      setState(() => _sync(now, forceSweep: true));
       return;
     }
     final before = _shown;
     _sync(now);
     if (_shown != before) setState(() {});
+    _schedule();
   }
 
   /// Sets [_shown] and the ring for [now].
-  void _sync(DateTime now) {
+  void _sync(DateTime now, {bool forceSweep = false}) {
     final node = widget.node;
     switch (node.mode) {
       case DshUiTimerMode.down:
@@ -382,11 +502,17 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
         final left = Duration(milliseconds: math.max(0, total - elapsed.inMilliseconds));
         // Ceil: 24:59.4 left shows 25:00 until a whole second has gone.
         _shown = dshUiClockText(Duration(seconds: (left.inMilliseconds / 1000).ceil()));
-        _sweep.value = total == 0 ? 0 : (1 - left.inMilliseconds / total).clamp(0.0, 1.0);
+        final next = total == 0 ? 0.0 : (1 - left.inMilliseconds / total).clamp(0.0, 1.0);
+        if (forceSweep || next == 0 || next == 1 || (next - _sweep.value).abs() >= _minSweepDelta) {
+          _sweep.value = next;
+        }
       case DshUiTimerMode.up:
         final elapsed = _clock.elapsed(now);
         _shown = '${dshUiClockText(elapsed)}.${elapsed.inMilliseconds % 1000 ~/ 100}';
-        _sweep.value = (elapsed.inMilliseconds % 60000) / 60000;
+        final next = (elapsed.inMilliseconds % 60000) / 60000;
+        if (forceSweep || next < _sweep.value || (next - _sweep.value).abs() >= _minSweepDelta) {
+          _sweep.value = next;
+        }
       case DshUiTimerMode.until:
         final left = _left(now);
         _shown = '${left.passed ? '-' : ''}${left.days} ${dshUiClockText(left.rest)}';
@@ -418,7 +544,7 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
         }
         _clock.startedAt = now;
       }
-      _sync(now);
+      _sync(now, forceSweep: true);
     });
     _schedule();
     _compose();
@@ -433,7 +559,7 @@ class _DshUiTimerViewState extends State<DshUiTimerView> with SingleTickerProvid
         ..startedAt = null
         ..finished = false
         ..watched = false;
-      _sync(clock.now());
+      _sync(clock.now(), forceSweep: true);
     });
     _schedule();
     _compose();

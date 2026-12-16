@@ -196,6 +196,13 @@ class DsBotController extends Notifier<DsBotStatus> {
     final host = ref.watch(activeHostProvider);
     ref.onDispose(_teardown);
     final conn = connAsync.value;
+    if (ref.read(_dsBotKnownSessionsProvider).sessionIds.isNotEmpty) {
+      scheduleMicrotask(() {
+        if (ref.mounted && state.team == null) {
+          ref.read(_dsBotKnownSessionsProvider.notifier).update(host, const <String>{});
+        }
+      });
+    }
     if (conn == null) {
       return DsBotStatus(
         availability: connAsync.isLoading ? DsBotAvailability.connecting : DsBotAvailability.offline,
@@ -293,6 +300,7 @@ class DsBotController extends Notifier<DsBotStatus> {
         live: answer.live,
         error: () => null,
       );
+      ref.read(_dsBotKnownSessionsProvider.notifier).update(state.host, state.team?.sessionIds ?? const <String>{});
     } catch (error) {
       if (!_current(generation)) return;
       // A team already on screen stays; the next feed event tries again.
@@ -351,6 +359,7 @@ class DsBotController extends Notifier<DsBotStatus> {
           unawaited(_feed?.close());
           _feed = null;
           _teardown();
+          ref.read(_dsBotKnownSessionsProvider.notifier).clear();
           state = state.copyWith(availability: DsBotAvailability.outdated, feedConnected: false);
         } else {
           state = state.copyWith(feedConnected: false);
@@ -415,6 +424,8 @@ class DsBotController extends Notifier<DsBotStatus> {
       DsBotNoticeKind.message,
       DsBotNoticeKind.group,
       DsBotNoticeKind.done,
+      'failed',
+      'error',
       DsBotNoticeKind.question,
       DsBotNoticeKind.view,
       DsBotNoticeKind.approval,
@@ -485,12 +496,52 @@ final dsBotOwnedSessionsProvider = Provider<Set<String>>(
   (ref) => ref.watch(dsBotProvider.select((s) => s.team?.sessionIds ?? const <String>{})),
 );
 
-/// Whether a generic chat alert belongs to DS Bot, which sends its own
-/// (`notify_state.dart` skips these).
+typedef _DsBotKnownSessions = ({HostRef host, Set<String> sessionIds});
+
+/// Passive mirror of the active DS Bot team's session IDs, updated by
+/// [DsBotController] only once DS Bot is actually mounted. Keeps
+/// [dsBotSessionFilterProvider] reactive without eagerly activating
+/// [DsBotController] (`POST /api/bot`) when only [petSignalsProvider] runs.
+class _DsBotKnownSessionsController extends Notifier<_DsBotKnownSessions> {
+  @override
+  _DsBotKnownSessions build() => (host: HostRef.local, sessionIds: const <String>{});
+
+  void update(HostRef host, Set<String> sessionIds) {
+    if (state.host == host &&
+        state.sessionIds.length == sessionIds.length &&
+        state.sessionIds.containsAll(sessionIds)) {
+      return;
+    }
+    state = (host: host, sessionIds: Set.unmodifiable(sessionIds));
+  }
+
+  void clear() {
+    if (state.sessionIds.isEmpty) return;
+    state = (host: state.host, sessionIds: const <String>{});
+  }
+}
+
+final _dsBotKnownSessionsProvider = NotifierProvider<_DsBotKnownSessionsController, _DsBotKnownSessions>(
+  _DsBotKnownSessionsController.new,
+);
+
+/// Whether a generic chat alert or pet/live-activity signal belongs to DS Bot,
+/// which owns its own inbox and notifications (`notify_state.dart` and
+/// `pet_signals.dart` skip these). Stays passive when [dsBotProvider] has not
+/// been mounted so watching it never triggers `POST /api/bot`.
 final dsBotSessionFilterProvider = Provider<bool Function(HostRef host, String sessionId)>((ref) {
-  final status = ref.watch(dsBotProvider);
-  final owned = status.team?.sessionIds ?? const <String>{};
-  return (host, sessionId) => host == status.host && owned.contains(sessionId);
+  final known = ref.watch(_dsBotKnownSessionsProvider);
+  if (ref.exists(dsBotProvider)) {
+    final status = ref.watch(dsBotProvider);
+    final owned = status.team?.sessionIds ?? const <String>{};
+    if (owned.isEmpty) return (_, _) => false;
+    final host = status.host;
+    return (h, sessionId) => h == host && owned.contains(sessionId);
+  }
+  final owned = known.sessionIds;
+  if (owned.isEmpty) return (_, _) => false;
+  final host = known.host;
+  return (h, sessionId) => h == host && owned.contains(sessionId);
 });
 
 // ── Photos ───────────────────────────────────────────────────────────────────
@@ -611,6 +662,7 @@ final dsBotInboxProvider = NotifierProvider<DsBotInboxController, DsBotInbox>(Ds
 AlertKind _alertKind(String kind) => switch (kind) {
   DsBotNoticeKind.question || DsBotNoticeKind.view => AlertKind.question,
   DsBotNoticeKind.approval => AlertKind.approval,
+  'failed' || 'error' => AlertKind.failed,
   _ => AlertKind.done,
 };
 
@@ -625,23 +677,30 @@ String dsBotNotifyGroup(HostRef host, String conversationId) => notifyGroup(host
 NotifyPost dsBotPost(HostRef host, DsBotNotice notice) {
   final room = notice.roomId != null;
   final name = notice.name.isEmpty ? 'Bot' : notice.name;
+  final failed = notice.kind == 'failed' || notice.kind == 'error';
   final text = switch (notice.kind) {
     DsBotNoticeKind.done => appL10n.stateBotFinished(name),
+    'failed' || 'error' => notice.text.trim().isNotEmpty
+        ? appL10n.stateActionReason(name, notice.text)
+        : appL10n.stateAlertTurnFailed,
     DsBotNoticeKind.question || DsBotNoticeKind.view => appL10n.stateBotQuestion(name, notice.text),
     DsBotNoticeKind.approval => appL10n.stateBotApproval(name, notice.text),
     _ when room => appL10n.stateActionReason(name, notice.text),
     _ => notice.text,
   };
+  final maskedText = maskSecrets(text, mark: '•');
   return NotifyPost(
     group: dsBotNotifyGroup(host, notice.conversationId),
     key: 'dsbot',
     attention: DsBotNoticeKind.attention(notice.kind),
     title: maskSecrets(room ? (notice.title ?? appL10n.stateGroupChat) : name, mark: '•'),
-    text: maskSecrets(text, mark: '•'),
-    publicText: appL10n.stateBotNewMessage,
+    text: maskedText,
+    fullText: maskedText,
+    publicText: failed ? AlertKind.failed.publicText : appL10n.stateBotNewMessage,
     sessionId: notice.conversationId,
     host: host,
     kind: room ? dsBotTapRoom : dsBotTapBot,
+    reAlert: true,
   );
 }
 

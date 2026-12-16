@@ -25,7 +25,7 @@ async function fixture(t, { connection = true } = {}) {
       };
     },
     on() {}, provide() {},
-    inject(_deps, fn) { fn(ctx); },
+    inject(deps, fn) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) fn(ctx); },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposals.push(dispose); },
     webServer: {
       tapIndex() { return () => {}; },

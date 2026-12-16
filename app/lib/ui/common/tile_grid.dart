@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../theme/theme.dart';
 import 'pressable.dart';
 
@@ -188,10 +189,10 @@ class FeatureCard extends StatelessWidget {
               shape: const RoundedSuperellipseBorder(borderRadius: AppShape.radiusLg),
               child: InkWell(
                 onTap: enabled && onTap != null
-                    ? () {
+                    ? () => Feel.unlessFelt(() {
                         CardOrigin.remember(context);
                         onTap!();
-                      }
+                      })
                     : null,
                 child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 112), child: body),
               ),

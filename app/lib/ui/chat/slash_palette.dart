@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/commands_state.dart';
+import '../common/app_sheet.dart' show groupTitleStyle;
 import '../common/smooth_size.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -97,11 +98,17 @@ final class PaletteHint extends PaletteContent {
 ///
 /// 行首图标的中心与输入条里 ＋ 键的中心对齐;图标是 20 号线性图标、次要色,
 /// 不带底色。
+///
+/// Commands with a [SlashCommand.group] are listed under their headings while
+/// nothing is typed; a filtered list is one ranked list.
 class SlashPalette extends StatelessWidget {
-  const SlashPalette({super.key, required this.content, required this.onPick});
+  const SlashPalette({super.key, required this.content, required this.onPick, this.iconOf = slashIcon});
 
   final PaletteContent content;
   final ValueChanged<SlashCommand> onPick;
+
+  /// A row's icon (an external agent's chat has its own).
+  final IconData Function(SlashCommand command) iconOf;
 
   static const _rowHeight = 56.0;
   static const _maxRows = 5.5;
@@ -135,21 +142,37 @@ class SlashPalette extends StatelessWidget {
       ),
       PaletteMatches(:final commands, :final typed, :final hasSuffix) => ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: _rowHeight * _maxRows),
-        child: ListView.builder(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: rowInset),
-          itemCount: commands.length,
-          itemBuilder: (context, i) => _CommandTile(
-            command: commands[i],
-            highlighted: typed && i == 0,
-            hasSuffix: hasSuffix,
-            onTap: () => onPick(commands[i]),
-          ),
+        child: Builder(
+          builder: (context) {
+            // A heading before each group's first row (String), then the rows.
+            final rows = <Object>[
+              for (final (i, command) in commands.indexed) ...[
+                if (!typed && command.group != null && (i == 0 || commands[i - 1].group != command.group))
+                  command.group!,
+                command,
+              ],
+            ];
+            return ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: rowInset),
+              itemCount: rows.length,
+              itemBuilder: (context, i) => switch (rows[i]) {
+                final String heading => _GroupHeading(heading),
+                final command as SlashCommand => _CommandTile(
+                  command: command,
+                  icon: iconOf(command),
+                  highlighted: typed && identical(command, commands.first),
+                  hasSuffix: hasSuffix,
+                  onTap: () => onPick(command),
+                ),
+              },
+            );
+          },
         ),
       ),
       PaletteHint(:final command) => Padding(
         padding: const EdgeInsets.symmetric(vertical: rowInset),
-        child: _CommandTile(command: command, showHintOnly: true),
+        child: _CommandTile(command: command, icon: iconOf(command), showHintOnly: true),
       ),
     };
 
@@ -178,9 +201,27 @@ class SlashPalette extends StatelessWidget {
   }
 }
 
+/// A group's name over its rows, on the rows' icon edge.
+class _GroupHeading extends StatelessWidget {
+  const _GroupHeading(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    // rowInset 6 + the row's 2 + the icon's own 6 inside its 32 slot.
+    padding: const EdgeInsets.fromLTRB(14, 10, 18, 4),
+    child: Semantics(
+      header: true,
+      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: groupTitleStyle(context)),
+    ),
+  );
+}
+
 class _CommandTile extends StatelessWidget {
   const _CommandTile({
     required this.command,
+    required this.icon,
     this.highlighted = false,
     this.showHintOnly = false,
     this.hasSuffix = false,
@@ -188,6 +229,7 @@ class _CommandTile extends StatelessWidget {
   });
 
   final SlashCommand command;
+  final IconData icon;
   final bool highlighted;
   final bool hasSuffix;
 
@@ -244,7 +286,7 @@ class _CommandTile extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(2, 8, 12, 8),
               child: Row(
                 children: [
-                  SizedBox(width: 32, child: Icon(slashIcon(command), size: 20, color: colors.onSurfaceVariant)),
+                  SizedBox(width: 32, child: Icon(icon, size: 20, color: colors.onSurfaceVariant)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -319,5 +361,6 @@ IconData slashIconFor(String name) => switch (name) {
   'goal' => AppIcons.goal,
   'feedback' => AppIcons.feedback,
   'features' => AppIcons.allFeatures,
+  'terminal' => AppIcons.terminal,
   _ => AppIcons.plugin,
 };

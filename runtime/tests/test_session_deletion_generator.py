@@ -55,7 +55,7 @@ class GeneratorContract(unittest.TestCase):
         output = self.root / 'generated'
         with mock.patch.object(generator, 'transforms', return_value={REL: [('original', 'generated')]}):
             self.package.write_text('{"version":"0.2.2-rc.1"}', encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'untouched 0.3.0-rc.1'):
+            with self.assertRaisesRegex(ValueError, 'untouched 0.3.0-rc.2'):
                 generator.generate(self.source, output)
             self.package.write_text(json.dumps({'version': generator.DSH_VERSION}), encoding='utf-8')
             for content in ['changed\n', 'original\noriginal\n']:

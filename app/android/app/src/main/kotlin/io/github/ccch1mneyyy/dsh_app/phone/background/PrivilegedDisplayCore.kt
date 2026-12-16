@@ -1294,7 +1294,7 @@ class PrivilegedDisplayCore internal constructor(
             response.putBoolean(Proto.POOR, false); response.putInt(Proto.COUNT, 0); return
         }
         // Local preview never enters ScreenSnapshot / MCP. Publish only after the secure verdict.
-        if (trees.ready()) {
+        if (trees.isIdle()) {
             if (shot != null) shot.raw?.let { preview.captured(it) }
             else preview.observationUnavailable(if (captureResult.isSuccess) null else "captureFailed")
         }
@@ -1645,7 +1645,7 @@ class PrivilegedDisplayCore internal constructor(
             if (!lock.tryLock()) return previewReply(request, busy = true)
         } else lock.lock()
         val reply = try {
-            if (enabled) requireTreeReady()
+            if (enabled && !trees.isIdle()) throw Fault("treeCleanupPending")
             if (selfCheckOwner || targetSequence != null) throw Fault("identityChanged")
             val requestedOwner = request.getString(Proto.OWNER)
             if (requestedOwner.isNullOrEmpty() || requestedOwner != owner) throw Fault("identityChanged")

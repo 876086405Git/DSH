@@ -791,7 +791,15 @@ ${lowPower ? '$tavernCalmJs  dshCalm();' : ''}
       else if(stream.getAttribute('ch_name')!==(name||'')){stream.setAttribute('ch_name',name||'');stream.setAttribute('aria-label',name||'');stream.querySelector('.name_text').textContent=name||'';}
       if(stream._preview!==html){
         stream._preview=html;
-        stream.querySelector('.mes_text').innerHTML=html;
+        var box=stream._mesText||(stream._mesText=stream.querySelector('.mes_text'));
+        if(box){
+          // Plain streaming markdown needs no dshCalm full-DOM rescan; clear
+          // after MutationObserver's microtask so later script mutations scan.
+          var plain=!/<\\s*(?:style|link)\\b|\\bstyle\\s*=|blur|backdrop|infinite/i.test(html);
+          box._dshCalmSkip=plain;
+          box.innerHTML=html;
+          if(plain)Promise.resolve().then(function(){box._dshCalmSkip=false;});
+        }
       }
     }
   };
@@ -1738,6 +1746,10 @@ $tavernPrepareFontStylesJs
         if(mvu)ack.mvu=mvu;
         post(ack);
       });
+    }).catch(function(e){
+      var at=watching.indexOf(w);if(at>=0)watching.splice(at,1);
+      post({type:'ack',eventId:d.eventId,status:'failed',
+        issues:[{code:'hookFailure',message:String(e&&e.message||e)}]});
     });
   }
   // What scripts are handed is a Promise that notes whether anyone looked at
@@ -1830,6 +1842,8 @@ $tavernPrepareFontStylesJs
       });
       if(error)answer({status:'failed',message:String(error&&error.message||error),issues:issues});
       else answer({status:'completed',value:typeof value==='boolean'?value:null,issues:issues});
+    }).catch(function(e){
+      answer({status:'failed',message:String(e&&e.message||e),issues:[]});
     });
   }
   // Asking the model (酒馆助手's 请求生成 page): generate(config) and

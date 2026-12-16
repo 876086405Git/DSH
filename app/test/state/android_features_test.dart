@@ -80,6 +80,7 @@ const _rows = {
   'permission-phone-confirm',
   'pet-outside-app',
   'pet-display-when',
+  'pet-overlay-fade',
   'pet-overlay-shows',
   'pet-overlay-framing',
   'auto-safe',

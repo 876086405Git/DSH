@@ -3,7 +3,14 @@ import 'dart:async';
 import 'package:dsh_app/companion/companion_agent.dart';
 import 'package:dsh_app/companion/companion_screen_observer.dart';
 import 'package:dsh_app/companion/companion_screen_pace.dart';
+import 'package:dsh_app/notify/chat_alerts.dart' show companionHostKey;
+import 'package:dsh_app/state/connection_state.dart' show HostConnection;
+import 'package:dsh_app/state/hosts_state.dart' show HostRef;
+import 'package:dsh_app/state/models_state.dart';
+import 'package:dsh_app/state/read_list_identity.dart';
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -1674,11 +1681,252 @@ void main() {
       messenger.setMockMethodCallHandler(states, null);
     }
   });
+
+  testWidgets('observer cancels timer during mute and screen-off, and skips isPresenting during retry backoff', (
+    tester,
+  ) async {
+    const phone = MethodChannel('dsh/phone');
+    const states = MethodChannel('dsh/companion_screen/state');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var resident = false;
+    var generation = 0;
+    var muteUntil = 0;
+    var status = 'unchanged';
+    var app = 'test.same';
+    var probes = 0;
+    var captures = 0;
+    var presentingChecks = 0;
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'companionScreenState') {
+        if (args?['op'] == 'resident') {
+          resident = args?['active'] == true;
+          generation++;
+        } else if (args?['op'] == 'mute') {
+          muteUntil = DateTime.now().millisecondsSinceEpoch + 10000;
+          generation++;
+        } else if (args?['op'] == 'unmute') {
+          muteUntil = 0;
+          generation++;
+        }
+        return {
+          'enabled': true,
+          'resident_active': resident,
+          'generation': generation,
+          'muted_until_ms': muteUntil,
+          'frequency': 'live',
+          'vision_enabled': false,
+        };
+      }
+      if (call.method == 'companionScreenSample') {
+        if (args?['probe'] == true) {
+          probes++;
+          return {'status': 'active', 'package_name': app};
+        }
+        captures++;
+        return {'status': status, 'package_name': app};
+      }
+      return null;
+    });
+    final agent = _StillClockAgent();
+    final observer = CompanionScreenObserver(
+      agent: agent,
+      isPresenting: () async {
+        presentingChecks++;
+        return false;
+      },
+    );
+    try {
+      observer.start();
+      await tester.pump();
+      // First tick triggers capture ('unchanged'), entering 4s retry backoff.
+      await tester.pump(const Duration(seconds: 2));
+      expect(captures, 1);
+      expect(presentingChecks, 1);
+
+      // During retry backoff on the same package, probe checks package switch without calling isPresenting().
+      await tester.pump(const Duration(seconds: 2));
+      expect(probes, 1);
+      expect(captures, 1);
+      expect(presentingChecks, 1, reason: 'skip overlay.status() during retry backoff when package is unchanged');
+
+      // Screen off (interactive == false) cancels the polling timer completely (no 30s fallback probes).
+      observer.setInteractive(false);
+      await tester.pump();
+      final probesBeforeOff = probes;
+      final capturesBeforeOff = captures;
+      await tester.pump(const Duration(seconds: 90));
+      expect(probes, probesBeforeOff);
+      expect(captures, capturesBeforeOff);
+
+      // Screen on (interactive == true) resumes normal polling immediately.
+      observer.setInteractive(true);
+      await tester.pump(const Duration(seconds: 2));
+      expect(captures, capturesBeforeOff + 1);
+
+      // Muting cancels the 2s timer; no ticks wake while muted, and unmute resumes immediately.
+      agent.onScreenUserText?.call('先别吵');
+      await tester.pump();
+      final probesWhileMuted = probes;
+      final capturesWhileMuted = captures;
+      await tester.pump(const Duration(seconds: 6));
+      expect(probes, probesWhileMuted);
+      expect(captures, capturesWhileMuted);
+
+      await observer.unmute();
+      await tester.pump();
+      app = 'test.next';
+      await tester.pump(const Duration(seconds: 2));
+      expect(captures, greaterThan(capturesWhileMuted));
+
+      // When a timed mute expires on its own (without calling unmute()), _scheduleMuteEnd()
+      // must re-arm the sampling timer automatically.
+      muteUntil = DateTime.now().millisecondsSinceEpoch + 40;
+      generation++;
+      await observer.refresh();
+      await tester.pump();
+      final capturesBeforeExpiry = captures;
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 60));
+      app = 'test.after_mute';
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        captures,
+        greaterThan(capturesBeforeExpiry),
+        reason: 'sampling must resume automatically when a timed mute expires',
+      );
+    } finally {
+      observer.dispose();
+      await tester.pump();
+      agent.dispose();
+      messenger.setMockMethodCallHandler(phone, null);
+      messenger.setMockMethodCallHandler(states, null);
+    }
+  });
+
+  testWidgets('skips companionScreenSample when isPresenting turns true while async prepareScreenVision resolves null', (
+    tester,
+  ) async {
+    const phone = MethodChannel('dsh/phone');
+    const states = MethodChannel('dsh/phone/companion_screen_state');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const selection = ModelSelection(provider: 'deepseek', model: 'deepseek-chat');
+    final catalog = ModelCatalog.fromJson({
+      'groups': [
+        {
+          'id': 'deepseek',
+          'name': 'DeepSeek',
+          'models': [
+            {'id': 'deepseek-chat', 'name': 'DeepSeek Chat'},
+          ],
+        },
+      ],
+    });
+    var nativeGeneration = 1;
+    var captures = 0;
+    var presentingChecks = 0;
+    var presenting = false;
+    final capabilityStarted = Completer<void>();
+    final capabilityGate = Completer<void>();
+    final dshClient = DshClient(_DelayedNotFoundConnection(capabilityStarted, capabilityGate));
+    addTearDown(dshClient.close);
+
+    messenger.setMockMethodCallHandler(states, (_) async => null);
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      if (call.method == 'companionScreenState') {
+        return {
+          'enabled': true,
+          'resident_active': true,
+          'generation': nativeGeneration,
+          'muted_until_ms': 0,
+          'frequency': 'live',
+          'vision_enabled': true,
+          'image_capture_supported': true,
+          'vision_host': companionHostKey(HostRef.local),
+          'vision_selection': selection.toJson(),
+        };
+      }
+      if (call.method == 'companionScreenSample') {
+        captures++;
+        return {'status': 'unchanged', 'package_name': 'test.app'};
+      }
+      return null;
+    });
+
+    final agentProvider = Provider<_StillClockAgent>((ref) => _StillClockAgent(ref: ref));
+    final container = ProviderContainer(
+      overrides: [
+        readListLiveConnectionProvider.overrideWithValue(HostConnection(client: dshClient, isLocal: true)),
+        currentModelCatalogProvider.overrideWithValue(catalog),
+        modelSelectionScopeProvider.overrideWithValue(Object()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final agent = container.read(agentProvider);
+    final observer = CompanionScreenObserver(
+      agent: agent,
+      isPresenting: () async {
+        presentingChecks++;
+        return presenting;
+      },
+    );
+    try {
+      observer.start();
+      await tester.pump();
+      // First tick triggers async prepareScreenVision() over the mocked DshClient.
+      await tester.pump(const Duration(seconds: 2));
+      expect(capabilityStarted.isCompleted, isTrue);
+      expect(presentingChecks, 1);
+
+      // While prepareScreenVision() is in flight, presentation begins AND native
+      // state generation bumps so _refreshVision() returns null.
+      presenting = true;
+      nativeGeneration = 2;
+      final refreshing = observer.refresh();
+      await tester.pump();
+      capabilityGate.complete();
+      await refreshing;
+      await tester.pump();
+      await tester.pump();
+
+      expect(presentingChecks, 2, reason: 'must re-check isPresenting after async prepareScreenVision returns null');
+      expect(captures, 0, reason: 'must not capture screen when presentation started during prepareScreenVision');
+    } finally {
+      if (!capabilityGate.isCompleted) capabilityGate.complete();
+      observer.dispose();
+      await tester.pump();
+      agent.dispose();
+      messenger.setMockMethodCallHandler(phone, null);
+      messenger.setMockMethodCallHandler(states, null);
+    }
+  });
 }
 
 class _StillClockAgent extends CompanionAgent {
-  _StillClockAgent() : super(client: http.Client.new, apiKey: () => '');
+  _StillClockAgent({super.ref}) : super(client: http.Client.new, apiKey: () => '');
 
   @override
   int get screenElapsedMs => 0;
+}
+
+class _DelayedNotFoundConnection extends DshConnection {
+  _DelayedNotFoundConnection(this._started, this._gate) : super(Uri.parse('http://127.0.0.1:1'));
+
+  final Completer<void> _started;
+  final Completer<void> _gate;
+
+  @override
+  Future<DshHttpResponse> get(
+    String path, {
+    Map<String, String>? query,
+    Map<String, String>? headers,
+    Duration? timeout,
+    bool followRedirects = true,
+    int? maxResponseBytes,
+  }) async {
+    if (!_started.isCompleted) _started.complete();
+    await _gate.future;
+    return DshHttpResponse(404, 'text/plain', Uint8List(0));
+  }
 }

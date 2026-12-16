@@ -38,7 +38,10 @@ abstract class TerminalBackend {
   Future<TerminalEnvironment> environment();
   Future<List<TerminalShell>> shells();
   Future<List<TerminalInfo>> list();
-  Future<TerminalInfo> create(String id, {required int cols, required int rows, String? shellPath});
+
+  /// [cwd]: where a terminal of the Host's own starts; a conversation's
+  /// terminals start in its folder whatever is asked.
+  Future<TerminalInfo> create(String id, {required int cols, required int rows, String? shellPath, String? cwd});
   Future<void> rename(String id, String title);
   Future<void> close(String id);
   Stream<void> retain(String id);
@@ -51,11 +54,15 @@ class ClientTerminalBackend implements TerminalBackend {
   final DshClient client;
   final String sessionId;
 
+  bool get _host => sessionId == hostTerminalOwner;
+
+  /// The Host's own terminals are only offered where it has them
+  /// ([hostTerminalsProvider]).
   @override
-  bool get supported => client.supportsTerminals;
+  bool get supported => _host || client.supportsTerminals;
 
   @override
-  bool get offOnHost => client.terminalsOffOnHost;
+  bool get offOnHost => !_host && client.terminalsOffOnHost;
 
   @override
   Stream<void> get reconnected => client.mux.generations.map((_) {});
@@ -70,8 +77,8 @@ class ClientTerminalBackend implements TerminalBackend {
   Future<List<TerminalInfo>> list() => client.listTerminals(sessionId);
 
   @override
-  Future<TerminalInfo> create(String id, {required int cols, required int rows, String? shellPath}) =>
-      client.createTerminal(sessionId, id: id, cols: cols, rows: rows, shellPath: shellPath);
+  Future<TerminalInfo> create(String id, {required int cols, required int rows, String? shellPath, String? cwd}) =>
+      client.createTerminal(sessionId, id: id, cols: cols, rows: rows, shellPath: shellPath, cwd: cwd);
 
   @override
   Future<void> rename(String id, String title) => client.renameTerminal(sessionId, id, title);
@@ -86,6 +93,13 @@ class ClientTerminalBackend implements TerminalBackend {
   TerminalAttachment attach(String id, TerminalEnvironment environment) =>
       client.attachTerminal(sessionId, id, environment: environment);
 }
+
+/// Whether the active Host has terminals of its own ([hostTerminalOwner]):
+/// ones that belong to no conversation and start in any folder.
+final hostTerminalsProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+  return client != null && await client.hostTerminalsAvailable();
+});
 
 /// Null while there is no connection to the active host.
 final terminalBackendProvider = Provider.autoDispose.family<TerminalBackend?, String>((ref, sessionId) {
@@ -251,6 +265,7 @@ class _Link {
 
   final String id;
   String? shellPath;
+  String? cwd;
   TerminalAttachment? attachment;
   StreamSubscription<TerminalFrame>? frames;
   StreamSubscription<void>? retain;
@@ -349,6 +364,10 @@ class TerminalWorkspace extends Notifier<TerminalWorkspaceState> {
 
   // ── Loading ──
 
+  /// Where new terminals of the Host's own start unless told otherwise: the
+  /// folder the page was opened for. Set before the first listing answers.
+  String? startIn;
+
   Future<void> _load(int epoch) async {
     final backend = _backend;
     if (backend == null || _stale(epoch)) return;
@@ -418,8 +437,9 @@ class TerminalWorkspace extends Notifier<TerminalWorkspaceState> {
 
   /// Opens a new terminal ([shellPath] from [shells]; null uses the last
   /// choice when it is still installed, else the default). With [replacing],
-  /// it takes that tab's place and the old terminal is closed.
-  Future<void> newTerminal({String? shellPath, String? replacing}) async {
+  /// it takes that tab's place and the old terminal is closed. [cwd]: where
+  /// one of the Host's own starts ([startIn] when null).
+  Future<void> newTerminal({String? shellPath, String? replacing, String? cwd}) async {
     final backend = _backend;
     if (backend == null) return;
     final id = newTerminalId();
@@ -433,7 +453,9 @@ class TerminalWorkspace extends Notifier<TerminalWorkspaceState> {
       tabs.add(tab);
     }
     state = state.copyWith(tabs: tabs, selectedId: id);
-    _links[id] = _Link(id)..shellPath = shellPath;
+    _links[id] = _Link(id)
+      ..shellPath = shellPath
+      ..cwd = cwd ?? startIn;
     if (shellPath != null) unawaited(_rememberShell(shellPath));
     await _create(id);
   }
@@ -601,6 +623,7 @@ class TerminalWorkspace extends Notifier<TerminalWorkspaceState> {
         cols: cols.clamp(2, environment.maxCols),
         rows: rows.clamp(1, environment.maxRows),
         shellPath: shellPath,
+        cwd: link.cwd,
       );
       if (_stale(epoch) || !_links.containsKey(id)) return;
       _update(id, (t) => t.copyWith(info: info, title: info.title));

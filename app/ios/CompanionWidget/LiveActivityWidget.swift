@@ -23,24 +23,34 @@ struct DSHLiveActivityWidget: Widget {
             .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          LiveClock(state: state, stale: stale, dark: true, size: 17, compact: false)
-            .padding(.trailing, 4)
-            .padding(.top, 6)
+          VStack(alignment: .trailing, spacing: 4) {
+            LiveClock(state: state, stale: stale, dark: true, size: 17, compact: false)
+            if state.badgeCount > 0 {
+              LiveBadge(count: state.badgeCount, dark: true)
+            }
+          }
+          .padding(.trailing, 4)
+          .padding(.top, 4)
         }
         DynamicIslandExpandedRegion(.center) {
+          let showStale = stale && state.isRunning && !state.isWaiting
           VStack(alignment: .leading, spacing: 2) {
             Text(state.title.isEmpty ? state.chip : state.title)
               .font(.system(size: 15, weight: .semibold))
               .foregroundStyle(Color.white)
-            Text(stale ? state.staleLabel : state.text)
+              .lineLimit(1)
+            Text(showStale ? state.staleLabel : state.text)
               .font(.system(size: 13))
-              .foregroundStyle(Color.white.opacity(0.6))
+              .foregroundStyle(Color.white.opacity(0.68))
+              .lineLimit(2)
           }
-          .lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          if state.kind == "running" && state.canStop {
+          if state.canApproveInline {
+            LiveApprovalButtons(state: state, dark: true)
+              .padding(.top, 4)
+          } else if state.isRunning && state.canStop {
             HStack {
               Spacer(minLength: 0)
               LiveStop(state: state, dark: true)
@@ -122,7 +132,8 @@ private struct LivePet: View {
 }
 
 /// Counting up while it runs; how long it took once done; else its symbol. Once the
-/// app has stopped updating it, a pause: a clock that may have stopped doesn't tick on.
+/// app has stopped updating a running turn, a pause: a clock that may have stopped doesn't tick on.
+/// Waiting states always show their urgent symbol and never dim or degrade to a pause.
 @available(iOS 16.2, *)
 private struct LiveClock: View {
   let state: DSHLiveAttributes.ContentState
@@ -132,14 +143,18 @@ private struct LiveClock: View {
   let compact: Bool
 
   var body: some View {
+    let showStale = stale && state.isRunning
     Group {
-      if stale && state.running {
+      if state.isWaiting {
+        Image(systemName: "hand.raised.fill")
+          .accessibilityLabel(state.chip)
+      } else if showStale {
         Image(systemName: "pause.fill")
           .font(.system(size: size * 0.7, weight: .semibold))
           .accessibilityLabel(state.staleLabel)
       } else if let since = state.since, let until = state.until, since < until {
         Text(timerInterval: since...until, pauseTime: until, countsDown: false, showsHours: !compact)
-      } else if let since = state.since, state.running, since < Date.distantFuture {
+      } else if let since = state.since, state.isRunning, since < Date.distantFuture {
         Text(timerInterval: since...Date.distantFuture, countsDown: false, showsHours: !compact)
       } else if let symbol = LiveTone.symbol(state) {
         Image(systemName: symbol)
@@ -149,34 +164,36 @@ private struct LiveClock: View {
     .monospacedDigit()
     .multilineTextAlignment(.trailing)
     .foregroundStyle(LiveTone.color(state, dark: dark))
-    .opacity(stale ? 0.45 : 1)
+    .opacity(showStale ? 0.45 : 1)
     .lineLimit(1)
   }
 }
 
-/// The collapsed island's right side: the clock while it works, 待确认 / 待回答 in amber
-/// when it waits on you, a mark once it is over, a pause once the app can't update it.
+/// The collapsed island's right side: 待确认 / 待回答 in amber when waiting on you (checked BEFORE
+/// stale so an urgent approval never degrades to gray pause), the clock while running, a mark once
+/// over, and a pause only when a running turn stops updating.
 @available(iOS 16.2, *)
 private struct LiveCompactStatus: View {
   let state: DSHLiveAttributes.ContentState
   let stale: Bool
 
   var body: some View {
-    if stale && state.running {
-      Image(systemName: "pause.fill")
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(Color.white.opacity(0.55))
-        .accessibilityLabel(state.staleLabel)
-    } else if state.kind == "waiting" {
+    if state.isWaiting {
       Text(state.chip)
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(LiveTone.color(state, dark: true))
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .frame(maxWidth: 52, alignment: .trailing)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: 72, alignment: .trailing)
+    } else if stale && state.isRunning {
+      Image(systemName: "pause.fill")
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(Color.white.opacity(0.55))
+        .accessibilityLabel(state.staleLabel)
     } else {
       LiveClock(state: state, stale: false, dark: true, size: 13, compact: true)
-        .frame(width: 42, alignment: .trailing)
+        .minimumScaleFactor(0.8)
+        .frame(minWidth: 36, maxWidth: 64, alignment: .trailing)
         .accessibilityLabel(state.chip)
     }
   }
@@ -190,7 +207,7 @@ private struct LiveMinimal: View {
   var body: some View {
     LivePet(state: state, height: 20, maxWidth: 24)
       .overlay(alignment: .topTrailing) {
-        if state.kind == "waiting" || state.kind == "failed" {
+        if state.isWaiting || state.kind == "failed" {
           Circle()
             .fill(LiveTone.color(state, dark: true))
             .frame(width: 6, height: 6)
@@ -198,6 +215,24 @@ private struct LiveMinimal: View {
         }
       }
       .accessibilityLabel(state.chip)
+  }
+}
+
+/// Compact +N pill for concurrent active runs or pending requests.
+@available(iOS 16.2, *)
+private struct LiveBadge: View {
+  let count: Int
+  let dark: Bool
+
+  var body: some View {
+    Text("+\(count)")
+      .font(.system(size: 11, weight: .semibold, design: .rounded))
+      .monospacedDigit()
+      .padding(.horizontal, 6)
+      .padding(.vertical, 2)
+      .background(Capsule().fill(dark ? Color.white.opacity(0.16) : Color.primary.opacity(0.09)))
+      .foregroundStyle(dark ? Color.white.opacity(0.85) : .secondary)
+      .lineLimit(1)
   }
 }
 
@@ -223,8 +258,54 @@ private struct LiveStop: View {
   }
 }
 
-/// The lock screen: the pet, what it is doing and for how long. No conversation title
-/// here, only the words that are safe for whoever holds the phone.
+/// Inline Decline / Allow actions for a waiting approval (iOS 17 and later).
+@available(iOS 16.2, *)
+private struct LiveApprovalButtons: View {
+  let state: DSHLiveAttributes.ContentState
+  let dark: Bool
+
+  var body: some View {
+    if #available(iOS 17.0, *), let requestId = state.requestId, !requestId.isEmpty {
+      HStack(spacing: 8) {
+        Button(intent: DSHLiveApprovalIntent(
+          host: state.host, sessionId: state.session, requestId: requestId, decision: "rejected"
+        )) {
+          Label(state.declineLabel, systemImage: "xmark")
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(dark ? Color.white.opacity(0.9) : Color.primary)
+
+        Button(intent: DSHLiveApprovalIntent(
+          host: state.host, sessionId: state.session, requestId: requestId, decision: "allowed-once"
+        )) {
+          Label(state.approveLabel, systemImage: "checkmark")
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(LiveTone.color(state, dark: dark).opacity(dark ? 0.28 : 0.18)))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(LiveTone.color(state, dark: dark))
+      }
+    }
+  }
+}
+
+/// The lock screen: the pet, conversation title and status/preview text (both marked
+/// `.privacySensitive()` so iOS redacts private details while locked), clock/badge,
+/// and inline Stop or Allow/Deny.
 @available(iOS 16.2, *)
 private struct LiveLockScreen: View {
   let state: DSHLiveAttributes.ContentState
@@ -233,24 +314,40 @@ private struct LiveLockScreen: View {
 
   var body: some View {
     let dark = scheme == .dark
-    HStack(alignment: .center, spacing: 14) {
-      LivePet(state: state, height: 46, maxWidth: 60, dark: dark)
-        .frame(width: 60, height: 50)
-      VStack(alignment: .leading, spacing: 3) {
-        Text(state.text)
-          .font(.system(size: 15, weight: .semibold))
-          .foregroundStyle(.primary)
-        Text(stale && state.running ? state.staleLabel : "DSH Go")
-          .font(.system(size: 13))
-          .foregroundStyle(.secondary)
-      }
-      .lineLimit(1)
-      Spacer(minLength: 8)
-      VStack(alignment: .trailing, spacing: 8) {
-        LiveClock(state: state, stale: stale, dark: dark, size: 20, compact: false)
-        if state.kind == "running" && state.canStop {
-          LiveStop(state: state, dark: dark)
+    let showStale = stale && state.isRunning
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .center, spacing: 14) {
+        LivePet(state: state, height: 46, maxWidth: 60, dark: dark)
+          .frame(width: 60, height: 50)
+        VStack(alignment: .leading, spacing: 3) {
+          if !state.title.isEmpty {
+            Text(state.title)
+              .font(.system(size: 15, weight: .semibold))
+              .foregroundStyle(.primary)
+              .lineLimit(1)
+              .privacySensitive()
+          }
+          Text(showStale ? state.staleLabel : state.text)
+            .font(.system(size: state.title.isEmpty ? 15 : 13, weight: state.title.isEmpty ? .semibold : .regular))
+            .foregroundStyle(state.title.isEmpty ? .primary : .secondary)
+            .lineLimit(2)
+            .privacySensitive()
         }
+        Spacer(minLength: 8)
+        VStack(alignment: .trailing, spacing: 6) {
+          HStack(spacing: 6) {
+            if state.badgeCount > 0 {
+              LiveBadge(count: state.badgeCount, dark: dark)
+            }
+            LiveClock(state: state, stale: stale, dark: dark, size: 20, compact: false)
+          }
+          if state.isRunning && state.canStop {
+            LiveStop(state: state, dark: dark)
+          }
+        }
+      }
+      if state.canApproveInline {
+        LiveApprovalButtons(state: state, dark: dark)
       }
     }
     .padding(.horizontal, 18)

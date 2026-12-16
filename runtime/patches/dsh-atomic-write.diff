@@ -1,3 +1,5 @@
+# Bind new locks to Linux boot/start identity and recover legacy PID-only records after 60s during upgrade; atomic-owner-identity.test.mjs covers reused PIDs, legacy recovery and long live holders.
+# Recover expired incomplete locks and abandoned takeover claims: 0.3 retains these after interrupted writers; atomic-lock-write-failure.test.mjs and atomic-claim-write-failure.test.mjs cover recovery, live holders and contention.
 # Clean only an acquired takeover claim when its record write fails: 0.3 leaves an empty claim after EFBIG; atomic-claim-write-failure.test.mjs covers real kernel failure, recovery, foreign claims and modes.
 # Clean only an acquired writer lock when its record write fails: 0.3 leaves an empty lock that later callers cannot reclaim; atomic-lock-write-failure.test.mjs covers real EFBIG, contention and normal release.
 --- a/node_modules/@deepseek-ai/dsh-atomic-write/lib/index.js
@@ -9,46 +11,227 @@
  import { dirname } from "node:path";
  import { setTimeout as setTimeout$1 } from "node:timers/promises";
  import { HarnessError } from "@deepseek-ai/dsh-error";
-@@ -124,12 +124,19 @@
- 	const record = await readLockRecord(lockPath);
- 	if (record === void 0 || !holderExited(record)) return false;
- 	const claim = `${lockPath}.takeover-${createHash("sha256").update(record).digest("hex").slice(0, 16)}`;
+@@ -89,58 +89,132 @@
+ 		return false;
+ 	}
+ }
+-/** Whether the holder a `<pid>\n` record names is proven gone: a signal probe finds no such process. */
+-function holderExited(record) {
+-	if (!/^\d+\n$/.test(record)) return false;
+-	const pid = Number(record.trim());
+-	if (pid === 0 || pid > 2147483647) return false;
+-	if (pid === process.pid) return false;
+-	try {
+-		process.kill(pid, 0);
+-		return false;
++const PROCESS_IDENTITY = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}:\d+$/;
++function recordOwner(record) {
++	const match = /^(\d+)\n(?:(.+)\n)?$/.exec(record);
++	if (match === null) return;
++	const identity = match[2];
++	if (identity !== void 0 && identity !== "-" && !PROCESS_IDENTITY.test(identity)) return;
++	const pid = Number(match[1]);
++	if (pid > 0 && pid <= 2147483647) return { pid, identity };
++}
++async function bootIdentity() {
++	if (process.platform !== "linux") return;
++	try {
++		const boot = (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
++		if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(boot)) return boot;
++	} catch {}
++}
++async function processStart(pid) {
++	if (process.platform !== "linux") return;
++	try {
++		const stat = await readFile(`/proc/${pid}/stat`, "utf8");
++		// The command name can contain spaces and parentheses; starttime is field 22.
++		const end = stat.lastIndexOf(") ");
++		if (end === -1) return;
++		const start = stat.slice(end + 2).split(" ")[19];
++		if (/^\d+$/.test(start)) return start;
++	} catch {}
++}
++/** Raw boot/start identity avoids converting procfs clock ticks to wall time. */
++async function processIdentity(pid) {
++	const [boot, start] = await Promise.all([bootIdentity(), processStart(pid)]);
++	if (boot !== void 0 && start !== void 0) return `${boot}:${start}`;
++}
++// Credential updates already wait up to 30 seconds; an incomplete record older
++// than that cannot remain a permanent barrier after an interrupted writer.
++const ABANDONED_LOCK_MS = 3e4;
++// Old PID-only writers must be stopped during upgrade. Their records cannot
++// distinguish a reused PID, so migration favors recovery after one minute.
++const LEGACY_LOCK_MS = 6e4;
++async function readLockSnapshot(lockPath) {
++	try {
++		const info = await lstat(lockPath);
++		if (!info.isFile()) return;
++		const record = await readFile(lockPath, "utf8");
++		return { record, info };
++	} catch {
++		return;
++	}
++}
++function lockIdentity(snapshot) {
++	const { dev, ino, mtimeMs, ctimeMs } = snapshot.info;
++	return `${dev}:${ino}:${mtimeMs}:${ctimeMs}`;
++}
++function sameLock(left, right) {
++	return left !== void 0 && left.record === right.record && lockIdentity(left) === lockIdentity(right);
++}
++async function canTakeOver(snapshot, claim = false) {
++	if (snapshot === void 0) return false;
++	const age = Date.now() - snapshot.info.mtimeMs;
++	const owner = recordOwner(snapshot.record);
++	if (owner === void 0) return age >= ABANDONED_LOCK_MS;
++	if (claim && age < ABANDONED_LOCK_MS) return false;
++	if (owner.identity === void 0 && age >= LEGACY_LOCK_MS) return true;
++	if (owner.identity !== void 0 && owner.identity !== "-") {
++		const [boot, start] = owner.identity.split(":");
++		const currentBoot = await bootIdentity();
++		if (currentBoot !== void 0) {
++			if (currentBoot !== boot) return true;
++			const currentStart = await processStart(owner.pid);
++			if (currentStart !== void 0) return currentStart !== start;
++		}
++	}
++	try {
++		process.kill(owner.pid, 0);
+ 	} catch (error) {
+ 		return error.code === "ESRCH";
+ 	}
+-}
+-/** The lock file's content, or undefined when it cannot be read. */
+-async function readLockRecord(lockPath) {
+-	try {
+-		return await readFile(lockPath, "utf8");
+-	} catch (error) {
+-		return;
+-	}
+-}
+-/**
+-* Remove the lock when its recorded holder exited. Contenders that read the
+-* same record serialize on a claim file named after it. Under the claim, the
+-* claimant re-reads the lock and probes its PID again, and removes it only
+-* when it still holds that record and that PID is still gone: the record's
+-* holder can no longer release it, and no other contender can remove it
+-* without the claim, so a removal never deletes a lock another contender
+-* acquired after the dead holder's, including one whose holder reused the PID.
+-* @returns Whether this call removed the dead holder's lock.
+-*/
+-async function takeOverExitedLock(lockPath) {
+-	const record = await readLockRecord(lockPath);
+-	if (record === void 0 || !holderExited(record)) return false;
+-	const claim = `${lockPath}.takeover-${createHash("sha256").update(record).digest("hex").slice(0, 16)}`;
 -	try {
 -		await writeFile(claim, `${process.pid}\n`, {
 -			mode: 384,
 -			flag: "wx"
 -		});
 -	} catch (error) {
-+	let handle;
-+	try {
-+		handle = await open(claim, "wx", 384);
+-		const code = error.code;
+-		if (code === "EEXIST" || code === "EPERM") return false;
+-		throw error;
+-	}
+-	try {
+-		if (await readLockRecord(lockPath) !== record || !holderExited(record)) return false;
++	return false;
++}
++async function removeUnchangedClaim(path, snapshot) {
++	const current = await readLockSnapshot(path);
++	if (sameLock(current, snapshot) && await canTakeOver(current, true)) await rm(path, { force: true });
++}
++/**
++* Serialize a takeover without unlinking a claim another contender may replace.
++* An abandoned claim names the next generation by its file identity; contenders
++* that observe the same dead generation still compete through one exclusive open.
++* Old generations are cleaned only after acquiring the new main writer lock.
++*/
++async function takeOverExitedLock(lockPath, abandonedClaims, ownerRecord) {
++	const snapshot = await readLockSnapshot(lockPath);
++	if (!await canTakeOver(snapshot)) return false;
++	let claim = `${lockPath}.takeover-${createHash("sha256").update(snapshot.record).digest("hex").slice(0, 16)}`;
++	const abandoned = [];
++	for (;;) {
++		let handle;
 +		try {
-+			await handle.writeFile(`${process.pid}\n`);
-+		} finally {
-+			await handle.close();
++			handle = await open(claim, "wx", 384);
++			try {
++				await handle.writeFile(ownerRecord);
++			} finally {
++				await handle.close();
++			}
++			break;
++		} catch (error) {
++			if (handle !== void 0) {
++				await rm(claim, { force: true });
++				throw error;
++			}
++			if (error.code === "EPERM") return false;
++			if (error.code !== "EEXIST") throw error;
++			const previous = await readLockSnapshot(claim);
++			if (!await canTakeOver(previous, true)) return false;
++			abandoned.push({ path: claim, snapshot: previous });
++			const identity = `${claim}\n${lockIdentity(previous)}\n${previous.record}`;
++			claim = `${lockPath}.takeover-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`;
 +		}
-+	} catch (error) {
-+		if (handle !== void 0) {
-+			await rm(claim, { force: true });
-+			throw error;
-+		}
- 		const code = error.code;
- 		if (code === "EEXIST" || code === "EPERM") return false;
- 		throw error;
-@@ -211,13 +218,20 @@
++	}
++	try {
++		const current = await readLockSnapshot(lockPath);
++		if (!sameLock(current, snapshot) || !await canTakeOver(current)) return false;
+ 		try {
+ 			await rm(lockPath, { force: true });
+-		} catch (error) {
++		} catch {
+ 			return false;
+ 		}
++		abandonedClaims.push(...abandoned);
+ 		return true;
+ 	} finally {
+ 		await rm(claim, { force: true }).catch((error) => {});
+@@ -187,13 +261,16 @@
+ * contention only when a fresh `lstat` confirms the lock path exists, covering
+ * Windows exclusive-create behavior. Windows retries one unconfirmed EPERM
+ * because the holder can release before the probe; a repeated unconfirmed
+-* permission error is rethrown. The lock records its holder's PID. A contender
+-* removes the lock and retries at once when no process with that PID exists
+-* (`ESRCH`); any other lock, including one whose holder exists under another
+-* user (`EPERM`) or whose record is incomplete, is waited for. Contention backs
+-* off exponentially and times out after the deadline. A holder whose PID a
+-* live process reused keeps its lock until an operator removes it. Takeover
+-* proves only that the recorded process exited: an operation that starts other
++* permission error is rethrown. The lock records its PID and, on Linux where
++* procfs is readable, its boot/start identity. A changed boot, a different start
++* within the same boot, or a missing process (`ESRCH`) allows takeover. Matching
++* identities and unresolved live PIDs never expire. Unavailable identity uses `-`.
++* Incomplete records recover after 30 seconds. Legacy PID-only records recover
++* after 60 seconds even if that PID exists or is inaccessible: this is upgrade
++* recovery, not proof that an old writer exited. Old writers must be stopped;
++* old versions also cannot safely interpret the new record while sharing a
++* directory. Contention backs off exponentially and times out at the deadline.
++* An operation that starts other
+ * writers must stop them with it or leave its successor a way to find them.
+ * PIDs are compared on the contender's host, so writers on other hosts or in
+ * other PID namespaces sharing the file are unsupported and could both hold
+@@ -207,27 +284,39 @@
+ async function withFileLock(filename, operation, options) {
+ 	const lockPath = `${filename}.lock`;
+ 	const deadline = Date.now() + (options?.waitMs ?? DEFAULT_LOCK_WAIT_MS);
++	const ownerRecord = `${process.pid}\n${await processIdentity(process.pid) ?? "-"}\n`;
+ 	let delay = LOCK_RETRY_INITIAL_MS;
  	let retriedUnconfirmedPermissionError = false;
++	const abandonedClaims = [];
  	for (;;) {
  		options?.signal?.throwIfAborted();
--		try {
++		let handle;
+ 		try {
 -			await writeFile(lockPath, `${process.pid}\n`, {
 -				mode: 384,
 -				flag: "wx"
 -			});
-+		let handle;
-+		try {
 +			handle = await open(lockPath, "wx", 384);
 +			try {
-+				await handle.writeFile(`${process.pid}\n`);
++				await handle.writeFile(ownerRecord);
 +			} finally {
 +				await handle.close();
 +			}
@@ -61,3 +244,17 @@
  			if (!await isLockContention(error, lockPath)) {
  				if (process.platform !== "win32" || error?.code !== "EPERM" || retriedUnconfirmedPermissionError) throw error;
  				retriedUnconfirmedPermissionError = true;
+-			} else if (await takeOverExitedLock(lockPath)) continue;
++			} else if (await takeOverExitedLock(lockPath, abandonedClaims, ownerRecord)) continue;
+ 		}
+ 		if (Date.now() >= deadline) throw new FileLockError(lockPath);
+ 		await setTimeout$1(delay, void 0, { signal: options?.signal });
+ 		delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
+ 	}
+ 	try {
++		for (const { path, snapshot } of abandonedClaims) {
++			await removeUnchangedClaim(path, snapshot).catch((error) => {});
++		}
+ 		options?.signal?.throwIfAborted();
+ 		return await operation();
+ 	} finally {

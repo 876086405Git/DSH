@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/quick_panel_state.dart';
 import '../common/app_sheet.dart';
@@ -44,6 +45,7 @@ class _QuickPanelItemsSheetState extends ConsumerState<QuickPanelItemsSheet> {
   }
 
   void _move(int from, int to) {
+    Feel.tick();
     setState(() {
       final moved = _rows.removeAt(from);
       _rows.insert(to.clamp(0, _rows.length), moved);
@@ -120,6 +122,7 @@ class _QuickPanelItemsSheetState extends ConsumerState<QuickPanelItemsSheet> {
                         ),
                         child: child,
                       ),
+                      onReorderStart: (_) => Feel.press(),
                       onReorderItem: _move,
                       itemBuilder: (context, i) => row(_rows[i], i),
                     ),

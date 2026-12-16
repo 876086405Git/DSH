@@ -332,4 +332,52 @@ void main() {
     );
     expect(tester.takeException(), isA<FlutterError>());
   });
+
+  testWidgets('static fast path skips saveLayer at rest for a single pill and switches to goo on motion or multi-blob', (
+    tester,
+  ) async {
+    Liquid.debugLastPaintUsedStaticFastPath = false;
+    // Single undeformed pill at rest (including outer + inset shadows) uses static fast path.
+    await tester.pumpWidget(
+      _app(
+        Liquid(
+          fill: _fill,
+          blur: LiquidTabs.blur,
+          shadows: LiquidShadows.figmaSoft(Brightness.dark),
+          child: SizedBox(
+            width: 240,
+            height: 40,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 20,
+                  top: 5,
+                  child: LiquidItem(
+                    key: const ValueKey('static-pill'),
+                    effect: LiquidEffect.move,
+                    radius: BorderRadius.circular(999),
+                    child: const SizedBox(width: 60, height: 30),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(Liquid.debugLastPaintUsedStaticFastPath, isTrue);
+    final img = await _shot(tester);
+    expect(await _pixel(tester, img, const Offset(50, 20)), _is(_fill));
+    img.dispose();
+
+    // Moving wakes the engine and switches to goo filter layers.
+    await tester.pumpWidget(slider(0));
+    expect(Liquid.debugLastPaintUsedStaticFastPath, isTrue);
+    await tester.pumpWidget(slider(160));
+    expect(Liquid.debugLastPaintUsedStaticFastPath, isFalse);
+
+    // Multi-blob groups never take the single-pill static fast path.
+    await tester.pumpWidget(_app(const _Menu(open: false)));
+    expect(Liquid.debugLastPaintUsedStaticFastPath, isFalse);
+  });
 }

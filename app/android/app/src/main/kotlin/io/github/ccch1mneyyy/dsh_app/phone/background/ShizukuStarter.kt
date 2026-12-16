@@ -54,7 +54,7 @@ class ShizukuStarter(
 
     // Refresh the service for every installed APK, not only manually remembered protocol bumps.
     @Suppress("DEPRECATION")
-    private val serviceVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+    private val serviceVersion by lazy { context.packageManager.getPackageInfo(context.packageName, 0).versionCode }
     private val args0: Shizuku.UserServiceArgs
         get() = Shizuku.UserServiceArgs(ComponentName(context, PrivilegedDisplayService::class.java))
             .tag("dsh.vdisplay").processNameSuffix("vdisplay").version(serviceVersion).daemon(false)
@@ -69,13 +69,18 @@ class ShizukuStarter(
     }.getOrDefault(false)
 
     // ShizukuProvider has already run Sui.init() before the Activity; isSui() only reads its result.
-    fun status(): ShizukuStatus = ShizukuStatus.fromFacts(appInstalled(), Sui.isSui(), running(), granted())
+    fun status(): ShizukuStatus {
+        val isRunning = running()
+        val isGranted = isRunning && runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        return ShizukuStatus.fromFacts(appInstalled(), Sui.isSui(), isRunning, isGranted)
+    }
 
     fun uid(): Int = runCatching { Shizuku.getUid() }.getOrDefault(-1)
 
     /** A one-line reason when not ready, else null. */
-    fun reason(): String? {
-        val status = status()
+    fun reason(status: ShizukuStatus = status()): String? {
         val sui = status.provider == ShizukuStatus.SUI
         return when {
             !status.installed -> AppStrings.get(context, R.string.background_shizuku_missing)

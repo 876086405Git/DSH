@@ -175,6 +175,7 @@ export class RuntimePlugin implements FlutterPlugin, MethodCallHandler, StreamHa
     }
     // Preview must not trigger pending recovery writes through initialization.
     if (call.method === 'lastKnownGood') { result.success(await controller.lastKnownGood()); return; }
+    if (call.method === 'thirdPartyPlugins') { result.success(await controller.thirdPartyPlugins()); return; }
     if (call.method === 'reminderAccess') { result.success(controller.reminderAccess()); return; }
     // Linux status is read-only and never enters installer/recovery initialization.
     if (call.method === 'getLinuxStatus') { result.success(await controller.getLinuxStatus()); return; }
@@ -249,6 +250,7 @@ export class RuntimePlugin implements FlutterPlugin, MethodCallHandler, StreamHa
       case 'failureLog': result.success(controller.failureLog()); return;
 
       case 'restoreLastKnownGood': result.success(await controller.restoreLastKnownGood()); return;
+      case 'disableThirdPartyPlugins': result.success(await controller.disableThirdPartyPlugins()); return;
       case 'storageStatus':
         result.success(new Map<string, Object | null>([['granted', false], ['permission', false], ['legacy', false], ['guestPath', '']])); return;
       case 'networkMetered': result.success(await controller.networkMetered()); return;

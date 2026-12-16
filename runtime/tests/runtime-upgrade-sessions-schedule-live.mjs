@@ -1,5 +1,5 @@
 // Actual released rc1/0.3 npm implementations and temporary on-disk data.
-// DSH_OLD_PREFIX=<0.2.2-rc.1> DSH_PREFIX=<patched 0.3.0-rc.1> node --test runtime/tests/runtime-upgrade-sessions-schedule-live.mjs
+// DSH_OLD_PREFIX=<0.2.2-rc.1> DSH_PREFIX=<patched 0.3.0-rc.2> node --test runtime/tests/runtime-upgrade-sessions-schedule-live.mjs
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import test from 'node:test';
 if (!process.env.DSH_OLD_PREFIX || !process.env.DSH_PREFIX) throw Error('Set DSH_OLD_PREFIX and DSH_PREFIX to isolated patched release prefixes');
 const loadFrom = prefix => name => import(pathToFileURL(join(resolve(prefix), 'node_modules/@deepseek-ai', name, 'lib/index.js')));
 const oldLoad = loadFrom(process.env.DSH_OLD_PREFIX), newLoad = loadFrom(process.env.DSH_PREFIX);
-for (const [prefix, version] of [[process.env.DSH_OLD_PREFIX, '0.2.2-rc.1'], [process.env.DSH_PREFIX, '0.3.0-rc.1']]) {
+for (const [prefix, version] of [[process.env.DSH_OLD_PREFIX, '0.2.2-rc.1'], [process.env.DSH_PREFIX, '0.3.0-rc.2']]) {
   assert.equal(JSON.parse(await readFile(join(resolve(prefix), 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version, version);
 }
 

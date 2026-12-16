@@ -27,4 +27,21 @@ void main() {
     expect(prefs.bodyHeight, 48.0);
     expect(prefs.position, 1.0);
   });
+
+  test('闲着时变淡 is on until turned off, and stays off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.listen(petPrefsProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(petPrefsProvider).fade, isTrue);
+    await container.read(petPrefsProvider.notifier).setFade(false);
+    expect(container.read(petPrefsProvider).fade, isFalse);
+
+    final again = ProviderContainer();
+    addTearDown(again.dispose);
+    again.listen(petPrefsProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(again.read(petPrefsProvider).fade, isFalse);
+  });
 }

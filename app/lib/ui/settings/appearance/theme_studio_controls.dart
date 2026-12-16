@@ -227,7 +227,10 @@ class StudioSlider extends StatelessWidget {
             inactiveColor: scheme.onSurface.withValues(alpha: 0.1),
             onChanged: (raw) {
               final next = _snap(raw);
-              if (next != value) onChanged(next);
+              if (next != value) {
+                Feel.detent();
+                onChanged(next);
+              }
             },
           ),
         ),

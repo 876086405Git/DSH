@@ -176,6 +176,73 @@ void main() {
     expect(find.text('10 个'), findsOneWidget);
   });
 
+  testWidgets('the agent loop page holds the persona (a block of text) and the action-card switch', (tester) async {
+    final fake = FakeSettingsHost();
+    fake.namespaces['system-prompt'] = FakeNamespace(
+      ns: 'system-prompt',
+      schemaJson: {
+        'uid': 3,
+        'refs': {
+          '1': {
+            'type': 'string',
+            'meta': {'default': ''},
+          },
+          '3': {
+            'type': 'object',
+            'meta': {'default': {}},
+            'dict': {'personaPrefix': 1, 'personaSuffix': 1},
+          },
+        },
+      },
+      base: {'personaPrefix': '', 'personaSuffix': ''},
+    );
+    fake.namespaces['action-cards'] = FakeNamespace(
+      ns: 'action-cards',
+      schemaJson: {
+        'uid': 2,
+        'refs': {
+          '1': {
+            'type': 'boolean',
+            'meta': {'default': true},
+          },
+          '2': {
+            'type': 'object',
+            'meta': {'default': {}},
+            'dict': {'enabled': 1},
+          },
+        },
+      },
+      base: {'enabled': true},
+    );
+    await open(tester, const AgentLoopSettingsPage(), fake: fake);
+    expect(find.text('人设'), findsOneWidget);
+    await tester.tap(find.text('个性化推荐'));
+    await flush(tester);
+    expect(host.mutates().last['ns'], 'action-cards');
+    expect(lastOps(), [
+      {
+        'op': 'set',
+        'path': ['enabled'],
+        'value': false,
+      },
+    ]);
+
+    await tester.tap(find.text('人设前缀'));
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('text-input'))).maxLines, greaterThan(1));
+    await tester.enterText(find.byKey(const ValueKey('text-input')), '你叫小鲸。\n说话简短。');
+    await tester.tap(find.text('完成'));
+    await flush(tester);
+    expect(host.mutates().last['ns'], 'system-prompt');
+    expect(lastOps(), [
+      {
+        'op': 'set',
+        'path': ['personaPrefix'],
+        'value': '你叫小鲸。\n说话简短。',
+      },
+    ]);
+  });
+
   testWidgets('a home patch locks the page: calm hint, nothing opens', (tester) async {
     final fake = FakeSettingsHost()..namespaces['agent-loop']!.overlay = {'maxParallelToolCalls': 3};
     await open(tester, const AgentLoopSettingsPage(), fake: fake);

@@ -1,0 +1,58 @@
+{
+  "agentHostUse": "在这台电脑上运行 Agent",
+  "agentHostUseHint": "Claude、Codex 等直接在电脑上工作，手机断开也会接着做",
+  "agentHostTitle": "电脑上的 Agent 服务",
+  "agentHostInstalling": "正在安装到电脑…",
+  "agentHostStarting": "正在启动…",
+  "agentHostStopping": "正在停止…",
+  "agentHostRemoving": "正在移除…",
+  "agentHostRunning": "运行中 · {version}",
+  "@agentHostRunning": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agentHostUpdating": "新版已装好，Agent 空闲时换上",
+  "agentHostRolledBack": "新版没能启动，继续用 {version}",
+  "@agentHostRolledBack": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agentHostAutostart": "开机自动启动",
+  "agentHostAutostartHint": "电脑重启后自己运行",
+  "agentHostAutostartLogin": "登录电脑后启动，退出登录时停止",
+  "agentHostAutostartUnsupported": "这台电脑不支持自动启动",
+  "agentHostAutoUpdate": "自动更新",
+  "agentHostAutoUpdateHint": "跟随 DSH Go，Agent 空闲时换上新版",
+  "agentHostRemove": "从电脑上移除",
+  "agentHostRemoveTitle": "从电脑上移除 Agent 服务？",
+  "agentHostRemoveBody": "正在运行的 Agent 会停止，程序和自动启动会删掉。对话记录、渠道和设置留在电脑上。",
+  "agentHostRemoveAction": "移除",
+  "agentHostStopTitle": "停止电脑上的 Agent？",
+  "agentHostStopBody": "有 Agent 还在工作，停止后这一轮不会做完。对话记录会留着。",
+  "agentHostStopAction": "停止",
+  "agentHostNoNode": "电脑上没找到 Node.js，装好 22 或更新的版本再试",
+  "agentHostOldNode": "电脑上的 Node.js 是 {version}，需要 22 或更新的版本",
+  "@agentHostOldNode": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "agentHostNoShell": "在电脑上运行不了命令",
+  "agentHostFailed": "没能在电脑上运行 Agent 服务",
+  "agentHostChangeFailed": "没能改：{reason}",
+  "@agentHostChangeFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
+}

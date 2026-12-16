@@ -108,13 +108,13 @@ class BridgeDependencyTests(unittest.TestCase):
         for name in ['lib', 'patches', 'bridge', 'boot', 'direct', 'session-deletion']:
             shutil.copytree(ROOT / 'runtime' / name, runtime / name, symlinks=True,
                             ignore=shutil.ignore_patterns('node_modules', '__pycache__'))
-        before = recipe.recipe_inputs(runtime, '0.3.0-rc.1')
+        before = recipe.recipe_inputs(runtime, '0.3.0-rc.2')
         bridge = runtime / 'bridge/dsh-go-bridge'
         shutil.copytree(self.prefix / 'node_modules', bridge / 'node_modules')
-        self.assertEqual(recipe.recipe_inputs(runtime, '0.3.0-rc.1'), before)
+        self.assertEqual(recipe.recipe_inputs(runtime, '0.3.0-rc.2'), before)
         with (bridge / 'package-lock.json').open('a') as lock:
             lock.write('\n')
-        self.assertNotEqual(recipe.recipe_inputs(runtime, '0.3.0-rc.1'), before)
+        self.assertNotEqual(recipe.recipe_inputs(runtime, '0.3.0-rc.2'), before)
 
     def test_different_lock_and_incomplete_resource_installation_are_rejected(self):
         prefix = self.root / 'incomplete'

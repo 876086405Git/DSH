@@ -41,6 +41,24 @@ class DraftAttachment {
   int get size => bytes.length;
 }
 
+/// How a message names the files put on the Host for it: after the words, one
+/// a line, by the path the agent can read.
+const _uploadedFile = 'Attached file: ';
+
+String withUploadedFiles(String text, List<String> paths) =>
+    paths.isEmpty ? text : [if (text.isNotEmpty) '$text\n', for (final path in paths) '$_uploadedFile$path'].join('\n');
+
+/// [withUploadedFiles] taken apart again, for showing the files as cards.
+({String text, List<String> files}) splitUploadedFiles(String text) {
+  final lines = text.split('\n');
+  final files = <String>[];
+  while (lines.isNotEmpty && lines.last.startsWith(_uploadedFile)) {
+    files.insert(0, lines.removeLast().substring(_uploadedFile.length));
+  }
+  if (files.isEmpty) return (text: text, files: const []);
+  return (text: lines.join('\n').trimRight(), files: files);
+}
+
 /// Valid file picks plus the first rejected item, so an unreadable or oversized
 /// file does not discard the rest of a multi-selection.
 class PickedAttachments {
@@ -125,6 +143,46 @@ int totalAttachmentBytes(Iterable<DraftAttachment> attachments) {
 /// page's composer).
 String? attachmentBudgetProblem(int heldBytes, DraftAttachment a, {int limit = maxMessageBytes}) =>
     heldBytes + a.size > limit ? appL10n.stateAttachmentTotalLimit : null;
+
+/// What of [picked] joins a tray already holding [held] (at most [limit]
+/// pieces, within the byte budget), and the first problem with the rest
+/// ([problem], if given, is said first).
+({List<DraftAttachment> ok, String? problem}) admitDrafts(
+  List<DraftAttachment> held,
+  Iterable<DraftAttachment> picked, {
+  int limit = maxAttachments,
+  String? problem,
+}) {
+  final room = limit - held.length;
+  var heldBytes = totalAttachmentBytes(held);
+  final ok = <DraftAttachment>[];
+  for (final a in picked) {
+    final p = attachmentProblem(a) ?? attachmentBudgetProblem(heldBytes, a);
+    if (p != null) {
+      problem ??= p;
+    } else if (ok.length < room) {
+      ok.add(a);
+      heldBytes += a.size;
+    } else {
+      problem ??= appL10n.chatAttachmentLimit(limit);
+    }
+  }
+  return (ok: ok, problem: problem);
+}
+
+/// An image from the keyboard (screenshot, sticker) as a draft; null when it
+/// brought no bytes.
+DraftAttachment? keyboardPicture(KeyboardInsertedContent content) {
+  final data = content.data;
+  if (data == null || data.isEmpty) return null;
+  final extension = switch (content.mimeType) {
+    'image/jpeg' => 'jpg',
+    'image/gif' => 'gif',
+    'image/webp' => 'webp',
+    _ => 'png',
+  };
+  return DraftAttachment.sniff('${appL10n.fileImageName}.$extension', data);
+}
 
 /// The system pickers behind the composer's ＋ menu. Tests swap in a fake.
 abstract class AttachmentPicker {

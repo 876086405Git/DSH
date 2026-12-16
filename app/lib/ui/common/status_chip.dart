@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../theme/theme.dart';
 import 'pressable.dart';
 import 'status_dot.dart';
@@ -102,21 +103,23 @@ class StatusChip extends StatelessWidget {
         ],
       ),
     );
-    if (onTap != null) {
+    // Touch and screen reader alike.
+    final tap = feelTap(onTap);
+    if (tap != null) {
       chip = Pressable(
         behavior: HitTestBehavior.translucent,
         child: Material(
           type: MaterialType.transparency,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(onTap: onTap, child: chip),
+          child: InkWell(onTap: tap, child: chip),
         ),
       );
     }
     return Semantics(
       container: true,
-      button: onTap != null,
-      onTap: onTap,
+      button: tap != null,
+      onTap: tap,
       label: label,
       excludeSemantics: true,
       child: chip,

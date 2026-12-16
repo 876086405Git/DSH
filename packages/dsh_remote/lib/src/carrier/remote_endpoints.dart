@@ -5,9 +5,11 @@ part of 'tunnel_carrier.dart';
 
 // The Host checks the response size *after* dispatch. Default to one execution.
 const _replayableReads = <String>{
+  agentBackendsImageEndpoint,
   'agentPresets/list',
   'agentPresets/read',
   'commands/list',
+  'connectors/scanImports',
   'credentials/describe',
   'directoryPicker/list',
   'fileReferences/list',
@@ -89,9 +91,14 @@ bool _canReplay(String endpoint, Map<String, Object?> args) {
 
 const _streamEndpoints = <String>{
   r'$events',
+  agentBackendsWatchEndpoint,
   'claudeCodeMods/watchBand',
+  'connectorAccounts/watch',
+  'connectors/watchServers',
   'deviceHub/presence',
   DsBotRpcTransport.feedEndpoint,
+  'hostTerminal/follow',
+  'hostTerminal/retain',
   'job/follow',
   'job/list',
   'mcpManager/watch',
@@ -114,11 +121,19 @@ const harnessRemoteAllowlist = <String>{
   ..._streamEndpoints,
   ..._replayableReads,
   r'$events/result',
+  // Mixed read/write commands: never include this endpoint in replayableReads.
+  agentBackendsCallEndpoint,
   DsBotRpcTransport.callEndpoint,
   'agentPresets/select',
   'agentTeams/setEnabled',
   'claudeCodeMods/pressBand',
   'commands/execute',
+  'connectorAccounts/cancel',
+  'connectorAccounts/start',
+  'connectors/importServers',
+  'connectors/removeServer',
+  'connectors/saveServer',
+  'connectors/setServerEnabled',
   'cotTranslation/limits',
   'cotTranslation/translate',
   'credentials/set',
@@ -141,9 +156,10 @@ const harnessRemoteAllowlist = <String>{
   'messageFeedback/delete',
   'messageFeedback/put',
   'models/initializeDefaultModel',
-  // 插件的本地 web 路由转发（ds-harness-remote 的 RPC 方法名）。
-  // 具体放行哪个插件路由由 Host 侧 PLUGIN_ROUTE_ALLOWLIST 决定，这里只允许发这条 RPC。
-  'plugin.route.call',
+    // 插件的本地 web 路由转发（ds-harness-remote 的 RPC 方法名）。
+    // 具体放行哪个插件路由由 Host 侧 PLUGIN_ROUTE_ALLOWLIST 决定，这里只允许发这条 RPC。
+    'plugin.route.call',
+    'pluginManager/installBundle',
   'pluginManager/setBundleEnabled',
   'pluginManager/setPluginEnabled',
   'schedule/delete',
@@ -162,6 +178,14 @@ const harnessRemoteAllowlist = <String>{
   'session/workspacePathApplications',
   'sessionAutoResume/decide',
   'settings/mutate',
+  'hostTerminal/capabilities',
+  'hostTerminal/close',
+  'hostTerminal/create',
+  'hostTerminal/environment',
+  'hostTerminal/list',
+  'hostTerminal/rename',
+  'hostTerminal/resize',
+  'hostTerminal/write',
   'settings/replace',
   'settings/update',
   'speech/cancelPreparation',

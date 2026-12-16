@@ -116,7 +116,7 @@ class _PetCustomSizePanelState extends ConsumerState<PetCustomSizePanel> {
               onChanged: (raw) {
                 final next = PetCustomSizePanel.snap(raw);
                 if (next == PetCustomSizePanel.snap(height)) return;
-                Feel.tick();
+                Feel.detent();
                 setState(() => _draft = next);
               },
               onChangeEnd: (raw) {

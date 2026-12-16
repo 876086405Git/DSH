@@ -49,15 +49,6 @@ mixin _Landing on ConsumerState<ChatList>, TickerProvider {
 
   void _toggleStamp(String id) => _stamp.value = _stamp.value == id ? null : id;
 
-  /// The line under a reply: when it was answered and by which model. None
-  /// while it is written.
-  static String Function()? _replyStamp(AssistantChatItem item) {
-    final time = item.time;
-    if (time == null || item.streaming || item.text.trim().isEmpty) return null;
-    final model = item.model;
-    return () => [formatWhen(time), if (model != null && model.isNotEmpty) shortModelName(model)].join(' · ');
-  }
-
   /// The list fading for a far landing.
   Widget _veiled(Widget list) => FadeTransition(
     opacity: _veil,
@@ -152,4 +143,13 @@ mixin _Landing on ConsumerState<ChatList>, TickerProvider {
     _glow.value = null;
     _glow.value = key;
   }
+}
+
+/// The line under a reply: when it was answered and by which model. None
+/// while it is written.
+String Function()? replyStampOf(AssistantChatItem item) {
+  final time = item.time;
+  if (time == null || item.streaming || item.text.trim().isEmpty) return null;
+  final model = item.model;
+  return () => [formatWhen(time), if (model != null && model.isNotEmpty) shortModelName(model)].join(' · ');
 }

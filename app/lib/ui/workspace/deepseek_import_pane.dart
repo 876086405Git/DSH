@@ -97,7 +97,7 @@ class _DeepSeekImportPaneState extends ConsumerState<DeepSeekImportPane> {
             case DeepSeekImportDone():
               _done = event;
               _import = null;
-              Feel.moment(Haptic.success);
+              Feel.finished();
               unawaited(ref.read(sessionsProvider.notifier).refresh());
             case DeepSeekImportFailed(:final reason):
               _error = _failure(context.l10n, reason);

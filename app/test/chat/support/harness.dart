@@ -288,6 +288,12 @@ class FakeSessions extends SessionsController {
   final String created;
   var creates = 0;
 
+  /// The preset each create asked for (null: the Host's default).
+  final createdPresets = <String?>[];
+
+  /// Holds each create until completed.
+  Completer<void>? gate;
+
   /// What the session list says.
   var listed = const <SessionSummary>[];
 
@@ -295,8 +301,14 @@ class FakeSessions extends SessionsController {
   Future<List<SessionSummary>> build() async => listed;
 
   @override
-  Future<String> create({bool autoApprove = true}) async {
+  Future<String> create({
+    bool autoApprove = true,
+    String? agentPreset,
+    void Function(String?, String)? onPresetFallback,
+  }) async {
     creates++;
+    createdPresets.add(agentPreset);
+    await gate?.future;
     return created;
   }
 

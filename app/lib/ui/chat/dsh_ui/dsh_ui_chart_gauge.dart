@@ -72,7 +72,7 @@ extension on _DshUiChartViewState {
   }
 }
 
-class _GaugeGeometry {
+class _GaugeGeometry implements _Disposable {
   _GaugeGeometry(this.chart, Size size, _Styles styles) {
     final g = chart.gauge!;
     minLabel = styles.text(formatDshUiCompact(g.min), styles.tick);
@@ -97,6 +97,13 @@ class _GaugeGeometry {
   late final Offset center;
 
   Offset at(double angle, double r) => center + Offset(math.cos(angle), math.sin(angle)) * r;
+
+  @override
+  void dispose() {
+    minLabel.dispose();
+    maxLabel.dispose();
+    targetLabel?.dispose();
+  }
 }
 
 class _GaugePainter extends CustomPainter {

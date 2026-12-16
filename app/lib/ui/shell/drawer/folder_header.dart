@@ -56,6 +56,8 @@ class DrawerFolderHeader extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
+            // The long press feels its own way; InkWell's would buzz a second time.
+            enableFeedback: false,
             splashFactory: rowSplash(context),
             customBorder: Squircle.border(AppShape.md),
             child: SizedBox(

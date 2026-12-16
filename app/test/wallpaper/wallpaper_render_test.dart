@@ -217,4 +217,14 @@ void main() {
       expect(guarded.colorScheme.primary, look.guard(scheme.primary));
     }
   });
+
+  test('WallpaperBake.blurScale and blurFilter downscale high-sigma live blurs', () {
+    expect(WallpaperBake.blurScale(3.0, 0), 1.0);
+    expect(WallpaperBake.blurScale(3.0, 6.0), 1.0);
+    expect(WallpaperBake.blurScale(3.0, 12.0), lessThan(1.0));
+    expect(WallpaperBake.blurScale(3.0, 20.0), lessThan(WallpaperBake.blurScale(3.0, 12.0)));
+    expect(WallpaperBake.blurFilter(4.0, 3.0).toString(), contains('ImageFilter.blur'));
+    expect(WallpaperBake.blurFilter(14.0, 3.0).toString(), contains('ImageFilter.compose'));
+    expect(WallpaperBake.blurFilter(14.0, 3.0).toString(), contains('matrix('));
+  });
 }

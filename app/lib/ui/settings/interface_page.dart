@@ -158,11 +158,15 @@ class InterfacePage extends ConsumerWidget {
                   if (v) Feel.haptic(Haptic.on);
                 },
               ),
-              SettingsSwitchTile(
-                spot: Spots.feelStreamHaptics,
-                subtitle: l10n.feelStreamHapticsHint,
-                value: feel.haptics && feel.streamHaptics,
-                onChanged: feel.haptics ? (v) => unawaited(Feel.set(feel.copyWith(streamHaptics: v))) : null,
+              // A rotor motor plays none of the faint, quick beats: say why the row is off.
+              ValueListenableBuilder<bool>(
+                valueListenable: Feel.fineMotor,
+                builder: (context, fine, _) => SettingsSwitchTile(
+                  spot: Spots.feelStreamHaptics,
+                  subtitle: fine ? l10n.feelStreamHapticsHint : l10n.feelStreamHapticsCoarse,
+                  value: feel.haptics && feel.streamHaptics && fine,
+                  onChanged: feel.haptics && fine ? (v) => unawaited(Feel.set(feel.copyWith(streamHaptics: v))) : null,
+                ),
               ),
               // HarmonyOS has no player for them yet.
               if (sounds) ...[
@@ -256,13 +260,18 @@ class InterfacePage extends ConsumerWidget {
                 _field('ui-settings', 'enabled'),
                 _field('ui-chat', 'transcriptView'),
                 _field('ui-chat', 'collapseTiming'),
+                _field('ui-chat', 'foldedReplies'),
                 _field('ui-chat', 'performanceUsage'),
               ],
             ),
             SchemaFormSection(
               title: l10n.engineGeneralWebSending,
               footer: l10n.engineGeneralWebOnlyHint,
-              fields: [_field('ui-conversation', 'busyEnter'), _field('ui-chat', 'linkOpening')],
+              fields: [
+                _field('ui-conversation', 'busyEnter'),
+                _field('ui-chat', 'linkOpening'),
+                _field('ui-conversation', 'maxConcurrentFileUploads'),
+              ],
             ),
           ], settings: engine),
       ],

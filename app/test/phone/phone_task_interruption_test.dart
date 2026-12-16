@@ -10,10 +10,17 @@ import 'harness.dart';
 import 'support.dart';
 
 const batch = '00000000-0000-4000-8000-000000000001';
-Map<String, Object?> interruption({String state = 'ready', int count = 1}) => {
+final lastAt = DateTime(2026, 12, 13, 10, 42);
+Map<String, Object?> interruption({
+  String state = 'ready',
+  int count = 1,
+  String tool = 'android_shell',
+  String detail = 'nohup sleep',
+}) => {
   'version': 1, 'state': state, 'count': count,
   'batchToken': state == 'ready' && count > 0 ? batch : null,
   'error': state == 'error' ? 'writeFailed' : null,
+  'last': state == 'ready' && count > 0 ? {'tool': tool, 'detail': detail, 'at': lastAt.millisecondsSinceEpoch} : null,
 };
 
 void main() {
@@ -34,11 +41,19 @@ void main() {
     }
     final status = PhoneStatus.fromMap({'taskInterruption': interruption()});
     expect(status.taskInterruption.canAcknowledge, isTrue);
+    expect(status.taskInterruption.lastTool, 'android_shell');
+    expect(status.taskInterruption.lastDetail, 'nohup sleep');
+    expect(status.taskInterruption.lastAt, lastAt);
     expect(status.copyWith(enabled: true).taskInterruption.batchToken, batch);
     expect(status.tasks, isEmpty);
+    // A malformed summary only loses the description, never the record itself.
+    final bare = PhoneStatus.fromMap({
+      'taskInterruption': {...interruption(), 'last': {'tool': 3}},
+    }).taskInterruption;
+    expect(bare.canAcknowledge, isTrue); expect(bare.lastAt, isNull);
   });
 
-  testWidgets('notice acknowledges only the captured batch and never resumes or replays work', (tester) async {
+  testWidgets('the note shows the interrupted action and the button clears only the captured batch', (tester) async {
     final native = FakePhoneNative(status: {...phoneStatus(), 'taskInterruption': interruption()});
     native.onAcknowledgeInterruption = (token) async {
       expect(token, batch);
@@ -47,7 +62,10 @@ void main() {
     };
     await pumpPhone(tester, const PhoneControlScreen(), native: native);
     expect(find.byKey(const ValueKey('phone-task-interruption')), findsOneWidget);
-    await tester.tap(find.text('已核对中断提示')); await settlePhone(tester);
+    expect(find.text('上次手机任务中途中断'), findsOneWidget);
+    expect(find.textContaining('android_shell · nohup sleep'), findsOneWidget);
+    expect(find.textContaining('手机操控照常可用'), findsOneWidget);
+    await tester.tap(find.text('我已核对，继续使用')); await settlePhone(tester);
     expect(native.callsOf('acknowledgeTaskInterruption').single.arguments, {'batchToken': batch});
     expect(find.byKey(const ValueKey('phone-task-interruption')), findsNothing);
     for (final forbidden in ['resumeTask', 'stopTask', 'testScreen', 'setBackgroundMode']) {
@@ -55,13 +73,23 @@ void main() {
     }
   });
 
+  testWidgets('a record written by 1.9.0 shows its time without an action', (tester) async {
+    final native = FakePhoneNative(
+      status: {...phoneStatus(), 'taskInterruption': interruption(count: 2, tool: '', detail: '')},
+    );
+    await pumpPhone(tester, const PhoneControlScreen(), native: native);
+    expect(find.textContaining('未记录具体操作'), findsOneWidget);
+    expect(find.textContaining('有 2 个任务没做完'), findsOneWidget);
+    expect(find.text('我已核对，继续使用'), findsOneWidget);
+  });
+
   testWidgets('pending or failed acknowledgement keeps the notice and prevents duplicate sends', (tester) async {
     final reply = Completer<bool>();
     final native = FakePhoneNative(status: {...phoneStatus(), 'taskInterruption': interruption()});
     native.onAcknowledgeInterruption = (_) => reply.future;
     await pumpPhone(tester, const PhoneControlScreen(), native: native);
-    await tester.tap(find.text('已核对中断提示')); await tester.pump();
-    await tester.tap(find.text('已核对中断提示')); await tester.pump();
+    await tester.tap(find.text('我已核对，继续使用')); await tester.pump();
+    await tester.tap(find.text('我已核对，继续使用')); await tester.pump();
     expect(native.callsOf('acknowledgeTaskInterruption').length, 1);
     expect(find.byKey(const ValueKey('phone-task-interruption')), findsOneWidget);
     reply.complete(false); await settlePhone(tester);
@@ -100,6 +128,6 @@ void main() {
     await tester.tap(find.text('重试保存或读取')); await settlePhone(tester);
     expect(native.callsOf('retryTaskInterruptionStorage').length, 1);
     expect(native.callsOf('acknowledgeTaskInterruption'), isEmpty);
-    expect(find.text('已核对中断提示'), findsOneWidget);
+    expect(find.text('我已核对，继续使用'), findsOneWidget);
   });
 }

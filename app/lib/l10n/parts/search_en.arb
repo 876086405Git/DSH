@@ -63,6 +63,7 @@
   "searchKwPetQuiet": "quiet,pet quiet",
   "searchKwPetOutside": "overlay,floating pet,outside app",
   "searchKwPetDisplayWhen": "pet display,when to show",
+  "searchKwPetFade": "fade,dim,transparent,always visible",
   "searchKwPetOverlayShows": "floating companion,room companion,pixel pet,live2d",
   "searchKwPetOverlayFraming": "framing,full body,half body",
   "searchKwWorkshop": "workshop,download pets,download companions,share pets,submit",
@@ -130,5 +131,6 @@
   "searchKwUsageStats": "statistics,stats,usage data,analytics,telemetry,anonymous,privacy,data",
   "searchKwQuickPanel": "swipe,left swipe,shortcuts,gesture,quick panel,quick access",
   "searchNeedsSlimShown": "Put away in Simple mode",
-  "searchKwSlimMode": "simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,pet,whale island,community,forum"
+  "searchKwSlimMode": "simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,pet,whale island,community,forum",
+  "searchKwAgents": "agents,Claude,Codex,Antigravity,agy,external agent,agent sign-in,permission mode"
 }

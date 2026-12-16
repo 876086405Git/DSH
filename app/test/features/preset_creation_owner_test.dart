@@ -36,6 +36,8 @@ class _Sessions extends SessionsController {
     HostConnection conn, {
     required bool Function() isCurrent,
     bool autoApprove = true,
+    String? agentPreset,
+    void Function(String?, String)? onPresetFallback,
   }) async {
     // Isolate creation exactly as the old fixture did. Do not enforce owner
     // after the gate: that would hide a missing outer startCreator check.

@@ -48,6 +48,7 @@ class FailureCardModel {
   static FailureCardModel of(
     RuntimeFailure f, {
     required bool lkgUseful,
+    bool hasThirdPartyPlugins = false,
     bool held = false,
     bool tawcRecoveryAvailable = false,
     bool rootMaintenanceAvailable = false,
@@ -82,7 +83,9 @@ class FailureCardModel {
           ],
         );
       case FailureKind.killed:
-        if (f.causeUnknown) return _unclean(f, lkgUseful: lkgUseful, held: held);
+        if (f.causeUnknown) {
+          return _unclean(f, lkgUseful: lkgUseful, hasThirdPartyPlugins: hasThirdPartyPlugins, held: held);
+        }
         return FailureCardModel(
           title: appL10n.phoneFailureKilled,
           body: appL10n.phoneFailureKilledHint,
@@ -119,17 +122,17 @@ class FailureCardModel {
           primary: lkgUseful ? FailureAction.restoreLkg : FailureAction.enterSafe,
           secondary: lkgUseful
               ? [
+                  if (hasThirdPartyPlugins) FailureAction.disableThirdParty,
                   FailureAction.enterSafe,
                   FailureAction.showLog,
                   FailureAction.retry,
-                  if (rootMaintenanceAvailable && f.kind != FailureKind.crashedLate)
-                    FailureAction.enterRootMaintenance,
+                  if (rootMaintenanceAvailable && f.kind != FailureKind.crashedLate) FailureAction.enterRootMaintenance,
                 ]
               : [
+                  if (hasThirdPartyPlugins) FailureAction.disableThirdParty,
                   FailureAction.retry,
                   FailureAction.showLog,
-                  if (rootMaintenanceAvailable && f.kind != FailureKind.crashedLate)
-                    FailureAction.enterRootMaintenance,
+                  if (rootMaintenanceAvailable && f.kind != FailureKind.crashedLate) FailureAction.enterRootMaintenance,
                 ],
         );
     }
@@ -139,8 +142,17 @@ class FailureCardModel {
   /// reads the same as the system reclaiming the app, and its failures are only
   /// ever this or [FailureKind.launchFailed]. The ways out are on offer either way;
   /// they come first once it has happened enough that the engine waits.
-  static FailureCardModel _unclean(RuntimeFailure f, {required bool lkgUseful, required bool held}) {
-    final rescue = [if (lkgUseful) FailureAction.restoreLkg, FailureAction.enterSafe];
+  static FailureCardModel _unclean(
+    RuntimeFailure f, {
+    required bool lkgUseful,
+    required bool hasThirdPartyPlugins,
+    required bool held,
+  }) {
+    final rescue = [
+      if (lkgUseful) FailureAction.restoreLkg,
+      if (hasThirdPartyPlugins) FailureAction.disableThirdParty,
+      FailureAction.enterSafe,
+    ];
     final (primary, rest) = f.safeMode
         ? (FailureAction.retry, const [FailureAction.startNormal])
         : held
@@ -158,6 +170,7 @@ class FailureCardModel {
 
 enum FailureAction {
   restoreLkg,
+  disableThirdParty,
   enterSafe,
   enterRootMaintenance,
   retry,
@@ -169,6 +182,7 @@ enum FailureAction {
 
   String get label => switch (this) {
     FailureAction.restoreLkg => appL10n.phoneFailureRestore,
+    FailureAction.disableThirdParty => appL10n.phoneFailureDisableThirdParty,
     FailureAction.enterSafe => appL10n.phoneFailureEnterSafe,
     FailureAction.enterRootMaintenance => appL10n.fileSharingFailureAction,
     FailureAction.retry => appL10n.commonRetry,
@@ -203,11 +217,15 @@ class EngineFailureCard extends ConsumerWidget {
     final lkg = (failure.kind.isFatal || failure.causeUnknown) && !failure.safeMode
         ? ref.watch(lastKnownGoodProvider).value
         : null;
+    final thirdParty = (failure.kind.isFatal || failure.causeUnknown) && !failure.safeMode
+        ? ref.watch(thirdPartyPluginsProvider).value ?? const <String>[]
+        : const <String>[];
     final rootMaintenanceAvailable =
         ref.watch(androidSystemFeaturesProvider) && status.safShareAvailable && !status.rootMaintenanceEnabled;
     final model = FailureCardModel.of(
       failure,
       lkgUseful: lkg?.useful ?? false,
+      hasThirdPartyPlugins: thirdParty.isNotEmpty,
       held: held,
       tawcRecoveryAvailable: status.tawcRecoveryAvailable,
       rootMaintenanceAvailable: rootMaintenanceAvailable,
@@ -222,6 +240,8 @@ class EngineFailureCard extends ConsumerWidget {
       switch (action) {
         case FailureAction.restoreLkg:
           unawaited(SafeModeActions.restoreLastKnownGood(context));
+        case FailureAction.disableThirdParty:
+          unawaited(SafeModeActions.disableThirdPartyPlugins(context));
         case FailureAction.enterSafe:
           unawaited(SafeModeActions.enter(context));
         case FailureAction.enterRootMaintenance:

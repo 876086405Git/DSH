@@ -4,6 +4,7 @@
 // Commit: 7e8663cd9c184a550b37238218bdd32c6efc68e9 (AGPL-3.0).
 // Upstream regexFromString also credits https://github.com/IonicaBizau/regex-parser.js.
 
+import 'regex_display_replace.dart';
 import 'regex_program.dart';
 import 'regex_worker.dart';
 
@@ -108,6 +109,7 @@ final class RegexScript {
   final num? maxDepth;
   final bool _valid;
   late final _RegexReplacement _replacement = _RegexReplacement(replaceString);
+  late final bool _hasPureTrims = trimStrings.every((trim) => !hasDisplayMacroSyntax(trim));
 }
 
 final class _RegexReplacement {
@@ -115,22 +117,23 @@ final class _RegexReplacement {
 
   final String template;
   late final int templateBytes = regexUtf8Length(template);
+  late final bool hasMacroSyntax = hasDisplayMacroSyntax(template);
   ({List<String> keys, int bytes})? _captureReferences;
 
   List<String> referenceKeys(int maximum) {
     final cached = _captureReferences;
     var bytes = cached?.bytes ?? 0;
     if (bytes > maximum) {
-      throw const _DisplayLimit('capture-limit', '捕获引用描述超过内部传输上限。');
+      throw const RegexDisplayLimit('capture-limit', '捕获引用描述超过内部传输上限。');
     }
     if (cached != null) return cached.keys;
     final keys = <String>{};
-    for (final reference in _captureReference.allMatches(template)) {
+    for (final reference in captureReferencePattern.allMatches(template)) {
       final key = _referenceKey(reference);
       if (!keys.add(key)) continue;
       bytes += regexUtf8Length(key, stopAfter: maximum - bytes - 16) + 16;
       if (bytes > maximum) {
-        throw const _DisplayLimit('capture-limit', '捕获引用描述超过内部传输上限。');
+        throw const RegexDisplayLimit('capture-limit', '捕获引用描述超过内部传输上限。');
       }
     }
     final result = keys.toList();
@@ -263,6 +266,11 @@ final class RegexEngine {
   /// in their caller's independent display context, in ST's original order.
   /// Skipped rules retain the last completed text without replaying macros.
   /// The synchronous prompt/write-back API remains outside this protection.
+  ///
+  /// When [pureMacroExpand] is true (or [expand] is omitted), contiguous pure
+  /// rules (`substituteRegex == 0` with macro-free replacement/trims) batch
+  /// into a single [worker] pipeline command while yielding back to [expand]
+  /// if any captured match introduces macro syntax.
   Future<RegexDisplayResult> applyDisplay(
     String input, {
     required int placement,
@@ -272,6 +280,7 @@ final class RegexEngine {
     String? characterOverride,
     RegexMacroExpansion? expand,
     bool Function()? isCancelled,
+    bool pureMacroExpand = false,
   }) async {
     final warnings = <RegexDisplayWarning>[];
     var result = input;
@@ -317,24 +326,88 @@ final class RegexEngine {
       return finish();
     }
     final substitute = expand ?? _identityExpansion;
+    final canBatch = expand == null || pureMacroExpand;
+    var fallbackUntil = -1;
     for (var index = 0; index < _scripts.length; index++) {
       if (isCancelled?.call() == true) {
         return finish(cancelled: true);
+      }
+      if (result.isEmpty) {
+        break;
       }
       final script = _scripts[index];
       if (!script.markdownOnly ||
           script.disabled ||
           (isEdit && !script.runOnEdit) ||
-          !script.placement.contains(placement) ||
-          result.isEmpty) {
+          !script.placement.contains(placement)) {
         continue;
       }
       final min = script.minDepth;
       final max = script.maxDepth;
       final limit = (min: min != null && min >= -1 ? min : null, max: max != null && max >= 0 ? max : null);
+      final hasDepthLimit = (min != null && min > 0) || limit.max != null;
+      if (canBatch &&
+          index > fallbackUntil &&
+          limit.allows(depth) &&
+          script._valid &&
+          script.findRegex.isNotEmpty &&
+          rules < limits.maxRules) {
+        final batch = _collectPureBatch(
+          startIndex: index,
+          placement: placement,
+          isEdit: isEdit,
+          depth: depth,
+          remainingRules: limits.maxRules - rules,
+          limits: limits,
+          checkMacroSyntax: expand != null,
+        );
+        if (batch.length >= 2) {
+          final batchResult = await worker.runDisplayBatch(
+            result,
+            rules: [for (final item in batch) item.rule],
+            maxReplacements: limits.maxReplacements - replacements,
+            checkMacroTriggers: expand != null,
+          );
+          if (isCancelled?.call() == true) {
+            return finish(cancelled: true);
+          }
+          if (batchResult.workerErrorCode != null) {
+            // Fall back to per-rule execution so timeouts or worker faults
+            // attribute cleanly to the exact offending rule.
+            fallbackUntil = batch.last.ruleIndex;
+          } else {
+            final completed = batchResult.completedRules;
+            result = batchResult.text;
+            replacements += batchResult.replacements;
+            rules += completed;
+            warnings.addAll(batchResult.warnings);
+            for (var slot = 0; slot < completed; slot++) {
+              final item = batch[slot];
+              depthLimits.addAll(item.depthLimitsBefore);
+              if (item.ownDepthLimit != null) depthLimits.add(item.ownDepthLimit!);
+            }
+            if (batchResult.stoppedEmpty) {
+              break;
+            }
+            if (batchResult.needsHost) {
+              fallbackUntil = batch[completed].ruleIndex;
+              if (completed > 0) {
+                index = batch[completed - 1].ruleIndex;
+                continue;
+              }
+            } else if (batchResult.yielded) {
+              index = batch[completed - 1].ruleIndex;
+              continue;
+            } else {
+              index = batch.last.ruleIndex;
+              continue;
+            }
+          }
+        }
+      }
       // Stored display depths start at zero. A minimum of -1 or 0 alone
       // cannot change which rules apply as their floors move.
-      if ((min != null && min > 0) || limit.max != null) depthLimits.add(limit);
+      if (hasDepthLimit) depthLimits.add(limit);
       if (!limit.allows(depth)) continue;
       if (!script._valid) {
         warn(script, index, 'invalid-script', '正则条目的已知字段类型不兼容，已跳过。');
@@ -375,7 +448,7 @@ final class RegexEngine {
         }
         // The worker already checked this unchanged text against maxOutputBytes.
         if (captures.matches.isEmpty) continue;
-        final output = _BoundedText(limits.maxOutputBytes);
+        final output = RegexBoundedText(limits.maxOutputBytes);
         var previousEnd = 0;
         for (final match in captures.matches) {
           if (isCancelled?.call() == true) {
@@ -383,7 +456,7 @@ final class RegexEngine {
           }
           output.add(result.substring(previousEnd, match.start));
           if (replacements >= limits.maxReplacements) {
-            throw const _DisplayLimit('replacement-limit', '本次显示累计替换已达上限。');
+            throw const RegexDisplayLimit('replacement-limit', '本次显示累计替换已达上限。');
           }
           // Attempted replacements also count when a later macro/output check
           // fails. Effects already run remain in the detached display context.
@@ -403,13 +476,77 @@ final class RegexEngine {
         }
         output.add(result.substring(previousEnd));
         result = output.toString();
-      } on _DisplayLimit catch (error) {
+      } on RegexDisplayLimit catch (error) {
         warn(script, index, error.code, error.message);
       } catch (_) {
         warn(script, index, 'replacement-error', '显示规则的宏或替换失败，保留前一条规则的文本。');
       }
     }
     return finish();
+  }
+
+  List<_PendingPureBatchItem> _collectPureBatch({
+    required int startIndex,
+    required int placement,
+    required bool isEdit,
+    required num? depth,
+    required int remainingRules,
+    required RegexLimits limits,
+    required bool checkMacroSyntax,
+  }) {
+    final batch = <_PendingPureBatchItem>[];
+    var pendingLimits = <RegexDepthLimit>[];
+    for (var scan = startIndex; scan < _scripts.length && batch.length < remainingRules; scan++) {
+      final script = _scripts[scan];
+      if (!script.markdownOnly ||
+          script.disabled ||
+          (isEdit && !script.runOnEdit) ||
+          !script.placement.contains(placement)) {
+        continue;
+      }
+      final min = script.minDepth;
+      final max = script.maxDepth;
+      final limit = (min: min != null && min >= -1 ? min : null, max: max != null && max >= 0 ? max : null);
+      final hasDepthLimit = (min != null && min > 0) || limit.max != null;
+      if (!limit.allows(depth)) {
+        if (hasDepthLimit) pendingLimits.add(limit);
+        continue;
+      }
+      if (!script._valid) break;
+      if (script.findRegex.isEmpty) {
+        if (hasDepthLimit) pendingLimits.add(limit);
+        continue;
+      }
+      if (script.substituteRegex == 1 || script.substituteRegex == 2) break;
+      final replacementPlan = script._replacement;
+      if (checkMacroSyntax && (replacementPlan.hasMacroSyntax || !script._hasPureTrims)) break;
+      if (regexExceedsUtf8Limit(script.findRegex, limits.maxInputBytes)) break;
+      final List<String> referenceKeys;
+      try {
+        referenceKeys = replacementPlan.referenceKeys(limits.maxCaptureBytes);
+      } on RegexDisplayLimit {
+        break;
+      }
+      batch.add(
+        _PendingPureBatchItem(
+          ruleIndex: scan,
+          rule: RegexDisplayBatchRule(
+            ruleIndex: scan,
+            ruleId: script.id,
+            ruleName: script.scriptName,
+            pattern: script.findRegex,
+            template: replacementPlan.template,
+            templateBytes: replacementPlan.templateBytes,
+            references: referenceKeys,
+            trimStrings: script.trimStrings,
+          ),
+          depthLimitsBefore: pendingLimits,
+          ownDepthLimit: hasDepthLimit ? limit : null,
+        ),
+      );
+      pendingLimits = <RegexDepthLimit>[];
+    }
+    return batch;
   }
 
   /// Import checks never execute macros. A dynamic pattern is checked after
@@ -526,6 +663,19 @@ final class RegexEngine {
   }
 }
 
+final class _PendingPureBatchItem {
+  const _PendingPureBatchItem({
+    required this.ruleIndex,
+    required this.rule,
+    required this.depthLimitsBefore,
+    required this.ownDepthLimit,
+  });
+  final int ruleIndex;
+  final RegexDisplayBatchRule rule;
+  final List<RegexDepthLimit> depthLimitsBefore;
+  final RegexDepthLimit? ownDepthLimit;
+}
+
 final class _RegexRunTrace {
   final warnings = <RegexDisplayWarning>[];
   int replacements = 0;
@@ -543,7 +693,6 @@ final class _RegexRunTrace {
 }
 
 final _matchMacro = RegExp(r'\{\{match\}\}', caseSensitive: false);
-final _captureReference = RegExp(r'\$(\d+)|\$<([^>]+)>');
 
 final class _CompiledRegex {
   const _CompiledRegex(this.regex, this.global);
@@ -556,34 +705,11 @@ _CompiledRegex? _regexFromString(String input) {
   return program.regex == null ? null : _CompiledRegex(program.regex!, program.global);
 }
 
-Object? _capture(RegExpMatch match, String input, Match reference) {
-  final number = reference[1];
-  if (number != null) {
-    final index = int.tryParse(number);
-    if (index == null) return null;
-    if (index <= match.groupCount) return match[index];
-    // Preserve ST 1.19's actual callback-argument indexing, not JavaScript's
-    // built-in replacement-string syntax: the next two slots are offset/input.
-    if (index == match.groupCount + 1) return match.start;
-    if (index == match.groupCount + 2) return input;
-    if (index == match.groupCount + 3 && match.groupNames.isNotEmpty) return const _NamedGroups();
-    return null;
-  }
-  final name = reference[2]!;
-  return match.groupNames.contains(name) ? match.namedGroup(name) : null;
-}
-
-final class _NamedGroups {
-  const _NamedGroups();
-}
+Object? _capture(RegExpMatch match, String input, Match reference) => regexMatchCapture(match, input, reference);
 
 String _identityExpansion(String text, {String? characterOverride, Object? Function(Object?)? postProcess}) => text;
 
-bool _truthy(Object? value) {
-  if (value == null || value == false || value == '') return false;
-  if (value is num) return value != 0 && !value.isNaN;
-  return true;
-}
+bool _truthy(Object? value) => regexValueTruthy(value);
 
 num _number(Object? value) {
   if (value == null || value == false) return 0;
@@ -629,7 +755,7 @@ String _replaceTemplate(
   RegexMacroExpansion substitute,
   String? characterOverride,
 ) => template.replaceAllMapped(
-  _captureReference,
+  captureReferencePattern,
   (reference) => _replaceCapture(script, reference, capture(reference), substitute, characterOverride),
 );
 
@@ -650,9 +776,9 @@ String _replaceDisplayTemplate(
   // the greater of that size and the output budget. The outer builder still
   // enforces the strict final-output limit after expansion.
   final template = plan.template;
-  final output = _BoundedText(plan.templateBytes > maximum ? plan.templateBytes : maximum);
+  final output = RegexBoundedText(plan.templateBytes > maximum ? plan.templateBytes : maximum);
   var offset = 0;
-  for (final reference in _captureReference.allMatches(template)) {
+  for (final reference in captureReferencePattern.allMatches(template)) {
     output.add(template.substring(offset, reference.start));
     output.add(_replaceCapture(script, reference, capture(reference), substitute, characterOverride));
     offset = reference.end;
@@ -710,44 +836,9 @@ Object? _captured(RegexCapture match, String input, Match reference) {
       return input;
     }
     if (index == match.groupCount + 3 && match.hasNamedGroups) {
-      return const _NamedGroups();
+      return const RegexNamedGroups();
     }
     return null;
   }
   return match.groups['n:${reference[2]}'];
-}
-
-final class _DisplayLimit implements Exception {
-  const _DisplayLimit(this.code, this.message);
-  final String code;
-  final String message;
-}
-
-final class _BoundedText {
-  _BoundedText(this.maximum);
-  final int maximum;
-  final _buffer = StringBuffer();
-  var _bytes = 0;
-  int? _lastUnit;
-
-  void add(String text) {
-    if (text.isEmpty) {
-      return;
-    }
-    final previous = _lastUnit;
-    final first = text.codeUnitAt(0);
-    final joinsPair =
-        previous != null && previous >= 0xd800 && previous <= 0xdbff && first >= 0xdc00 && first <= 0xdfff;
-    final correction = joinsPair ? 2 : 0;
-    final size = regexUtf8Length(text, stopAfter: maximum - _bytes + correction) - correction;
-    if (_bytes + size > maximum) {
-      throw const _DisplayLimit('output-limit', '规则输出超过保护上限，保留前一条规则的文本。');
-    }
-    _bytes += size;
-    _buffer.write(text);
-    _lastUnit = text.codeUnitAt(text.length - 1);
-  }
-
-  @override
-  String toString() => _buffer.toString();
 }

@@ -46,5 +46,6 @@
         "type": "String"
       }
     }
-  }
+  },
+  "webTargetTabMissing": "没找到这个标签页，可能它的插件没开"
 }

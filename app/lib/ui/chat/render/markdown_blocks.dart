@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../common/smooth_size.dart';
 import '../../theme/app_icons.dart';
@@ -838,7 +839,10 @@ class _MarkdownDisclosureState extends State<MarkdownDisclosure> {
           expanded: _open,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              Feel.tick();
+              setState(() => _open = !_open);
+            },
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../performance/refresh_rate.dart';
 import '../../../state/session_detail_state.dart';
 import '../../../state/timeline_actions.dart';
 import '../../../state/timeline_chronicle.dart';
@@ -122,15 +123,44 @@ class _Home extends ConsumerStatefulWidget {
 }
 
 class _HomeState extends ConsumerState<_Home> {
+  TimelineView? _chronicleView;
+  Chronicle? _allChronicle;
+  TimelineTree? _measureTree;
+  Map<String?, TimelineMeasure>? _measures;
+
+  Chronicle? _chronicleFor(TimelineView? view) {
+    if (view == null) {
+      _chronicleView = null;
+      _allChronicle = null;
+      return null;
+    }
+    if (identical(_chronicleView, view) && _allChronicle != null) return _allChronicle;
+    _chronicleView = view;
+    return _allChronicle = buildChronicle(view, ChronicleFilter.all);
+  }
+
+  Map<String?, TimelineMeasure> _measuresFor(TimelineTree? tree) {
+    if (tree == null) {
+      _measureTree = null;
+      _measures = null;
+      return const {};
+    }
+    if (identical(_measureTree, tree) && _measures != null) return _measures!;
+    _measureTree = tree;
+    return _measures = measureTimeline(tree);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final memory = widget.memory;
     final view = ref.watch(sessionPanelsProvider(widget.sessionId).select((p) => p.timeline));
     final tree = view?.shown;
-    final entries = view == null ? 0 : buildChronicle(view, ChronicleFilter.all).counts[ChronicleFilter.all]!;
+    final allChronicle = _chronicleFor(view);
+    final entries = allChronicle?.counts[ChronicleFilter.all] ?? 0;
     final tab = entries == 0 && view?.error == null ? _Tab.tasks : memory.tab;
-    final leaves = tree == null ? 0 : (measureTimeline(tree)[null]?.leaves.values.fold(0, (a, b) => a + b) ?? 0);
+    final measures = _measuresFor(tree);
+    final leaves = measures[null]?.leaves.values.fold(0, (a, b) => a + b) ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -178,12 +208,14 @@ class _HomeState extends ConsumerState<_Home> {
                 key: const ValueKey(_Tab.tasks),
                 tree: tree!,
                 view: view!,
+                measures: measures,
                 sessionId: widget.sessionId,
                 memory: memory,
               ),
               _Tab.chronicle => _ChronicleView(
                 key: const ValueKey(_Tab.chronicle),
                 view: view!,
+                allChronicle: allChronicle!,
                 sessionId: widget.sessionId,
                 memory: memory,
               ),
@@ -227,10 +259,18 @@ Map<String, double> _shares(TimelineTree tree) {
 }
 
 class _TaskTree extends ConsumerStatefulWidget {
-  const _TaskTree({super.key, required this.tree, required this.view, required this.sessionId, required this.memory});
+  const _TaskTree({
+    super.key,
+    required this.tree,
+    required this.view,
+    required this.measures,
+    required this.sessionId,
+    required this.memory,
+  });
 
   final TimelineTree tree;
   final TimelineView view;
+  final Map<String?, TimelineMeasure> measures;
   final String sessionId;
   final _Memory memory;
 
@@ -240,13 +280,56 @@ class _TaskTree extends ConsumerStatefulWidget {
 
 class _TaskTreeState extends ConsumerState<_TaskTree> {
   final _current = GlobalKey();
+  final _scroll = ScrollController();
+
+  TimelineTree? _derivedTree;
+  Map<String, double> _cachedShares = const {};
+
+  TimelineView? _derivedView;
+  String? _derivedViewTreeId;
+  List<String> _cachedAsks = const [];
+  List<TimelineAnnotation> _cachedTreeNotes = const [];
+  Map<String, List<TimelineAnnotation>> _cachedTaskNotes = const {};
+
+  int? _currentVisibleIndex;
 
   _Memory get _m => widget.memory;
 
   Set<String> get _folded => _m.folded ??= {
-    for (final MapEntry(:key, :value) in measureTimeline(widget.tree).entries)
+    for (final MapEntry(:key, :value) in widget.measures.entries)
       if (key != null && value.status == 'done' && widget.tree.childrenOf(key).isNotEmpty) key,
   };
+
+  void _syncDerived() {
+    final tree = widget.tree;
+    if (!identical(_derivedTree, tree)) {
+      _derivedTree = tree;
+      _cachedShares = _shares(tree);
+    }
+    final view = widget.view;
+    if (!identical(_derivedView, view) || _derivedViewTreeId != tree.id) {
+      _derivedView = view;
+      _derivedViewTreeId = tree.id;
+      TimelineReport? latest;
+      for (final report in view.reports) {
+        if (report.quiet) continue;
+        if (latest == null || report.end > latest.end) latest = report;
+      }
+      _cachedAsks = latest?.userActions ?? const [];
+      final treeNotes = <TimelineAnnotation>[];
+      final taskNotes = <String, List<TimelineAnnotation>>{};
+      for (final note in view.annotations) {
+        if (note.target.treeId != tree.id) continue;
+        if (note.target.kind == 'tree') {
+          treeNotes.add(note);
+        } else if (note.target.taskId case final taskId?) {
+          (taskNotes[taskId] ??= <TimelineAnnotation>[]).add(note);
+        }
+      }
+      _cachedTreeNotes = treeNotes;
+      _cachedTaskNotes = taskNotes;
+    }
+  }
 
   @override
   void initState() {
@@ -255,15 +338,35 @@ class _TaskTreeState extends ConsumerState<_TaskTree> {
     _m.scrolled = true;
     // Bring the task being worked on into view, if the tree runs past the screen.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final row = _current.currentContext;
-      if (!mounted || row == null || !row.mounted) return;
-      Scrollable.ensureVisible(
-        row,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        duration: AppMotion.of(context, AppMotion.slow),
-        curve: AppMotion.glide,
-      );
+      if (row != null && row.mounted) {
+        Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: AppMotion.of(context, AppMotion.slow),
+          curve: AppMotion.glide,
+        );
+        return;
+      }
+      final idx = _currentVisibleIndex;
+      if (idx == null || !_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final target = (220.0 + idx * 48.0 - pos.viewportDimension * 0.6).clamp(0.0, pos.maxScrollExtent);
+      if (target <= pos.pixels) return;
+      final duration = AppMotion.of(context, AppMotion.slow);
+      if (duration == Duration.zero) {
+        _scroll.jumpTo(target);
+      } else {
+        _scroll.animateTo(target, duration: duration, curve: AppMotion.glide);
+      }
     });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   void _toggle(Set<String> set, String id) {
@@ -273,9 +376,10 @@ class _TaskTreeState extends ConsumerState<_TaskTree> {
 
   @override
   Widget build(BuildContext context) {
+    _syncDerived();
     final tree = widget.tree;
     final editable = ref.watch(timelineEditableProvider);
-    final measures = measureTimeline(tree);
+    final measures = widget.measures;
     final folded = _folded;
     final lines = <_Line>[];
     void walk(String? parent, int depth, List<bool> trail, bool hidden) {
@@ -291,66 +395,77 @@ class _TaskTreeState extends ConsumerState<_TaskTree> {
     walk(null, 0, const [], false);
     final working = tree.working;
     final current = working.firstOrNull?.id;
-    final shares = _shares(tree);
-    final notes = widget.view.annotations;
-    final reports = [...widget.view.reports]..sort((a, b) => b.end.compareTo(a.end));
+    var visibleCount = 0;
+    _currentVisibleIndex = null;
+    for (final line in lines) {
+      if (line.task.id == current) {
+        _currentVisibleIndex = visibleCount;
+        break;
+      }
+      if (!line.hidden) visibleCount++;
+    }
+    final shares = _cachedShares;
     return ScrollEdgeFade(
-      child: ListView(
+      child: ListView.builder(
         key: const PageStorageKey('timeline-tasks'),
+        controller: _scroll,
         padding: const EdgeInsets.fromLTRB(_inset, 4, _inset, 40),
-        children: [
-          FadeSlideIn(
-            child: _Overview(
-              tree: tree,
-              measure: measures[null],
-              working: working,
-              asks: reports.where((r) => !r.quiet).firstOrNull?.userActions ?? const [],
-              notes: [
-                for (final note in notes)
-                  if (note.target.kind == 'tree' && note.target.treeId == tree.id) note,
-              ],
-              memory: _m,
-              onActions: editable
-                  ? () => _act(context, ref, widget.sessionId, tree, null, measures[null]?.status ?? 'pending')
-                  : null,
-              onTask: (task) => _openTask(context, widget.sessionId, tree.id, task.id),
-            ),
-          ),
-          const SizedBox(height: 18),
-          for (final (i, line) in lines.indexed)
-            FadeSlideIn(
-              key: ValueKey(line.task.id),
-              index: i + 1,
-              child: ExpandReveal(
-                open: !line.hidden,
-                child: _TaskRow(
-                  key: line.task.id == current ? _current : null,
-                  line: line,
-                  measure: measures[line.task.id],
-                  share: shares[line.task.id] ?? 0,
-                  current: line.task.id == current,
-                  open: line.group ? !folded.contains(line.task.id) : _m.open.contains(line.task.id),
-                  notes: [
-                    for (final note in notes)
-                      if (note.target.treeId == tree.id && note.target.taskId == line.task.id) note,
-                  ],
-                  onTap: () => _toggle(line.group ? folded : _m.open, line.task.id),
-                  onOpen: () => _openTask(context, widget.sessionId, tree.id, line.task.id),
-                  onAct: editable
-                      ? ([choice]) => _act(
-                          context,
-                          ref,
-                          widget.sessionId,
-                          tree,
-                          line.task,
-                          measures[line.task.id]?.status ?? line.task.status,
-                          choice,
-                        )
-                      : null,
+        itemCount: lines.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FadeSlideIn(
+                  child: _Overview(
+                    tree: tree,
+                    measure: measures[null],
+                    working: working,
+                    asks: _cachedAsks,
+                    notes: _cachedTreeNotes,
+                    memory: _m,
+                    onActions: editable
+                        ? () => _act(context, ref, widget.sessionId, tree, null, measures[null]?.status ?? 'pending')
+                        : null,
+                    onTask: (task) => _openTask(context, widget.sessionId, tree.id, task.id),
+                  ),
                 ),
+                const SizedBox(height: 18),
+              ],
+            );
+          }
+          final line = lines[index - 1];
+          return FadeSlideIn(
+            key: ValueKey(line.task.id),
+            index: index,
+            child: ExpandReveal(
+              open: !line.hidden,
+              child: _TaskRow(
+                key: line.task.id == current ? _current : null,
+                line: line,
+                measure: measures[line.task.id],
+                share: shares[line.task.id] ?? 0,
+                current: line.task.id == current,
+                open: line.group ? !folded.contains(line.task.id) : _m.open.contains(line.task.id),
+                notes: _cachedTaskNotes[line.task.id] ?? const [],
+                onTap: () => _toggle(line.group ? folded : _m.open, line.task.id),
+                onOpen: () => _openTask(context, widget.sessionId, tree.id, line.task.id),
+                onAct: editable
+                    ? ([choice]) => _act(
+                        context,
+                        ref,
+                        widget.sessionId,
+                        tree,
+                        line.task,
+                        measures[line.task.id]?.status ?? line.task.status,
+                        choice,
+                      )
+                    : null,
               ),
             ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1093,19 +1208,29 @@ class _Pulse extends StatefulWidget {
 
 class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
   late final AnimationController _t = AnimationController(vsync: this, duration: AppMotion.breath);
+  late final CurvedAnimation _curved = CurvedAnimation(parent: _t, curve: Curves.easeOut);
+  late final Animation<double> _rippleScale = Tween(begin: 1.0, end: 1.9).animate(_curved);
+  late final Animation<double> _rippleFade = Tween(begin: 0.22, end: 0.0).animate(_curved);
+  late final Animation<double> _haloScale = Tween(begin: 0.65, end: 1.0).animate(_curved);
+  late final Animation<double> _haloFade = Tween(begin: 0.38, end: 1.0).animate(_curved);
+  final _passiveMotion = PassiveMotionHandle();
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (AppMotion.reduced(context)) {
+    final reduced = AppMotion.reduced(context);
+    if (reduced) {
       _t.stop();
     } else if (!_t.isAnimating) {
       widget.ripple ? _t.repeat() : _t.repeat(reverse: true);
     }
+    _passiveMotion.setActive(!reduced && TickerMode.valuesOf(context).enabled);
   }
 
   @override
   void dispose() {
+    _passiveMotion.dispose();
+    _curved.dispose();
     _t.dispose();
     super.dispose();
   }
@@ -1113,38 +1238,53 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final primary = widget.color ?? Theme.of(context).colorScheme.primary;
-    return AnimatedBuilder(
-      animation: _t,
-      builder: (context, _) {
-        final t = Curves.easeOut.transform(_t.value);
-        if (widget.ripple) {
-          return Transform.scale(
-            scale: 1 + 0.9 * t,
-            child: Container(
-              width: widget.size,
-              height: widget.size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: primary.withValues(alpha: 0.22 * (1 - t)),
+    if (widget.ripple) {
+      return RepaintBoundary(
+        child: ScaleTransition(
+          scale: _rippleScale,
+          child: FadeTransition(
+            opacity: _rippleFade,
+            child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: primary),
+              child: SizedBox.square(dimension: widget.size),
+            ),
+          ),
+        ),
+      );
+    }
+    final halo = widget.size + 14;
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: widget.size,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              width: halo,
+              height: halo,
+              child: ScaleTransition(
+                scale: _haloScale,
+                child: FadeTransition(
+                  opacity: _haloFade,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [primary.withValues(alpha: 0.48), primary.withValues(alpha: 0)],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          );
-        }
-        return Container(
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: primary,
-            boxShadow: [
-              BoxShadow(
-                color: primary.withValues(alpha: 0.18 + 0.3 * t),
-                blurRadius: 2 + 5 * t,
-              ),
-            ],
-          ),
-        );
-      },
+            DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: primary),
+              child: SizedBox.square(dimension: widget.size),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

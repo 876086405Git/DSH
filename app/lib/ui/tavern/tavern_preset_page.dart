@@ -543,6 +543,7 @@ class _PresetOrderSheetState extends ConsumerState<_PresetOrderSheet> {
   late final List<TavernPresetPrompt> _rows = [...widget.prompts];
 
   Future<void> _move(int from, int to) async {
+    Feel.tick();
     setState(() {
       final moved = _rows.removeAt(from);
       _rows.insert(to.clamp(0, _rows.length), moved);
@@ -626,6 +627,7 @@ class _PresetOrderSheetState extends ConsumerState<_PresetOrderSheet> {
                         ),
                         child: child,
                       ),
+                      onReorderStart: (_) => Feel.press(),
                       onReorderItem: _move,
                       itemBuilder: (context, i) => row(_rows[i], i),
                     ),

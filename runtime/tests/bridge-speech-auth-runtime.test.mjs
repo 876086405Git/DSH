@@ -15,12 +15,12 @@ import { createSpeechRoutes } from '../bridge/dsh-go-bridge/lib/speech.js';
 assert.ok(process.env.DSH_PREFIX, 'DSH_PREFIX must name the actual 0.3 runtime; missing dependencies are not skipped');
 const require = createRequire(join(process.env.DSH_PREFIX, 'package.json'));
 const expected = {
-  cordis: ['4.2.0', '22507e8afba2c336732120c55ca7e41e9a1bba6fed727f7e01446a521b3ec243'],
-  'dsh-deepseek-auth': ['0.3.0-rc.1', '1ffa573f7818e45866f66532dc9183f1379a1330ba94835db1ec5a5fdfa1e346'],
-  'dsh-deepseek-account': ['0.3.0-rc.1', '23f282775261fc30c27c6283245f57a03db6bd2c0916ddc6dda2828e4c689742'],
-  'dsh-credentials-local': ['0.3.0-rc.1', 'a76638918c0c9d81350abc9c5b61325a58bb8a64b6af4262dd7bc467cbc69957'],
-  'dsh-credentials': ['0.3.0-rc.1', '6155be56e9d428fa707d2dbc4a51d90d5ea5c9ce5ae4b9157a3778b454ae3da0'],
-  'dsh-authorization': ['0.3.0-rc.1', 'ef2905155609f020cd3daf697ee5232c7c8c8cea9c87dbad02aa80ef43954f38'],
+  cordis: ['4.2.1', '22507e8afba2c336732120c55ca7e41e9a1bba6fed727f7e01446a521b3ec243'],
+  'dsh-deepseek-auth': ['0.3.0-rc.2', '1ffa573f7818e45866f66532dc9183f1379a1330ba94835db1ec5a5fdfa1e346'],
+  'dsh-deepseek-account': ['0.3.0-rc.2', '23f282775261fc30c27c6283245f57a03db6bd2c0916ddc6dda2828e4c689742'],
+  'dsh-credentials-local': ['0.3.0-rc.2', 'a76638918c0c9d81350abc9c5b61325a58bb8a64b6af4262dd7bc467cbc69957'],
+  'dsh-credentials': ['0.3.0-rc.2', '6155be56e9d428fa707d2dbc4a51d90d5ea5c9ce5ae4b9157a3778b454ae3da0'],
+  'dsh-authorization': ['0.3.0-rc.2', 'ef2905155609f020cd3daf697ee5232c7c8c8cea9c87dbad02aa80ef43954f38'],
 };
 const modules = {};
 for (const [name, [version, sha256]] of Object.entries(expected)) {

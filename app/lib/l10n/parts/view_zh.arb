@@ -662,7 +662,7 @@
   "viewTipEditResend": "长按自己的消息，可以改写后重发，原对话不动",
   "viewTipQuote": "选中回复里的一段，点「引用」就只追问那一段",
   "viewTipTitleDetails": "点顶部的对话标题，能看改动、文件和终端",
-  "viewTipContextRing": "发送键旁的小圆环是上下文用量，点开看详情",
+  "viewTipContextRing": "加号外面那圈是上下文用量，点开看详情",
   "viewTipDrawerMenu": "长按侧栏里的对话，可以置顶、改名或归档",
   "viewTipSearch": "支持全文搜索的主机，连聊天内容也能一起搜",
   "viewTipSettingsSearch": "长按侧栏的设置键，可以直接搜索设置项",

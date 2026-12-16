@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../companion/companion_memory_embeddings.dart';
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/app_dialog.dart';
 
@@ -22,6 +23,8 @@ class _MemoryModelDialog extends StatefulWidget {
 }
 
 class _MemoryModelDialogState extends State<_MemoryModelDialog> {
+  late CompanionMemoryModelStatus _status = widget.embeddings.status;
+
   @override
   void initState() {
     super.initState();
@@ -31,6 +34,10 @@ class _MemoryModelDialogState extends State<_MemoryModelDialog> {
   }
 
   void _changed() {
+    final was = _status;
+    _status = widget.embeddings.status;
+    // The download in this dialog finished: ready to search.
+    if (was == CompanionMemoryModelStatus.downloading && _status == CompanionMemoryModelStatus.ready) Feel.finished();
     if (mounted) setState(() {});
   }
 

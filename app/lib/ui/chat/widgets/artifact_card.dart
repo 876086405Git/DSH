@@ -90,7 +90,10 @@ class _ArtifactCardState extends State<ArtifactCard> {
             icon: AppIcons.expand,
             expanded: _expanded,
             semanticsLabel: _expanded ? l10n.chatCollapseFileList : l10n.chatExpandAllFiles(files.length),
-            onTap: () => setState(() => _expanded = !_expanded),
+            onTap: () {
+              Feel.tick();
+              setState(() => _expanded = !_expanded);
+            },
             iconTurns: _expanded ? 0.5 : 0,
           ),
         ] else
@@ -166,6 +169,8 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       if (note == null) {
         setState(() => _busy = null);
       } else {
+        // Saved, after its progress ring: landed. Opening is just a hand-off.
+        if (busy == _Busy.saving) Feel.finished();
         _report(note);
       }
     } catch (e) {
@@ -274,8 +279,10 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       label: l10n.chatArtifactSemantics(artifact.name, artifact.description ?? artifact.typeLabel),
       hint: artifactPreviewable(artifact, officeToPdf: office) ? l10n.chatPreview : l10n.chatOpenInPhoneApp,
       child: InkWell(
-        onTap: busy ? null : _tap,
-        onLongPress: busy ? null : _menu,
+        onTap: busy ? null : feelTap(_tap),
+        onLongPress: busy ? null : feelPress(_menu),
+        // The long press is felt above; InkWell's own would buzz a second time.
+        enableFeedback: busy,
         child: Padding(
           // 右 6:⋯ 的 40 点按格里图标居中,字形右缘正好落在 16。
           padding: EdgeInsets.fromLTRB(widget.dense ? 12 : 16, 8, 6, 8),

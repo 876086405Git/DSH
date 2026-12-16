@@ -98,8 +98,19 @@ class _Execution {
 
   // The original implementation has no frame. Keeping a synthetic marker in
   // that case lets the same test reach its old runWithResult wait, not a
-  // missing-method or parsing failure.
-  String get marker => RegExp(r'DSHAPP_DONE_[0-9a-f]{32}').firstMatch(command)?.group(0) ?? 'DSHAPP_DONE_BASELINE';
+  // missing-method or parsing failure. A Windows host gets the script on stdin.
+  String get marker =>
+      RegExp(r'DSHAPP_DONE_[0-9a-f]{32}').firstMatch('$command\n$script')?.group(0) ?? 'DSHAPP_DONE_BASELINE';
+
+  /// Everything written to the command's stdin.
+  String get stdin => ascii.decode([
+    for (final message in channel.sent.whereType<SSH_Message_Channel_Data>()) ...message.data,
+  ]);
+
+  bool get stdinClosed => channel.sent.whereType<SSH_Message_Channel_EOF>().isNotEmpty;
+
+  /// The script Git Bash decodes from [stdin] on a Windows host.
+  String get script => utf8.decode(base64.decode(stdin.trim()));
 
   String frame({bool stderr = false, int status = 0}) => '\n$marker ${stderr ? 'stderr' : 'stdout'} $status\n';
 
@@ -112,7 +123,7 @@ class _Execution {
 // runWithResult is inherited unchanged, so the baseline exercises the actual
 // dependency's original drain-and-done wait. Only opening the session is faked.
 class _Client extends SSHClient {
-  _Client({this.holdExecute = false})
+  _Client({this.holdExecute = false, this.banner})
     : super(
         _MemorySocket(),
         username: 'synthetic-test',
@@ -126,7 +137,11 @@ class _Client extends SSHClient {
   }
 
   final bool holdExecute;
+  final String? banner;
   final executions = <_Execution>[];
+
+  @override
+  String? get remoteVersion => banner;
 
   @override
   Future<SSHSession> execute(String command, {SSHPtyConfig? pty, SSHX11Config? x11, Map<String, String>? environment}) {
@@ -160,7 +175,7 @@ class _Outcome<T> {
 }
 
 class _Harness {
-  _Harness({bool holdExecute = false}) : client = _Client(holdExecute: holdExecute) {
+  _Harness({bool holdExecute = false, String? banner}) : client = _Client(holdExecute: holdExecute, banner: banner) {
     transport = DartSshTransport.fromClient(client);
     bootstrap = RemoteDshBootstrap(transport, startTimeout: const Duration(seconds: 5));
   }
@@ -180,8 +195,13 @@ class _Harness {
   }
 }
 
-Future<void> _using(WidgetTester tester, Future<void> Function(_Harness) body, {bool holdExecute = false}) async {
-  final harness = _Harness(holdExecute: holdExecute);
+Future<void> _using(
+  WidgetTester tester,
+  Future<void> Function(_Harness) body, {
+  bool holdExecute = false,
+  String? banner,
+}) async {
+  final harness = _Harness(holdExecute: holdExecute, banner: banner);
   try {
     await body(harness);
   } finally {
@@ -512,4 +532,119 @@ void main() {
       expect(result.value?.exitCode, 7);
     });
   });
+
+  // #3682: cmd.exe ends a command at its first newline and the Windows command
+  // line loses backslashes, so a Windows host must get no script in it.
+  const windowsBanner = 'SSH-2.0-OpenSSH_for_Windows_9.5';
+  final plainWindowsCommand = RegExp(r'^powershell -NoProfile -NonInteractive -EncodedCommand [A-Za-z0-9+/]+=*$');
+
+  testWidgets('a Windows host gets one plain command and the exact script on stdin', (tester) async {
+    await _using(tester, banner: windowsBanner, (h) async {
+      const script = "printf 'a\\nb\\n'\nfor c in x \\\n  y; do echo \"\$c\"; done\necho '中文'\n";
+      final result = _Outcome<RemoteExecResult>(h.transport.run(script));
+      await tester.pump();
+      expect(h.execution.command, matches(plainWindowsCommand));
+      expect(h.execution.script, 'unset DSHAPP_SCRIPT\n$script\n');
+      expect(h.execution.stdinClosed, isTrue);
+      h.execution.channel.text('a\nb\n中文\n');
+      h.execution.channel.text('warning\n', stderr: true);
+      h.execution.channel.finish(3);
+      await tester.pump();
+      expect(result.value?.stdout, 'a\nb\n中文\n');
+      expect(result.value?.stderr, 'warning\n');
+      expect(result.value?.exitCode, 3);
+    });
+  });
+
+  testWidgets('Windows startup takes its frames and Windows home from the script on stdin', (tester) async {
+    await _using(tester, banner: windowsBanner, (h) async {
+      final result = _Outcome(h.bootstrap.start());
+      await tester.pump();
+      expect(h.execution.command, matches(plainWindowsCommand));
+      expect(h.execution.script, contains('cygpath -m "\$HOME"'));
+      h.execution.channel.text('DSHAPP home C:/Users/me\nDSHAPP started 42\n$_url');
+      h.execution.frames();
+      await tester.pump();
+      expect(result.value?.token, 'synthetic-full-token');
+      expect(result.value?.home, 'C:/Users/me');
+      expect(h.execution.channel.closeRequests, 1);
+    });
+  });
+
+  testWidgets('a Windows host without Git Bash is told to install Git for Windows', (tester) async {
+    await _using(tester, banner: windowsBanner, (h) async {
+      final result = _Outcome(h.bootstrap.probe());
+      await tester.pump();
+      h.execution.channel.text('DSH Go found no Git Bash on this Windows host.\n', stderr: true);
+      h.execution.channel.finish(127);
+      await tester.pump();
+      expect((result.error! as HostLinkError).kind, HostLinkErrorKind.noShell);
+    });
+  });
+
+  testWidgets('Linux, macOS and Cygwin servers keep sh -lc with nothing on stdin', (tester) async {
+    await _using(tester, banner: 'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5', (h) async {
+      final result = _Outcome<RemoteExecResult>(h.transport.run('echo hi'));
+      await tester.pump();
+      expect(h.execution.command, loginShell('echo hi'));
+      expect(h.execution.stdin, isEmpty);
+      expect(h.execution.stdinClosed, isFalse);
+      h.execution.channel.finish(0);
+      await tester.pump();
+      expect(result.value?.exitCode, 0);
+    });
+  });
+
+  for (final exitCode in [0, 70]) {
+    test(
+      'the bash half of the Windows launcher preserves exit $exitCode and both frames',
+      skip: !File('/bin/bash').existsSync() ? 'needs /bin/bash' : false,
+      () async {
+        final home = Directory.systemTemp.createTempSync('dsh-git-bash-');
+        final h = _Harness(banner: windowsBanner);
+        try {
+          final badHome = File('${home.path}/not-a-directory')..writeAsStringSync('synthetic');
+          final bootstrap = RemoteDshBootstrap(
+            h.transport,
+            launchCommand:
+                "printf '%s\\n' ${shQuote('dsh web: http://127.0.0.1:43123/?token=synthetic-shell-token')} "
+                r'> "$D/web.log"; :',
+            environment: {'HOME': exitCode == 0 ? home.path : badHome.path},
+            startTimeout: const Duration(seconds: 5),
+          );
+          final result = _Outcome(bootstrap.start());
+          await pumpEventQueue();
+          expect(h.execution.stdinClosed, isTrue);
+          // What the PowerShell launcher asks Git Bash to run, without -l so
+          // this machine's profile stays out. It passes stdin on unread.
+          final launcher = base64.decode(h.execution.command.split(' ').last);
+          final source = RegExp(r"""'-l -c "([^"]+)"'""").firstMatch(
+            String.fromCharCodes([for (var i = 0; i < launcher.length; i += 2) launcher[i] | launcher[i + 1] << 8]),
+          )!;
+          final ran = await Process.run(
+            '/bin/bash',
+            ['-c', source[1]!],
+            environment: {'DSHAPP_SCRIPT': h.execution.stdin.trim()},
+          );
+          expect(ran.exitCode, exitCode, reason: '${ran.stderr}');
+          expect(ran.stdout, endsWith(h.execution.frame(status: exitCode)));
+          expect(ran.stderr, endsWith(h.execution.frame(stderr: true, status: exitCode)));
+          // No cygpath here: the home line falls back to $HOME.
+          expect(ran.stdout, contains('DSHAPP home ${exitCode == 0 ? home.path : badHome.path}\n'));
+          expect(
+            ran.stdout,
+            contains(
+              exitCode == 0
+                  ? 'DSHAPP url dsh web: http://127.0.0.1:43123/?token=synthetic-shell-token\n'
+                  : 'DSHAPP nodir\n',
+            ),
+          );
+          expect(result.settled, isFalse);
+        } finally {
+          await h.dispose();
+          home.deleteSync(recursive: true);
+        }
+      },
+    );
+  }
 }

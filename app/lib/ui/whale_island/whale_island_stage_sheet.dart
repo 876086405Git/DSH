@@ -10,7 +10,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -35,14 +34,6 @@ import '../theme/theme.dart';
 import '../web/web_view_guard.dart';
 import '../workshop/workshop_sign_in.dart' show showGitHubSignInSheet;
 import 'whale_island_poster.dart';
-
-bool get _inFlutterTest {
-  try {
-    return Platform.environment.containsKey('FLUTTER_TEST');
-  } on Object {
-    return false;
-  }
-}
 
 /// Computes authentic `daysTogether` (>= 1) from earliest known local milestone.
 int computeWhaleIslandDaysTogether(EasterEggState egg, DateTime now) {
@@ -76,7 +67,7 @@ enum WhaleIslandCameraPreset {
 
 /// Bridge handle used by [WhaleIslandStageSheet] to drive `window.__WHALE_API__`.
 class WhaleIslandStageController {
-  WhaleIslandStageController({this.onCommand, this.captureOverride});
+  WhaleIslandStageController({this.onCommand, this.captureOverride, this.pauseOverride});
 
   /// Test observer for outgoing JS commands (`applyConfig`, `setMood`, etc.).
   final void Function(String method, Object? arg)? onCommand;
@@ -84,10 +75,49 @@ class WhaleIslandStageController {
   /// Test hook returning a WebP/PNG data URL when `captureWebP` is invoked.
   final Future<String?> Function(int width, int height)? captureOverride;
 
+  /// Test hook awaiting pause/resume transitions (simulating async WebView guard + JS).
+  final Future<void> Function(bool paused)? pauseOverride;
+
   WebViewController? _web;
   bool _ready = false;
+  bool _paused = false;
+  Future<void> Function(bool paused, int op)? _pauseHook;
+  int _pauseOp = 0;
+  Future<void> _pauseQueue = Future<void>.value();
 
   bool get isReady => _ready;
+
+  Future<void> setPaused(bool paused) {
+    if (_paused == paused) return _pauseQueue;
+    _paused = paused;
+    onCommand?.call('setPaused', paused);
+    return _enqueuePause(paused);
+  }
+
+  /// Re-applies pause once the WebView or JS bridge becomes ready after an
+  /// earlier pause request arrived while `!_ready` or before hook attachment.
+  Future<void> _reapplyPaused() {
+    if (!_paused) return _pauseQueue;
+    return _enqueuePause(true);
+  }
+
+  Future<void> _enqueuePause(bool paused) {
+    final op = ++_pauseOp;
+    final future = _pauseQueue.then((_) async {
+      if (op != _pauseOp) return;
+      if (pauseOverride case final override?) {
+        await override(paused);
+        return;
+      }
+      if (_pauseHook case final hook?) {
+        await hook(paused, op);
+        return;
+      }
+      await _run('window.__WHALE_API__?.setPaused?.(${paused ? 'true' : 'false'})');
+    });
+    _pauseQueue = future.catchError((Object _) {});
+    return future;
+  }
 
   Future<void> applyConfig(Map<String, Object?> config) async {
     onCommand?.call('applyConfig', config);
@@ -273,14 +303,24 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
 
   bool _autoVerifyInFlight = false;
   bool _capturingPoster = false;
+  int _sheetCovers = 0;
+  bool _appPaused = false;
+  bool _tickerEnabled = true;
+  bool _depsInitialized = false;
   int? _celebrationSerialNo;
   DateTime? _lastUnlockHapticAt;
   Timer? _captureTimer;
   WhaleIslandPreviewKey? _lastCapturedKey;
+  WhaleIslandPreviewKey? _pendingPreviewCaptureKey;
+
+  bool get _stageCovered => _sheetCovers > 0;
+  bool get _shouldPauseStage => _stageCovered || _appPaused || !_tickerEnabled;
 
   @override
   void initState() {
     super.initState();
+    final phase = WidgetsBinding.instance.lifecycleState;
+    _appPaused = phase != null && phase != AppLifecycleState.resumed;
     _pendingUnlockFx = widget.triggerUnlockCeremony;
     if (widget.triggerUnlockCeremony) {
       _celebrationSerialNo = ref.read(easterEggProvider).stargazer?.serialNo;
@@ -289,17 +329,55 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final initial = !_depsInitialized;
+    _depsInitialized = true;
+    if (initial || _tickerEnabled != enabled) {
+      _tickerEnabled = enabled;
+      unawaited(_syncStagePause());
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _captureTimer?.cancel();
     _awaitingGitHubStarReturn = false;
     _pendingUnlockFx = false;
+    _pendingPreviewCaptureKey = null;
     unawaited(_controller.disposeScene());
     super.dispose();
   }
 
+  void _pushCover() {
+    _sheetCovers++;
+    unawaited(_syncStagePause());
+  }
+
+  void _popCover() {
+    if (_sheetCovers > 0) _sheetCovers--;
+    unawaited(_syncStagePause());
+  }
+
+  Future<void> _syncStagePause() async {
+    final pause = _shouldPauseStage;
+    await _controller.setPaused(pause);
+    if (!mounted || _shouldPauseStage || !_stageReady) return;
+    final key = _pendingPreviewCaptureKey;
+    if (key == null) return;
+    _pendingPreviewCaptureKey = null;
+    await _captureAndCachePreview(key);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final nextPaused = state != AppLifecycleState.resumed;
+    if (_appPaused != nextPaused) {
+      _appPaused = nextPaused;
+      unawaited(_syncStagePause());
+    }
     if (state == AppLifecycleState.resumed && _awaitingGitHubStarReturn) {
       _awaitingGitHubStarReturn = false;
       unawaited(_handleReturnFromGitHub());
@@ -366,6 +444,9 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       _stageError = null;
     });
     unawaited(_controller.setHudVisible(false));
+    if (_shouldPauseStage) {
+      unawaited(_controller._paused ? _controller._reapplyPaused() : _controller.setPaused(true));
+    }
     final fireUnlock = _pendingUnlockFx;
     _pendingUnlockFx = false;
     unawaited(_pushConfigToStage(triggerUnlockFx: fireUnlock));
@@ -382,7 +463,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     if (triggerUnlockFx) {
       await _controller.playStarUnlockFx();
       if (!mounted) return;
-      unawaited(_playUnlockHaptics());
+      _playUnlockHaptics();
     }
     _schedulePreviewCapture(
       delay: triggerUnlockFx ? const Duration(milliseconds: 1400) : const Duration(milliseconds: 650),
@@ -397,6 +478,10 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     if (_lastCapturedKey == key) return;
     _captureTimer = Timer(delay, () {
       if (!mounted || !_stageReady) return;
+      if (_shouldPauseStage) {
+        _pendingPreviewCaptureKey = key;
+        return;
+      }
       unawaited(_captureAndCachePreview(key));
     });
   }
@@ -424,35 +509,31 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     widget.onBridgeEvent?.call(name, combo);
     if (name == 'star_unlocked') {
       // The unlock sound has its own switch.
-      unawaited(_playUnlockHaptics());
+      _playUnlockHaptics();
       return;
     }
     if (!Feel.prefs.value.haptics) return;
     switch (name) {
       case 'whale_pet':
         if (combo >= 3) {
-          unawaited(HapticFeedback.mediumImpact());
           Feel.moment(Haptic.launch);
         } else {
-          unawaited(HapticFeedback.lightImpact());
+          Feel.tap();
         }
       case 'letter_open':
-        unawaited(HapticFeedback.selectionClick());
+        Feel.tick();
       case 'vinyl_toggle':
-        unawaited(HapticFeedback.selectionClick());
         Feel.tick();
       case 'fireplace_stoke':
-        unawaited(HapticFeedback.lightImpact());
         Feel.tap();
       case 'lamp_toggle':
-        unawaited(HapticFeedback.selectionClick());
         Feel.tick();
       default:
         break;
     }
   }
 
-  Future<void> _playUnlockHaptics() async {
+  void _playUnlockHaptics() {
     // Deduplicate when `playStarUnlockFx()` and the engine's `star_unlocked` bridge
     // echo arrive together during the same unlock ceremony.
     final now = DateTime.now();
@@ -460,12 +541,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       return;
     }
     _lastUnlockHapticAt = now;
-    final haptics = Feel.prefs.value.haptics;
-    if (haptics) unawaited(HapticFeedback.mediumImpact());
     Feel.moment(Haptic.launch, Cue.done);
-    if (!haptics || _inFlutterTest) return;
-    await Future<void>.delayed(const Duration(milliseconds: 110));
-    if (mounted && Feel.prefs.value.haptics) unawaited(HapticFeedback.lightImpact());
   }
 
   void _selectMood(WhaleIslandMood mood) {
@@ -520,7 +596,7 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
           unawaited(_pushConfigToStage(triggerUnlockFx: true));
         } else {
           _pendingUnlockFx = true;
-          unawaited(_playUnlockHaptics());
+          _playUnlockHaptics();
         }
       } else {
         Feel.moment(Haptic.question);
@@ -533,12 +609,17 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
   Future<void> _connectAndVerify() async {
     final l10n = context.l10n;
     Feel.tap();
-    await showGitHubSignInSheet(
-      context,
-      account: workshopAccountProvider,
-      title: l10n.stargazerSignInTitle,
-      lead: l10n.stargazerSignInLead,
-    );
+    _pushCover();
+    try {
+      await showGitHubSignInSheet(
+        context,
+        account: workshopAccountProvider,
+        title: l10n.stargazerSignInTitle,
+        lead: l10n.stargazerSignInLead,
+      );
+    } finally {
+      _popCover();
+    }
     if (!mounted) return;
     if (ref.read(workshopAccountProvider).phase == WorkshopAccountPhase.signedIn) {
       await _verifyAndClaim();
@@ -550,12 +631,17 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
     final account = ref.read(workshopAccountProvider);
     if (account.phase != WorkshopAccountPhase.signedIn) {
       final l10n = context.l10n;
-      await showGitHubSignInSheet(
-        context,
-        account: workshopAccountProvider,
-        title: l10n.stargazerSignInTitle,
-        lead: l10n.stargazerSignInLead,
-      );
+      _pushCover();
+      try {
+        await showGitHubSignInSheet(
+          context,
+          account: workshopAccountProvider,
+          title: l10n.stargazerSignInTitle,
+          lead: l10n.stargazerSignInLead,
+        );
+      } finally {
+        _popCover();
+      }
       if (!mounted || ref.read(workshopAccountProvider).phase != WorkshopAccountPhase.signedIn) return;
     }
     final synced = await ref.read(stargazerVerifyProvider.notifier).syncWhaleIslandClaim();
@@ -579,7 +665,10 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
 
   void _retryStage() {
     Feel.tap();
-    _controller._ready = false;
+    _controller
+      .._ready = false
+      .._paused = false;
+    _pendingPreviewCaptureKey = null;
     setState(() {
       _stageError = null;
       _stageReady = false;
@@ -621,13 +710,18 @@ class _WhaleIslandStageSheetState extends ConsumerState<WhaleIslandStageSheet> w
       mood: _selectedMood ?? dna.defaultMood,
       snapshotBytes: snapshotBytes,
     );
-    await showWhaleIslandPosterSheet(
-      context,
-      data: data,
-      capturePng: widget.posterCaptureOverride,
-      onSavePng: widget.onSavePosterPng,
-      onSharePng: widget.onSharePosterPng,
-    );
+    _pushCover();
+    try {
+      await showWhaleIslandPosterSheet(
+        context,
+        data: data,
+        capturePng: widget.posterCaptureOverride,
+        onSavePng: widget.onSavePosterPng,
+        onSharePng: widget.onSharePosterPng,
+      );
+    } finally {
+      _popCover();
+    }
   }
 
   Future<void> _closeSheet() async {
@@ -1495,9 +1589,33 @@ class _WhaleIslandWebViewStageState extends State<_WhaleIslandWebViewStage> {
   @override
   void initState() {
     super.initState();
+    widget.controller._pauseHook = _applyPause;
+    if (widget.controller._paused) unawaited(widget.controller._reapplyPaused());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_start());
     });
+  }
+
+  @override
+  void didUpdateWidget(_WhaleIslandWebViewStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      if (identical(oldWidget.controller._pauseHook, _applyPause)) oldWidget.controller._pauseHook = null;
+      widget.controller._pauseHook = _applyPause;
+      if (widget.controller._paused) unawaited(widget.controller._reapplyPaused());
+    }
+  }
+
+  Future<void> _applyPause(bool paused, int op) async {
+    if (paused) {
+      await widget.controller._run('window.__WHALE_API__?.setPaused?.(true)');
+      if (mounted && op == widget.controller._pauseOp) await _guard.pause();
+    } else {
+      await _guard.resume();
+      if (mounted && op == widget.controller._pauseOp) {
+        await widget.controller._run('window.__WHALE_API__?.setPaused?.(false)');
+      }
+    }
   }
 
   Future<void> _start() async {
@@ -1586,6 +1704,7 @@ class _WhaleIslandWebViewStageState extends State<_WhaleIslandWebViewStage> {
 
   @override
   void dispose() {
+    if (identical(widget.controller._pauseHook, _applyPause)) widget.controller._pauseHook = null;
     _generation++;
     _timeout?.cancel();
     final web = _web;

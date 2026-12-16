@@ -326,4 +326,20 @@ void main() {
     expect(find.text('修复登录按钮'), findsNothing);
     expect(source.listCalls, 0);
   });
+
+  testWidgets('failed banner stays for 6 seconds before hiding', (tester) async {
+    await pumpHome(tester);
+    source.outcomes['s2'] = outcome(12, 'error', error: const LlmFailure(message: 'rate limit', code: 'RATE_LIMIT'));
+    source.emit(const SessionStatusEvent('s2', true));
+    source.emit(const SessionStatusEvent('s2', false));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('出错了 · 请求太频繁，稍后再试'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('出错了 · 请求太频繁，稍后再试'), findsOneWidget, reason: 'failed banners stay 6s, not 4s');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('出错了 · 请求太频繁，稍后再试'), findsNothing);
+  });
 }

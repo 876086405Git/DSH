@@ -1,0 +1,193 @@
+{
+  "agentSettingsTitle": "Agent 设置",
+  "agentSettingsEntryHint": "登录、API Key 和新对话默认值",
+  "agentSettingsSignInGroup": "账号与登录",
+  "agentSettingsSignIn": "登录",
+  "agentSettingsApi": "API 配置",
+  "agentSettingsKeysSaved": "{count, plural, other{已保存 {count} 个 Key}}",
+  "@agentSettingsKeysSaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentSettingsDefaults": "新对话默认值",
+  "agentSettingsDefaultsUnknown": "模型、思考深度和权限模式",
+  "agentSettingsDefaultsLater": "开一次对话后可选",
+  "agentSettingsDefaultsHint": "只对之后新开的对话生效；「默认」就是用 {name} 自己的设置。",
+  "@agentSettingsDefaultsHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSettingsDefaultChoice": "用 {name} 自己的设置",
+  "@agentSettingsDefaultChoice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSettingsUpdate": "更新",
+  "agentSettingsUpdateHint": "这个版本太旧，更新到 DSH Go 适配的版本",
+  "agentSettingsUpdating": "正在更新…",
+  "agentSettingsInstall": "安装",
+  "agentSettingsUpdateUnsupported": "这台主机上没法自动更新 {name}",
+  "@agentSettingsUpdateUnsupported": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSettingsGone": "这台主机上已经没有这个 Agent",
+  "agentSettingsUnavailable": "这台主机跑不了外部 Agent",
+  "agentSignInAccount": "已用账号登录",
+  "agentSignInMissing": "还没登录",
+  "agentSignInUnknown": "需要时，对话里会提示登录",
+  "agentSignInMethods": "登录方式",
+  "agentSignInRunOnHost": "在主机上运行 {command}",
+  "@agentSignInRunOnHost": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSignInSwitchAccount": "换个账号",
+  "agentSignInSwitchCodex": "先退出现在的账号，再用浏览器登录新的",
+  "agentSignInSwitchTitle": "换个账号？",
+  "agentSignInSwitchBody": "{name} 会先退出现在的账号；新账号没登录完之前，主机上它就没有账号可用。",
+  "@agentSignInSwitchBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSignInSwitchConfirm": "换账号",
+  "agentSignInSwitchOnHost": "在主机的终端里运行这条命令，登录另一个账号。",
+  "agentSignInTerminal": "在主机的终端登录",
+  "agentSignInTerminalOnce": "登录一次，之后的对话都能用",
+  "agentSignInTerminalHint": "{name} 只能在主机上登录：在主机的终端里运行这条命令，按提示登录后再开始对话。",
+  "@agentSignInTerminalHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSignInGoogle": "用 Google 账号登录",
+  "agentSignInGoogleHint": "在浏览器里登录，再把授权码带回来",
+  "agentSignInGooglePaste": "在浏览器里登录后，复制页面上的授权码，回到这里",
+  "agentSignInGoogleCode": "授权码或回调网址",
+  "agentSignInGoogleReopen": "重新打开浏览器",
+  "agentSignInGoogleCodeInvalid": "这不像授权码，复制页面上的那一串再试",
+  "agentSignInTerminalRun": "在主机的终端里运行这条命令，按提示登录。",
+  "agentSignInDetails": "详细信息",
+  "agentSignInBackToAccount": "改回用账号",
+  "agentSignInBackToAccountHint": "新开的对话用 {name} 自己的登录",
+  "@agentSignInBackToAccountHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSignInUsesAccount": "之后新开的对话会用账号登录",
+  "agentApiKeysSaved": "已保存的 Key",
+  "agentApiKeysAdd": "添加 API Key",
+  "agentApiKeysEdit": "编辑 API Key",
+  "agentApiKeysUses": "新开的对话用 {name}",
+  "@agentApiKeysUses": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeysLoadFailed": "读不到保存的 Key",
+  "agentApiKeysUnsupported": "这台主机还不支持 API Key，更新主机上的 DSH Go 后再试",
+  "agentsTitle": "Agent",
+  "agentsReady": "{count, plural, other{{count} 个可用}}",
+  "@agentsReady": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "agentsInUse": "使用中",
+  "agentsUse": "用它聊天",
+  "agentsNote": "编程 Agent 在这台主机上运行，各用自己的账号或 API Key。",
+  "agentsManage": "管理 Agent",
+  "agentsManageHint": "安装、登录、API Key 和默认设置",
+  "agentsInstallHint": "把 {name} 装到这台主机上",
+  "@agentsInstallHint": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "agentSignInClaude": "用 Claude 账号登录",
+  "agentSignInCode": "授权码",
+  "agentSignInSwitchPaste": "用浏览器登录另一个账号",
+  "agentModeAcceptEdits": "接受编辑",
+  "agentModePlan": "计划模式",
+  "agentModeBypass": "跳过权限",
+  "agentModeReadOnly": "只读",
+  "agentModeAuto": "自动",
+  "agentModeFullAccess": "完全访问",
+  "agentControlModeAgyDefault": "改文件直接做，跑命令前先问你",
+  "agentControlModeAgyAuto": "大多数操作直接做，不可逆的仍会问你",
+  "agentSettingsDefaultsUnknownModels": "模型和思考深度",
+  "agentsAfterInstall": "装好以后，在这里登录、配置 API Key，并设置新对话用的模型和权限。",
+  "agentsPick": "选择 Agent",
+  "agentLiveTitle": "正在运行",
+  "agentLiveWaiting": "等你确认",
+  "agentLiveIdle": "空闲",
+  "agentLiveEnd": "结束",
+  "agentLiveEndAll": "全部结束",
+  "agentLiveEndSession": "结束会话",
+  "agentLiveEndTitle": "结束这个会话？",
+  "agentLiveEndAllTitle": "{count, plural, other{结束这 {count} 个会话？}}",
+  "@agentLiveEndAllTitle": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "agentLiveEndBody": "它还在工作，结束后这一轮不会做完。对话记录会留着，之后发消息可以接着聊。",
+  "agentLiveEndFailed": "没能结束：{detail}",
+  "@agentLiveEndFailed": {
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  },
+  "agentLiveNote": "Agent 只在对话用到时启动，空闲一阵后自动结束。结束后记录还在，发消息会接着它继续。",
+  "terminalOpenFailed": "现在打不开终端",
+  "terminalRunThere": "在终端运行",
+  "terminalCommandHint": "在这个对话的文件夹里打开终端",
+  "agentLiveIdleFor": "{minutes, plural, other{空闲 {minutes} 分钟}}",
+  "@agentLiveIdleFor": {
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "agentLimitsTitle": "运行与回收",
+  "agentLimitsIdle": "空闲多久后结束",
+  "agentLimitsIdleNow": "立即",
+  "agentLimitsIdleMinutes": "{minutes, plural, other{{minutes} 分钟}}",
+  "@agentLimitsIdleMinutes": {
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "agentLimitsMax": "最多同时运行",
+  "agentLimitsNote": "只有空闲、而且没有打开着的会话才会被结束；正在工作或等你确认的不会。",
+  "agentLimitsFailed": "没能改：{detail}",
+  "@agentLimitsFailed": {
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  }
+}

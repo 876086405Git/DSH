@@ -41,6 +41,7 @@ export class RemoteAudioTask {
       backgroundTaskManager.on('continuousTaskSuspend', this.onSuspend);
       const request = new backgroundTaskManager.ContinuousTaskRequest();
       request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_AUDIO_PLAYBACK];
+      request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION];
       request.wantAgent = notificationTarget;
       const result = await backgroundTaskManager.startBackgroundRunning(this.context, request);
       const id = result.continuousTaskId;
@@ -57,7 +58,12 @@ export class RemoteAudioTask {
       if (earlyStop !== undefined) { this.stop(earlyStop); return; }
       await this.startRenderer();
     } catch (error) {
-      if (this.live) hilog.warn(0x3F00, TAG, 'Continuous audio task failed: %{public}d', (error as BusinessError).code);
+      if (this.live) {
+        const failure = error as BusinessError;
+        // The system has thrown this without a code (#3344), so keep the message.
+        hilog.warn(0x3F00, TAG, 'Continuous audio task failed: code=%{public}s %{public}s',
+          String(failure.code), failure.message ?? String(error));
+      }
       this.stop();
     }
   }

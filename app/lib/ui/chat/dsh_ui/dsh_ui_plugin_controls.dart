@@ -447,7 +447,12 @@ class _DshUiInputViewState extends State<DshUiInputView> {
             padding: EdgeInsets.symmetric(vertical: _sliderPadding.vertical / 2),
             labels: RangeLabels(formatDshUiNumber(a), formatDshUiNumber(b)),
             semanticFormatterCallback: (v) => '${node.label}: ${dshUiInputShown(node, formatDshUiNumber(v))}',
-            onChanged: enabled ? (v) => change([v.start, v.end]) : null,
+            onChanged: enabled
+                ? (v) {
+                    if (v.start != a || v.end != b) Feel.detent();
+                    change([v.start, v.end]);
+                  }
+                : null,
           );
         } else {
           final n = _number(value, node.min).clamp(node.min, node.max);
@@ -460,7 +465,12 @@ class _DshUiInputViewState extends State<DshUiInputView> {
             padding: _sliderPadding,
             label: dshUiInputShown(node, formatDshUiNumber(n)),
             semanticFormatterCallback: (v) => '${node.label}: ${dshUiInputShown(node, formatDshUiNumber(v))}',
-            onChanged: enabled ? change : null,
+            onChanged: enabled
+                ? (v) {
+                    if (v != n) Feel.detent();
+                    change(v);
+                  }
+                : null,
           );
         }
         input = Column(

@@ -71,7 +71,7 @@ integration('actual 0.3 Cordis storage mounts use the real local medium and pres
   const f = await fixture(t), id = f.store.hostStoreId;
   assert.equal(f.backend.dshGoCompanionStatfs, undefined, 'this runtime suite does not fake the filesystem');
   assert.equal(JSON.parse(await readFile(join(f.root, 'companion_tasks.json'), 'utf8')).global.hostStoreId, id);
-  assert.equal(await readFile(join(f.root, 'companion_tasks.json.lock'), 'utf8'), `${process.pid}\n`);
+  assert.equal((await readFile(join(f.root, 'companion_tasks.json.lock'), 'utf8')).split('\n')[0], `${process.pid}`);
   await f.ctx.fiber.dispose();
   await assert.rejects(readFile(join(f.root, 'companion_tasks.json.lock')), { code: 'ENOENT' });
   const next = await owner(f.root);
@@ -125,7 +125,7 @@ integration('actual Cordis teardown waits for physical work and its final durabl
     await delay(20);
     assert.equal(f.store.stopping, true);
     assert.equal(closed, false);
-    assert.equal(await readFile(join(f.root, 'companion_tasks.json.lock'), 'utf8'), `${process.pid}\n`);
+    assert.equal((await readFile(join(f.root, 'companion_tasks.json.lock'), 'utf8')).split('\n')[0], `${process.pid}`);
   } finally { release.resolve(); }
   await operation; await closing;
   assert.equal(stops, 1);

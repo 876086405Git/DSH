@@ -287,7 +287,7 @@ void main() {
 
     test('skills come last and never shadow app or host commands', () {
       final all = mergeSlashCommands(host, skills: const [skill, clash]);
-      expect(all.map((c) => c.name), ['new', 'model', 'compact', 'export', 'features', 'deploy', 'code-review']);
+      expect(all.map((c) => c.name), ['new', 'model', 'compact', 'export', 'terminal', 'features', 'deploy', 'code-review']);
       expect(all.firstWhere((c) => c.name == 'compact').kind, SlashCommandKind.host);
       expect(all.firstWhere((c) => c.name == 'features').label, '全部功能');
     });

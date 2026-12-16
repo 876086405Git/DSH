@@ -36,39 +36,61 @@ class RuntimePlugin :
 
     private lateinit var methods: MethodChannel
     private lateinit var events: EventChannel
-    private lateinit var controller: RuntimeController
+    private var boundController: RuntimeController? = null
     private lateinit var appContext: android.content.Context
+    private val main = Handler(Looper.getMainLooper())
     private var sink: RuntimeController.EventSink? = null
+    private var listenGen = 0L
     private var activity: ActivityPluginBinding? = null
     private var pendingStorageResult: MethodChannel.Result? = null
     private var pendingLocationResult: (() -> Unit)? = null
     private var remoteCoarseRequested = false
     private val protection get() = AndroidBackgroundProtection.get(appContext)
     private var managedSkillOwner: ManagedSkillOwner? = null
+    @Volatile private var engineAttached = false
     @Volatile private var diagnosticsAttached = false
     private val diagnosticsRefresh: () -> Boolean = { refreshDiagnostics() }
 
+    private fun bindController(ctrl: RuntimeController): RuntimeController {
+        boundController?.let { return it }
+        boundController = ctrl
+        managedSkillOwner = ctrl.attachManagedSkillOwner()
+        ctrl.attachDiagnosticsRefresh(diagnosticsRefresh)
+        return ctrl
+    }
+
+    private fun ensureController(): RuntimeController =
+        boundController ?: bindController(RuntimeController.get(appContext))
+
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
-        controller = RuntimeController.get(binding.applicationContext)
-        managedSkillOwner = controller.attachManagedSkillOwner()
+        engineAttached = true
         methods = MethodChannel(binding.binaryMessenger, "dsh/runtime").also { it.setMethodCallHandler(this) }
         events = EventChannel(binding.binaryMessenger, "dsh/runtime/events").also { it.setStreamHandler(this) }
         diagnosticsAttached = true
-        controller.attachDiagnosticsRefresh(diagnosticsRefresh)
+        RuntimeController.withReady(appContext) { ctrl ->
+            main.post { if (engineAttached) bindController(ctrl) }
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        engineAttached = false
         diagnosticsAttached = false
-        controller.detachDiagnosticsRefresh(diagnosticsRefresh)
-        managedSkillOwner?.let { owner ->
-            controller.detachManagedSkillOwner(owner)
+        listenGen++
+        val ctrl = boundController
+        boundController = null
+        if (ctrl != null) {
+            ctrl.detachDiagnosticsRefresh(diagnosticsRefresh)
+            managedSkillOwner?.let { ctrl.detachManagedSkillOwner(it) }
+            sink?.let { ctrl.removeSink(it) }
         }
         managedSkillOwner = null
-        protection.setTurnRunning(false)
+        AndroidBackgroundProtection.peek()?.apply {
+            setTurnRunning(false)
+            setLocalWorkRunning(false)
+        }
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
-        sink?.let { controller.removeSink(it) }
         sink = null
     }
 
@@ -113,14 +135,29 @@ class RuntimePlugin :
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "getStatus" -> result.success(controller.status())
+            "getStatus" -> {
+                val ready = boundController?.takeIf { it.isInitialProbeReady }
+                if (ready != null) {
+                    result.success(ready.status())
+                } else {
+                    RuntimeController.withReady(appContext) { ctrl ->
+                        val snapshot = ctrl.status()
+                        main.post {
+                            if (engineAttached) bindController(ctrl)
+                            result.success(snapshot)
+                        }
+                    }
+                }
+            }
             "publishDiagnostics" -> {
+                val controller = ensureController()
                 val markdown = call.argument<String>("markdown")
                 val manual = call.argument<Any?>("manual") == true
                 result.success(if (markdown == null || markdown.length > 256 * 1024) null else controller.publishDiagnostics(markdown, manual = manual,
                     collectedAt = call.argument<Any?>("collectedAt"), sections = call.argument<Any?>("sections")))
             }
             "installManagedSkill" -> {
+                val controller = ensureController()
                 val owner = managedSkillOwner
                 if (owner == null) result.success(mapOf("result" to null, "current" to false, "reason" to "stale"))
                 else controller.installManagedSkill(owner, call.arguments, result::success)
@@ -128,28 +165,35 @@ class RuntimePlugin :
             "cancelManagedSkill" -> {
                 val requestId = (call.arguments as? Map<*, *>)?.get("requestId") as? String
                 if (requestId != null && requestId.length in 1..200) {
-                    managedSkillOwner?.let { controller.cancelManagedSkill(it, requestId) }
+                    val controller = boundController
+                    if (controller != null) managedSkillOwner?.let { controller.cancelManagedSkill(it, requestId) }
                 }
                 result.success(null)
             }
-            "install" -> synchronized(controller) {
-                // Reserve the same monitor as maintenance before starting its foreground service.
-                if (controller.rootMaintenanceBlocksRuntime()) return result.error("root_maintenance_active", null, null)
-                // A second call must not end the running unpack's foreground service.
-                if (controller.phase == RuntimeController.Phase.INSTALLING) return result.error("install_busy", null, null)
-                val intent = Intent(appContext, DshService::class.java).setAction(DshService.ACTION_INSTALL)
-                    .putExtra("upgrade", controller.status()["installedVersion"] != null)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appContext.startForegroundService(intent)
-                else appContext.startService(intent)
-                controller.install(dropKept = call.argument<Boolean>("dropKept") == true) { error ->
-                    appContext.startService(
-                        Intent(appContext, DshService::class.java).setAction(DshService.ACTION_INSTALL_DONE)
-                            .putExtra(DshService.EXTRA_INSTALL_OK, error == null),
-                    )
-                    if (error == null) result.success(null) else result.error(runtimeErrorCode(error, "install_failed"), error.message, null)
+            "install" -> {
+                val controller = ensureController()
+                // Wait for the initial disk probe outside the monitor so worker completion cannot deadlock.
+                controller.awaitInitialProbe()
+                synchronized(controller) {
+                    // Reserve the same monitor as maintenance before starting its foreground service.
+                    if (controller.rootMaintenanceBlocksRuntime()) return result.error("root_maintenance_active", null, null)
+                    // A second call must not end the running unpack's foreground service.
+                    if (controller.phase == RuntimeController.Phase.INSTALLING) return result.error("install_busy", null, null)
+                    val intent = Intent(appContext, DshService::class.java).setAction(DshService.ACTION_INSTALL)
+                        .putExtra("upgrade", controller.statusSnapshot()["installedVersion"] != null)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appContext.startForegroundService(intent)
+                    else appContext.startService(intent)
+                    controller.install(dropKept = call.argument<Boolean>("dropKept") == true) { error ->
+                        appContext.startService(
+                            Intent(appContext, DshService::class.java).setAction(DshService.ACTION_INSTALL_DONE)
+                                .putExtra(DshService.EXTRA_INSTALL_OK, error == null),
+                        )
+                        if (error == null) result.success(null) else result.error(runtimeErrorCode(error, "install_failed"), error.message, null)
+                    }
                 }
             }
             "start" -> {
+                val controller = ensureController()
                 val env = (call.argument<Map<String, Any?>>("env") ?: emptyMap())
                     .mapNotNull { (k, v) -> v?.toString()?.let { k to it } }.toMap()
                 try {
@@ -165,34 +209,38 @@ class RuntimePlugin :
                 }
             }
             "stop" -> {
-                controller.stop()
+                ensureController().stop()
                 result.success(null)
             }
-            "getLogs" -> result.success(controller.recentLogs(call.argument<Int>("lines") ?: 500))
-            "getLogSnapshot" -> result.success(controller.logSnapshot((call.argument<Int>("lines") ?: 300).coerceIn(0, 2000)))
-            "reset" -> controller.reset(ResetKeep.fromWire(call.argument<List<String>>("keep").orEmpty())) { error ->
+            "getLogs" -> result.success(ensureController().recentLogs(call.argument<Int>("lines") ?: 500))
+            "getLogSnapshot" -> result.success(ensureController().logSnapshot((call.argument<Int>("lines") ?: 300).coerceIn(0, 2000)))
+            "reset" -> ensureController().reset(ResetKeep.fromWire(call.argument<List<String>>("keep").orEmpty())) { error ->
                 if (error == null) result.success(null) else result.error(runtimeErrorCode(error, "reset_failed"), error.message, null)
             }
-            "lastKnownGood" -> controller.lastKnownGoodStatus { result.success(it) }
-            "restoreLastKnownGood" -> controller.restoreLastKnownGood { plan, error ->
+            "lastKnownGood" -> ensureController().lastKnownGoodStatus { result.success(it) }
+            "restoreLastKnownGood" -> ensureController().restoreLastKnownGood { plan, error ->
                 if (error == null) result.success(plan) else result.error(runtimeErrorCode(error, "restore_failed"), error.message, null)
             }
-            "safePreflight" -> controller.safePreflight { result.success(it) }
-            "moveAside" -> controller.moveAside(call.argument<List<String>>("paths") ?: emptyList()) { moved, error ->
+            "thirdPartyPlugins" -> ensureController().thirdPartyPlugins { result.success(it) }
+            "disableThirdPartyPlugins" -> ensureController().disableThirdPartyPlugins { disabled, error ->
+                if (error == null) result.success(disabled) else result.error(runtimeErrorCode(error, "disable_plugins_failed"), error.message, null)
+            }
+            "safePreflight" -> ensureController().safePreflight { result.success(it) }
+            "moveAside" -> ensureController().moveAside(call.argument<List<String>>("paths") ?: emptyList()) { moved, error ->
                 if (error == null) result.success(moved) else result.error(runtimeErrorCode(error, "move_failed"), error.message, null)
             }
             "clearFailure" -> {
-                controller.clearFailure()
+                ensureController().clearFailure()
                 result.success(null)
             }
             "setAutoSafe" -> {
-                controller.setAutoSafe(call.argument<Boolean>("enabled") != false)
+                ensureController().setAutoSafe(call.argument<Boolean>("enabled") != false)
                 result.success(null)
             }
             "setWorkspaceRecovery" -> {
                 val enabled = (call.arguments as? Map<*, *>)?.get("enabled") as? Boolean
                 if (enabled == null) result.error("workspace_recovery_invalid", "enabled must be a boolean", null)
-                else controller.setWorkspaceRecovery(enabled) { error ->
+                else ensureController().setWorkspaceRecovery(enabled) { error ->
                     if (error == null) result.success(null)
                     else result.error(
                         if (error is RuntimeNotStoppedException) "runtime_not_stopped" else "workspace_recovery_save_failed",
@@ -205,6 +253,7 @@ class RuntimePlugin :
                 val enabled = (call.arguments as? Map<*, *>)?.get("enabled") as? Boolean
                 if (enabled == null) result.error("saf_share_invalid", "enabled must be a boolean", null)
                 else {
+                    val controller = ensureController()
                     val done: (Throwable?) -> Unit = { error ->
                         if (error == null) result.success(null)
                         else result.error(runtimeErrorCode(error, "saf_share_save_failed"), error.message, null)
@@ -222,7 +271,7 @@ class RuntimePlugin :
             }
             "setDirectEngine" -> {
                 try {
-                    controller.setDirectEngine(call.argument<Boolean>("enabled") == true)
+                    ensureController().setDirectEngine(call.argument<Boolean>("enabled") == true)
                     result.success(null)
                 } catch (error: IllegalStateException) {
                     result.error("launch_method_unavailable", error.message, null)
@@ -230,13 +279,13 @@ class RuntimePlugin :
             }
             "setTawcEngine" -> {
                 try {
-                    controller.setTawcEngine(call.argument<Boolean>("enabled") == true)
+                    ensureController().setTawcEngine(call.argument<Boolean>("enabled") == true)
                     result.success(null)
                 } catch (error: IllegalStateException) {
                     result.error("launch_method_unavailable", error.message, null)
                 }
             }
-            "failureLog" -> result.success(controller.failureLog())
+            "failureLog" -> result.success(ensureController().failureLog())
             "batteryExempt" -> {
                 val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
                 result.success(pm.isIgnoringBatteryOptimizations(appContext.packageName))
@@ -247,6 +296,10 @@ class RuntimePlugin :
             "openBackgroundProtectionSettings" -> result.success(openBackgroundProtectionSettings())
             "turnRunning" -> {
                 protection.setTurnRunning(call.argument<Boolean>("running") == true)
+                result.success(null)
+            }
+            "localWorkRunning" -> {
+                protection.setLocalWorkRunning(call.argument<Boolean>("running") == true)
                 result.success(null)
             }
             "backgroundSettings" -> result.success(
@@ -422,15 +475,33 @@ class RuntimePlugin :
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-        sink?.let { controller.removeSink(it) }
+        val gen = ++listenGen
+        val ready = boundController?.takeIf { it.isInitialProbeReady }
+        if (ready != null) {
+            attachSink(ready, events)
+        } else {
+            RuntimeController.withReady(appContext) { ctrl ->
+                main.post {
+                    if (engineAttached && gen == listenGen) {
+                        bindController(ctrl)
+                        attachSink(ctrl, events)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun attachSink(ctrl: RuntimeController, events: EventChannel.EventSink) {
+        sink?.let { ctrl.removeSink(it) }
         val s = RuntimeController.EventSink { events.success(it) }
         sink = s
-        controller.addSink(s)
-        events.success(mapOf("type" to "status", "status" to controller.status()))
+        ctrl.addSink(s)
+        events.success(mapOf("type" to "status", "status" to ctrl.statusSnapshot()))
     }
 
     override fun onCancel(arguments: Any?) {
-        sink?.let { controller.removeSink(it) }
+        listenGen++
+        sink?.let { boundController?.removeSink(it) }
         sink = null
     }
 

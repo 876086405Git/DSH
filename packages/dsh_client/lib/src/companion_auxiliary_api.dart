@@ -251,84 +251,135 @@ class CompanionAuxiliaryFailure implements Exception {
   String toString() => 'CompanionAuxiliaryFailure($code, $terminal, notSent: $notSent)';
 }
 
+final _auxiliaryCapabilityCache = Expando<Map<String, ({Object scope, CompanionAuxiliaryCapability? capability})>>(
+  'companionAuxiliaryCapabilityCache',
+);
+// Bumped by every invalidation, so a read that was already in flight does not
+// put back what the invalidation removed (a capability names its model).
+final _auxiliaryCapabilityEpoch = Expando<int>('companionAuxiliaryCapabilityEpoch');
+
 extension CompanionAuxiliaryApi on DshClient {
+  /// Clears cached auxiliary capability entries for this client (or [sessionId]).
+  void invalidateCompanionAuxiliaryCapability([String? sessionId]) {
+    _auxiliaryCapabilityEpoch[this] = (_auxiliaryCapabilityEpoch[this] ?? 0) + 1;
+    final cache = _auxiliaryCapabilityCache[this];
+    if (cache == null) return;
+    if (sessionId == null) {
+      cache.clear();
+    } else {
+      cache.remove(sessionId);
+    }
+  }
+
   /// Discovery does not submit a model request. Null denotes a carrier without
   /// this HTTP route or an older Host's unclaimed 404, not a model fallback.
+  ///
+  /// When [cacheScope] is supplied, positive capabilities and absent-route 404s
+  /// are cached per `(client, sessionId, cacheScope)` until [cacheScope]
+  /// changes, the client is replaced on reconnect, or any discovery/auxiliary
+  /// request fails.
   Future<CompanionAuxiliaryCapability?> readCompanionAuxiliaryCapability(
     String sessionId, {
     Duration timeout = const Duration(seconds: 8),
+    Object? cacheScope,
+    bool forceRefresh = false,
   }) async {
     if (!_id(sessionId)) throw ArgumentError('invalid companion auxiliary session');
     final transport = carrier;
     if (transport is! DshHttpCarrier) return null;
-    final response = await transport.connection.get(
-      _path,
-      query: {'sessionId': sessionId},
-      timeout: timeout,
-      followRedirects: false,
-      maxResponseBytes: 4096,
-    );
-    Map<String, Object?>? map;
-    if (response.contentType == 'application/json') {
-      try {
-        map = _map(jsonDecode(utf8.decode(response.body)));
-      } on FormatException {
-        throw const DshProtocolException('invalid auxiliary capability JSON');
+    if (cacheScope != null && !forceRefresh) {
+      final cached = _auxiliaryCapabilityCache[this]?[sessionId];
+      if (cached != null && identical(cached.scope, cacheScope)) return cached.capability;
+    }
+    final epoch = _auxiliaryCapabilityEpoch[this];
+    void remember(CompanionAuxiliaryCapability? capability) {
+      if (cacheScope == null || _auxiliaryCapabilityEpoch[this] != epoch) return;
+      (_auxiliaryCapabilityCache[this] ??= {})[sessionId] = (scope: cacheScope, capability: capability);
+    }
+
+    try {
+      final response = await transport.connection.get(
+        _path,
+        query: {'sessionId': sessionId},
+        timeout: timeout,
+        followRedirects: false,
+        maxResponseBytes: 4096,
+      );
+      Map<String, Object?>? map;
+      if (response.contentType == 'application/json') {
+        try {
+          map = _map(jsonDecode(utf8.decode(response.body)));
+        } on FormatException {
+          throw const DshProtocolException('invalid auxiliary capability JSON');
+        }
       }
-    }
-    final discoveryCode = _map(map?['error'])?['code'];
-    // The original companion bridge claims its namespace but returns this
-    // exact code for an unknown subroute. An auxiliary-specific 404 is still
-    // an error from an existing route, not an older Host without the route.
-    if (response.statusCode == 404 && (discoveryCode == null || discoveryCode == 'companion/not-found')) return null;
-    if (response.statusCode != 200) {
-      if (discoveryCode is String) {
-        throw CompanionAuxiliaryFailure(
-          code: discoveryCode,
-          terminal: 'preflight_error',
-          notSent: true,
-          httpStatus: response.statusCode,
-        );
+      final discoveryCode = _map(map?['error'])?['code'];
+      // The original companion bridge claims its namespace but returns this
+      // exact code for an unknown subroute. An auxiliary-specific 404 is still
+      // an error from an existing route, not an older Host without the route.
+      if (response.statusCode == 404 && (discoveryCode == null || discoveryCode == 'companion/not-found')) {
+        remember(null);
+        return null;
       }
-      throw DshHttpException(response.statusCode, 'Auxiliary capability request failed');
+      if (response.statusCode != 200) {
+        if (discoveryCode is String) {
+          throw CompanionAuxiliaryFailure(
+            code: discoveryCode,
+            terminal: 'preflight_error',
+            notSent: true,
+            httpStatus: response.statusCode,
+          );
+        }
+        throw DshHttpException(response.statusCode, 'Auxiliary capability request failed');
+      }
+      if (map == null ||
+          map['v'] != 1 ||
+          map['supported'] is! bool ||
+          !_id(map['instanceId']) ||
+          !_id(map['provider']) ||
+          !_id(map['model'])) {
+        throw const DshProtocolException('invalid auxiliary capability');
+      }
+      final supported = map['supported'] as bool;
+      final detail = _map(map['capability']);
+      final agent = _map(map['agent']);
+      if (map['agent'] != null &&
+          (agent == null || agent['v'] != 1 || agent['tools'] != 'return-only' || agent['streaming'] != true)) {
+        throw const DshProtocolException('invalid companion Agent capability');
+      }
+      if (supported &&
+          (detail == null ||
+              detail['noTools'] != true ||
+              !const {'fetch-invoked', 'unknown'}.contains(detail['physicalDispatch']) ||
+              !const {'deepseek-messages-cumulative', 'unavailable'}.contains(detail['rawUsage']) ||
+              !detail.containsKey('maxPhysicalRequests') ||
+              (detail['maxPhysicalRequests'] != null &&
+                  (detail['maxPhysicalRequests'] is! int || detail['maxPhysicalRequests'] != 1)))) {
+        throw const DshProtocolException('invalid auxiliary observation capability');
+      }
+      final capability = CompanionAuxiliaryCapability._(
+        owner: this,
+        sessionId: sessionId,
+        instanceId: map['instanceId'] as String,
+        provider: map['provider'] as String,
+        model: map['model'] as String,
+        supported: supported,
+        physicalDispatch: supported ? detail!['physicalDispatch'] as String : null,
+        rawUsage: supported ? detail!['rawUsage'] as String : null,
+        maxPhysicalRequests: supported ? detail!['maxPhysicalRequests'] as int? : null,
+        agentSupported: supported && agent != null,
+      );
+      if (supported) {
+        remember(capability);
+      } else if (cacheScope != null) {
+        // Leave unsupported responses uncached so Host-side credential fixes surface immediately.
+        invalidateCompanionAuxiliaryCapability(sessionId);
+      }
+      return capability;
+    } catch (_) {
+      invalidateCompanionAuxiliaryCapability(sessionId);
+      rethrow;
     }
-    if (map == null ||
-        map['v'] != 1 ||
-        map['supported'] is! bool ||
-        !_id(map['instanceId']) ||
-        !_id(map['provider']) ||
-        !_id(map['model'])) {
-      throw const DshProtocolException('invalid auxiliary capability');
-    }
-    final supported = map['supported'] as bool;
-    final detail = _map(map['capability']);
-    final agent = _map(map['agent']);
-    if (map['agent'] != null &&
-        (agent == null || agent['v'] != 1 || agent['tools'] != 'return-only' || agent['streaming'] != true)) {
-      throw const DshProtocolException('invalid companion Agent capability');
-    }
-    if (supported &&
-        (detail == null ||
-            detail['noTools'] != true ||
-            !const {'fetch-invoked', 'unknown'}.contains(detail['physicalDispatch']) ||
-            !const {'deepseek-messages-cumulative', 'unavailable'}.contains(detail['rawUsage']) ||
-            !detail.containsKey('maxPhysicalRequests') ||
-            (detail['maxPhysicalRequests'] != null &&
-                (detail['maxPhysicalRequests'] is! int || detail['maxPhysicalRequests'] != 1)))) {
-      throw const DshProtocolException('invalid auxiliary observation capability');
-    }
-    return CompanionAuxiliaryCapability._(
-      owner: this,
-      sessionId: sessionId,
-      instanceId: map['instanceId'] as String,
-      provider: map['provider'] as String,
-      model: map['model'] as String,
-      supported: supported,
-      physicalDispatch: supported ? detail!['physicalDispatch'] as String : null,
-      rawUsage: supported ? detail!['rawUsage'] as String : null,
-      maxPhysicalRequests: supported ? detail!['maxPhysicalRequests'] as int? : null,
-      agentSupported: supported && agent != null,
-    );
   }
 
   /// No model request or image is sent during this discovery. An unsupported
@@ -446,22 +497,29 @@ extension CompanionAuxiliaryApi on DshClient {
       'input': input,
       'maxTokens': maxTokens,
     };
-    return _postAuxiliary(
-      transport,
-      body: utf8.encode(jsonEncode(body)),
-      instanceId: host.instanceId,
-      provider: host.provider,
-      model: host.model,
-      requestId: requestId,
-      abort: abort,
-      onDispatchUncertain: onDispatchUncertain,
-      onSent: onSent,
-      onUsage: onUsage,
-      headerTimeout: headerTimeout,
-      idleTimeout: idleTimeout,
-      maxRequestBytes: _maxInputBytes,
-      path: _path,
-    );
+    try {
+      final result = await _postAuxiliary(
+        transport,
+        body: utf8.encode(jsonEncode(body)),
+        instanceId: host.instanceId,
+        provider: host.provider,
+        model: host.model,
+        requestId: requestId,
+        abort: abort,
+        onDispatchUncertain: onDispatchUncertain,
+        onSent: onSent,
+        onUsage: onUsage,
+        headerTimeout: headerTimeout,
+        idleTimeout: idleTimeout,
+        maxRequestBytes: _maxInputBytes,
+        path: _path,
+      );
+      if (result.errorCode != null) invalidateCompanionAuxiliaryCapability(host.sessionId);
+      return result;
+    } catch (_) {
+      invalidateCompanionAuxiliaryCapability(host.sessionId);
+      rethrow;
+    }
   }
 
   /// One model round on the full companion Session's captured Host selection.
@@ -494,23 +552,30 @@ extension CompanionAuxiliaryApi on DshClient {
     }
     final body = input._body(host, requestId, maxTokens);
     final receipt = _AgentReceipt(host.instanceId, host.provider, host.model, requestId, onSent, abort, onText);
-    final result = await _postAuxiliary(
-      transport,
-      body: body,
-      instanceId: host.instanceId,
-      provider: host.provider,
-      model: host.model,
-      requestId: requestId,
-      abort: abort,
-      onDispatchUncertain: onDispatchUncertain,
-      onSent: onSent,
-      onUsage: onUsage,
-      headerTimeout: headerTimeout,
-      idleTimeout: idleTimeout,
-      maxRequestBytes: _maxInputBytes,
-      path: _path,
-      observation: receipt,
-    );
+    final CompanionAuxiliaryResult result;
+    try {
+      result = await _postAuxiliary(
+        transport,
+        body: body,
+        instanceId: host.instanceId,
+        provider: host.provider,
+        model: host.model,
+        requestId: requestId,
+        abort: abort,
+        onDispatchUncertain: onDispatchUncertain,
+        onSent: onSent,
+        onUsage: onUsage,
+        headerTimeout: headerTimeout,
+        idleTimeout: idleTimeout,
+        maxRequestBytes: _maxInputBytes,
+        path: _path,
+        observation: receipt,
+      );
+    } catch (_) {
+      invalidateCompanionAuxiliaryCapability(host.sessionId);
+      rethrow;
+    }
+    if (result.errorCode != null) invalidateCompanionAuxiliaryCapability(host.sessionId);
     // onSent/onUsage can retire the owner while the final receipt settles.
     return DshCompanionAgentResult._(
       result,

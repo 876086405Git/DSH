@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:math' show max;
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -121,6 +122,36 @@ class StreamTexture {
   }
 }
 
+/// A shared row's or button's onTap with the tap felt, unless the screen's handler feels the touch
+/// its own way: `InkWell(onTap: feelTap(open))`. [kind] for a firmer one: `feelTap(menu, Haptic.press)`.
+VoidCallback? feelTap(VoidCallback? onTap, [Haptic kind = Haptic.tap]) =>
+    onTap == null ? null : () => Feel.unlessFelt(onTap, kind);
+
+/// A long press's handler, felt firmer: [feelTap] with [Haptic.press].
+VoidCallback? feelPress(VoidCallback? onLongPress) => feelTap(onLongPress, Haptic.press);
+
+/// A checkbox's onChanged with the check felt like a switch: `Checkbox(onChanged: feelCheck(set))`.
+ValueChanged<bool?>? feelCheck(ValueChanged<bool?>? onChanged) => onChanged == null
+    ? null
+    : (value) {
+        Feel.toggle(value ?? false);
+        onChanged(value);
+      };
+
+/// A choice among several picked (a radio, a chip): `onChanged: feelPick(set)`.
+ValueChanged<T>? feelPick<T>(ValueChanged<T>? onChanged) => onChanged == null
+    ? null
+    : (value) {
+        Feel.tick();
+        onChanged(value);
+      };
+
+/// A pull-to-refresh's onRefresh, felt as the pull lets go past its line.
+Future<void> Function() feelRefresh(Future<void> Function() onRefresh) => () {
+  Feel.threshold();
+  return onRefresh();
+};
+
 /// A switch's onChanged with the toggle felt: `Switch(onChanged: feelToggle(set))`.
 ValueChanged<bool>? feelToggle(ValueChanged<bool>? onChanged) => onChanged == null
     ? null
@@ -168,6 +199,11 @@ abstract final class Feel {
 
   static bool _nativeHaptics = false;
   static bool _nativeSounds = false;
+  static final _fineMotor = ValueNotifier(true);
+  static DateTime? _lastDetent;
+
+  /// Haptics asked for so far: [unlessFelt] tells whether a handler asked for one.
+  static int _asked = 0;
   static bool _probeDone = false;
   static bool _restDeferred = false;
   static Future<bool>? _launchLoading;
@@ -252,6 +288,7 @@ abstract final class Feel {
         final probe = await _channel.invokeMapMethod<String, Object?>('probe');
         _nativeHaptics = probe?['haptics'] == true;
         _nativeSounds = probe?['sounds'] == true;
+        _fineMotor.value = _nativeHaptics && (probe?['motor'] == 'composed' || probe?['motor'] == 'tuned');
         _probeDone = true;
         if (_nativeSounds) _watchPending();
         if (_nativeHaptics) {
@@ -301,6 +338,36 @@ abstract final class Feel {
   static void tick() => haptic(Haptic.tick);
   static void tap() => haptic(Haptic.tap);
 
+  /// The closest two [detent]s come: past that the finger is moving too fast to feel each step.
+  static const detentGap = Duration(milliseconds: 35);
+
+  /// A slider (or picker) passed one of its steps.
+  static void detent() {
+    final now = clock.now();
+    final since = _lastDetent == null ? null : now.difference(_lastDetent!);
+    // A clock set back counts as long enough.
+    if (since != null && !since.isNegative && since < detentGap) return;
+    _lastDetent = now;
+    haptic(Haptic.detent);
+  }
+
+  /// A drag crossed the line where letting go acts, or went back over it.
+  static void threshold() => haptic(Haptic.threshold);
+
+  /// Runs a touch's [handler], then feels [kind] unless the handler felt something of its own (a
+  /// jump's tick, a delete's thud, a switch's on): one touch, one beat, the most telling one.
+  static void unlessFelt(VoidCallback handler, [Haptic kind = Haptic.tap]) {
+    final asked = _asked;
+    handler();
+    if (_asked == asked) haptic(kind);
+  }
+
+  /// The motor plays faint, quick beats crisply: a linear one (Android's composition primitives or
+  /// the maker's tuned clicks, the iPhone's Taptic Engine). HarmonyOS's (Flutter's own feedback)
+  /// counts as one. On a rotor the [Haptic.isFine] ones are left out. Listenable: the probe may
+  /// answer after the settings rows are built.
+  static ValueListenable<bool> get fineMotor => _fineMotor;
+
   /// A long press opening a menu, or picking something up.
   static void press() => moment(Haptic.press, Cue.press);
 
@@ -309,6 +376,23 @@ abstract final class Feel {
 
   /// A switch turned [on] or off.
   static void toggle(bool on) => on ? moment(Haptic.on, Cue.on) : moment(Haptic.off, Cue.off);
+
+  /// Something you watched to the end landed: a download, an install, an unpack, a sign-in. Weak
+  /// then strong, and the done chime: the same as a long turn finishing. [once]: one landing shown
+  /// in more than one place (a page and the capsule over it, two screens waiting on one install)
+  /// is felt once within [finishedOnce] when each passes the same key.
+  static void finished({Object? once}) {
+    if (once != null) {
+      final now = clock.now();
+      _finishedAt.removeWhere((_, at) => now.difference(at) >= finishedOnce);
+      if (_finishedAt.containsKey(once)) return;
+      _finishedAt[once] = now;
+    }
+    moment(Haptic.success, Cue.done);
+  }
+
+  static const finishedOnce = Duration(seconds: 5);
+  static final _finishedAt = <Object, DateTime>{};
 
   /// A haptic and its sound together: [cue] where there is one.
   static void moment(Haptic kind, [Cue? sound]) {
@@ -341,7 +425,9 @@ abstract final class Feel {
   }
 
   static void haptic(Haptic kind) {
+    _asked++;
     if (!prefs.value.haptics || !_inFront) return;
+    if (kind.isFine && !_fineMotor.value) return;
     if (_nativeHaptics) {
       unawaited(_channel.invokeMethod<void>('haptic', kind.name).catchError((Object _) {}));
       return;
@@ -573,8 +659,10 @@ abstract final class Feel {
   static String debugDigest(Uint8List bytes) => _digest(bytes);
 
   @visibleForTesting
-  static void debugReset({bool native = false}) {
+  static void debugReset({bool native = false, bool fineMotor = true}) {
     prefs.value = const FeelPrefs();
+    _fineMotor.value = fineMotor;
+    _lastDetent = null;
     _nativeHaptics = native;
     _nativeSounds = native;
     _probeDone = native;
@@ -584,6 +672,7 @@ abstract final class Feel {
     _soundsDirFuture = null;
     debugCacheDir = null;
     _lastTexture = null;
+    _finishedAt.clear();
     _pendingLaunch = null;
     _launchReady = native ? (Completer<void>()..complete()) : null;
     _launchLoaded = native;

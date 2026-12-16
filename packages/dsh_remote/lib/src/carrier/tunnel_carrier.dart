@@ -23,7 +23,7 @@ part 'remote_endpoints.dart';
 part 'workspace_download.dart';
 
 /// Omit binary results from diagnostics, including base64 on older Hosts.
-const Set<String> base64ResultEndpoints = {'workspaceFiles/readBytes', 'officeToPdf/render', 'officeKit/render'};
+const Set<String> base64ResultEndpoints = {'workspaceFiles/readBytes', 'officeToPdf/render', 'officeKit/render', agentBackendsImageEndpoint};
 
 String _hostEndpoint(String endpoint, String? version) {
   final relocation = switch (endpoint) {
@@ -409,7 +409,7 @@ class RemoteTunnelCarrier extends DshCarrier
     if (archivedFilter != null && session.capabilities.contains(SessionArchiveFilter.capability)) {
       request['archivedFilter'] = archivedFilter.name;
     }
-    final privatePayload = speech || endpoint == 'fileUploads/upload';
+    final privatePayload = speech || endpoint == 'fileUploads/upload' || endpoint == agentBackendsCallEndpoint;
     _tracer?.call(DshTraceEntry('out', 'rpc', {'endpoint': endpoint, if (!privatePayload) 'args': args}));
     final isDsBotCall = endpoint == DsBotRpcTransport.callEndpoint;
     final forceTransfer = isDsBotCall && args['endpoint'] == 'state' && session.supportsTransfer;

@@ -53,34 +53,6 @@ class CompanionFloatPolicyTest {
         assertTrue(allowed()) // Resumption does not require consuming a fault retry.
     }
 
-    @Test fun dimmedStartupWaitsForTheFirstPictureInsteadOfFreezingBlankShaders() {
-        val freezing = CompanionFloatFreeze()
-        assertNull(freezing.request(true)) // Already dimmed when the window starts.
-        assertNull(freezing.onReady()) // Async shaders can still yield no alpha.
-        assertNull(freezing.request(true)) // The ordinary native evaluation poll.
-        assertEquals("freeze", freezing.onPicture())
-        assertNull(freezing.onPicture())
-        assertNull(freezing.onReady())
-        assertEquals("thaw", freezing.request(false))
-        assertNull(freezing.request(false))
-        assertEquals("freeze", freezing.request(true))
-    }
-
-    @Test fun dimmingDuringLoadCanBeCancelledBeforeTheFirstPicture() {
-        val freezing = CompanionFloatFreeze()
-        assertNull(freezing.onReady())
-        assertNull(freezing.request(true))
-        assertNull(freezing.request(false))
-        assertNull(freezing.onPicture())
-        assertEquals("freeze", freezing.request(true))
-        // Destruction creates a fresh controller; an old dim request cannot
-        // prevent a new page from drawing its first picture.
-        val resumed = CompanionFloatFreeze()
-        assertNull(resumed.request(true))
-        assertNull(resumed.onReady())
-        assertEquals("freeze", resumed.onPicture())
-    }
-
     @Test fun bufferPixelsScaleToFixedViewPixelsAtDifferentDensities() {
         val buffer = FramePx(1, 2, 7, 9)
         assertEquals(FramePx(1, 2, 7, 9), CompanionFloatGeometry(10, 10).fromBuffer(10, 10, buffer))
@@ -170,12 +142,12 @@ class CompanionFloatPolicyTest {
         assertEquals(WindowPos(170, 260), duringSlide)
     }
 
-    @Test fun sheTucksWhenIdleSinceHerLastBubbleAndOnlyWhileResident() {
+    @Test fun sheTucksWhenIdleSinceHerLastBubbleAndOnlyWhileNothingGoesOn() {
         val tuck = CompanionTuck(30_000)
         fun at(now: Long, bubble: Boolean = false, held: Boolean = bubble, blocked: Boolean = false,
-            resident: Boolean = true) = tuck.wanted(resident, bubble, held, blocked, dimmed = true, lastCallAt = 0, now = now)
+            calm: Boolean = true) = tuck.wanted(bubble, held, blocked, calm, lastCallAt = 0, now = now)
         assertTrue(at(30_000))
-        assertFalse(at(30_000, resident = false))
+        assertFalse(at(30_000, calm = false)) // A turn runs or waits: she stays out.
         assertFalse(at(40_000, bubble = true)) // She has something to say.
         assertFalse(at(60_000)) // A reply gets read: counted from her last bubble, not the last touch.
         assertTrue(at(70_000))
@@ -184,8 +156,8 @@ class CompanionFloatPolicyTest {
 
     @Test fun putAwayByHandTakesHerReplyAlongButNotTheNextOne() {
         val tuck = CompanionTuck(30_000)
-        fun want(bubble: Boolean = false) = tuck.wanted(true, bubble, held = false, blocked = false,
-            dimmed = false, lastCallAt = 0, now = 1_000)
+        fun want(bubble: Boolean = false) = tuck.wanted(bubble, held = false, blocked = false,
+            calm = false, lastCallAt = 0, now = 1_000)
         tuck.putAway("companion:r1")
         assertTrue(want()) // At once, long before idle.
         tuck.tucked = true

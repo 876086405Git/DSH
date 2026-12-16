@@ -35,6 +35,16 @@ bool _sameScreenReplyContext(MemoryRow user, MemoryRow screen) {
 }
 
 extension CompanionMemoryMaintenanceStore on CompanionMemoryStore {
+  /// Read-only timestamps (`created_at_ms`) of sent/active organize claims newer than [sinceMs],
+  /// so cooldown unlock tracking matches [nextAgentMaintenance] even across app restarts.
+  List<int> activeOrganizeClaimCreatedAtMs(int sinceMs) => [
+    for (final row in _db.select(
+      "SELECT created_at_ms FROM memory_agent_maintenance_claims WHERE kind='organize' AND state!='not_sent' AND created_at_ms>?",
+      [sinceMs],
+    ))
+      if (row['created_at_ms'] case final int ts) ts,
+  ];
+
   bool _screenSourcesShareHost(MemoryRow screen, Iterable<String> ids) {
     final id = screen['id'] as String;
     final hosts = _db.select('''

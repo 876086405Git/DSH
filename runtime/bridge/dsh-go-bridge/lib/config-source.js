@@ -109,6 +109,13 @@ function sourceOf(ctx,entry,protectedSource,memo){
   return {kind:'plugin',owner:actual.name,source:'external-package',proof:[actual.name,root,file]};
  }catch{return unknown();}
 }
+// A managed MCP server row is a core module instance whose advanced options
+// (how its tools load, timeouts, reconnecting) are the person's to set; the
+// connectors plugin writes the rest of it. Only this module of the
+// installation's own manager qualifies, as a top-level row; plugin-config.js
+// limits a write to those options.
+const MCP_SERVER_MODULE='@deepseek-ai/dsh-mcp-manager/server',MCP_MANAGER='@deepseek-ai/dsh-mcp-manager';
+const mcpServerRow=(entry,source)=>entry.options.id.startsWith('mcp-server-')&&entry.options.name===MCP_SERVER_MODULE&&source.kind==='protected'&&source.owner===MCP_MANAGER&&entry.id===`include:${entry.options.id}`&&entry.parent?.tree?.ctx?.fiber?.entry?.id==='include';
 const bundleKind=b=>b?.official===true&&b.optional===true?'optional':b?.installed===true&&typeof b.source==='string'&&b.source.trim().length>0?'installed':'core';
 // listBundles is the authority for entitlement; canonical resolution remains an
 // additional conservative source check. Metadata supplied by an entry/client
@@ -157,6 +164,7 @@ export function bundleEntrySources(ctx,entries,bundles){
   // describe the same potential row as the one enabled bundle that owns it.
   const active=declared.filter(x=>x.bundle.enabled===true),matches=active.length?active:declared;
   const result={...empty(entry),package:source.owner};
+  if(mcpServerRow(entry,source))return {...result,kind:'mcp-server',owner:'core',bundle:matches.length===1?matches[0].bundle.name:null,source:'mcp-server-row',allowed:true,proof:[source.proof,'mcp-server',entry.options.id,entry.id]};
   if(matches.length!==1)return {...result,owner:matches.some(x=>bundleKind(x.bundle)==='core')?'core':'overlay',kind:matches.some(x=>bundleKind(x.bundle)==='core')?'core':'overlay'};
   const {bundle,row}=matches[0],owner=bundleKind(bundle);
   const base={...result,owner,kind:owner==='core'?'core':'plugin',bundle:bundle.name,label:bundle.meta?.title};

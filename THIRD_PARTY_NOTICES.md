@@ -65,7 +65,7 @@ used under the MIT License with the author's permission.
 
 均在 `app/lib/ui/` 下：
 
-- `chat/`：`chat_header.dart`、`chat_list.dart`、`chat_screen.dart`、`composer.dart`、`model_sheet.dart`
+- `chat/`：`chat_chrome.dart`、`chat_header.dart`、`chat_list.dart`、`chat_screen.dart`、`composer.dart`、`model_sheet.dart`
 - `chat/render/`：`ansi_text.dart`、`code_block.dart`、`diff_view.dart`、`markdown_body.dart`
 - `chat/widgets/`：`approval_card.dart`、`assistant_message.dart`、`question_card.dart`、`thinking_pill.dart`、`tool_row.dart`、`user_bubble.dart`
 - `common/`：`app_sheet.dart`、`overscroll_forwarder.dart`、`sheet_navigator.dart`、`status_dot.dart`、`streaming_cursor.dart`、`tool_glyph.dart`
@@ -267,6 +267,16 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | 许可 | MIT（见其 `discourse-emojis.gemspec`） |
 | 用途 | 论坛表情的名称与别名表，只用数据，不含图片 |
 | 文件 | `app/lib/forum/emoji_data.g.dart`，由 `infra/forum/tools/gen_emoji_table.py` 从 `dist/emojis.json`、`dist/aliases.json` 生成 |
+
+### Lobe Icons（MIT）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | Lobe Icons 2.13.0，https://github.com/lobehub/lobe-icons （npm 包 `@lobehub/icons-static-png@2.13.0`） |
+| 版权人 | Copyright (c) 2023 LobeHub |
+| 许可 | MIT |
+| 用途 | 外部 Agent 的标志（主机面板「Agent 引擎」、自定义 Agent、换个 Agent 接着做、Agent 新对话页）；标志本身是各家的商标 |
+| 文件 | `app/assets/agents/` 下 8 张 PNG：取 `light/` 里的 `codex-color`、`claude-color`、`antigravity-color`、`gemini-color`、`qwen-color` 与单色的 `opencode`、`goose`、`pi`，裁边后按视觉大小缩放到 192×192（`codex-color` 自带的白色底板已去掉）；单色的三张只用透明度，App 按主题着色 |
 
 ### jQuery 3.7.1（MIT）
 
@@ -486,21 +496,21 @@ APK 内置的 Linux 运行时由 `runtime/build-runtime.sh` 构建，以下组�
 | Node.js | 24.22.3 | https://nodejs.org | MIT 及其捆绑组件的许可 |
 | CPython | 3.12.15 | astral-sh/python-build-standalone | PSF-2.0 及其捆绑组件的许可 |
 | pnpm | 11.28.5 | npm | MIT |
-| DeepSeek Harness 主包（`@deepseek-ai/dsh`） | 0.3.0-rc.1 | npm | MIT；构建补丁集合由 `runtime/patches/pins.json` 决定 |
+| DeepSeek Harness 主包（`@deepseek-ai/dsh`） | 0.3.0-rc.2 | npm | MIT；构建补丁集合由 `runtime/patches/pins.json` 决定 |
 
 GPL / LGPL 组件的对应源码：proot、libtalloc、libandroid-shmem 的二进制取自 Termux 官方 apt 仓库（https://packages.termux.dev/apt/termux-main ），`runtime/build-runtime.sh` 固定了每个 .deb 的 SHA-256。源码分别在 https://github.com/termux/proot （tag `v5.1.107.105`，构建时一并下载并核对哈希）、https://www.samba.org/ftp/talloc/ （2.5.0）、https://github.com/termux/libandroid-shmem （0.7）；Termux 的构建配方在 https://github.com/termux/termux-packages 。本项目对这三个二进制的修改只有上面说的 DT_NEEDED / DT_SONAME 改名。
 
 ### npm 传递依赖与发行核验
 
-主包的 MIT 许可不覆盖所有传递依赖。当前默认依赖由 [`runtime/locks/dsh-0.3.0-rc.1/package-lock.json`](runtime/locks/dsh-0.3.0-rc.1/package-lock.json) 固定。以下版本和许可对应这份 lock；可选平台包是否分发，以目标 ABI 的实际 rootfs 文件清单为准。
+主包的 MIT 许可不覆盖所有传递依赖。当前默认依赖由 [`runtime/locks/dsh-0.3.0-rc.2/package-lock.json`](runtime/locks/dsh-0.3.0-rc.2/package-lock.json) 固定。以下版本和许可对应这份 lock；可选平台包是否分发，以目标 ABI 的实际 rootfs 文件清单为准。
 
 | 组件 | 固定版本 | 许可声明与随包条款 | 发行边界 |
 |---|---|---|---|
-| DeepSeek Harness 功能包（`@deepseek-ai/dsh-*`，包括对话导入、设备管理、SessionData、SQLite 存储及工具 registry） | 0.3.0-rc.1 | MIT | 保留各包 LICENSE；该范围不包括下面单列的 LibreOffice 与原生系统包 |
+| DeepSeek Harness 功能包（`@deepseek-ai/dsh-*`，包括对话导入、设备管理、SessionData、SQLite 存储及工具 registry） | 0.3.0-rc.2 | MIT | 保留各包 LICENSE；该范围不包括下面单列的 LibreOffice 与原生系统包 |
 | `@deepseek-ai/libreoffice-kit` | 0.2.5 | MPL-2.0，另附组件通知 | 保留 LICENSE、NOTICE 与 `frame-forwarding/LICENSE`；字体数据和 Windows delay-load 的独立通知也随对应文件保留 |
 | `@deepseek-ai/libreoffice-kit-linux-arm64-glibc`、`@deepseek-ai/libreoffice-kit-linux-x64-glibc` | 0.2.4 | MPL-2.0；捆绑库另有各自许可 | 按 ABI 保留平台包的 LICENSE、`licenses/` 与 `sources/`；对应源码和第三方通知由具体引擎发行物确定 |
 | `@deepseek-ai/node-addon-system` 及 Linux 原生平台包 | 0.1.2 | 包声明 BSD-3-Clause；入口包另附 DeepSeek MIT 通知 | 保留原生平台包的 BSD 三条款及 node-addon-landlock-run contributors 版权声明，同时保留入口包通知 |
-| `@earendil-works/pi-ai` | 1.9.1 | MIT | 版权所有 © 2026 Earendil Inc.；来源为[上游 v1.9.1 许可](https://github.com/earendil-works/pi/blob/v1.9.1/LICENSE)，版权行与 MIT 全文见下文 |
+| `@earendil-works/pi-ai` | 1.10.0 | MIT | 版权所有 © 2026 Earendil Inc.；来源为[上游 v1.10.0 许可](https://github.com/earendil-works/pi/blob/v1.10.0/LICENSE)，版权行与 MIT 全文见下文 |
 | `@modelcontextprotocol/core`、`@modelcontextprotocol/client`、`@modelcontextprotocol/server` | 2.2.0 | 包声明 MIT；实际 LICENSE 同时包含 Apache-2.0 与 MIT 文本 | 保留完整迁移说明与许可全文，按各贡献适用的条款分发，见下文 |
 | `@img/sharp-libvips-linux-arm64`、`@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later | 按目标 ABI 的实际安装结果核对 libvips 及其捆绑组件许可与对应源码 |
 | `@isaacs/fs-minipass` | 4.0.1 | ISC | 保留 Isaac Z. Schlueter and Contributors 的版权与 ISC 许可 |
@@ -576,6 +586,7 @@ Copyright (c) 2020-present Silero Team                         (Silero VAD)
 Copyright (c) 2026 Jakub Antalik                               (Libraries.dev)
 Copyright (c) 2018 Civilized Discourse Construction Kit, Inc.  (discourse_docker)
 Copyright (c) 2023 Phosphor Icons                              (Phosphor Icons)
+Copyright (c) 2023 LobeHub                                     (Lobe Icons)
 Copyright (c) 2021 RikkaW                                      (Shizuku-API)
 Copyright (c) 2018 湖北捷智云技术有限公司                        (flutter_webrtc)
 Copyright (c) 2015 Howard Yang                                 (react-native-webrtc)

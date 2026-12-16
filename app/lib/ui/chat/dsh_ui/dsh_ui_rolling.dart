@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../common/edge_fade.dart';
 import '../../theme/theme.dart';
 import 'dsh_ui_style.dart';
 
@@ -88,20 +89,18 @@ class _DshUiRollingValueState extends State<DshUiRollingValue> with SingleTicker
       animation: _curved,
       builder: (context, _) {
         final t = _curved.value;
-        return ClipRect(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              for (var i = 0; i < length; i++)
-                if (oldChars[i] == newChars[i])
-                  if (newChars[i] != ' ' || i >= length - to.length)
-                    char(newChars[i], newStyles[i])
-                  else
-                    const SizedBox()
-                else
-                  Stack(
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            for (var i = 0; i < length; i++)
+              if (oldChars[i] == newChars[i])
+                if (newChars[i] != ' ' || i >= length - to.length) char(newChars[i], newStyles[i]) else const SizedBox()
+              else
+                // Faded out past the line rather than cut at it.
+                RollFade(
+                  child: Stack(
                     alignment: Alignment.bottomCenter,
                     children: [
                       if (oldChars[i] != ' ')
@@ -115,8 +114,8 @@ class _DshUiRollingValueState extends State<DshUiRollingValue> with SingleTicker
                       ),
                     ],
                   ),
-            ],
-          ),
+                ),
+          ],
         );
       },
     );

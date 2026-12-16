@@ -45,20 +45,53 @@ class _DshUiPlotViewState extends State<DshUiPlotView> with TickerProviderStateM
     duration: AppMotion.slow,
     value: widget.animate ? 0 : 1,
   );
-  late final Animation<double> _drawn = CurvedAnimation(parent: _draw, curve: Curves.easeOutCubic);
-  late final AnimationController _morph = AnimationController(vsync: this, duration: AppMotion.standard, value: 1);
-  late final Animation<double> _morphed = CurvedAnimation(parent: _morph, curve: AppMotion.glide);
+  late final CurvedAnimation _drawn = CurvedAnimation(parent: _draw, curve: Curves.easeOutCubic);
+  late final AnimationController _morph = AnimationController(vsync: this, duration: AppMotion.standard, value: 1)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) _from = null;
+    });
+  late final CurvedAnimation _morphed = CurvedAnimation(parent: _morph, curve: AppMotion.glide);
 
   /// The shape the curves glide from; null at rest.
   _Frame? _from;
+  late _Frame _to = _Frame.of(widget.node);
 
   /// Where the finger reads the curves (in x units); null when not touching.
   double? _scrub;
 
+  /// Cached geometry so the draw-in animation and scrub touches reuse laid-out
+  /// [TextPainter]s instead of reallocating every frame.
+  _Geometry? _geo;
+  Object? _geoKey;
+  final _garbage = <_Geometry>[];
+  bool _disposeScheduled = false;
+
   _Frame get _shown {
-    final to = _Frame.of(widget.node);
     final from = _from;
-    return from == null ? to : _Frame.lerp(from, to, _morphed.value);
+    return from == null ? _to : _Frame.lerp(from, _to, _morphed.value);
+  }
+
+  _Geometry _geometryFor(Size size, _Styles styles) {
+    final from = _from;
+    final key = from == null ? (widget.node, size, styles) : (from, widget.node, _morphed.value, size, styles);
+    if (_geo != null && _geoKey == key) return _geo!;
+    final previous = _geo;
+    if (previous != null) _scheduleDispose(previous);
+    _geoKey = key;
+    return _geo = _Geometry(_shown, size, styles);
+  }
+
+  void _scheduleDispose(_Geometry old) {
+    _garbage.add(old);
+    if (_disposeScheduled) return;
+    _disposeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _disposeScheduled = false;
+      for (final g in _garbage) {
+        g.dispose();
+      }
+      _garbage.clear();
+    });
   }
 
   @override
@@ -78,18 +111,28 @@ class _DshUiPlotViewState extends State<DshUiPlotView> with TickerProviderStateM
     // A live card parsed again with nothing changed draws the same: no
     // glide, and a finger's readout stays.
     if (identical(old.node, widget.node) || _sameDrawing(old.node, widget.node)) return;
+    final previous = _to;
+    _to = _Frame.of(widget.node);
     if (AppMotion.reduced(context)) {
       _from = null;
       return;
     }
     // Interruptible: glide on from wherever the last glide had got to.
     final from = _from;
-    _from = from == null ? _Frame.of(old.node) : _Frame.lerp(from, _Frame.of(old.node), _morphed.value);
+    _from = from == null ? previous : _Frame.lerp(from, previous, _morphed.value);
     _morph.forward(from: 0);
   }
 
   @override
   void dispose() {
+    _geo?.dispose();
+    _geo = null;
+    for (final g in _garbage) {
+      g.dispose();
+    }
+    _garbage.clear();
+    _drawn.dispose();
+    _morphed.dispose();
     _draw.dispose();
     _morph.dispose();
     super.dispose();
@@ -109,10 +152,10 @@ class _DshUiPlotViewState extends State<DshUiPlotView> with TickerProviderStateM
             height: widget.height ?? DshUiMetrics.chartHeight,
             child: LayoutBuilder(
               builder: (context, box) => AnimatedBuilder(
-                animation: Listenable.merge([_drawn, _morphed]),
+                animation: _morphed,
                 builder: (context, _) {
-                  final frame = _shown;
-                  final geo = _Geometry(frame, box.biggest, styles);
+                  final geo = _geometryFor(box.biggest, styles);
+                  final frame = geo.frame;
                   final scrub = _scrub;
                   final ys = scrub == null ? null : [for (var i = 0; i < frame.curves.length; i++) frame.yAt(i, scrub)];
                   void read(Offset at) {
@@ -139,7 +182,9 @@ class _DshUiPlotViewState extends State<DshUiPlotView> with TickerProviderStateM
                       children: [
                         Positioned.fill(
                           child: RepaintBoundary(
-                            child: CustomPaint(painter: _PlotPainter(geo, styles, _drawn.value, scrub, ys)),
+                            child: CustomPaint(
+                              painter: _PlotPainter(geo: geo, styles: styles, drawn: _drawn, scrub: scrub, scrubYs: ys),
+                            ),
                           ),
                         ),
                         if (scrub != null) _readout(context, geo, scrub, ys!, box.maxWidth),
@@ -453,10 +498,91 @@ class _Styles {
     textDirection: TextDirection.ltr,
     textScaler: scaler,
   )..layout();
+
+  double textHeight(TextStyle style) {
+    final p = text('0', style);
+    final h = p.height;
+    p.dispose();
+    return h;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Styles &&
+      other.tick == tick &&
+      other.grid == grid &&
+      other.axis == axis &&
+      other.guide == guide &&
+      other.surface == surface &&
+      other.ink == ink &&
+      other.accent == accent &&
+      other.dark == dark &&
+      listEquals(other.palette, palette) &&
+      other.markLabel == markLabel &&
+      other.scaler == scaler;
+
+  @override
+  int get hashCode => Object.hash(tick, grid, axis, guide, surface, ink, accent, dark, markLabel, scaler);
+}
+
+/// Bounded LRU [TextPainter] cache keyed by (label, style, scaler) so fullscreen
+/// pan/pinch/flick frames reuse laid-out paragraphs and dispose evicted ones cleanly.
+class _PlotTextCache {
+  static const _maxEntries = 96;
+  final _entries = <(String, TextStyle, TextScaler), TextPainter>{};
+  final _evicted = <TextPainter>[];
+  bool _flushScheduled = false;
+
+  @visibleForTesting
+  int get length => _entries.length;
+
+  TextPainter get(String label, TextStyle style, TextScaler scaler) {
+    final key = (label, style, scaler);
+    final hit = _entries.remove(key);
+    if (hit != null) {
+      _entries[key] = hit;
+      return hit;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout();
+    _entries[key] = painter;
+    while (_entries.length > _maxEntries) {
+      final oldestKey = _entries.keys.first;
+      _evicted.add(_entries.remove(oldestKey)!);
+      _scheduleFlush();
+    }
+    return painter;
+  }
+
+  void _scheduleFlush() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _flushScheduled = false;
+      for (final p in _evicted) {
+        p.dispose();
+      }
+      _evicted.clear();
+    });
+  }
+
+  void dispose() {
+    for (final p in _entries.values) {
+      p.dispose();
+    }
+    _entries.clear();
+    for (final p in _evicted) {
+      p.dispose();
+    }
+    _evicted.clear();
+  }
 }
 
 class _Geometry {
-  _Geometry(this.frame, Size size, _Styles styles) : inside = false {
+  _Geometry(this.frame, Size size, _Styles styles) : inside = false, _ownsLabels = true {
     // Ticks inside the range only, so a gliding range slides its lines
     // along instead of snapping to rounder ends.
     yTicks = [
@@ -469,8 +595,9 @@ class _Geometry {
     ];
     yLabels = [for (final t in yTicks) styles.text(formatDshUiCompact(t), styles.tick)];
     xLabels = [for (final t in xTicks) styles.text(formatDshUiCompact(t), styles.tick)];
+    markLabels = [for (final (_, _, label) in frame.marks) label == null ? null : styles.text(label, styles.markLabel)];
     final labelWidth = yLabels.fold<double>(0, (w, p) => math.max(w, p.width));
-    final labelHeight = styles.text('0', styles.tick).height;
+    final labelHeight = styles.textHeight(styles.tick);
     plot = Rect.fromLTRB(labelWidth + 8, labelHeight / 2, size.width - 4, size.height - labelHeight - 8);
   }
 
@@ -478,8 +605,12 @@ class _Geometry {
   /// plot never shifts sideways as they change under the fingers; ticks come
   /// about every 64 (y) and 56 (x) points, written to the decimals their
   /// step needs.
-  _Geometry.full(this.frame, Size size, _Styles styles) : inside = true {
-    final labelHeight = styles.text('0', styles.tick).height;
+  _Geometry.full(this.frame, Size size, _Styles styles, {_PlotTextCache? textCache})
+    : inside = true,
+      _ownsLabels = textCache == null {
+    TextPainter labelOf(String s, TextStyle style) =>
+        textCache != null ? textCache.get(s, style, styles.scaler) : styles.text(s, style);
+    final labelHeight = labelOf('0', styles.tick).height;
     plot = Rect.fromLTRB(0, 0, size.width, size.height - labelHeight - 8);
     final (ys, yAt) = _ticksWithin(frame.yMin, frame.yMax, (plot.height / 64).round().clamp(2, 12));
     final (xs, xAt) = _ticksWithin(frame.xMin, frame.xMax, (plot.width / 56).round().clamp(2, 12));
@@ -487,12 +618,14 @@ class _Geometry {
     xTicks = xs;
     yDigits = yAt;
     xDigits = xAt;
-    yLabels = [for (final t in ys) styles.text(_tickLabel(t, yDigits), styles.tick)];
-    xLabels = [for (final t in xs) styles.text(_tickLabel(t, xDigits), styles.tick)];
+    yLabels = [for (final t in ys) labelOf(_tickLabel(t, yDigits), styles.tick)];
+    xLabels = [for (final t in xs) labelOf(_tickLabel(t, xDigits), styles.tick)];
+    markLabels = [for (final (_, _, label) in frame.marks) label == null ? null : labelOf(label, styles.markLabel)];
   }
 
   final _Frame frame;
   final bool inside;
+  final bool _ownsLabels;
 
   /// Decimals of the tick labels (full screen); under 0 for steps of
   /// tens or more ([_tickLabel]).
@@ -502,11 +635,25 @@ class _Geometry {
   late final List<double> xTicks;
   late final List<TextPainter> yLabels;
   late final List<TextPainter> xLabels;
+  late final List<TextPainter?> markLabels;
   late final Rect plot;
 
   double xOf(double x) => plot.left + (x - frame.xMin) / (frame.xMax - frame.xMin) * plot.width;
   double yOf(double y) => plot.bottom - (y - frame.yMin) / (frame.yMax - frame.yMin) * plot.height;
   double xAt(double dx) => frame.xMin + ((dx - plot.left) / plot.width).clamp(0.0, 1.0) * (frame.xMax - frame.xMin);
+
+  void dispose() {
+    if (!_ownsLabels) return;
+    for (final p in yLabels) {
+      p.dispose();
+    }
+    for (final p in xLabels) {
+      p.dispose();
+    }
+    for (final p in markLabels) {
+      p?.dispose();
+    }
+  }
 }
 
 /// Round ticks (1, 2, 2.5 or 5 × 10ⁿ apart, about [segments] gaps) inside
@@ -554,13 +701,26 @@ String _tickLabel(double t, int digits) {
 }
 
 class _PlotPainter extends CustomPainter {
-  _PlotPainter(this.geo, this.styles, this.drawn, this.scrub, this.scrubYs);
+  _PlotPainter({
+    _Geometry? geo,
+    _Geometry Function(Size size)? resolveGeo,
+    required this.styles,
+    Animation<double>? drawn,
+    this.scrub,
+    this.scrubYs,
+    Listenable? repaint,
+  }) : assert((geo == null) != (resolveGeo == null)),
+       _geo = geo,
+       _resolveGeo = resolveGeo,
+       _drawn = drawn,
+       super(repaint: repaint ?? drawn);
 
-  final _Geometry geo;
+  final _Geometry? _geo;
+  final _Geometry Function(Size size)? _resolveGeo;
   final _Styles styles;
 
-  /// How much of each curve is drawn in (0..1), left to right.
-  final double drawn;
+  /// How much of each curve is drawn in (0..1), left to right; null means 1.0.
+  final Animation<double>? _drawn;
   final double? scrub;
 
   /// Each curve's y at [scrub].
@@ -568,6 +728,8 @@ class _PlotPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final geo = _resolveGeo != null ? _resolveGeo(size) : _geo!;
+    final drawn = _drawn?.value ?? 1.0;
     final plot = geo.plot;
     final frame = geo.frame;
     final grid = Paint()
@@ -705,7 +867,8 @@ class _PlotPainter extends CustomPainter {
       }
     }
 
-    for (final (x, y, label) in frame.marks) {
+    for (var m = 0; m < frame.marks.length; m++) {
+      final (x, y, label) = frame.marks[m];
       if (x < frame.xMin || x > frame.xMax || y < frame.yMin || y > frame.yMax) continue;
       final c = Offset(geo.xOf(x), geo.yOf(y));
       // A soft halo, a ring of the card's own colour, the dot.
@@ -713,7 +876,8 @@ class _PlotPainter extends CustomPainter {
       canvas.drawCircle(c, 6 * reveal, Paint()..color = styles.surface);
       canvas.drawCircle(c, 4 * reveal, Paint()..color = styles.accent);
       if (label == null || reveal < 0.5) continue;
-      final text = styles.text(label, styles.markLabel);
+      final text = geo.markLabels[m];
+      if (text == null) continue;
       // Above the mark (below when there is no room), kept inside the plot.
       const padX = 7.0;
       const padY = 3.0;
@@ -751,9 +915,9 @@ class _PlotPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PlotPainter old) =>
-      old.geo.frame != geo.frame ||
-      old.geo.plot != geo.plot ||
-      old.drawn != drawn ||
+      old._geo != _geo ||
+      old._resolveGeo != _resolveGeo ||
+      old._drawn != _drawn ||
       old.scrub != scrub ||
       old.styles != styles;
 }

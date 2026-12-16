@@ -279,7 +279,13 @@ class _Sessions extends SessionsController {
   Future<List<SessionSummary>> build() async => const [];
 
   @override
-  Future<String> createForConnection(HostConnection conn, {required bool Function() isCurrent, bool autoApprove = true}) async {
+  Future<String> createForConnection(
+    HostConnection conn, {
+    required bool Function() isCurrent,
+    bool autoApprove = true,
+    String? agentPreset,
+    void Function(String?, String)? onPresetFallback,
+  }) async {
     expect(isCurrent(), isTrue);
     expect(autoApprove, isFalse);
     return 'fresh-${++created}';

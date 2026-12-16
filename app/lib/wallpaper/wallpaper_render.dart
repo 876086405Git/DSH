@@ -140,6 +140,31 @@ abstract final class WallpaperBake {
   /// resolution, so it bakes smaller (never under 0.75 px per dp for that reason).
   static double densityAt(double k, double sigma) => sigma <= 6 ? k : math.min(k, math.max(0.75, k * 6 / sigma));
 
+  /// Downscale factor (<= 1.0) for live blurs above σ = 6 dp, matching [densityAt].
+  static double blurScale(double dpr, double sigma) {
+    if (sigma <= 6 || dpr <= 0) return 1.0;
+    return (densityAt(dpr, sigma) / dpr).clamp(0.25, 1.0);
+  }
+
+  /// Live Gaussian blur filter; downscales input before blurring when [sigma] > 6 dp.
+  static ui.ImageFilter blurFilter(double sigma, double dpr, {ui.TileMode? tileMode}) {
+    final scale = blurScale(dpr, sigma);
+    if (scale >= 0.99) {
+      return ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: tileMode);
+    }
+    final scaled = sigma * scale;
+    final inv = 1 / scale;
+    final down = Float64List.fromList([scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    final up = Float64List.fromList([inv, 0, 0, 0, 0, inv, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    return ui.ImageFilter.compose(
+      outer: ui.ImageFilter.matrix(up, filterQuality: FilterQuality.medium),
+      inner: ui.ImageFilter.compose(
+        outer: ui.ImageFilter.blur(sigmaX: scaled, sigmaY: scaled, tileMode: tileMode),
+        inner: ui.ImageFilter.matrix(down, filterQuality: FilterQuality.medium),
+      ),
+    );
+  }
+
   /// What a playing [w] decodes its frames from: the file as it is ([WallpaperFrame.plays]
   /// has seen to its size).
   static FrameSource motionSource(CustomWallpaper w) =>

@@ -33,6 +33,9 @@ import kotlin.math.roundToInt
  * Touch, on the body ([PetFrames.hit]): drag moves the window, one tap plays with the pet, two in a
  * row open the conversation, a long press opens the menu. A touch that starts elsewhere in a grown
  * window does nothing.
+ *
+ * Tucked half past the edge, the sprite leans on it ([lean]): turned about the middle of its rest
+ * frame's foot, which is where the screen ends, so only the half off screen swings past the window.
  */
 @SuppressLint("ViewConstructor")
 internal class PetView(context: Context, private val listener: Listener) : FrameLayout(context) {
@@ -130,6 +133,14 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
     /** The previous animation still drawn during a crossfade. */
     val fadingFrom: PetAnimation? get() = fromAnim
 
+    /** Degrees the sprite leans, clockwise; 0 upright. Her float leans on the stage instead. */
+    var lean = 0f
+        set(value) {
+            if (value == field) return
+            field = value
+            invalidate()
+        }
+
     fun setSprites(loaded: PetSprites.Loaded?) {
         sprites = loaded
         paint.isFilterBitmap = loaded?.pack?.crisp == false
@@ -208,6 +219,12 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
         if (cell < 0) return
         val from = fromAnim
         val t = (SystemClock.uptimeMillis() - fadeStart).toFloat() / BLEND_MS
+        val leaning = lean != 0f
+        if (leaning) {
+            val rest = s.frames.rest
+            canvas.save()
+            canvas.rotate(lean, (rest.left + rest.right) / 2f - frame.left, (rest.bottom - frame.top).toFloat())
+        }
         if (from != null && t < 1f && s.sheet(from) != null) {
             // Old × (1 − t) plus new × t in one layer: a true crossfade, the body never goes see-through.
             val layer = canvas.saveLayer(null, null)
@@ -227,6 +244,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
             }
             drawCell(canvas, s, a, cell, paint)
         }
+        if (leaning) canvas.restore()
     }
 
     private fun drawCell(canvas: Canvas, s: PetSprites.Loaded, a: PetAnimation, cell: Int, paint: Paint) {

@@ -21,7 +21,7 @@ for (const path of manifests) {
     skip: !prefix && 'Set DSH_PREFIX to a verified runtime prefix',
   }, () => {
     const oldest = manifest.name === 'dsh-go-example-overlay' ? '0.2.2-rc.1' : '0.2.1-rc.2'
-    for (const version of [oldest, '0.2.2-rc.1', '0.3.0-alpha.1', '0.3.0']) {
+    for (const version of [oldest, '0.2.2-rc.1', '0.3.0-alpha.1', '0.3.0-rc.2', '0.3.0']) {
       assert.equal(checker.evaluatePluginCompatibility(manifest, {}, version), undefined, version)
     }
     for (const version of ['0.4.0-alpha.1', '0.4.0']) {

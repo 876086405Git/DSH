@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../theme/glass.dart';
@@ -197,10 +198,63 @@ class _HeldSheetDragState extends State<_HeldSheetDrag> with SingleTickerProvide
   late final AnimationController _offset = AnimationController.unbounded(vsync: this);
   double _dragged = 0;
 
+  /// Dragged far enough that letting go closes it: felt each time that flips.
+  bool _closes = false;
+
+  /// Unheld, BottomSheet drags the route itself: followed while a finger that came down on the
+  /// open sheet is still on it (opening and closing move the route too, untouched).
+  Animation<double>? _route;
+  double _was = 0;
+  int _fingers = 0;
+  bool _following = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context)?.animation;
+    if (route == _route) return;
+    _route?.removeListener(_onRoute);
+    _route = route?..addListener(_onRoute);
+  }
+
   @override
   void dispose() {
+    _route?.removeListener(_onRoute);
     _offset.dispose();
     super.dispose();
+  }
+
+  void _onRoute() {
+    // Held, the drag above moves the sheet and keeps the line; the route only rises or closes.
+    if (widget.holds.held) return;
+    final route = _route!;
+    final value = route.value;
+    // A finger that came down while it rose follows once it is up (not a crossing), or as soon as
+    // it pulls the sheet down mid-rise (rising only goes up; closing runs in reverse).
+    if (!_following &&
+        _fingers > 0 &&
+        (route.isCompleted || (value < _was && route.status != AnimationStatus.reverse))) {
+      _following = true;
+    }
+    _was = value;
+    if (_following) _cross(value < 1 - _closeFraction);
+  }
+
+  void _cross(bool closes) {
+    if (closes == _closes) return;
+    _closes = closes;
+    // Past the line a firm click; back over it a lighter one.
+    closes ? Feel.threshold() : Feel.tick();
+  }
+
+  void _fingerDown() {
+    if (_fingers++ == 0) _following = _route?.isCompleted ?? false;
+  }
+
+  void _fingerUp() {
+    if (--_fingers > 0) return;
+    _following = false;
+    _closes = false;
   }
 
   void _update(DragUpdateDetails details) {
@@ -211,11 +265,13 @@ class _HeldSheetDragState extends State<_HeldSheetDrag> with SingleTickerProvide
     }
     _dragged += details.delta.dy;
     _offset.value = math.max(0, _dragged);
+    _cross(_dragged > (context.size?.height ?? double.infinity) * _closeFraction);
   }
 
   /// [velocity]: pixels a second, downwards.
   void _settle([double velocity = 0]) {
     _dragged = 0;
+    _closes = false;
     if (AppMotion.reduced(context) || _offset.value == 0) {
       _offset.value = 0;
       return;
@@ -233,22 +289,27 @@ class _HeldSheetDragState extends State<_HeldSheetDrag> with SingleTickerProvide
   }
 
   @override
-  Widget build(BuildContext context) => RawGestureDetector(
-    gestures: {
-      _HeldDragRecognizer: GestureRecognizerFactoryWithHandlers<_HeldDragRecognizer>(
-        () => _HeldDragRecognizer(holds: widget.holds, debugOwner: this),
-        (recognizer) => recognizer
-          ..holds = widget.holds
-          ..onlyAcceptDragOnThreshold = true
-          ..onUpdate = _update
-          ..onEnd = _end
-          ..onCancel = _settle,
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _fingerDown(),
+    onPointerUp: (_) => _fingerUp(),
+    onPointerCancel: (_) => _fingerUp(),
+    child: RawGestureDetector(
+      gestures: {
+        _HeldDragRecognizer: GestureRecognizerFactoryWithHandlers<_HeldDragRecognizer>(
+          () => _HeldDragRecognizer(holds: widget.holds, debugOwner: this),
+          (recognizer) => recognizer
+            ..holds = widget.holds
+            ..onlyAcceptDragOnThreshold = true
+            ..onUpdate = _update
+            ..onEnd = _end
+            ..onCancel = _settle,
+        ),
+      },
+      child: AnimatedBuilder(
+        animation: _offset,
+        builder: (context, child) => Transform.translate(offset: Offset(0, _offset.value), child: child),
+        child: widget.builder(_offset),
       ),
-    },
-    child: AnimatedBuilder(
-      animation: _offset,
-      builder: (context, child) => Transform.translate(offset: Offset(0, _offset.value), child: child),
-      child: widget.builder(_offset),
     ),
   );
 }

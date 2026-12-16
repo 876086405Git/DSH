@@ -57,7 +57,7 @@ void main() {
       expect(seatWebTarget(occupant(Slots.sidebarFooter, probe, 'footer')), const DshWebTarget(sidebar: true));
       expect(
         seatWebTarget(occupant(Slots.settingsPluginsTab, probe, 'extra')),
-        const DshWebTarget(settings: DshWebSettings.plugins),
+        const DshWebTarget(settingsSection: 'plugins'),
       );
       expect(seatWebTarget(occupant(Slots.pluginDetailSection, probe, 'details')).pluginItem, [probe]);
     });

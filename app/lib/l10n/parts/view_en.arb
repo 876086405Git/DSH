@@ -163,7 +163,7 @@
   "viewTipEditResend": "Long-press your own message to edit and resend — the original stays",
   "viewTipQuote": "Select part of a reply and tap Quote to ask about just that",
   "viewTipTitleDetails": "Tap the chat title for changes, files and a terminal",
-  "viewTipContextRing": "The ring by Send shows context use — tap it for details",
+  "viewTipContextRing": "The ring round + shows context use — tap it for details",
   "viewTipDrawerMenu": "Long-press a chat in the sidebar to pin, rename or archive it",
   "viewTipSearch": "On supported hosts, chat search checks message content too, not just titles",
   "viewTipSettingsSearch": "Long-press Settings in the sidebar to search settings",

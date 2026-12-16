@@ -1,0 +1,99 @@
+{
+  "agentSendSteer": "Steering",
+  "agentQueued": "Queued",
+  "agentCompactedTokens": "Compacted: {before} → {after} tokens",
+  "@agentCompactedTokens": {
+    "placeholders": {
+      "before": {
+        "type": "int"
+      },
+      "after": {
+        "type": "int"
+      }
+    }
+  },
+  "agentPlansTitle": "Plans",
+  "agentPlanOpen": "Awaiting approval",
+  "agentRelaysTitle": "Messages between agents",
+  "agentRelayMain": "Main agent",
+  "agentRelaySent": "Sent",
+  "agentRelayDelivered": "Delivered",
+  "agentRelayHeld": "Held",
+  "agentRelayRefused": "Refused",
+  "agentRelayExpired": "Expired",
+  "agentGoalPause": "Pause",
+  "agentLaneEarlier": "Earlier",
+  "agentMcpReconnect": "Reconnect",
+  "agentMcpEnable": "Turn on",
+  "agentMcpDisable": "Turn off",
+  "agentMcpActionFailed": "That did not work: {reason}",
+  "@agentMcpActionFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "agentContextTools": "Tools",
+  "agentContextDetail": "Details",
+  "agentContextMore": "{count} more",
+  "@agentContextMore": {"placeholders": {"count": {"type": "int"}}},
+  "agentRunningHintQueue": "Working · your message will wait",
+  "agentRunningHintInterrupt": "Working · sending interrupts it",
+  "agentRunningHintBusy": "Working · hold send to interrupt",
+  "agentPlanReviewTitle": "Plan ready for review",
+  "agentPlanReviewExpand": "Show the whole plan",
+  "agentPlanReviewCollapse": "Collapse",
+  "agentPlanReviewNoteHint": "What to change (optional)",
+  "agentPlanReviewSendNote": "Keep planning",
+  "agentAuthTitle": "Sign-in needed",
+  "agentAuthOpenLink": "Open sign-in page",
+  "agentAuthInputHint": "Paste it here",
+  "agentAuthSubmit": "Submit",
+  "agentLaneTitle": "Subagent",
+  "agentLaneRunning": "Running",
+  "agentLaneDone": "Done",
+  "agentLaneFailed": "Failed",
+  "agentLaneCancelled": "Stopped",
+  "agentLaneUnknown": "Not started",
+  "agentLaneTools": "{count} tool uses",
+  "@agentLaneTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentLaneTokens": "{count} tokens",
+  "@agentLaneTokens": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentSlashNewHint": "Start a new conversation; the current one stays on the Host",
+  "agentSlashLoginHint": "Sign this agent in to its account",
+  "agentSlashClearLabel": "Clear",
+  "agentSlashLoginLabel": "Sign in",
+  "agentSlashModeHint": "Switch this agent's working mode",
+  "agentSlashInitLabel": "Init",
+  "agentSlashInitHint": "Have the agent read the project and write notes for itself",
+  "agentSlashContextLabel": "Context",
+  "agentSlashContextHint": "See how much context is used",
+  "agentHandoffTitle": "Continue in another agent",
+  "agentHandoffIntro": "Pick the agent that takes over. You'll see what goes along, and nothing is sent until you confirm.",
+  "agentHandoffNone": "No other agent is ready on this Host yet.",
+  "agentHandoffTo": "Hand over to {name}",
+  "@agentHandoffTo": {"placeholders": {"name": {"type": "String"}}},
+  "agentHandoffPreview": "This goes into the new chat's composer as the first message; edit it before sending if you like.",
+  "agentHandoffStart": "Start in {name}",
+  "@agentHandoffStart": {"placeholders": {"name": {"type": "String"}}},
+  "agentHandoffBack": "Pick another",
+  "agentHandoffFailed": "Couldn't read this session's log. Try again in a moment.",
+  "agentHandoffLead": "We got partway through this in {source}; please carry on. Here is what that session recorded, as is:",
+  "@agentHandoffLead": {"placeholders": {"source": {"type": "String"}}},
+  "agentHandoffGoal": "Goal: ",
+  "agentHandoffAsked": "What I asked for:",
+  "agentHandoffDone": "Done:",
+  "agentHandoffTodo": "Still to do:",
+  "agentHandoffFiles": "Files changed:",
+  "agentHandoffChecks": "Commands run:",
+  "agentHandoffExit": "exit code {code}",
+  "@agentHandoffExit": {"placeholders": {"code": {"type": "int"}}},
+  "agentHandoffAsk": "First look at where things stand, then tell me how you plan to continue."
+}

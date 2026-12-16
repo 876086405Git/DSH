@@ -255,14 +255,38 @@ void main() {
 
       porch.pause();
       await tester.pump(Duration.zero);
+      // While offstage/paused, the 180s mail timer stays stopped.
+      await tester.pump(const Duration(seconds: 360));
+      final whilePaused = controller.syncs;
       porch.resume();
       await tester.pump(Duration.zero);
       final afterResume = controller.syncs;
+
+      // While backgrounded, the 180s mail timer stays stopped and resumes on foreground.
+      for (final phase in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(phase);
+      }
+      await tester.pump(const Duration(seconds: 360));
+      final whileBackgrounded = controller.syncs;
+      for (final phase in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(phase);
+      }
+      await tester.pump(Duration.zero);
+      final afterForeground = controller.syncs;
+
       porch.close();
       await tester.pump(Duration.zero);
       await tester.pump(const Duration(seconds: 180));
-      expect([afterOpening, afterDisabling, beforeTick, onTick, afterResume, controller.syncs], [1, 1, 1, 2, 3, 3]);
+      expect(
+        [afterOpening, afterDisabling, beforeTick, onTick, whilePaused, afterResume, whileBackgrounded, afterForeground, controller.syncs],
+        [1, 1, 1, 2, 2, 3, 3, 4, 4],
+      );
     } finally {
+      if (tester.binding.lifecycleState != AppLifecycleState.resumed) {
+        for (final phase in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+          tester.binding.handleAppLifecycleStateChanged(phase);
+        }
+      }
       room.close();
       container.dispose();
       httpClient.close();

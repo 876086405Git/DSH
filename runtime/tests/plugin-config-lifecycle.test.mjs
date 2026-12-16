@@ -38,9 +38,9 @@ async function fixture(t) {
   const schema = "import z from '@deepseek-ai/schemastery';\nexport const Config=z.object({count:z.number().default(1)});\nexport function apply(){}\n";
   await save(join(install, 'package.json'), {name: 'fixture-host', version: '1.0.0', type: 'module',
     exports: {'.': './index.js', './package.json': './package.json'},
-    dependencies: {'@deepseek-ai/dsh-config-editor': '0.3.0-rc.1',
-      '@deepseek-ai/dsh-plugin-manager': '0.3.0-rc.1', '@deepseek-ai/dsh-hmr': '0.3.0-rc.1',
-      '@deepseek-ai/cordis-plugin-timer': '1.3.0'},
+    dependencies: {'@deepseek-ai/dsh-config-editor': '0.3.0-rc.2',
+      '@deepseek-ai/dsh-plugin-manager': '0.3.0-rc.2', '@deepseek-ai/dsh-hmr': '0.3.0-rc.2',
+      '@deepseek-ai/cordis-plugin-timer': '1.3.1'},
     dsh: {bundle: {patch: 'cordis.patch.json'}}});
   await writeFile(join(install, 'index.js'), "export const name='fixture-core';\n" + schema);
   await save(join(install, 'cordis.patch.json'), [{insert: [

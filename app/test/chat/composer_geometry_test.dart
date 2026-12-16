@@ -146,8 +146,15 @@ void main() {
     });
   }
 
-  testWidgets('several lines: keys stay at the bottom with the same gaps', (tester) async {
+  testWidgets('several lines: the text has the width to itself, the keys a row below with the same gaps', (
+    tester,
+  ) async {
     await _pump(tester, text: '第一行\n第二行\n第三行');
+    await tester.pumpAndSettle();
+    final field = tester.getRect(find.byType(TextField));
+    expect(field.bottom, lessThanOrEqualTo(_plus(tester).top));
+    expect(field.left, lessThan(_plus(tester).right));
+    expect(field.right, greaterThan(_send(tester).left));
     final capsule = _capsule(tester);
     final plus = _plus(tester);
     final send = _send(tester);

@@ -154,8 +154,8 @@ void main() {
 
     expect(find.byType(TavernBranchesPage), findsNothing);
     expect(find.text('切到了这条分支'), findsOneWidget);
-    // Felt as a swipe to another reply is: one light tick.
-    expect(felt, ['HapticFeedbackType.selectionClick']);
+    // The row's tap, then felt as a swipe to another reply is: one light tick.
+    expect(felt, ['HapticFeedbackType.lightImpact', 'HapticFeedbackType.selectionClick']);
     final now = (await tester.runAsync(() => tavern.path(chat)))!;
     expect(now.last.nodeId, old.nodeId);
   });

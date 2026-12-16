@@ -17,6 +17,7 @@ import '../common/app_dialog.dart';
 import '../common/page_hero.dart';
 import '../onboarding/local_install.dart';
 import '../safe_mode/engine_failure_card.dart';
+import '../safe_mode/safe_mode_actions.dart';
 import '../safe_mode/safe_mode_card.dart';
 import '../safe_mode/safe_mode_settings.dart';
 import '../settings/background_guide_page.dart';
@@ -162,6 +163,19 @@ class EngineScreen extends ConsumerWidget {
                 // iOS has no rescue profile of its own (SafeModeSettingsTiles is Android's and HarmonyOS's).
                 if (guest || ref.watch(operatingSystemProvider) == 'ohos')
                   const SafeModeSettingsTiles(showAutoSwitch: false, icon: false),
+                if (!missing)
+                  ...switch (ref.watch(thirdPartyPluginsProvider).value) {
+                    final plugins? when plugins.isNotEmpty => [
+                      SettingsTile(
+                        title: l10n.phoneSafeDisableThirdPartySettings,
+                        subtitle: l10n.phoneSafeDisableThirdPartySettingsHint(plugins.length),
+                        onTap: status.phase.isBusy || status.rootMaintenanceEnabled
+                            ? null
+                            : () => unawaited(SafeModeActions.disableThirdPartyPlugins(context)),
+                      ),
+                    ],
+                    _ => const <Widget>[],
+                  },
               ],
             ),
             if (!missing)
@@ -521,9 +535,11 @@ class _KeepOption extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    // Row and box alike.
+    final toggle = feelCheck((v) => onChanged(v ?? false))!;
     return MergeSemantics(
       child: InkWell(
-        onTap: () => onChanged(!value),
+        onTap: () => toggle(!value),
         borderRadius: AppShape.radiusXs,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
@@ -537,7 +553,7 @@ class _KeepOption extends StatelessWidget {
                   maxHeight: kMinInteractiveDimension,
                   child: Checkbox(
                     value: value,
-                    onChanged: (v) => onChanged(v ?? false),
+                    onChanged: toggle,
                     fillColor: WidgetStateProperty.resolveWith(
                       (s) => s.contains(WidgetState.selected) ? scheme.onSurface : Colors.transparent,
                     ),

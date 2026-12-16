@@ -153,6 +153,7 @@
   "engineGeneralAppSidebar": "应用内侧栏",
   "engineGeneralDefaultBrowser": "默认浏览器",
   "engineGeneralBusySend": "AI 工作时发送",
+  "engineGeneralBusySendHint": "Agent 对话也按这项",
   "engineGeneralQueueSend": "排队发送",
   "engineGeneralSteerSend": "插话发送",
   "engineFieldTheme": "主题",
@@ -273,7 +274,8 @@
   "engineProvidersTitle": "模型",
   "engineProvidersNotConnected": "没有连上引擎",
   "engineProvidersStartEngine": "引擎运行后可添加渠道",
-  "engineProvidersUnsupported": "这台主机不支持自定义渠道",
+  "engineProvidersUnsupported": "暂时读不到自定义渠道",
+  "engineProvidersUnavailableBody": "主机没有提供自定义渠道的设置。常见原因是模型插件没有启动成功，比如导入的模型配置有误；也可能是主机上的 DSH 低于 0.2.1。可以到插件页看看哪个插件没加载成功，或重启引擎后再试。",
   "engineProvidersNotConfiguredHere": "未在这台主机上配置",
   "engineProvidersSigningIn": "正在登录…",
   "engineProvidersSignInOrKey": "登录账号或填写 API Key",
@@ -719,5 +721,15 @@
         "type": "int"
       }
     }
-  }
+  },
+  "engineGeneralFoldedReplies": "收起后显示的回复",
+  "engineGeneralFoldedAll": "全部回复",
+  "engineGeneralFoldedFinal": "仅最终回答",
+  "engineGeneralParallelUploads": "同时上传的文件数",
+  "enginePersonaTitle": "人设",
+  "enginePersonaPrefix": "人设前缀",
+  "enginePersonaSuffix": "人设后缀",
+  "enginePersonaFooter": "加在系统提示词的最前和最后，下一轮对话生效。可以用双花括号引用变量，变量名写错这一轮会失败。",
+  "engineActionCards": "个性化推荐",
+  "engineActionCardsHint": "回答下方给出推荐卡片"
 }

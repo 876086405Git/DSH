@@ -7,10 +7,13 @@ import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../media/gallery.dart' show imageProviderBytes;
 import '../../../state/attachments.dart';
+import '../../common/edge_fade.dart';
 import '../../common/pressable.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import '../usage_sheet.dart' show formatPercent;
+import 'context_ring.dart';
 import 'image_actions.dart';
 import 'image_gallery.dart';
 import 'plus_panel.dart';
@@ -26,10 +29,13 @@ Future<AttachSource?> showAttachMenu(BuildContext context, {bool files = true}) 
 
 /// Tap for attachments. Only the main chat also offers hold-to-expand.
 class AttachButton extends StatefulWidget {
-  const AttachButton({super.key, required this.onPressed, this.onExpand});
+  const AttachButton({super.key, required this.onPressed, this.onExpand, this.contextFraction});
 
   final VoidCallback? onPressed;
   final VoidCallback? onExpand;
+
+  /// How full the context is: a ring along the key's edge; null for none.
+  final double? contextFraction;
 
   @override
   State<AttachButton> createState() => _AttachButtonState();
@@ -65,16 +71,19 @@ class _AttachButtonState extends State<AttachButton> {
               widget.onPressed!();
             },
       radius: 20,
-      child: Container(
-        width: 36,
-        height: 36,
-        decoration: keyShape == null
-            ? BoxDecoration(color: fill, shape: BoxShape.circle)
-            : ShapeDecoration(color: fill, shape: keyShape),
-        child: Icon(
-          _armed ? AppIcons.scrollToTop : AppIcons.add,
-          size: 22,
-          color: _armed ? scheme.onPrimaryContainer : scheme.onSurface.withValues(alpha: canAttach ? 1 : 0.38),
+      child: ContextRing(
+        fraction: _armed ? null : widget.contextFraction,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: keyShape == null
+              ? BoxDecoration(color: fill, shape: BoxShape.circle)
+              : ShapeDecoration(color: fill, shape: keyShape),
+          child: Icon(
+            _armed ? AppIcons.scrollToTop : AppIcons.add,
+            size: 22,
+            color: _armed ? scheme.onPrimaryContainer : scheme.onSurface.withValues(alpha: canAttach ? 1 : 0.38),
+          ),
         ),
       ),
     );
@@ -82,6 +91,10 @@ class _AttachButtonState extends State<AttachButton> {
       button: true,
       enabled: enabled,
       label: l10n.chatAddAttachment,
+      value: switch (widget.contextFraction) {
+        final fraction? => l10n.chatKeyContextSemantics(formatPercent(fraction)),
+        null => null,
+      },
       onLongPress: expand,
       onLongPressHint: expand == null ? null : l10n.viewAppFullscreen,
       child: Tooltip(
@@ -137,35 +150,37 @@ class ComposerTray extends StatelessWidget {
     final gallery = _draftGallery(images);
     return SizedBox(
       height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.zero,
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final a = items[i];
-          final tile = a.isImage
-              ? _Thumb(
-                  size: const Size.square(56),
-                  heroTag: 'draft-${a.id}',
-                  image: MemoryImage(a.bytes),
-                  onTap: () => openAttachmentGallery(context, gallery, initialPage: images.indexOf(a)),
-                )
-              : FileCard(name: a.name, bytes: a.size, height: 56, tinted: true);
-          final label = i < labels.length ? labels[i] : null;
-          return _Removable(
-            onRemove: () => onRemove(a),
-            label: l10n.chatRemoveAttachment(a.name),
-            child: label == null
-                ? tile
-                : Stack(
-                    children: [
-                      tile,
-                      Positioned(left: 6, bottom: 6, child: label),
-                    ],
-                  ),
-          );
-        },
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.zero,
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            final a = items[i];
+            final tile = a.isImage
+                ? _Thumb(
+                    size: const Size.square(56),
+                    heroTag: 'draft-${a.id}',
+                    image: MemoryImage(a.bytes),
+                    onTap: () => openAttachmentGallery(context, gallery, initialPage: images.indexOf(a)),
+                  )
+                : FileCard(name: a.name, bytes: a.size, height: 56, tinted: true);
+            final label = i < labels.length ? labels[i] : null;
+            return _Removable(
+              onRemove: () => onRemove(a),
+              label: l10n.chatRemoveAttachment(a.name),
+              child: label == null
+                  ? tile
+                  : Stack(
+                      children: [
+                        tile,
+                        Positioned(left: 6, bottom: 6, child: label),
+                      ],
+                    ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -228,20 +243,44 @@ class _Removable extends StatelessWidget {
   }
 }
 
+/// A sent picture kept somewhere (a DSH session, an external agent's
+/// conversation): [watch] follows its bytes while shown, [read] fetches them
+/// for the viewer; [tag] is its hero tag.
+typedef HeldPicture = ({
+  String tag,
+  String? name,
+  int? width,
+  int? height,
+  AsyncValue<Uint8List?> Function(WidgetRef ref) watch,
+  Future<Uint8List?> Function(ProviderContainer container) read,
+});
+
 /// Attachments of one user message, right-aligned above its bubble: local
 /// bytes while the message is in flight, then the session's stored copies.
 class SentAttachments extends StatelessWidget {
-  const SentAttachments.pending(this.drafts, {super.key}) : sessionId = null, images = const [], files = const [];
+  const SentAttachments.pending(this.drafts, {super.key})
+    : sessionId = null,
+      images = const [],
+      files = const [],
+      held = const [];
 
   const SentAttachments.echoed({super.key, required String this.sessionId, required this.images, required this.files})
-    : drafts = const [];
+    : drafts = const [],
+      held = const [];
+
+  /// Pictures kept elsewhere than a DSH session ([HeldPicture]).
+  const SentAttachments.held(this.held, {super.key, this.files = const []})
+    : drafts = const [],
+      sessionId = null,
+      images = const [];
 
   final List<DraftAttachment> drafts;
   final String? sessionId;
   final List<ImageAttachment> images;
   final List<FileAttachment> files;
+  final List<HeldPicture> held;
 
-  bool get isEmpty => drafts.isEmpty && images.isEmpty && files.isEmpty;
+  bool get isEmpty => drafts.isEmpty && images.isEmpty && files.isEmpty && held.isEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -249,7 +288,18 @@ class SentAttachments extends StatelessWidget {
     final draftImages = drafts.where((d) => d.isImage).toList();
     final gallery = _draftGallery(draftImages);
     // One image shows large at its own aspect; several become a grid of squares.
-    final single = draftImages.length + images.length == 1;
+    final single = draftImages.length + images.length + held.length == 1;
+    final sessionPictures = <HeldPicture>[
+      for (final image in images)
+        (
+          tag: 'img-$sessionId-${image.attachmentId}',
+          name: image.name,
+          width: image.width,
+          height: image.height,
+          watch: (ref) => ref.watch(sessionImageProvider((sessionId!, image))),
+          read: (container) => container.read(sessionImageProvider((sessionId!, image)).future),
+        ),
+    ];
     final children = <Widget>[
       for (var i = 0; i < draftImages.length; i++)
         _Thumb(
@@ -258,8 +308,8 @@ class SentAttachments extends StatelessWidget {
           image: MemoryImage(draftImages[i].bytes),
           onTap: () => openAttachmentGallery(context, gallery, initialPage: i),
         ),
-      for (var i = 0; i < images.length; i++)
-        _SessionImage(sessionId: sessionId!, images: images, index: i, single: single),
+      for (var i = 0; i < sessionPictures.length; i++) _HeldImage(pictures: sessionPictures, index: i, single: single),
+      for (var i = 0; i < held.length; i++) _HeldImage(pictures: held, index: i, single: single),
       for (final d in drafts)
         if (!d.isImage) FileCard(name: d.name, bytes: d.size),
       for (final f in files) FileCard(name: f.name ?? l10n.chatFile, bytes: f.bytes),
@@ -331,40 +381,40 @@ class _Thumb extends StatelessWidget {
   }
 }
 
-class _SessionImage extends ConsumerWidget {
-  const _SessionImage({required this.sessionId, required this.images, required this.index, required this.single});
+/// One of a message's sent pictures, fetched when shown (a DSH session's
+/// stored copy, an agent's).
+class _HeldImage extends ConsumerWidget {
+  const _HeldImage({required this.pictures, required this.index, required this.single});
 
-  final String sessionId;
-  final List<ImageAttachment> images;
+  final List<HeldPicture> pictures;
   final int index;
   final bool single;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final attachment = images[index];
-    final bytes = ref.watch(sessionImageProvider((sessionId, attachment)));
+    final attachment = pictures[index];
+    final bytes = attachment.watch(ref);
     final w = attachment.width, h = attachment.height;
     final aspect = (w != null && h != null && h > 0) ? w / h : 1.0;
     final box = single ? null : const Size.square(88);
-    final tag = 'img-$sessionId-${attachment.attachmentId}';
+    final tag = attachment.tag;
     void open() {
       // The bubble may unmount while the viewer is open. Its lazy pages must
       // read through the captured container, never a disposed WidgetRef.
       final container = ProviderScope.containerOf(context, listen: false);
       final gallery = [
-        for (final image in images)
+        for (final image in pictures)
           ViewerImage.lazy(
             name: image.name ?? '',
-            heroTag: 'img-$sessionId-${image.attachmentId}',
-            load: () async =>
-                MemoryImage(await container.read(sessionImageProvider((sessionId, image)).future)),
+            heroTag: image.tag,
+            load: () async => MemoryImage((await image.read(container))!),
           ),
       ];
       openAttachmentGallery(context, gallery, initialPage: index);
     }
 
     return switch (bytes) {
-      AsyncData(:final value) => _Thumb(
+      AsyncData(value: final value?) => _Thumb(
         size: box,
         aspect: aspect,
         heroTag: tag,
@@ -380,7 +430,8 @@ class _SessionImage extends ConsumerWidget {
         child: GestureDetector(
           onTap: open,
           behavior: HitTestBehavior.opaque,
-          child: _ImagePlaceholder(size: box, aspect: aspect, failed: bytes.hasError),
+          // Data without bytes: it is gone (an agent's, past its session).
+          child: _ImagePlaceholder(size: box, aspect: aspect, failed: bytes.hasError || bytes is AsyncData),
         ),
       ),
     };

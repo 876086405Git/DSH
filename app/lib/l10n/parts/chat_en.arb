@@ -31,6 +31,25 @@
   "chatWaitingBackToBottom": "{count, plural, =1{1 item needs approval, back to bottom} other{{count} items need approval, back to bottom}}",
   "chatBackToBottom": "Back to bottom",
   "chatCreateFailed": "Couldn’t create chat",
+  "chatPresetFallback": "Preset “{missing}” isn’t loaded, so this chat starts in “{used}”",
+  "@chatPresetFallback": {
+    "placeholders": {
+      "missing": {
+        "type": "String"
+      },
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "chatPresetFallbackNoDefault": "No default preset is set, so this chat starts in “{used}”",
+  "@chatPresetFallbackNoDefault": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
   "chatSendMode": "Send mode",
   "chatSteer": "Steer",
   "chatSteerHint": "The AI sees it next step, without interrupting",
@@ -38,6 +57,16 @@
   "chatInterruptHint": "Stop the current task and handle this first",
   "chatQueue": "Queue",
   "chatQueueHint": "Send after this turn",
+  "chatDictateMore": "Keep talking",
+  "chatDictateMoreHint": "Your words go into the draft",
+  "chatKeyContextSemantics": "Context {percent} used",
+  "@chatKeyContextSemantics": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
   "chatWithdrawnEditable": "Undone. Edit and send again.",
   "chatWithdrawn": "Undone",
   "chatAttachmentLimit": "{count, plural, =1{Up to 1 attachment per message} other{Up to {count} attachments per message}}",

@@ -38,6 +38,7 @@ Bridge 覆盖整个 profile（含 `webserver`/`sandbox-policy`/`dsh-app-phone` �
 2. **仅认主机已确认的最新清单**：刷新中、乐观开关未确认、读取失败、跨连接/跨身份缓存一律处于非 `confirmed` 态，拒绝全部读写与凭据操作。
 3. **凭据同受范围约束**：`credentials/*` 仅允许操作范围内已读插件表单声明的 `credentialRef`。
 4. **四层强制执行**：列表/搜索、状态层、写入层（发请求前校验抛 `PluginConfigFailure`）与页面层均独立校验。
+5. **唯一的核心行例外：MCP 服务器行**。`mcp-server-*` 行（模块 `@deepseek-ai/dsh-mcp-manager/server`，解析到安装自带的管理器包，顶层条目）以 `kind: mcp-server`、`owner: core` 列出：只读写高级项（`toolLoading`、三种超时、`reconnect`、已登录服务器的 `oauth.requestTimeoutMs` / `oauth.authorizationTimeoutMs`），其余字段和 `oauth` 本身拒绝（400），越界值带路径拒绝（422）。基本项仍只走 `connectors/saveServer`。App 只为改过的项发操作，`reconnect` 也逐个子项发；清空的项发 `unset`，恢复成下层（profile 插入时）的值，没有就去掉、用 Host 默认值，和输入框里浅色提示的值一致。App 的插件设置清单不收这类行（owner 是 core），只有自定义服务器的「高级」页用它（`app/lib/ui/plugins/mcp/mcp_server_advanced_page.dart`）；验证 `node --test runtime/tests/plugin-config-mcp-server.test.mjs`。
 
 ## 最小验证命令
 

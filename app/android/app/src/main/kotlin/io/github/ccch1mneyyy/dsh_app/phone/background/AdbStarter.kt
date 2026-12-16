@@ -29,18 +29,21 @@ data class AdbStatus(
 
 class AdbStarter(private val context: Context, private val onChanged: () -> Unit) {
 
-    private val keys = AdbKeyStore(context)
-    private val pairedFlag = File(File(context.filesDir, "phone-adb"), "paired").apply { parentFile?.mkdirs() }
+    private val keys by lazy { AdbKeyStore(context) }
+    private val pairedFlag = File(File(context.filesDir, "phone-adb"), "paired")
 
-    private val manager = object : AbsAdbConnectionManager() {
-        init {
-            setApi(Build.VERSION.SDK_INT)
-            setTimeout(8, TimeUnit.SECONDS)
+    private val managerLazy = lazy {
+        object : AbsAdbConnectionManager() {
+            init {
+                setApi(Build.VERSION.SDK_INT)
+                setTimeout(8, TimeUnit.SECONDS)
+            }
+            override fun getPrivateKey(): PrivateKey = keys.privateKey()
+            override fun getCertificate(): Certificate = keys.certificate()
+            override fun getDeviceName(): String = "dsh-app"
         }
-        override fun getPrivateKey(): PrivateKey = keys.privateKey()
-        override fun getCertificate(): Certificate = keys.certificate()
-        override fun getDeviceName(): String = "dsh-app"
     }
+    private val manager: AbsAdbConnectionManager by managerLazy
 
     @Volatile private var pairingMdns: AdbMdns? = null
     @Volatile private var connectMdns: AdbMdns? = null
@@ -58,6 +61,12 @@ class AdbStarter(private val context: Context, private val onChanged: () -> Unit
     private var operation: Operation? = null
 
     fun status(): AdbStatus = AdbStatus(wirelessDebugging(), pairedFlag.exists(), channel?.alive() == true)
+
+    fun reason(status: AdbStatus): String? = when {
+        status.connected -> null
+        !status.paired -> AppStrings.get(context, R.string.background_adb_not_paired)
+        else -> AppStrings.get(context, R.string.background_adb_disconnected)
+    }
 
     fun reason(): String? = when {
         channel?.alive() == true -> null
@@ -95,7 +104,7 @@ class AdbStarter(private val context: Context, private val onChanged: () -> Unit
         if (target !in 1..65535) return fail(AppStrings.get(context, R.string.background_adb_invalid_port))
         return try {
             val ok = manager.pair(host.hostAddress ?: "127.0.0.1", target, code)
-            if (ok) { pairedFlag.writeText("ok"); onChanged() }
+            if (ok) { pairedFlag.parentFile?.mkdirs(); pairedFlag.writeText("ok"); onChanged() }
             mapOf("ok" to ok, "reason" to if (ok) null else AppStrings.get(context, R.string.pairing_failed))
         } catch (e: Exception) {
             fail(AppStrings.get(context, R.string.pairing_error, e.javaClass.simpleName))
@@ -188,7 +197,7 @@ class AdbStarter(private val context: Context, private val onChanged: () -> Unit
         }
         if (cleanup) {
             op.candidate?.close()
-            runCatching { manager.disconnect() }
+            if (managerLazy.isInitialized()) runCatching { manager.disconnect() }
             synchronized(guard) { operation = null; available = op.whenAvailable }
         }
         // Only a connect rejected by this slot registered a waiter. Its captured keep ticket

@@ -802,7 +802,7 @@ class _ChangeTile extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(4, 6, SettingsMetrics.inset, 6),
         child: Row(
           children: [
-            Checkbox(value: selected || applied, onChanged: applied ? null : (on) => onSelected(on ?? false)),
+            Checkbox(value: selected || applied, onChanged: applied ? null : feelCheck((on) => onSelected(on ?? false))),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

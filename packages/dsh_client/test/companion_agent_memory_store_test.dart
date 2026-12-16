@@ -4776,6 +4776,19 @@ void main() {
     });
   }
 
+  test('a strict tool call that fills optional fields with empty strings still creates a card', () {
+    const fact = '我喜欢喝不加糖的豆浆。';
+    final turn = begin(say('source', fact));
+    final receipt = call(turn, 'strict', 'remember', {'card': '', 'source': ' ', 'collection': '', 'text': fact});
+    expect(receipt.applied, isTrue);
+    expect(store.cards().single['id'], receipt.targetId);
+    expect(store.cards().single['collection'], 'about_you');
+    expect(call(turn, 'strict-empty', 'remember', {'card': '', 'text': ' '}).code, 'content_empty');
+    // A retry of the same call that leaves the blank fields out is the same call.
+    expect(call(turn, 'strict', 'remember', {'text': fact}).targetId, receipt.targetId);
+    expect(store.cards(), hasLength(1));
+  });
+
   test('unknown and empty calls write no cards and one source keeps its three-card budget', () {
     final source = say('source', '我们慢慢聊就好。');
     final turn = begin(source);

@@ -70,7 +70,7 @@ enum WebPlace {
   DshWebTarget target({String? sessionId, List<String> pluginNames = const []}) => switch (this) {
     besideComposer || header || messages || rightbar || files => DshWebTarget(sessionId: sessionId),
     sidebar => const DshWebTarget(sidebar: true),
-    settings => const DshWebTarget(settings: DshWebSettings.plugins),
+    settings => const DshWebTarget(settings: DshWebSettings.general),
     plugins => DshWebTarget(pluginItem: pluginNames),
     newChat => const DshWebTarget(newSession: true),
     overlay || elsewhere || unknown => const DshWebTarget(),

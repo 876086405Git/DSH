@@ -67,6 +67,7 @@ export const configureNativeRecovery = () => {};
 export const osBoundary = { allowed: true, requested: [], stopped: [], listeners: new Map(), startDeferred: null, stopError: false, nextId: 73 };
 export const backgroundTaskManager = {
   BackgroundTaskMode: { MODE_TASK_KEEPING: 9 }, ContinuousTaskRequest: class {},
+  BackgroundTaskSubmode: { SUBMODE_NORMAL_NOTIFICATION: 2 },
   on(type, callback) { let list = osBoundary.listeners.get(type); if (!list) osBoundary.listeners.set(type, list = new Set()); list.add(callback); },
   off(type, callback) { osBoundary.listeners.get(type)?.delete(callback); },
   async startBackgroundRunning(context, request) {

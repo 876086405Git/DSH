@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, writeFile, stat, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, stat, utimes, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -51,7 +51,7 @@ test('a size-limited contender does not remove another live writer lock', linux,
   const filename = await fixture(t);
   await withFileLock(filename, async () => {
     const before = await readFile(`${filename}.lock`, 'utf8');
-    assert.equal(before, `${process.pid}\n`);
+    assert.equal(before.split('\n')[0], String(process.pid));
     const result = await limitedWriter(filename);
     assert.equal(result.operations, 0);
     assert.match(result.error.message, /timed out waiting for the writer lock/);
@@ -61,13 +61,51 @@ test('a size-limited contender does not remove another live writer lock', linux,
   await assert.rejects(stat(`${filename}.lock`), { code: 'ENOENT' });
 });
 
-test('an already-existing malformed legacy lock is still refused and preserved', async t => {
+test('a fresh empty lock is still refused and preserved', async t => {
   const filename = await fixture(t);
   await writeFile(`${filename}.lock`, '');
   let operations = 0;
   await assert.rejects(withFileLock(filename, () => { operations++; }, { waitMs: 0 }), /timed out waiting for the writer lock/);
   assert.equal(operations, 0);
   assert.equal(await readFile(`${filename}.lock`, 'utf8'), '');
+});
+
+for (const [name, record] of [['empty', ''], ['malformed', 'interrupted-write']]) {
+  test(`an expired ${name} lock can be recovered`, async t => {
+    const filename = await fixture(t), lock = `${filename}.lock`;
+    await writeFile(lock, record);
+    const old = new Date(Date.now() - 31_000);
+    await utimes(lock, old, old);
+    let operations = 0;
+    assert.equal(await withFileLock(filename, () => { operations++; return 'recovered'; }, { waitMs: 0 }), 'recovered');
+    assert.equal(operations, 1);
+    await assert.rejects(stat(lock), { code: 'ENOENT' });
+  });
+}
+
+test('an old lock with a live PID is preserved', async t => {
+  const filename = await fixture(t), lock = `${filename}.lock`;
+  await withFileLock(filename, async () => {
+    const old = new Date(Date.now() - 31_000);
+    await utimes(lock, old, old);
+    await assert.rejects(withFileLock(filename, () => assert.fail('must not acquire'), { waitMs: 0 }), /timed out waiting for the writer lock/);
+    assert.equal((await readFile(lock, 'utf8')).split('\n')[0], String(process.pid));
+  });
+});
+
+test('an old lock whose PID probe returns EPERM is preserved', async t => {
+  const filename = await fixture(t), lock = `${filename}.lock`;
+  const pid = 2147483647;
+  await writeFile(lock, `${pid}\n`);
+  const old = new Date(Date.now() - 31_000);
+  await utimes(lock, old, old);
+  const kill = process.kill;
+  t.mock.method(process, 'kill', (target, signal) => {
+    if (target === pid) throw Object.assign(new Error('permission denied'), { code: 'EPERM' });
+    return kill.call(process, target, signal);
+  });
+  await assert.rejects(withFileLock(filename, () => assert.fail('must not acquire'), { waitMs: 0 }), /timed out waiting for the writer lock/);
+  assert.equal(await readFile(lock, 'utf8'), `${pid}\n`);
 });
 
 test('successful acquisition and operation rejection retain their cleanup contract', async t => {

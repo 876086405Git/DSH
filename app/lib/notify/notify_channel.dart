@@ -15,13 +15,23 @@ import 'live_activity.dart';
 
 /// Whether the system lets DSH's chat notifications through.
 class NotifySystemStatus {
-  const NotifySystemStatus({this.native = true, this.enabled = true, this.done = true, this.attention = true});
+  const NotifySystemStatus({
+    this.native = true,
+    this.enabled = true,
+    this.done = true,
+    this.failed = true,
+    this.attention = true,
+  });
 
   /// No native side (widget tests, desktop): nothing to post or listen to.
   const NotifySystemStatus.unavailable() : this(native: false);
 
-  factory NotifySystemStatus.fromMap(Map<Object?, Object?> m) =>
-      NotifySystemStatus(enabled: m['enabled'] != false, done: m['done'] != false, attention: m['attention'] != false);
+  factory NotifySystemStatus.fromMap(Map<Object?, Object?> m) => NotifySystemStatus(
+    enabled: m['enabled'] != false,
+    done: m['done'] != false,
+    failed: m['failed'] != false,
+    attention: m['attention'] != false,
+  );
 
   /// The native module answered.
   final bool native;
@@ -32,10 +42,13 @@ class NotifySystemStatus {
   /// 「一轮结束」 channel not blocked.
   final bool done;
 
+  /// 「出错提醒」 channel not blocked (defaults to true on older Android/iOS/OHOS).
+  final bool failed;
+
   /// 「等你确认」 channel not blocked.
   final bool attention;
 
-  bool get allOpen => enabled && done && attention;
+  bool get allOpen => enabled && done && failed && attention;
 
   @override
   bool operator ==(Object other) =>
@@ -43,10 +56,11 @@ class NotifySystemStatus {
       other.native == native &&
       other.enabled == enabled &&
       other.done == done &&
+      other.failed == failed &&
       other.attention == attention;
 
   @override
-  int get hashCode => Object.hash(native, enabled, done, attention);
+  int get hashCode => Object.hash(native, enabled, done, failed, attention);
 }
 
 /// One system notification, as [NotifyChannel.show] posts it.
@@ -65,6 +79,7 @@ class NotifyPost {
     this.canApprove = false,
     this.fullText,
     this.requestToken,
+    this.reAlert,
   });
 
   /// One per conversation: `<host>|<sessionId>` (see [notifyGroup]).
@@ -88,6 +103,10 @@ class NotifyPost {
   /// OH notification actions are bound to this displayed request scope.
   final int? requestToken;
 
+  /// True for fresh alerts (or omitted: native defaults to true); false ONLY
+  /// for silent reconnect re-announcements that refresh an existing card.
+  final bool? reAlert;
+
   Map<String, Object?> toMap({bool ohos = false}) => {
     'group': group,
     'key': key,
@@ -102,6 +121,7 @@ class NotifyPost {
     if (canApprove) 'canApprove': true,
     'fullText': ?fullText,
     if (ohos && requestToken != null) 'requestToken': requestToken,
+    'reAlert': ?reAlert,
   };
 }
 
@@ -163,21 +183,27 @@ class NotifyAction {
     if (raw is! Map) return null;
     final group = raw['group'];
     final key = raw['key'];
-    final eventId = raw['eventId'];
+    final rawEventId = raw['eventId'];
+    final rawRequestId = raw['requestId'];
+    final eventId = (rawEventId is String && rawEventId.isNotEmpty)
+        ? rawEventId
+        : (rawRequestId is String && rawRequestId.isNotEmpty ? rawRequestId : null);
     final host = raw['host'];
     final decision = switch (raw['decision']) {
       'allowed-once' => ApprovalDecision.allowOnce,
       'rejected' => ApprovalDecision.reject,
       _ => null,
     };
-    if (group is! String || key is! String || eventId is! String || eventId.isEmpty || host is! String) return null;
-    if (decision == null) return null;
+    if (eventId == null || host is! String || decision == null) return null;
+    final hostRef = HostRef.decode(host);
     final actionId = raw['actionId'];
     final token = raw['requestToken'];
     final session = raw['sessionId'];
     // An incomplete OH envelope must not fall through to Android's unscoped action.
     if (actionId != null || token != null) {
-      if (actionId is! String ||
+      if (group is! String ||
+          key is! String ||
+          actionId is! String ||
           !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
               .hasMatch(actionId) ||
           token is! int ||
@@ -189,7 +215,7 @@ class NotifyAction {
         return null;
       }
       return NotifyAction(
-        host: HostRef.decode(host),
+        host: hostRef,
         group: group,
         key: key,
         eventId: eventId,
@@ -199,7 +225,20 @@ class NotifyAction {
         actionId: actionId,
       );
     }
-    return NotifyAction(host: HostRef.decode(host), group: group, key: key, eventId: eventId, decision: decision);
+    final resolvedSession = session is String && session.isNotEmpty && session.length <= 200 ? session : null;
+    final resolvedGroup = group is String && group.isNotEmpty
+        ? group
+        : (resolvedSession != null ? notifyGroup(hostRef, resolvedSession) : null);
+    if (resolvedGroup == null) return null;
+    final resolvedKey = key is String && key.isNotEmpty ? key : eventId;
+    return NotifyAction(
+      host: hostRef,
+      group: resolvedGroup,
+      key: resolvedKey,
+      eventId: eventId,
+      decision: decision,
+      sessionId: resolvedSession,
+    );
   }
 
   final HostRef host;
@@ -216,20 +255,85 @@ class NotifyAction {
 /// it shows, and what the agent does ([LiveActivity]; null: nothing).
 @immutable
 class LivePush {
-  const LivePush({required this.enabled, this.packId, this.activity});
+  const LivePush({
+    required this.enabled,
+    this.packId,
+    this.activity,
+    this.focusChip,
+    this.requestId,
+    this.approveLabel,
+    this.declineLabel,
+    this.hasActiveRuns,
+    this.canStop,
+    this.accentArgb,
+    this.badgeCount,
+    this.locale,
+    this.forceRefresh,
+  });
 
   final bool enabled;
   final String? packId;
   final LiveActivity? activity;
+  final String? focusChip;
+  final String? requestId;
+  final String? approveLabel;
+  final String? declineLabel;
+  final bool? hasActiveRuns;
+  final bool? canStop;
+  final int? accentArgb;
+  final int? badgeCount;
+  final String? locale;
+  final bool? forceRefresh;
 
-  Map<String, Object?> toMap() => {'enabled': enabled, 'packId': ?packId, 'activity': ?activity?.toMap()};
+  Map<String, Object?> toMap() => {
+    'enabled': enabled,
+    'packId': ?packId,
+    'activity': ?activity?.toMap(),
+    'focusChip': ?focusChip,
+    'requestId': ?requestId,
+    'approveLabel': ?approveLabel,
+    'declineLabel': ?declineLabel,
+    'hasActiveRuns': ?hasActiveRuns,
+    'canStop': ?canStop,
+    'accentArgb': ?accentArgb,
+    'badgeCount': ?badgeCount,
+    'locale': ?locale,
+    'forceRefresh': ?forceRefresh,
+  };
 
   @override
   bool operator ==(Object other) =>
-      other is LivePush && other.enabled == enabled && other.packId == packId && other.activity == activity;
+      other is LivePush &&
+      other.enabled == enabled &&
+      other.packId == packId &&
+      other.activity == activity &&
+      other.focusChip == focusChip &&
+      other.requestId == requestId &&
+      other.approveLabel == approveLabel &&
+      other.declineLabel == declineLabel &&
+      other.hasActiveRuns == hasActiveRuns &&
+      other.canStop == canStop &&
+      other.accentArgb == accentArgb &&
+      other.badgeCount == badgeCount &&
+      other.locale == locale &&
+      other.forceRefresh == forceRefresh;
 
   @override
-  int get hashCode => Object.hash(enabled, packId, activity);
+  int get hashCode => Object.hash(
+    enabled,
+    packId,
+    activity,
+    focusChip,
+    requestId,
+    approveLabel,
+    declineLabel,
+    hasActiveRuns,
+    canStop,
+    accentArgb,
+    badgeCount,
+    locale,
+    forceRefresh,
+  );
 }
 
 /// What the phone offers the live activity.
@@ -244,19 +348,40 @@ class LiveSystemStatus {
     this.ordinaryAllowed = false,
     this.backend = 'none',
     this.readFailed = false,
+    this.channelBlocked = false,
+    this.canPromote = false,
+    this.focusAllowed = false,
+    this.focusNeedsEnable = false,
+    this.promotable,
+    this.vendor,
+    this.sdk,
   });
 
   const LiveSystemStatus.unavailable() : this(native: false);
 
-  factory LiveSystemStatus.fromMap(Map<Object?, Object?> m) => LiveSystemStatus(
-    supported: m['supported'] == true,
-    allowed: m['allowed'] == true,
-    settings: m['settings'] == true,
-    xiaomiFocus: m['xiaomiFocus'] == true,
-    ordinaryFallback: m['ordinaryFallback'] == true,
-    ordinaryAllowed: m['ordinaryAllowed'] == true,
-    backend: m['backend'] == 'ordinary' ? 'ordinary' : 'none',
-  );
+  static const _knownBackends = {'ordinary', 'activitykit', 'android16', 'xiaomi_focus', 'android16+xiaomi_focus'};
+
+  factory LiveSystemStatus.fromMap(Map<Object?, Object?> m) {
+    final rawBackend = m['backend'];
+    final rawVendor = m['vendor'];
+    final rawSdk = m['sdk'];
+    return LiveSystemStatus(
+      supported: m['supported'] == true,
+      allowed: m['allowed'] == true,
+      settings: m['settings'] == true,
+      xiaomiFocus: m['xiaomiFocus'] == true,
+      ordinaryFallback: m['ordinaryFallback'] == true,
+      ordinaryAllowed: m['ordinaryAllowed'] == true,
+      backend: rawBackend is String && _knownBackends.contains(rawBackend) ? rawBackend : 'none',
+      channelBlocked: m['channelBlocked'] == true,
+      canPromote: m['canPromote'] == true,
+      focusAllowed: m['focusAllowed'] == true,
+      focusNeedsEnable: m['focusNeedsEnable'] == true,
+      promotable: m['promotable'] is bool ? m['promotable']! as bool : null,
+      vendor: rawVendor is String && rawVendor.isNotEmpty ? rawVendor : null,
+      sdk: rawSdk is int ? rawSdk : null,
+    );
+  }
 
   final bool native;
 
@@ -279,11 +404,33 @@ class LiveSystemStatus {
   /// Ordinary notifications are currently allowed for this app.
   final bool ordinaryAllowed;
 
-  /// The fallback implementation: 'ordinary', or 'none' when unavailable.
+  /// Reported native backend ('android16', 'xiaomi_focus', 'android16+xiaomi_focus',
+  /// 'activitykit', 'ordinary', or 'none').
   final String backend;
 
   /// The native side is there but this read failed: nothing above is known.
   final bool readFailed;
+
+  /// Android notifications are off or the `dsh-live` channel importance is <= MIN.
+  final bool channelBlocked;
+
+  /// Android 16 `canPostPromotedNotifications()` returned true.
+  final bool canPromote;
+
+  /// HyperOS `canShowFocus` returned true.
+  final bool focusAllowed;
+
+  /// HyperOS supports Focus (`protocol >= 1`) but neither Focus nor Android 16 promotion is enabled yet.
+  final bool focusNeedsEnable;
+
+  /// Last built Android 16 notification's `hasPromotableCharacteristics()`, if available.
+  final bool? promotable;
+
+  /// Normalized ROM vendor key (`xiaomi`, `oppo`, `honor`, `vivo`, `samsung`, etc.), if reported.
+  final String? vendor;
+
+  /// Android SDK_INT when reported by native.
+  final int? sdk;
 
   @override
   bool operator ==(Object other) =>
@@ -296,7 +443,14 @@ class LiveSystemStatus {
       other.ordinaryFallback == ordinaryFallback &&
       other.ordinaryAllowed == ordinaryAllowed &&
       other.backend == backend &&
-      other.readFailed == readFailed;
+      other.readFailed == readFailed &&
+      other.channelBlocked == channelBlocked &&
+      other.canPromote == canPromote &&
+      other.focusAllowed == focusAllowed &&
+      other.focusNeedsEnable == focusNeedsEnable &&
+      other.promotable == promotable &&
+      other.vendor == vendor &&
+      other.sdk == sdk;
 
   @override
   int get hashCode => Object.hash(
@@ -309,6 +463,13 @@ class LiveSystemStatus {
     ordinaryAllowed,
     backend,
     readFailed,
+    channelBlocked,
+    canPromote,
+    focusAllowed,
+    focusNeedsEnable,
+    promotable,
+    vendor,
+    sdk,
   );
 }
 
@@ -348,7 +509,10 @@ class NotifyChannel {
       if (stillCurrent?.call() == false) return false;
       final system = await status().timeout(const Duration(seconds: 2));
       if (stillCurrent?.call() == false) return false;
-      if (!system.native || !system.enabled || !(post.attention ? system.attention : system.done)) return false;
+      final channelOpen = post.attention
+          ? system.attention
+          : (post.kind == 'failed' ? system.failed : system.done);
+      if (!system.native || !system.enabled || !channelOpen) return false;
       await _methods
           .invokeMethod<void>('show', post.toMap(ohos: Platform.operatingSystem == 'ohos'))
           .timeout(const Duration(seconds: 3));
@@ -396,24 +560,36 @@ class NotifyChannel {
   /// Tells the live activity what to show (see [LivePush]).
   Future<void> live(LivePush push) => _call('live', push.toMap());
 
+  /// Re-offers [push] after returning from system settings, bypassing native caches/dedup.
+  Future<void> refreshLive(LivePush push) => _call('live', {...push.toMap(), 'forceRefresh': true});
+
+  /// Refreshes native notification channel names (including `dsh-live`) after a locale change.
+  Future<void> refreshChannels({String? locale}) => _call('updateChannels', {'locale': ?locale});
+
   /// [live] on iOS, with what only iOS draws itself (live_activity_state.dart):
   /// the pet's still, the theme's colours, the words on the card.
   Future<void> liveWith(LivePush push, Map<String, Object?> extras) => _call('live', {...push.toMap(), ...extras});
 
-  /// 停止 on the iOS live activity: [stop] the conversation, answering whether it did.
-  void onLiveStop(Future<bool> Function(String host, String sessionId) stop) {
+  /// 停止 on the Android or iOS live activity: [stop] the conversation, answering whether it did.
+  void onLiveStop(Future<bool> Function(String? host, String? sessionId) stop) {
     _methods.setMethodCallHandler((call) async {
+      if (call.method != 'liveStop') return null;
       final args = call.arguments;
-      if (call.method != 'liveStop' || args is! Map) return null;
-      final host = args['host'], session = args['sessionId'];
-      if (host is! String || session is! String || session.isEmpty) return false;
-      return stop(host, session);
+      if (args == null) return stop(null, null);
+      if (args is! Map) return false;
+      final rawHost = args['host'];
+      final rawSession = args['sessionId'];
+      if (rawHost != null && rawHost is! String) return false;
+      if (rawSession != null && (rawSession is! String || rawSession.isEmpty)) return false;
+      return stop(rawHost as String?, rawSession as String?);
     });
   }
 
-  Future<LiveSystemStatus> liveStatus() async {
+  Future<LiveSystemStatus> liveStatus({bool fresh = false}) async {
     try {
-      final raw = await _methods.invokeMethod<Object?>('liveStatus');
+      final raw = fresh
+          ? await _methods.invokeMethod<Object?>('liveStatus', const {'fresh': true})
+          : await _methods.invokeMethod<Object?>('liveStatus');
       return raw is Map ? LiveSystemStatus.fromMap(raw) : const LiveSystemStatus();
     } on MissingPluginException {
       return const LiveSystemStatus.unavailable();

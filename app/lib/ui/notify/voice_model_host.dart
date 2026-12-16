@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/voice_model_state.dart';
 import '../common/brief_notice.dart';
@@ -54,6 +55,7 @@ class _VoiceModelHostState extends ConsumerState<VoiceModelHost> {
         final size = voiceModelMegabytes(event.bytes);
         messenger.showBriefNotice(event.resumed ? l10n.voiceModelResumedToast(size) : l10n.voiceModelStartedToast(size));
       case VoiceModelEventKind.ready:
+        Feel.finished();
         messenger.showBriefNotice(l10n.voiceModelReadyToast);
       case VoiceModelEventKind.failed:
         messenger

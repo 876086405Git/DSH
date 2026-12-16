@@ -388,4 +388,50 @@ void main() {
     expect(NotifyAction.fromMap({...payload, 'decision': 'next'}), isNull);
     expect(NotifyAction.fromMap({...payload, 'eventId': ''}), isNull);
   });
+
+  test('native action parser accepts Wire Contract B live activity approval payloads', () {
+    final allow = NotifyAction.fromMap({
+      'kind': 'approval',
+      'host': remoteHost.encode(),
+      'sessionId': 'r1',
+      'requestId': 'approval-1',
+      'decision': 'allowed-once',
+    })!;
+    expect(allow.host, remoteHost);
+    expect(allow.sessionId, 'r1');
+    expect(allow.group, notifyGroup(remoteHost, 'r1'));
+    expect(allow.key, 'approval-1');
+    expect(allow.eventId, 'approval-1');
+    expect(allow.decision, ApprovalDecision.allowOnce);
+
+    final reject = NotifyAction.fromMap({
+      'kind': 'approval',
+      'host': remoteHost.encode(),
+      'sessionId': 'r1',
+      'requestId': 'approval-1',
+      'decision': 'rejected',
+    })!;
+    expect(reject.decision, ApprovalDecision.reject);
+
+    expect(
+      NotifyAction.fromMap({
+        'kind': 'approval',
+        'host': remoteHost.encode(),
+        'requestId': 'approval-1',
+        'decision': 'allowed-once',
+      }),
+      isNull,
+      reason: 'needs group or sessionId',
+    );
+    expect(
+      NotifyAction.fromMap({
+        'kind': 'approval',
+        'host': remoteHost.encode(),
+        'sessionId': 'r1',
+        'requestId': '',
+        'decision': 'allowed-once',
+      }),
+      isNull,
+    );
+  });
 }

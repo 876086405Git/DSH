@@ -18,6 +18,8 @@ Map<String, String> get namespaceTitles => <String, String>{
   'subagent': appL10n.engineSubagentTitle,
   'subagent-model-selection-settings': appL10n.engineSubagentModelsTitle,
   'agent-loop': appL10n.engineAgentLoopTitle,
+  'system-prompt': appL10n.enginePersonaTitle,
+  'action-cards': appL10n.engineActionCards,
   'bash-sandbox': appL10n.engineShellTitle,
   'pwsh-sandbox': appL10n.engineShellTitle,
   'web': appL10n.engineSearchTitle,
@@ -159,13 +161,28 @@ Map<String, Map<String, FieldCopy>> get namespaceCopy => <String, Map<String, Fi
       label: appL10n.engineGeneralLinkOpening,
       choices: {'sidebar': appL10n.engineGeneralAppSidebar, 'new-tab': appL10n.engineGeneralDefaultBrowser},
     ),
+    'foldedReplies': FieldCopy(
+      label: appL10n.engineGeneralFoldedReplies,
+      choices: {'all': appL10n.engineGeneralFoldedAll, 'final': appL10n.engineGeneralFoldedFinal},
+    ),
   },
   'ui-conversation': {
     'busyEnter': FieldCopy(
       label: appL10n.engineGeneralBusySend,
+      hint: appL10n.engineGeneralBusySendHint,
       choices: {'queue': appL10n.engineGeneralQueueSend, 'steer': appL10n.engineGeneralSteerSend},
     ),
+    'maxConcurrentFileUploads': FieldCopy(
+      label: appL10n.engineGeneralParallelUploads,
+      suffix: appL10n.engineFieldCountUnit,
+      countUnit: FieldCountUnit.items,
+    ),
   },
+  'system-prompt': {
+    'personaPrefix': FieldCopy(label: appL10n.enginePersonaPrefix, placeholder: appL10n.commonNotSet),
+    'personaSuffix': FieldCopy(label: appL10n.enginePersonaSuffix, placeholder: appL10n.commonNotSet),
+  },
+  'action-cards': {'enabled': FieldCopy(label: appL10n.engineActionCards, hint: appL10n.engineActionCardsHint)},
   'ui-theme': {
     'preference': FieldCopy(
       label: appL10n.engineFieldTheme,

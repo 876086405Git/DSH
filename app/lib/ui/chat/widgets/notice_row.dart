@@ -1,8 +1,11 @@
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/subscriptions_state.dart' show subscriptionLabel;
+import '../../common/brief_notice.dart';
 import '../../common/expand_reveal.dart';
 import '../../onboarding/api_key_page.dart';
 import '../../providers/providers_page.dart';
@@ -125,7 +128,12 @@ class _NoticeRowState extends State<NoticeRow> {
       mainAxisSize: MainAxisSize.min,
       children: [
         StreamRowFrame(
-          onTap: details == null ? null : () => setState(() => _expanded = !_expanded),
+          onTap: details == null
+              ? null
+              : () {
+                  Feel.tick();
+                  setState(() => _expanded = !_expanded);
+                },
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -207,10 +215,12 @@ class _NoticeKey extends StatelessWidget {
 
 /// `ChatState.error` 的行内横幅:浮在输入条上方,可关闭。
 /// [info] 用于 `ChatState.notice`:提示而非失败,换成信息色和图标。
-class ErrorBanner extends StatelessWidget {
+/// 带 [details] 的点一下展开原始的错误码和消息,可选中、可复制,方便反馈。
+class ErrorBanner extends StatefulWidget {
   const ErrorBanner({
     super.key,
     required this.message,
+    this.details,
     this.onDismiss,
     this.info = false,
     this.action,
@@ -218,19 +228,122 @@ class ErrorBanner extends StatelessWidget {
   });
 
   final String message;
+
+  /// The raw error behind [message]; null when the wording says it all.
+  final String? details;
   final VoidCallback? onDismiss;
   final bool info;
   final NoticeAction? action;
   final int? maxLines;
 
   @override
+  State<ErrorBanner> createState() => _ErrorBannerState();
+}
+
+class _ErrorBannerState extends State<ErrorBanner> with WidgetsBindingObserver {
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // The keyboard coming or going changes the room the details may take.
+  @override
+  void didChangeMetrics() {
+    if (_open && mounted) setState(() {});
+  }
+
+  /// A fifth of the height the keyboard leaves, so the controls above stay on
+  /// screen in landscape with it open. Read from the view: the Scaffold above
+  /// takes the keyboard out of this subtree's MediaQuery.
+  double _detailsHeight() {
+    final view = View.of(context);
+    final room = (view.physicalSize.height - view.viewInsets.bottom) / view.devicePixelRatio;
+    return (room / 5).clamp(40.0, 160.0);
+  }
+
+  @override
+  void didUpdateWidget(ErrorBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another error folds back up: its details are not the ones opened.
+    if (widget.details != oldWidget.details) _open = false;
+  }
+
+  void _toggle() {
+    Feel.tick();
+    setState(() => _open = !_open);
+  }
+
+  Future<void> _copy() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final copied = context.l10n.commonCopied;
+    Feel.tap();
+    await Clipboard.setData(ClipboardData(text: '${widget.message}\n${widget.details}'));
+    messenger?.showBriefNotice(copied);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
+    final info = widget.info;
+    final details = widget.details;
     final container = info ? dsh.infoContainer : dsh.dangerContainer;
     final accent = info ? dsh.info : dsh.danger;
     final onContainer = info ? dsh.onInfoContainer : dsh.onDangerContainer;
+    final message = Text(
+      widget.message,
+      maxLines: _open ? null : widget.maxLines,
+      overflow: _open || widget.maxLines == null ? TextOverflow.visible : TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(color: onContainer),
+    );
+    final row = Row(
+      children: [
+        Icon(info ? AppIcons.info : AppIcons.error, size: 17, color: accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: details == null
+              ? message
+              : GestureDetector(behavior: HitTestBehavior.opaque, onTap: _toggle, child: message),
+        ),
+        if (details != null)
+          IconButton(
+            tooltip: l10n.commonDetails,
+            onPressed: _toggle,
+            iconSize: 18,
+            style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: onContainer),
+            icon: AnimatedRotation(
+              turns: _open ? 0.5 : 0,
+              duration: AppMotion.of(context, AppMotion.quick),
+              curve: AppMotion.std,
+              child: const Icon(AppIcons.expand),
+            ),
+          ),
+        if (widget.action case final action?)
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: onContainer),
+            onPressed: action.onPressed,
+            child: Text(action.label),
+          ),
+        if (widget.onDismiss case final onDismiss?)
+          IconButton(
+            tooltip: l10n.commonClose,
+            onPressed: onDismiss,
+            iconSize: 18,
+            style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: onContainer),
+            icon: const Icon(AppIcons.close),
+          ),
+      ],
+    );
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
@@ -247,34 +360,50 @@ class ErrorBanner extends StatelessWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-          child: Row(
-            children: [
-              Icon(info ? AppIcons.info : AppIcons.error, size: 17, color: accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  message,
-                  maxLines: maxLines,
-                  overflow: maxLines == null ? TextOverflow.visible : TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: onContainer),
+          child: details == null
+              ? row
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    row,
+                    ExpandReveal(
+                      open: _open,
+                      child: Padding(
+                        // Under the text, past the icon column.
+                        padding: const EdgeInsets.only(left: 25, right: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxHeight: _detailsHeight()),
+                              child: SingleChildScrollView(
+                                child: SelectableText(
+                                  details,
+                                  style: AppType.monoSmall(color: onContainer.withValues(alpha: 0.8)),
+                                ),
+                              ),
+                            ),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 40),
+                                  foregroundColor: onContainer,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: _copy,
+                                icon: const Icon(AppIcons.copy, size: 16),
+                                label: Text(l10n.commonCopy),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              if (action case final action?)
-                TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: onContainer),
-                  onPressed: action.onPressed,
-                  child: Text(action.label),
-                ),
-              if (onDismiss != null)
-                IconButton(
-                  tooltip: l10n.commonClose,
-                  onPressed: onDismiss,
-                  iconSize: 18,
-                  style: IconButton.styleFrom(minimumSize: const Size(40, 40), foregroundColor: onContainer),
-                  icon: const Icon(AppIcons.close),
-                ),
-            ],
-          ),
         ),
       ),
     );

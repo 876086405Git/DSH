@@ -60,7 +60,7 @@
   "remoteErrDshExited": "Remote DSH exited right after starting",
   "remoteErrDshStart": "Couldn’t start remote DSH",
   "remoteExitCode": "Exit code {code}",
-  "remoteErrNoShell": "Host has no sh. Only Linux and macOS are supported.",
+  "remoteErrNoShell": "Host has no usable sh. A Windows host needs Git for Windows.",
   "remoteErrFingerprintChanged": "Host fingerprint changed. Disconnected.",
   "remoteErrFingerprintUnconfirmed": "Host fingerprint hasn’t been confirmed",
   "remoteHostTrustCancelled": "Host trust cancelled",

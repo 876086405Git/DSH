@@ -85,15 +85,21 @@ void main() {
     expect(edited.card.json, expected);
     expect(edited.importedAt, importedAt);
     expect(edited.avatarPath, record.avatarPath);
-    expect(edited.card.originalBytes, orderedEquals(record.card.originalBytes!));
-    expect(edited.card.png, record.card.png);
-    expect(edited.card.assets, record.card.assets);
+    expect(edited.assetPaths, record.assetPaths);
+    expect(edited.hasPng, record.hasPng);
+    expect(edited.card.originalBytes, isNull);
+    expect(edited.card.png, isNull);
+    expect(edited.card.assets, isEmpty);
     final afterFiles = await _files(Directory('${root.path}/characters/${record.id}'));
     expect(afterFiles.keys, unorderedEquals(beforeFiles.keys));
     for (final name in beforeFiles.keys.where((name) => name != 'card.json')) {
       expect(afterFiles[name], orderedEquals(beforeFiles[name]!), reason: name);
     }
-    expect((await CharacterLibrary(root).read(record.id))!.card.json, expected);
+    final reloaded = (await CharacterLibrary(root).read(record.id))!;
+    expect(reloaded.card.json, expected);
+    expect(reloaded.card.originalBytes, orderedEquals(record.card.originalBytes!));
+    expect(reloaded.card.png, record.card.png);
+    expect(reloaded.card.assets, record.card.assets);
   });
 
   test('partial edits preserve omitted fields and snapshots cannot overwrite a queued edit', () async {
@@ -226,7 +232,8 @@ void main() {
       ..['modification_date'] = editedAt.millisecondsSinceEpoch ~/ 1000;
     expect(edited.card.json, expected);
     expect(edited.card.promptName, '改名');
-    expect(edited.card.originalBytes, orderedEquals(record.card.originalBytes!));
+    expect(edited.card.originalBytes, isNull);
+    expect((await library.read(record.id))!.card.originalBytes, orderedEquals(record.card.originalBytes!));
   });
 
   test('missing and malformed ids cannot edit a different character', () async {

@@ -7,6 +7,7 @@ import 'package:dsh_client/dsh_client.dart' show SessionSummary;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/drawer_view_state.dart';
 import '../../../state/session_attention_state.dart';
@@ -141,9 +142,13 @@ class DrawerConversationList extends ConsumerWidget {
               key: headerKey,
               folder: folder,
               count: items.length,
-              onTap: () => ref.read(drawerViewProvider.notifier).toggleCollapsed(folder.id),
+              onTap: () {
+                Feel.tick();
+                ref.read(drawerViewProvider.notifier).toggleCollapsed(folder.id);
+              },
               onLongPress: () {
-                if (!readOnly) folderActionsFlow(context, ref, folder, onNewChat: onNewChat);
+                if (readOnly) return;
+                Feel.unlessFelt(() => folderActionsFlow(context, ref, folder, onNewChat: onNewChat), Haptic.press);
               },
             ),
           );

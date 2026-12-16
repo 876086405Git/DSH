@@ -105,7 +105,7 @@
  		const candidate = join(searchPath, packageName);
  		if (existsSync(join(candidate, "package.json"))) return candidate;
  	}
-@@ -9601,11 +9608,12 @@
+@@ -3037,11 +3044,12 @@
  * @param binName - the diagnostic prefix on thrown errors.
  * @param dir - absolute profile package directory.
  * @param installAnchor - absolute path of the owning dsh app's package.json.
@@ -114,9 +114,9 @@
  * @returns the successfully loaded bundle layers and optional user patch layer.
  */
  function loadProfileDirectory(binName, dir, installAnchor, options = {}) {
--	const bundles = dropRetiredBundles(dir, readProfileManifest(binName, dir)).dsh?.profile?.bundles ?? [];
+-	const bundles = dropRetiredBundles(dir, migrateCuaBundle(dir, readProfileManifest(binName, dir), () => resolveBundleDir(binName, "@deepseek-ai/dsh-web-app", installAnchor, dir))).dsh?.profile?.bundles ?? [];
 +	const manifest = readProfileManifest(binName, dir);
-+	const bundles = options.readOnly === true ? (manifest.dsh?.profile?.bundles ?? []).filter((bundle) => !RETIRED_BUNDLES.has(bundle)) : dropRetiredBundles(dir, manifest).dsh?.profile?.bundles ?? [];
++	const bundles = options.readOnly === true ? (manifest.dsh?.profile?.bundles ?? []).filter((bundle) => bundle !== retired && !RETIRED_BUNDLES.has(bundle)) : dropRetiredBundles(dir, migrateCuaBundle(dir, manifest, () => resolveBundleDir(binName, "@deepseek-ai/dsh-web-app", installAnchor, dir))).dsh?.profile?.bundles ?? [];
  	const layers = [];
  	const skippedBundles = [];
  	const exemptions = bundles.length === 0 ? {} : readProfileVersionExemptions(dir);

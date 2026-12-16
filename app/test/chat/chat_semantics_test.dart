@@ -8,7 +8,6 @@ import 'package:dsh_app/ui/chat/render/code_block.dart';
 import 'package:dsh_app/ui/chat/secret_mask.dart';
 import 'package:dsh_app/ui/chat/trajectory_sheet.dart';
 import 'package:dsh_app/ui/chat/turn_summary.dart';
-import 'package:dsh_app/ui/chat/usage_sheet.dart';
 import 'package:dsh_app/ui/chat/widgets/assistant_message.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
 import 'package:dsh_app/ui/chat/widgets/change_card.dart';
@@ -125,7 +124,6 @@ void main() {
       const ChangeCard(files: [_file]),
       const CodeBlock(code: 'answer', replyActions: true),
       const SecretText('sk-0123456789abcdef0123456789abcdef', style: TextStyle(fontSize: 14), interactive: true),
-      ContextRing(fraction: 0.4, onTap: () {}),
       ChatCardFooter(label: '展开卡片', onTap: () {}),
       TurnFootnote(trace: _trace, onTap: () {}),
       SpanTile(span: _spans.first, trace: _trace, total: const Duration(seconds: 1), now: _time, onTap: () {}),

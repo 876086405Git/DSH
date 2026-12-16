@@ -12,6 +12,7 @@ import 'package:dsh_tavern/dsh_tavern.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../tavern/tavern_components.dart' show tavernComponentTagsOut;
 import '../../tavern/tavern_markers.dart';
@@ -712,7 +713,7 @@ class _TavernVisualNovelViewState extends State<TavernVisualNovelView> with Sing
             key: const ValueKey('tavern-vn-box'),
             behavior: HitTestBehavior.opaque,
             onTap: _tap,
-            onLongPress: page == null ? null : () => widget.onMenu(page.message),
+            onLongPress: page == null ? null : feelPress(() => widget.onMenu(page.message)),
             onHorizontalDragEnd: (d) {
               final v = d.primaryVelocity ?? 0;
               if (v > 200) _previous();

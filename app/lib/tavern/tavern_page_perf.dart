@@ -71,8 +71,10 @@ function dshCalm(doc){
       if(r.type==='attributes'){changed.add(r.target);return;}
       var parent=r.target.nodeType===3?r.target.parentElement:r.target;
       if(parent&&parent.localName==='style'){changed.add(parent);return;}
+      if(r.type==='childList'&&r.target&&r.target._dshCalmSkip)return;
       r.addedNodes.forEach(function(n){if(n.nodeType===1)added.add(n);});
     });
+    if(!added.size&&!changed.size)return;
     added.forEach(function(el){
       if(!el.isConnected)return;
       // A subtree assembled in place can also have records for its children.

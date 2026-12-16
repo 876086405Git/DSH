@@ -14,7 +14,9 @@ class OverlayMachineTest {
     private fun push(state: String, active: Boolean = state != "idle" && state != "sleeping", bubble: PetBubble? = null, pack: String? = "whale-girl") =
         PetPush(pack, state, if (state == "working") 1 else 0, bubble, "s1", null, active, "medium")
 
-    private fun bubble(id: String, until: Long) = PetBubble(id, "done", "做完了", "修复登录", "s1", null, until)
+    private val hold = BubbleSlot.RESULT_HOLD_MS
+
+    private fun bubble(id: String, until: Long, kind: String = "done") = PetBubble(id, kind, "做完了", "修复登录", "s1", null, until)
 
     /** Enabled, permitted, pack loaded, app in the background, nothing going on. */
     private fun ready(): OverlayMachine = OverlayMachine().apply {
@@ -179,7 +181,7 @@ class OverlayMachineTest {
 
     @Test fun aBubbleKeepsItOutAndLit() {
         val m = ready()
-        m.onPush(push("idle", bubble = bubble("b1", t0 + 4_000)), t0)
+        m.onPush(push("idle", bubble = bubble("b1", t0 + 4_000, kind = "question")), t0)
         val d = m.decide(t0)
         assertEquals(Visibility.SHOWN, d.visibility)
         assertEquals("b1", d.bubble?.id)
@@ -187,6 +189,56 @@ class OverlayMachineTest {
         assertFalse(m.decide(t0 + 3_999).dimmed)
         // Gone at its time.
         assertNull(m.decide(t0 + 4_000).bubble)
+    }
+
+    @Test fun aResultOutOfTheAppStaysUpAfterDartHasMovedOn() {
+        val m = ready()
+        m.onPush(push("attention", active = true, bubble = bubble("r1", t0 + 4_000)), t0)
+        assertEquals(t0 + hold, m.decide(t0).wakeAt)
+        // Dart's four seconds are over: the bubble it no longer pushes stays here.
+        m.onPush(push("idle"), t0 + 4_000)
+        assertEquals("r1", m.decide(t0 + 4_001).bubble?.id)
+        // Pushed again (retitled), it keeps the time it was given.
+        m.onPush(push("idle", bubble = bubble("r1", t0 + 8_000)), t0 + 5_000)
+        assertEquals(t0 + hold, m.decide(t0 + 5_001).wakeAt)
+        assertNull(m.decide(t0 + hold).bubble)
+        // A new one replaces it at once; 安静模式 takes it down.
+        m.onPush(push("idle", bubble = bubble("r2", t0 + hold + 4_000, kind = "failed")), t0 + hold)
+        assertEquals("r2", m.decide(t0 + hold + 1).bubble?.id)
+        m.onPush(push("idle").copy(quiet = true), t0 + hold + 2)
+        assertNull(m.decide(t0 + hold + 3).bubble)
+    }
+
+    @Test fun aResultRingsOnceWhileItIsTheBubbleUp() {
+        val m = ready()
+        m.onPush(push("attention", active = true, bubble = bubble("r1", t0 + 4_000)), t0)
+        assertEquals("done", m.takeAlert(t0))
+        assertNull(m.takeAlert(t0 + 1))
+        // A request rings as its notification does: not here.
+        m.onPush(push("notification", bubble = bubble("q1", t0 + 8_000, kind = "question")), t0 + 10)
+        assertNull(m.takeAlert(t0 + 11))
+        // The request answered, Dart brings the result back: it rang already.
+        m.onPush(push("idle", bubble = bubble("r1", t0 + 4_000)), t0 + 12)
+        assertEquals("r1", m.decide(t0 + 13).bubble?.id)
+        assertNull(m.takeAlert(t0 + 13))
+        m.onPush(push("error", active = true, bubble = bubble("e1", t0 + 6_000, kind = "failed")), t0 + 20)
+        // Not taken while it was up (hidden meanwhile): the notification rang instead.
+        m.bubbles.dismiss()
+        assertNull(m.takeAlert(t0 + 30))
+        // Said in the app already: nothing to ring out here.
+        m.onForeground(true, t0 + 40)
+        m.onPush(push("attention", bubble = bubble("r3", t0 + 4_000)), t0 + 50)
+        m.onForeground(false, t0 + 60)
+        assertNull(m.takeAlert(t0 + 70))
+    }
+
+    @Test fun withFadeOffItStaysLitHoweverLongNothingGoesOn() {
+        val m = ready().apply { alwaysShow = true }
+        m.decide(t0)
+        m.onPush(push("idle").copy(fade = false), t0)
+        assertFalse(m.decide(t0 + 10 * dim).dimmed)
+        m.onPush(push("idle"), t0 + 10 * dim)
+        assertTrue(m.decide(t0 + 10 * dim + 1).dimmed)
     }
 
     @Test fun bubbleSeenInTheAppIsNotRepeatedOutside() {
@@ -203,8 +255,8 @@ class OverlayMachineTest {
         m.bubbles.dismiss()
         m.onPush(push("idle", bubble = bubble("x", t0 + 8_000)), t0 + 10)
         assertNull(m.decide(t0 + 20).bubble)
-        // Dart dropping the bubble drops it here too.
-        m.onPush(push("idle", bubble = bubble("z", t0 + 8_000)), t0 + 30)
+        // Dart dropping a request's bubble drops it here too.
+        m.onPush(push("idle", bubble = bubble("z", t0 + 8_000, kind = "approval")), t0 + 30)
         assertEquals("z", m.decide(t0 + 40).bubble?.id)
         m.onPush(push("idle"), t0 + 50)
         assertNull(m.decide(t0 + 60).bubble)

@@ -132,7 +132,7 @@ extension on _DshUiChartViewState {
   }
 }
 
-class _ScatterGeometry {
+class _ScatterGeometry implements _Disposable {
   _ScatterGeometry(this.chart, Size size, _Styles styles) {
     final (xt, yt, maxSize) = _scatterAxes(chart);
     xTicks = xt;
@@ -223,6 +223,13 @@ class _ScatterGeometry {
       }
     }
     return best;
+  }
+
+  @override
+  void dispose() {
+    _disposePainters(xLabels);
+    _disposePainters(yLabels);
+    _disposePainters(pointLabels);
   }
 }
 

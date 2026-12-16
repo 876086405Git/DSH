@@ -1,0 +1,21 @@
+{
+  "agentWelcomeStarting": "Starting…",
+  "agentIntroClaude": "A coding agent powered by Claude",
+  "agentIntroCodex": "OpenAI's coding agent",
+  "agentIntroAgy": "Google's coding agent",
+  "agentIntroPi": "A lightweight open-source coding agent",
+  "agentTipDetails": "Tap the title at the top for progress, subagents and changes",
+  "agentTipHistory": "Past sessions are in the sidebar; tap one to pick it up",
+  "agentSuggestExplain": "Explain this project",
+  "agentSuggestExplainHint": "How it's built and run",
+  "agentSuggestExplainPrompt": "Read the project in this folder and explain what it does, how the code is organized, where it starts, and how to run it locally.",
+  "agentSuggestFix": "Find and fix a bug",
+  "agentSuggestFixHint": "Reproduce, fix, verify",
+  "agentSuggestFixPrompt": "Find a real bug in this project: show how to reproduce it, fix it, then run the relevant tests or checks to confirm it is fixed.",
+  "agentSuggestTests": "Add tests",
+  "agentSuggestTestsHint": "Where they're missing",
+  "agentSuggestTestsPrompt": "Find the most important logic in this project that has the fewest tests, add tests for it, and make them pass.",
+  "agentSuggestChanges": "Review changes",
+  "agentSuggestChangesHint": "Commits and local edits",
+  "agentSuggestChangesPrompt": "Look at this repository's recent commits and uncommitted changes, sum up what is being worked on, and point out any obvious problems."
+}

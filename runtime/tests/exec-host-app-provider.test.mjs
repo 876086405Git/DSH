@@ -1,4 +1,4 @@
-// Published rc.1 Cordis, SSH provider, registry, selection and daemon. The
+// Published rc.2 Cordis, SSH provider, registry, selection and daemon. The
 // synthetic App peer supplies target-probe/cache/preinstalled-daemon facts;
 // only the final, unchanged daemon launch command executes locally. This does
 // not measure SSH authentication, first-download bootstrap, or a device.
@@ -18,7 +18,7 @@ import { APP_KEYGEN, APP_SSH, appSshAlias, createAppSshSubprocessPlugin } from '
 
 const prefix = process.env.DSH_PREFIX;
 const integration = (name, run) => test(name, {
-  skip: !prefix && 'Set DSH_PREFIX to the published rc.1 execution-host packages',
+  skip: !prefix && 'Set DSH_PREFIX to the published rc.2 execution-host packages',
   concurrency: false, timeout: 15000,
 }, run);
 const deferred = () => {
@@ -38,7 +38,7 @@ async function fixture(t, broker = { open: async () => { throw new Error('Unexpe
   const [{ Context, symbols }, { default: Registry }, { SubprocessRuntime }, ssh] = await Promise.all([
     load('cordis'), load('dsh-exec-host'), load('dsh-subprocess'), load('dsh-exec-host-ssh'),
   ]);
-  assert.equal(JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-exec-host-ssh/package.json'), 'utf8')).version, '0.3.0-rc.1');
+  assert.equal(JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-exec-host-ssh/package.json'), 'utf8')).version, '0.3.0-rc.2');
   const root = await mkdtemp(join(tmpdir(), 'app-exec-provider-'));
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = join(root, 'dsh-state');

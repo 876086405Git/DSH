@@ -168,6 +168,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.8.0"
+  dsh_agent_host:
+    dependency: "direct main"
+    description:
+      path: "../runtime/agent-host"
+      relative: true
+    source: path
+    version: "0.0.0"
   dsh_client:
     dependency: "direct main"
     description:

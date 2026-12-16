@@ -27,21 +27,54 @@ class TreeTransactionsTest {
         } finally { finish.countDown(); pool.shutdownNow() }
     }
 
-    @Test fun unregisterUnknownKeepsOriginalClientAndOnlyItsOwnerCanCloseIt() {
+    @Test fun nextReadyRetriesOnlyTheFailedCloseEvenAfterAnException() {
+        val old = Any()
+        val closed = mutableListOf<Any>()
+        val gate = TreeTransactions<Any> { closed += it; check(closed.size > 1); true }
+        var actions = 0
+        val error = runCatching { gate.read(Any(), { old }) { actions++ } }.exceptionOrNull()
+        assertTrue(error is TreeTransactions.CleanupPending)
+        repeat(5) { assertFalse(gate.isIdle()) }
+        assertEquals(listOf(old), closed)
+        assertTrue(gate.ready())
+        assertTrue(gate.isIdle())
+        assertTrue(gate.ready())
+        assertEquals(listOf(old, old), closed)
+        assertEquals(1, actions)
+    }
+
+    @Test fun directReadDrainsOldConnectionBeforeOpeningAnotherAndNeverClosesLiveNodes() {
+        val old = Any(); val next = Any()
+        val closed = mutableListOf<Any>()
+        val gate = TreeTransactions<Any> { closed += it; closed.size > 1 }
+        var readyDuringRead = true
+        val error = runCatching {
+            gate.read(Any(), { old }) { readyDuringRead = gate.ready() }
+        }.exceptionOrNull()
+        assertTrue(error is TreeTransactions.CleanupPending)
+        assertFalse(readyDuringRead)
+        assertEquals(listOf(old), closed)
+        gate.read(Any(), { assertEquals(listOf(old, old), closed); next }) { assertSame(next, it) }
+        assertEquals(listOf(old, old, next), closed)
+    }
+
+    @Test fun unregisterUnknownKeepsOriginalClientAndExplicitCloseIsOwnerScoped() {
         val owner = Any(); val other = Any(); val client = Any()
         var canClose = false; val attempted = mutableListOf<Any>()
         val registration = TreeRegistration<Any> { attempted += it; check(canClose) }
         val gate = TreeTransactions<TreeRegistration<Any>> { it.close { it.unregister() } }
         try { gate.read(owner, { registration }) { it.register(client) {}; "accepted input" }; fail() }
         catch (_: TreeTransactions.CleanupPending) { }
-        assertFalse(gate.ready()); assertEquals(listOf(client), attempted)
-        assertTrue(gate.closeOwned(other)); assertEquals(1, attempted.size)
+        assertEquals(listOf(client), attempted)
+        assertFalse(gate.ready()); assertEquals(listOf(client, client), attempted)
+        assertTrue(gate.closeOwned(other)); assertEquals(2, attempted.size)
         var newClient = false
         try { gate.read(other, { newClient = true; registration }) {}; fail() }
         catch (_: TreeTransactions.CleanupPending) { }
         assertFalse(newClient)
+        assertEquals(listOf(client, client, client), attempted)
         canClose = true; assertTrue(gate.closeOwned(owner)); assertTrue(gate.ready())
-        assertEquals(listOf(client, client), attempted)
+        assertEquals(List(4) { client }, attempted)
     }
 
 }

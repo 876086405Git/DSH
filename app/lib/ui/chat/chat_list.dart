@@ -68,7 +68,9 @@ import 'widgets/turn_footnote.dart';
 import 'widgets/turn_process.dart';
 import 'widgets/user_bubble.dart';
 
+part 'chat_list_follow.dart';
 part 'chat_list_landing.dart';
+part 'chat_row_list.dart';
 
 /// Sends [text] with [images] in conversation [sessionId] (a fork just made).
 typedef ResendPrompt = Future<void> Function(String sessionId, String text, List<DraftAttachment> images, {bool send});
@@ -165,7 +167,7 @@ class ChatList extends ConsumerStatefulWidget {
   ConsumerState<ChatList> createState() => _ChatListState();
 }
 
-class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMixin, _Landing {
+class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMixin, _Landing, _Following<ChatList> {
   /// A failed turn is being run again (see [_noticeAction]).
   bool _rerunning = false;
 
@@ -194,167 +196,15 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     return _anchorPixels - rows - history - widget.topInset - AppSpace.sm;
   }
 
-  /// EditableText's reveal request includes its caret padding. The centered
-  /// viewport's getOffsetToReveal omits the anchor, so use the actual rectangle
-  /// in this viewport instead. Other reveal requests keep Flutter's behavior.
-  bool _revealInlineEditor(RenderObject target, Rect? rect, Duration duration, Curve curve) {
-    final focus = FocusManager.instance.primaryFocus?.context;
-    if (focus == null || !focus.mounted || focus.findAncestorStateOfType<_ChatListState>() != this) return false;
-    final editor = focus.findAncestorStateOfType<EditableTextState>();
-    if (editor == null || editor.widget.readOnly) return false;
-    RenderObject? ancestor = editor.renderEditable;
-    while (ancestor != null && ancestor != target) {
-      ancestor = ancestor.parent;
-    }
-    if (ancestor == null || !_scroll.hasClients) return false;
-    final viewport = _centerKey.currentContext?.findRenderObject()?.parent;
-    if (viewport is! RenderViewport || !viewport.hasSize) return false;
-    final position = _scroll.position;
-    // Do not interrupt a finger or the fling it started. A previous implicit
-    // caret animation has an idle user direction and may be superseded.
-    if (_fingers > 0 || position.userScrollDirection != ScrollDirection.idle || !position.allowImplicitScrolling) {
-      return true;
-    }
-    final revealed = MatrixUtils.transformRect(target.getTransformTo(viewport), rect ?? target.paintBounds);
-    final leading = revealed.top - widget.topInset;
-    final trailing = revealed.bottom - _anchorPixels;
-    // When the requested area is taller than the viewport and already spans
-    // it, neither edge is preferable (the same rule as showInViewport).
-    if (leading < 0 && trailing > 0) return true;
-    final shift = trailing > 0 ? trailing : math.min(0.0, leading);
-    if (shift.abs() > precisionErrorTolerance) {
-      unawaited(position.moveTo(position.pixels + shift, duration: duration, curve: curve));
-    }
-    return true;
-  }
-
-  /// 视口贴在底部(决定流式时是否跟随)。
-  bool _pinned = true;
-
-  /// 手指刚点过列表里的东西(展开一组工具、一段思考):这之后行自己长高
-  /// 不算"新内容",不去追底,点开的标题留在原处。新数据到来或开始拖动时
-  /// 解除。
-  bool _held = false;
-
-  late final _physics = _FollowPhysics(() => _pinned && !_held && _fingers == 0, glides: () => _glidable);
-
-  /// Fingers on the list. Any `jumpTo` ends the drag under them for good (it goes idle,
-  /// and the rest of that gesture moves nothing), so while one rests here or the list is
-  /// moving on its own, following waits: the list is the user's.
-  int _fingers = 0;
-
-  bool get _userHasList => _fingers > 0 || (_scroll.hasClients && _scroll.position.isScrollingNotifier.value);
-
-  /// Heading up, by finger or fling: however near the bottom, that is not "at the bottom".
-  bool _goingUp = false;
-
-  /// Following waited for the user; it picks up when they let go.
-  bool _followWaiting = false;
-
-  /// The next follow overrides the user: they asked for the bottom, or just sent something.
-  bool _followNow = false;
-
-  /// The fluid tier: following glides to a new line instead of snapping to it. Real
-  /// scrolling, so everything else about the list is as it was; the new line only starts
-  /// a little lower, behind the composer.
-  bool _fluid = false;
-
-  /// The glide is ours: its scroll updates say nothing about what the user wants.
-  bool _gliding = false;
-  bool _snapNext = false;
-  late final Ticker _glide = createTicker(_onGlide);
-  Duration _glideLast = Duration.zero;
-
-  /// Time constant of the glide: a line (about 28) lands in some 150ms, and lines
-  /// arriving faster than that blend into one steady motion.
-  static const _glideSeconds = 0.07;
-
-  /// Further than this is not a next line: a jump, as before.
-  static const _glideReach = 240.0;
-
-  bool get _glidable => _fluid && !_snapNext;
-
-  void _startGlide() {
-    _gliding = true;
-    if (_glide.isActive) return;
-    _glideLast = Duration.zero;
-    _glide.start();
-  }
-
-  void _goToTop() => unawaited(_runToTop());
-
-  /// The rows above are measured as they come into view, so the top can turn out nearer or further
-  /// than it first looked: stop on arriving, and go on if it's further. A finger takes over.
-  Future<void> _runToTop() async {
+  void _goToTop() {
     _openingVersion = null;
-    if (!_scroll.hasClients) return;
-    _stopGlide();
-    _pinned = false;
-    final position = _scroll.position;
-    final duration = AppMotion.of(context, const Duration(milliseconds: 600));
-    void stopAtTop() {
-      if (position.pixels < position.minScrollExtent) position.jumpTo(position.minScrollExtent);
-    }
-
-    _scroll.addListener(stopAtTop);
-    for (
-      var tries = 0;
-      tries < 3 && mounted && _fingers == 0 && position.pixels > position.minScrollExtent + 1;
-      tries++
-    ) {
-      if (duration == Duration.zero) {
-        position.jumpTo(position.minScrollExtent);
-      } else {
-        await position.animateTo(position.minScrollExtent, duration: duration, curve: AppMotion.glide);
-      }
-    }
-    if (mounted) _scroll.removeListener(stopAtTop);
+    unawaited(_runToTop());
   }
-
-  void _stopGlide() {
-    _gliding = false;
-    if (_glide.isActive) _glide.stop();
-  }
-
-  void _onGlide(Duration elapsed) {
-    if (!mounted || !_scroll.hasClients || !_pinned || _held) return _stopGlide();
-    if (_userHasList) {
-      _followWaiting = true;
-      return _stopGlide();
-    }
-    final seconds = (elapsed - _glideLast).inMicroseconds / Duration.microsecondsPerSecond;
-    _glideLast = elapsed;
-    final p = _scroll.position;
-    final gap = p.maxScrollExtent - p.pixels;
-    if (gap <= 0.5 || gap > _glideReach) {
-      if (gap != 0) p.jumpTo(p.maxScrollExtent);
-      return _stopGlide();
-    }
-    p.jumpTo(p.pixels + gap * (1 - math.exp(-seconds / _glideSeconds)));
-  }
-
-  /// 回到底部按钮 / 新内容角标与未读数。用 notifier 而不是 setState:
-  /// 显隐翻转与未读累加不该重建整个列表。
-  final _showJump = ValueNotifier<bool>(false);
-  final _hasNew = ValueNotifier<bool>(false);
-  final _newCount = ValueNotifier<int>(0);
-
-  _JumpToBottom? _jump;
 
   /// Streaming changes the rows but not the floating button's pending count.
-  _JumpToBottom _jumpButton(ChatState state) {
-    final waiting =
-        state.questions.length + state.approvals.where((a) => !state.autoAnswered.contains(a.eventId)).length;
-    final button = _jump;
-    if (button != null && button.waiting == waiting) return button;
-    return _jump = _JumpToBottom(
-      visible: _showJump,
-      hasNew: _hasNew,
-      newCount: _newCount,
-      waiting: waiting,
-      onTap: jumpToBottom,
-    );
-  }
+  _JumpToBottom _jumpButton(ChatState state) => _jumpButtonFor(
+    state.questions.length + state.approvals.where((a) => !state.autoAnswered.contains(a.eventId)).length,
+  );
 
   /// before 段最后一行的主键;null = before 段为空。首次加载完成时确定。
   String? _splitKey;
@@ -405,7 +255,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
 
   double? _lastViewport;
   int _lastPendingCount = 0;
-  bool _followScheduled = false;
 
   /// The turn is running (queued bubbles can still be moved into it).
   bool _running = false;
@@ -508,80 +357,17 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   // ---------------------------------------------------------------------------
   // 跟随与贴底
 
-  bool _atBottom([double slop = 24]) {
-    if (!_scroll.hasClients) return true;
-    final p = _scroll.position;
-    return p.maxScrollExtent - p.pixels <= slop;
-  }
+  @override
+  Object? get _shownList => widget.sessionId;
 
-  /// 下一帧贴到底;max 在新内容布局后可能再变,最多追几帧。
-  void _follow() {
-    if (_followScheduled) return;
-    _followScheduled = true;
-    var attempts = 0;
-    void step(Duration _) {
-      if (!mounted || !_scroll.hasClients || !_pinned) {
-        _followScheduled = false;
-        return;
-      }
-      final p = _scroll.position;
-      if (_followNow) {
-        _followNow = false;
-        // Ends a fling or a drag in progress.
-        p.jumpTo(p.pixels);
-      } else if (_userHasList) {
-        _followScheduled = false;
-        _followWaiting = true;
-        return;
-      }
-      if (uiTraceEnabled && p.pixels != p.maxScrollExtent) {
-        uiTrace('chat-list', 'follow', {'from': p.pixels, 'to': p.maxScrollExtent, 'held': _held, 'attempt': attempts});
-      }
-      final gap = p.maxScrollExtent - p.pixels;
-      if (_glidable && gap > 0 && gap <= _glideReach) {
-        _followScheduled = false;
-        _startGlide();
-        return;
-      }
-      _snapNext = false;
-      if (p.pixels != p.maxScrollExtent) p.jumpTo(p.maxScrollExtent);
-      attempts++;
-      if (attempts < 4 && _scroll.position.pixels < p.maxScrollExtent - 0.5) {
-        WidgetsBinding.instance.addPostFrameCallback(step);
-      } else {
-        _followScheduled = false;
-      }
-    }
+  @override
+  double get _topInset => widget.topInset;
 
-    WidgetsBinding.instance.addPostFrameCallback(step);
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
+  @override
+  ValueNotifier<double>? get _scrolledUnder => widget.scrolledUnder;
 
-  void _resumeFollow() {
-    if (!_followWaiting || _userHasList) return;
-    _followWaiting = false;
-    if (!_pinned) return;
-    _held = false;
-    _follow();
-  }
-
-  void _onFingerUp() {
-    if (_fingers > 0) _fingers--;
-    _resumeFollow();
-  }
-
-  void jumpToBottom() {
-    _openingVersion = null;
-    _pinned = true;
-    _goingUp = false;
-    _followNow = true;
-    _snapNext = true;
-    _stopGlide();
-    _hasNew.value = false;
-    _newCount.value = 0;
-    _showJump.value = false;
-    _follow();
-  }
+  @override
+  void _userTookOver() => _openingVersion = null;
 
   @override
   void _leaveBottom() {
@@ -599,113 +385,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     _historySliver = null;
   });
 
-  void _reportScrolledUnder(ScrollMetrics m) {
-    final target = widget.scrolledUnder;
-    if (target == null) return;
-    target.value = (m.extentBefore / 24).clamp(0.0, 1.0);
-  }
-
-  /// A dimension correction can end a ballistic activity during layout.
-  /// Publish notifier/provider changes only after that frame, using the
-  /// final geometry rather than a snapshot from an intermediate layout pass.
-  void _consumeScrollMetrics(ScrollMetrics metrics, void Function(ScrollMetrics) consume) {
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      final session = widget.sessionId;
-      final position = _scroll.hasClients ? _scroll.position : null;
-      _afterFrame(() {
-        if (_scroll.hasClients && widget.sessionId == session && identical(_scroll.position, position)) {
-          consume(_scroll.position);
-        }
-      });
-    } else {
-      consume(metrics);
-    }
-  }
-
-  bool _onMetrics(ScrollMetricsNotification n) {
-    if (n.depth != 0) return false;
-    _consumeScrollMetrics(n.metrics, _applyMetrics);
-    return false;
-  }
-
-  void _applyMetrics(ScrollMetrics metrics) {
-    _reportScrolledUnder(metrics);
-    // The reveal grows the reply between state updates.
-    if (_glidable && _pinned && !_held && _scroll.hasClients && !_atBottom(0.5) && _atBottom(_glideReach)) {
-      if (_userHasList) {
-        _followWaiting = true;
-      } else {
-        _startGlide();
-      }
-    } else if (_glidable && _pinned && !_held && _scroll.hasClients && !_atBottom(_glideReach)) {
-      // Too far to glide, with no new state to set off a follow: the jump it would do.
-      if (_userHasList) {
-        _followWaiting = true;
-      } else {
-        _follow();
-      }
-    }
-    // 点开的内容往下长出了视口:不再算贴底,之后的新内容不把它顶走。
-    if (_held && _pinned && !_atBottom()) {
-      _pinned = false;
-      if (!_showJump.value && !_atBottom(160)) _showJump.value = true;
-    }
-  }
-
-  bool _onScroll(ScrollNotification n) {
-    if (n.depth != 0) return false;
-    if (n is UserScrollNotification && n.direction != ScrollDirection.idle) _openingVersion = null;
-    // Dismiss the keyboard only for this list's own drag and a focused text
-    // input in its scope. SelectionArea also takes focus, but losing it clears
-    // the message's selection.
-    if (n is ScrollUpdateNotification && n.dragDetails != null && FocusScope.of(context).hasFocus) {
-      final focus = FocusManager.instance.primaryFocus;
-      final focusContext = focus?.context;
-      if (focusContext != null && focusContext.mounted) {
-        final editor = focusContext.findAncestorStateOfType<EditableTextState>();
-        if (editor != null && !editor.widget.readOnly && identical(editor.widget.focusNode, focus)) {
-          editor.widget.focusNode.unfocus();
-        }
-      }
-    }
-    _consumeScrollMetrics(n.metrics, (metrics) => _applyScroll(n, metrics));
-    return false;
-  }
-
-  void _applyScroll(ScrollNotification n, ScrollMetrics metrics) {
-    _reportScrolledUnder(metrics);
-    if (n is UserScrollNotification) _held = false;
-    if (n is UserScrollNotification && n.direction == ScrollDirection.forward) {
-      // 手指往下拖 = 往回看:立刻停止跟随,别和用户抢。
-      _pinned = false;
-      _goingUp = true;
-    } else if (n is UserScrollNotification && n.direction == ScrollDirection.reverse) {
-      _goingUp = false;
-    } else if (_gliding) {
-      // Our own motion: still following, however far behind it is for now.
-    } else if (n is ScrollEndNotification) {
-      _goingUp = false;
-      // Behind only because following waited: that isn't the user leaving.
-      if (!_followWaiting || !_pinned) _pinned = _atBottom();
-      // The activity that ended is still being replaced.
-      scheduleMicrotask(() {
-        if (mounted) _resumeFollow();
-      });
-    } else if (n is ScrollUpdateNotification && !_goingUp && !_followWaiting) {
-      _pinned = _atBottom();
-    }
-    // Show only after leaving the bottom area; once shown, keep it until
-    // the list is pinned again. A single threshold reverses the fade on
-    // every tiny scroll/layout oscillation around 160.
-    final far = !_atBottom(_showJump.value ? 24 : 160);
-    if (_showJump.value != far) _showJump.value = far;
-    if (!far) {
-      _hasNew.value = false;
-      _newCount.value = 0;
-    }
-    _maybeLoadOlder(metrics);
-  }
-
+  @override
   void _maybeLoadOlder(ScrollMetrics metrics) {
     if (_openingVersion != null || metrics.pixels - metrics.minScrollExtent > 800) return;
     final state = ref.read(chatProvider(widget.sessionId));
@@ -728,15 +408,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       _settling.clear();
     } else if (_pinned && previous != null && !previous.loading && !identical(previous.turns, s.turns)) {
       // 只在眼前这一轮结束时平滑收起；冷打开、加载历史和往上翻时直接收起。
-      final runningTurns = {
-        for (final turn in previous.turns)
-          if (turn.running) turn.startSeq,
-      };
-      for (final turn in s.turns) {
-        if (!turn.running && runningTurns.contains(turn.startSeq) && (turn.endReason?.isCompleted ?? false)) {
-          _settling.add('tp${turn.startSeq}');
-        }
-      }
+      _settling.addAll(_turnsSettling(previous.turns, s.turns));
     }
     final changed = !identical(s, previous);
     final cwd = ref.read(chatProvider(widget.sessionId).notifier).header?.cwd;
@@ -806,18 +478,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     _draftSays = draftSays;
     // 被插话切开的轮:前几片的摘要行(`tp<轮起点>@<插话>`)跟最后一片一起收。
     // 这一帧没建出来的(在屏幕外)不留到以后:翻回去时不该再播一遍。
-    if (_settling.isNotEmpty) {
-      for (final row in _rows) {
-        if (row is TurnProcessRow &&
-            row.cut != null &&
-            _settling.contains('tp${row.trace.startSeq}') &&
-            _settling.add(row.key)) {
-          final key = row.key;
-          _afterFrame(() => _settling.remove(key));
-        }
-      }
-      _settling.removeWhere((key) => !_index.containsKey(key));
-    }
+    if (_settling.isNotEmpty) _settlePieces(_settling, _rows, _index, _afterFrame);
     _autoAnswered = s.autoAnswered;
     if (!identical(previousKeys, _index)) {
       _markFresh(previousKeys, hadPending: hadPending, loading: s.loading);
@@ -915,9 +576,60 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     }
   }
 
+  /// The fold rows (`tp<start>`) of the turns that were running in [before]
+  /// and ended complete in [after]: they settle into their fold.
+  static Iterable<String> _turnsSettling(List<TurnTrace> before, List<TurnTrace> after) {
+    final runningTurns = {
+      for (final turn in before)
+        if (turn.running) turn.startSeq,
+    };
+    return [
+      for (final turn in after)
+        if (!turn.running && runningTurns.contains(turn.startSeq) && (turn.endReason?.isCompleted ?? false))
+          'tp${turn.startSeq}',
+    ];
+  }
+
+  /// The earlier pieces of a settling turn ([TurnProcessRow.cut]) settle with
+  /// it, in the next frame only; and what left [rows] does not settle.
+  static void _settlePieces(
+    Set<String> settling,
+    List<ChatRow> rows,
+    Map<String, int> index,
+    void Function(VoidCallback) afterFrame,
+  ) {
+    for (final row in rows) {
+      if (row is TurnProcessRow &&
+          row.cut != null &&
+          settling.contains('tp${row.trace.startSeq}') &&
+          settling.add(row.key)) {
+        final key = row.key;
+        afterFrame(() => settling.remove(key));
+      }
+    }
+    settling.removeWhere((key) => !index.containsKey(key));
+  }
+
   /// 统计本次派生在底端（`_split` 之后）真正新增的消息行数，用于非贴底未读计数。
   /// 顶部拉取更早历史、合并工具组、收起回合过程与流式同消息续写均不重复累加。
   int _countAddedTrailingRows(
+    Map<String, int> previous, {
+    required List<ChatRow> previousRows,
+    required bool hadPending,
+    int? prependedOldest,
+  }) => _addedRows(
+    _rows,
+    _split,
+    previous,
+    previousRows: previousRows,
+    hadPending: hadPending,
+    prependedOldest: prependedOldest,
+  );
+
+  /// [_countAddedTrailingRows] of [rows] after [split].
+  static int _addedRows(
+    List<ChatRow> rows,
+    int split,
     Map<String, int> previous, {
     required List<ChatRow> previousRows,
     required bool hadPending,
@@ -933,8 +645,8 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       }
     }
     var added = 0;
-    for (var i = _split; i < _rows.length; i++) {
-      final row = _rows[i];
+    for (var i = split; i < rows.length; i++) {
+      final row = rows[i];
       if (previous.containsKey(row.key)) continue;
       if (previousFoldedKeys != null && previousFoldedKeys.contains(row.key)) continue;
       final counts = switch (row) {
@@ -979,10 +691,20 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   void _markFresh(Map<String, int> previous, {required bool hadPending, required bool loading}) {
     _fresh.removeWhere((key, _) => !_index.containsKey(key));
     if (!_splitChosen || loading) return;
-    final split = _split;
+    _markFreshRows(_fresh, _rows, _split, previous, hadPending: hadPending);
+  }
+
+  /// [_markFresh] of [rows] after [split], into [fresh].
+  static void _markFreshRows(
+    Map<String, int> fresh,
+    List<ChatRow> rows,
+    int split,
+    Map<String, int> previous, {
+    required bool hadPending,
+  }) {
     var order = 0;
-    for (var i = split; i < _rows.length; i++) {
-      final row = _rows[i];
+    for (var i = split; i < rows.length; i++) {
+      final row = rows[i];
       if (previous.containsKey(row.key)) continue;
       final animate = switch (row) {
         PendingRow() ||
@@ -998,15 +720,8 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         UserRow() => !hadPending,
         _ => false,
       };
-      if (animate) _fresh[row.key] = order++;
+      if (animate) fresh[row.key] = order++;
     }
-  }
-
-  /// build 期间不能改 notifier(会在同一帧标脏别的元素):挪到帧后。
-  void _afterFrame(VoidCallback action) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) action();
-    });
   }
 
   bool _ownsVersionOpen(ChatReveal reveal) =>
@@ -1086,9 +801,11 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     return key;
   }
 
-  String? _lastStableKey({int? beforeSeq}) {
-    for (var i = _rows.length - 1; i >= 0; i--) {
-      final row = _rows[i];
+  String? _lastStableKey({int? beforeSeq}) => _lastStableKeyIn(_rows, beforeSeq: beforeSeq);
+
+  static String? _lastStableKeyIn(List<ChatRow> rows, {int? beforeSeq}) {
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final row = rows[i];
       if (!row.stable) continue;
       // A durable message in the running turn can still be folded away.
       // Keep the whole turn after the center, including steering pieces,
@@ -1395,42 +1112,17 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     return frame;
   }
 
-  Widget _rowFrame(ChatRow row, double gap, int? fresh, [bool divided = false]) {
-    final gutter = _builtShapes.gutter;
-    final padding = EdgeInsets.fromLTRB(gutter, gap, gutter, 0);
-    final body = StreamFadeIn(
-      enabled: fresh != null,
-      index: fresh ?? 0,
-      rise: row is UserRow || row is PendingRow,
-      child: _rowWidget(row),
-    );
-    return KeyedSubtree(
-      key: ValueKey<String>(row.key),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppSpace.readingWidth),
-          // 撑满阅读宽度:否则短行(用户气泡、提示行)会被 Center 居中。
-          child: row is AssistantRow
-              // 等待和思考算过程行,正文不算:接上正文时间距缓缓让开,回复不跳。
-              ? AnimatedPadding(
-                  duration: row.key == _snapPaddingKey ? Duration.zero : AppMotion.of(context, AppMotion.quick),
-                  curve: AppMotion.std,
-                  padding: padding,
-                  child: SizedBox(width: double.infinity, child: body),
-                )
-              : Container(
-                  width: double.infinity,
-                  padding: padding,
-                  // Painted over the gap this row already has: its height stays.
-                  foregroundDecoration: divided
-                      ? _TurnDividerDecoration(_builtDivider, _builtDividerColor!, gap, gutter)
-                      : null,
-                  child: body,
-                ),
-        ),
-      ),
-    );
-  }
+  Widget _rowFrame(ChatRow row, double gap, int? fresh, [bool divided = false]) => _chatRowFrame(
+    context,
+    row,
+    gap: gap,
+    fresh: fresh,
+    shapes: _builtShapes,
+    divider: divided ? _builtDivider : ThemeTurnDivider.none,
+    dividerColor: _builtDividerColor,
+    snapPadding: row.key == _snapPaddingKey,
+    child: _rowWidget(row),
+  );
 
   /// 过程行:工具、工具组、只有思考的回复(或还在等第一个字:接上来多半是思考,
   /// 间距先按它算,交接时不跳)、斜杠指令、非错误提示。
@@ -1573,7 +1265,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     final prompt = branchable && widget.onResend != null
         ? regenerablePrompt(ref.read(chatProvider(widget.sessionId)), item)
         : null;
-    final stamp = _Landing._replyStamp(item);
+    final stamp = replyStampOf(item);
     final message = AssistantMessage(
       item: item,
       showActions: showActions,
@@ -1947,6 +1639,56 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       ),
     };
   }
+}
+
+/// A row in the reading column: [gap] above it (the pack's [divider] painted
+/// into that gap, if any), the theme's gutter on both sides, and its first
+/// appearance ([fresh]: its place in this batch) fading in.
+Widget _chatRowFrame(
+  BuildContext context,
+  ChatRow row, {
+  required double gap,
+  required int? fresh,
+  required ThemeShapeSpec shapes,
+  ThemeTurnDivider divider = ThemeTurnDivider.none,
+  Color? dividerColor,
+  bool snapPadding = false,
+  required Widget child,
+}) {
+  final gutter = shapes.gutter;
+  final padding = EdgeInsets.fromLTRB(gutter, gap, gutter, 0);
+  final body = StreamFadeIn(
+    enabled: fresh != null,
+    index: fresh ?? 0,
+    rise: row is UserRow || row is PendingRow,
+    child: child,
+  );
+  return KeyedSubtree(
+    key: ValueKey<String>(row.key),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppSpace.readingWidth),
+        // 撑满阅读宽度:否则短行(用户气泡、提示行)会被 Center 居中。
+        child: row is AssistantRow
+            // 等待和思考算过程行,正文不算:接上正文时间距缓缓让开,回复不跳。
+            ? AnimatedPadding(
+                duration: snapPadding ? Duration.zero : AppMotion.of(context, AppMotion.quick),
+                curve: AppMotion.std,
+                padding: padding,
+                child: SizedBox(width: double.infinity, child: body),
+              )
+            : Container(
+                width: double.infinity,
+                padding: padding,
+                // Painted over the gap this row already has: its height stays.
+                foregroundDecoration: divider == ThemeTurnDivider.none
+                    ? null
+                    : _TurnDividerDecoration(divider, dividerColor!, gap, gutter),
+                child: body,
+              ),
+      ),
+    ),
+  );
 }
 
 // A retry normally puts its switcher below the reply. Edits put it below

@@ -236,4 +236,233 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('disabled or hidden pet skips PetSprite mount and stops per-frame polling', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        currentPetPackProvider.overrideWithValue(deepy),
+        petPrefsProvider.overrideWith(() => _MutablePrefs(const PetPrefs(packId: noPetId, loaded: true))),
+        uiModeProvider.overrideWith(_Mode.new),
+        petOverlayBridgeProvider.overrideWith((ref) {}),
+        petScopedStateProvider.overrideWith((ref, scope) => const PetState(state: PetStateName.idle)),
+        petClockProvider.overrideWithValue(() => DateTime(2026)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: PetStage(
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: PetPerch(kind: PerchKind.composer, child: SizedBox(height: 80)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+    expect(find.byType(PetSprite), findsNothing);
+    expect(container.read(petLayerShownProvider), isFalse);
+    expect(container.read(petHeadroomProvider), 0);
+    expect(tester.binding.hasScheduledFrame, isFalse, reason: 'disabled PetLayer must not schedule per-frame polls');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('dynamic hide completes fade-out before unmounting PetSprite and pauses timers when covered', (
+    tester,
+  ) async {
+    final prefsController = _MutablePrefs(const PetPrefs(packId: 'phase-test', loaded: true));
+    final tickerEnabled = ValueNotifier<bool>(true);
+    addTearDown(tickerEnabled.dispose);
+    await warmSheets(tester, deepy);
+    final container = ProviderContainer(
+      overrides: [
+        currentPetPackProvider.overrideWithValue(deepy),
+        petPrefsProvider.overrideWith(() => prefsController),
+        uiModeProvider.overrideWith(_Mode.new),
+        petOverlayBridgeProvider.overrideWith((ref) {}),
+        petScopedStateProvider.overrideWith((ref, scope) => const PetState(state: PetStateName.idle)),
+        petClockProvider.overrideWithValue(() => DateTime(2026)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: ValueListenableBuilder<bool>(
+            valueListenable: tickerEnabled,
+            builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+            child: const PetStage(
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: PetPerch(kind: PerchKind.composer, child: SizedBox(height: 80)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(PetSprite), findsOneWidget);
+    expect(container.read(petLayerShownProvider), isTrue);
+
+    // Covering the route disables TickerMode and stops idle/roam timers without walking.
+    tickerEnabled.value = false;
+    await tester.pump();
+    final layerState = tester.state<PetLayerState>(find.byType(PetLayer));
+    await tester.pump(const Duration(minutes: 5));
+    expect(layerState.walking, isFalse);
+
+    tickerEnabled.value = true;
+    await tester.pump();
+
+    // Hiding dynamically keeps PetSprite mounted during fade-out, then unmounts once hidden.
+    prefsController.set(PetPrefs(packId: 'phase-test', loaded: true, hiddenUntil: DateTime(2026, 1, 1, 1)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byType(PetSprite), findsOneWidget, reason: 'fade-out must finish before unmounting');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PetSprite), findsNothing, reason: 'unmounted after fade-out completes');
+    expect(container.read(petLayerShownProvider), isFalse);
+    expect(container.read(petHeadroomProvider), 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('disabling pack while inactive or offstage clears petLayerShown, petHeadroom, occupied, and leading', (
+    tester,
+  ) async {
+    final prefsController = _MutablePrefs(const PetPrefs(packId: 'phase-test', loaded: true));
+    final tickerEnabled = ValueNotifier<bool>(true);
+    final aside = ValueNotifier<bool>(false);
+    addTearDown(() {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tickerEnabled.dispose();
+      aside.dispose();
+    });
+    await warmSheets(tester, deepy);
+    final container = ProviderContainer(
+      overrides: [
+        currentPetPackProvider.overrideWith((ref) {
+          final prefs = ref.watch(petPrefsProvider);
+          return prefs.packId == noPetId ? null : deepy;
+        }),
+        petPrefsProvider.overrideWith(() => prefsController),
+        uiModeProvider.overrideWith(_Mode.new),
+        petOverlayBridgeProvider.overrideWith((ref) {}),
+        petScopedStateProvider.overrideWith((ref, scope) => const PetState(state: PetStateName.idle)),
+        petClockProvider.overrideWithValue(() => DateTime(2026)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: ValueListenableBuilder<bool>(
+            valueListenable: tickerEnabled,
+            builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: aside,
+              builder: (_, isAside, child) => PetStage(aside: isAside, child: child!),
+              child: const Stack(
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: PetPerch(kind: PerchKind.composer, child: SizedBox(height: 80)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    final registry = tester.widget<PetLayer>(find.byType(PetLayer)).registry;
+    expect(container.read(petLayerShownProvider), isTrue);
+    expect(container.read(petHeadroomProvider), greaterThan(0));
+    expect(registry.occupied.value, PerchKind.composer);
+
+    // 1. App inactive (_appVisible = false, frames still enabled): disabling pack clears published state immediately.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    prefsController.set(const PetPrefs(packId: noPetId, loaded: true));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(PetSprite), findsNothing);
+    expect(container.read(petLayerShownProvider), isFalse);
+    expect(container.read(petHeadroomProvider), 0);
+    expect(registry.occupied.value, isNull);
+    expect(registry.leading.value, isFalse);
+
+    // 2. Resume and re-enable pet, then disable while TickerMode is false (forcing a rebuild while offstage).
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    prefsController.set(const PetPrefs(packId: 'phase-test', loaded: true));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(container.read(petLayerShownProvider), isTrue);
+    expect(container.read(petHeadroomProvider), greaterThan(0));
+
+    tickerEnabled.value = false;
+    await tester.pump();
+    prefsController.set(const PetPrefs(packId: noPetId, loaded: true));
+    aside.value = true; // Trigger PetLayer rebuild while TickerMode is still false.
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(PetSprite), findsNothing);
+    expect(container.read(petLayerShownProvider), isFalse);
+    expect(container.read(petHeadroomProvider), 0);
+    expect(registry.occupied.value, isNull);
+    expect(registry.leading.value, isFalse);
+
+    // Returning visible keeps cleared state and does not restore stale values.
+    tickerEnabled.value = true;
+    await tester.pump();
+    expect(container.read(petLayerShownProvider), isFalse);
+    expect(container.read(petHeadroomProvider), 0);
+    expect(registry.occupied.value, isNull);
+    expect(registry.leading.value, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class _MutablePrefs extends PetPrefsController {
+  _MutablePrefs(this._initial);
+  final PetPrefs _initial;
+
+  @override
+  PetPrefs build() => _initial;
+
+  void set(PetPrefs value) => state = value;
 }

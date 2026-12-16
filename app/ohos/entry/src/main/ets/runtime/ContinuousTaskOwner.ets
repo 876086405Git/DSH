@@ -62,6 +62,7 @@ export class ContinuousTaskOwner {
     backgroundTaskManager.on('continuousTaskSuspend', this.onSuspend);
     const request = new backgroundTaskManager.ContinuousTaskRequest();
     request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_TASK_KEEPING];
+    request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION];
     request.wantAgent = await wantAgent.getWantAgent({ wants: [{
       bundleName: this.context.applicationInfo.name, abilityName: this.context.abilityInfo.name
     }], requestCode: 0, actionType: wantAgent.OperationType.START_ABILITY,

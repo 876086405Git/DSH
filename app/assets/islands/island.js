@@ -36,6 +36,8 @@
     lastHit: '',
     hitTimer: 0,
     hitAt: 0,
+    hitWindowTimer: 0,
+    hitWindowUntil: 0,
     sizeQueued: false,
     reapplyQueued: false,
     darkGuard: 0,
@@ -560,7 +562,10 @@
 
   ['pointerdown', 'keydown', 'focusin'].forEach(function (type) {
     document.addEventListener(type, function (e) {
-      if (st.phase === 'ready' && inIsland(e.target)) st.touchedAt = Date.now();
+      if (st.phase === 'ready' && inIsland(e.target)) {
+        st.touchedAt = Date.now();
+        bumpHitWindow(LAYER_WINDOW);
+      }
     }, true);
   });
 
@@ -660,6 +665,24 @@
     if (key === st.lastHit) return;
     st.lastHit = key;
     post({ t: 'hit', rects: rects, dpr: window.devicePixelRatio || 1 });
+  }
+
+  // Track moving/animating overlay panels and portals during active interaction
+  // or animation windows, then stop completely when idle instead of polling.
+  function bumpHitWindow(ms) {
+    if (st.phase !== 'ready' || !st.cfg || st.cfg.mode !== 'overlay') return;
+    var until = Date.now() + (ms || LAYER_WINDOW);
+    if (until > st.hitWindowUntil) st.hitWindowUntil = until;
+    if (!st.hitWindowTimer) {
+      st.hitWindowTimer = setInterval(function () {
+        if (st.phase !== 'ready' || Date.now() > st.hitWindowUntil) {
+          clearInterval(st.hitWindowTimer);
+          st.hitWindowTimer = 0;
+          return;
+        }
+        reportHits();
+      }, 250);
+    }
   }
 
   // ---- theme -----------------------------------------------------------------
@@ -1194,21 +1217,130 @@
   // ---- lifecycle -----------------------------------------------------------------
 
   var observing = false;
+  var SESSION_KEY = 'dsh.sessions.current';
+
+  function checkSession() {
+    var now = storedSession();
+    if (now && now !== st.selection) post({ t: 'session', id: now });
+    st.selection = now;
+  }
+
+  function watchSessionStorage() {
+    st.selection = storedSession();
+    var proto = typeof Storage !== 'undefined' && Storage.prototype;
+    if (proto && !proto.__dshIslandSessionHook) {
+      proto.__dshIslandSessionHook = true;
+      ['setItem', 'removeItem', 'clear'].forEach(function (name) {
+        var original = proto[name];
+        if (typeof original !== 'function') return;
+        proto[name] = function (key) {
+          var result = original.apply(this, arguments);
+          try {
+            if (typeof localStorage !== 'undefined' && this === localStorage && (key === SESSION_KEY || name === 'clear')) {
+              checkSession();
+            }
+          } catch (e) {}
+          return result;
+        };
+      });
+    } else if (typeof localStorage !== 'undefined' && localStorage && !localStorage.__dshIslandSessionHook) {
+      localStorage.__dshIslandSessionHook = true;
+      ['setItem', 'removeItem', 'clear'].forEach(function (name) {
+        var original = localStorage[name];
+        if (typeof original !== 'function') return;
+        localStorage[name] = function (key) {
+          var result = original.apply(this, arguments);
+          if (key === SESSION_KEY || name === 'clear') checkSession();
+          return result;
+        };
+      });
+    }
+    window.addEventListener('storage', function (e) {
+      if (!e || e.key === null || e.key === SESSION_KEY) checkSession();
+    });
+  }
+
+  function isAncestorOf(node, target) {
+    for (var p = target; p; p = p.parentElement) {
+      if (p === node) return true;
+    }
+    return false;
+  }
+
+  function inKnownIsland(node) {
+    var el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    if (!el) return false;
+    if (st.frame && st.frame.contains(el)) return true;
+    var slots = st.slotEls || (st.slotEl ? [st.slotEl] : []);
+    for (var i = 0; i < slots.length; i++) {
+      if (slots[i] && slots[i].contains(el)) return true;
+    }
+    return !!(el.closest && el.closest('[' + MARK + '~="layer"]'));
+  }
+
+  function isPortalRoot(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node === document.body) return true;
+    return !!(st.cfg && st.cfg.mode !== 'overlay' && node.getAttribute && node.getAttribute('data-slot') === 'shell.overlay');
+  }
+
+  function isWatchedSlotMutation(node) {
+    if (!st.cfg || st.cfg.stretch !== 'common') return false;
+    var el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    var slotEl = el && el.closest ? el.closest('[data-slot]') : null;
+    return !!(slotEl && slotsOf(st.cfg).indexOf(slotEl.getAttribute('data-slot')) >= 0);
+  }
 
   function observe() {
     if (observing) return;
     observing = true;
     new MutationObserver(function (records) {
+      var needReapply = false;
+      var needMeasure = false;
+      var needHits = false;
+      var keep = st.frame || st.slotEl;
       for (var i = 0; i < records.length; i++) {
         var r = records[i];
-        if (r.type === 'attributes' && r.target === document.body && r.attributeName === 'data-ds-dark-theme') {
-          enforceScheme();
+        var t = r.target;
+        if (r.type === 'attributes') {
+          if (t === document.body && r.attributeName === 'data-ds-dark-theme') {
+            enforceScheme();
+            continue;
+          }
+          if (r.attributeName === 'inert') {
+            if (st.phase === 'ready' && keep && isAncestorOf(t, keep)) uninert();
+            continue;
+          }
+          if (inKnownIsland(t)) {
+            needMeasure = true;
+            needHits = true;
+            if (t === st.frame || t === st.slotEl) needReapply = true;
+          }
+          continue;
         }
-        if (r.type === 'attributes' && r.attributeName === 'inert' && st.phase === 'ready') uninert();
+        if (isPortalRoot(t)) {
+          needReapply = true;
+          needHits = true;
+          continue;
+        }
+        if (inKnownIsland(t) || isWatchedSlotMutation(t)) {
+          needReapply = true;
+          needMeasure = true;
+          needHits = true;
+          continue;
+        }
+        if (keep && (!keep.isConnected || (st.slotEl && !st.slotEl.isConnected))) {
+          needReapply = true;
+          needMeasure = true;
+          needHits = true;
+        }
       }
-      scheduleReapply();
-      measure();
-      reportHits();
+      if (needReapply) scheduleReapply();
+      if (needMeasure) measure();
+      if (needHits) {
+        reportHits();
+        bumpHitWindow(600);
+      }
     }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-ds-dark-theme', 'class', 'style', 'aria-expanded', 'data-state', 'inert'] });
     if (window.ResizeObserver) {
       var ro = new ResizeObserver(function () { measure(); reportHits(); });
@@ -1218,21 +1350,27 @@
     window.addEventListener('resize', function () { measure(); reportHits(); });
     document.addEventListener('scroll', function () { reportHits(); }, true);
     ['pointerup', 'pointercancel'].forEach(function (type) {
-      document.addEventListener(type, function () { reportHits(); }, true);
+      document.addEventListener(type, function () { reportHits(); bumpHitWindow(600); }, true);
     });
     document.addEventListener('pointermove', function () {
       if (Date.now() - st.touchedAt <= LAYER_WINDOW) reportHits();
     }, true);
-    // A document keeps its form; only an overlay reports touch areas.
-    if (st.cfg.mode === 'overlay') setInterval(reportHits, 250);
+    ['transitionrun', 'animationstart'].forEach(function (type) {
+      document.addEventListener(type, function (e) {
+        if (st.phase === 'ready' && inIsland(e.target)) {
+          reportHits();
+          bumpHitWindow(LAYER_WINDOW);
+        }
+      }, true);
+    });
+    ['transitionend', 'transitioncancel', 'animationend', 'animationcancel'].forEach(function (type) {
+      document.addEventListener(type, function (e) {
+        if (st.phase === 'ready' && inIsland(e.target)) reportHits();
+      }, true);
+    });
     // A plugin that selects another conversation (the official sessions
     // service writes the stored selection): the app opens it natively.
-    st.selection = storedSession();
-    setInterval(function () {
-      var now = storedSession();
-      if (now && now !== st.selection) post({ t: 'session', id: now });
-      st.selection = now;
-    }, 500);
+    watchSessionStorage();
   }
 
 
@@ -1389,6 +1527,7 @@
     post({ t: 'ready', slot: cfg.slot, cell: st.viewShown || cfg.cell || null, release: release(), found: found });
     measure();
     reportHits();
+    bumpHitWindow(600);
     if (st.viewPref) {
       restoreViewPreference();
       // The client writes its state a moment later too.
@@ -1398,6 +1537,8 @@
 
   window.addEventListener('pagehide', function () {
     st.leaving = true;
+    if (st.hitTimer) { clearTimeout(st.hitTimer); st.hitTimer = 0; }
+    if (st.hitWindowTimer) { clearInterval(st.hitWindowTimer); st.hitWindowTimer = 0; }
     restoreViewPreference();
   });
 

@@ -10,9 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/cot_translation_state.dart';
 import '../../../state/sessions_state.dart';
+import '../../common/edge_fade.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/pressable.dart';
 import '../../common/smooth_size.dart';
@@ -182,7 +184,10 @@ class _ThinkingPillState extends State<ThinkingPill> {
     return Semantics(
       button: true,
       expanded: _expanded,
-      child: StreamRowFrame(onTap: () => setState(() => _expanded = !_expanded), child: header),
+      child: StreamRowFrame(onTap: () {
+        Feel.tick();
+        setState(() => _expanded = !_expanded);
+      }, child: header),
     );
   }
 
@@ -361,20 +366,27 @@ class ThinkingTicker extends StatelessWidget {
         return SizedBox(
           width: width,
           height: height,
-          child: ClipRect(
-            child: AnimatedContainer(
-              duration: AppMotion.of(context, AppMotion.quick),
-              // 匀速上移:每次换行都重新给目标，缓动会在每一行开头重新缓起、结尾
-              // 重新缓停，连起来就是一顿一顿的。
-              curve: Curves.linear,
-              transform: Matrix4.translationValues(0, -shift, 0),
-              child: OverflowBox(
-                alignment: AlignmentDirectional.topStart,
-                minHeight: 0,
-                maxHeight: double.infinity,
-                child: SizedBox(
-                  width: width,
-                  child: Text(shown, style: style),
+          // 推上去的行在顶端淡出，不是一刀切掉（和流畅档的 _FluidTicker 一样）。
+          child: EdgeFadeMask(
+            axis: Axis.vertical,
+            start: shift > 0 ? 1 : 0,
+            end: 0,
+            extent: lineHeight * 0.7,
+            child: ClipRect(
+              child: AnimatedContainer(
+                duration: AppMotion.of(context, AppMotion.quick),
+                // 匀速上移:每次换行都重新给目标，缓动会在每一行开头重新缓起、结尾
+                // 重新缓停，连起来就是一顿一顿的。
+                curve: Curves.linear,
+                transform: Matrix4.translationValues(0, -shift, 0),
+                child: OverflowBox(
+                  alignment: AlignmentDirectional.topStart,
+                  minHeight: 0,
+                  maxHeight: double.infinity,
+                  child: SizedBox(
+                    width: width,
+                    child: Text(shown, style: style),
+                  ),
                 ),
               ),
             ),

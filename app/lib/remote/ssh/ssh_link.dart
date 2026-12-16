@@ -129,6 +129,13 @@ class SshHostLink implements HostLink {
 
   RemoteDshEndpoint? get endpoint => _endpoint;
 
+  /// The live SSH connection, for what else runs on that computer; waits a
+  /// while for a reconnect.
+  Future<SshTransport> get transport async {
+    _checkOpen();
+    return _transport ?? await _ready.future.timeout(const Duration(seconds: 20));
+  }
+
   /// The local forward port (null before the first tunnel).
   int? get localPort => _forwarder?.port;
 

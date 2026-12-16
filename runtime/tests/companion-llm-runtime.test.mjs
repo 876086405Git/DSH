@@ -25,9 +25,9 @@ async function fixture(t, options = {}) {
     readFile(new URL('../patches/pins.json', import.meta.url), 'utf8').then(JSON.parse),
     readFile(file),
   ]);
-  assert.equal(manifest.version, '0.3.0-rc.1');
+  assert.equal(manifest.version, '0.3.0-rc.2');
   assert.equal(createHash('sha256').update(source).digest('hex'),
-    pins.patches['companion/dsh-llm.diff']['0.3.0-rc.1']['node_modules/@deepseek-ai/dsh-llm/lib/index.js'].after);
+    pins.patches['companion/dsh-llm.diff']['0.3.0-rc.2']['node_modules/@deepseek-ai/dsh-llm/lib/index.js'].after);
   const load = name => import(pathToFileURL(join(base, name, 'lib/index.js')).href);
   const [cordis, engine, data, projections, agents] = await Promise.all([
     load('cordis'), load('dsh-llm'), load('dsh-session-data-persisted'),

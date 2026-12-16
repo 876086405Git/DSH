@@ -51,8 +51,8 @@ async function fixture(t, options = {}) {
   const relative = 'node_modules/@deepseek-ai/dsh-web-deepseek-api/lib/index.js';
   const pins = JSON.parse(await readFile(new URL('../patches/pins.json', import.meta.url), 'utf8'));
   assert.equal(createHash('sha256').update(await readFile(join(prefix, relative))).digest('hex'),
-    pins.patches['companion/dsh-web-deepseek-api.diff']['0.3.0-rc.1'][relative].after);
-  assert.equal(JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-web-deepseek-api/package.json'), 'utf8')).version, '0.3.0-rc.1');
+    pins.patches['companion/dsh-web-deepseek-api.diff']['0.3.0-rc.2'][relative].after);
+  assert.equal(JSON.parse(await readFile(require.resolve('@deepseek-ai/dsh-web-deepseek-api/package.json'), 'utf8')).version, '0.3.0-rc.2');
   const { Context } = await load('cordis');
   const ctx = new Context(), directory = await mkdtemp(join(tmpdir(), 'dsh-lookup-runtime-'));
   const servers = [], requests = [], fetches = [], events = [], stops = [], reads = [];

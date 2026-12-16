@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +8,7 @@ import '../phone/phone_channel.dart';
 import '../l10n/l10n.dart';
 import '../runtime/runtime_bridge.dart';
 import '../runtime/runtime_state.dart';
+import 'android_features.dart';
 import 'connection_state.dart';
 import 'engine_control.dart';
 import 'hosts_state.dart';
@@ -490,6 +492,31 @@ class PhoneController extends Notifier<PhoneState> {
 }
 
 final phoneProvider = NotifierProvider<PhoneController, PhoneState>(PhoneController.new);
+
+const _phoneSettingsObservingChannel = MethodChannel('dsh/phone/settings_observing');
+
+/// Reference-counted Android polling lease held only while a phone settings screen
+/// is mounted, so [phoneStopWatcherProvider]'s permanent event sink does not keep
+/// 2 s foreground status polling running on unrelated screens.
+final phoneSettingsObservingProvider = Provider.autoDispose<void>((ref) {
+  if (ref.watch(operatingSystemProvider) != 'android') return;
+
+  Future<void> setObserving(bool observing) async {
+    try {
+      await _phoneSettingsObservingChannel.invokeMethod<void>(
+        'setSettingsObserving',
+        {'observing': observing},
+      );
+    } on MissingPluginException {
+      // Older native host or test environment without this lease channel.
+    } on PlatformException {
+      // Best-effort polling hint; push events and manual refresh still work.
+    }
+  }
+
+  unawaited(setObserving(true));
+  ref.onDispose(() => unawaited(setObserving(false)));
+});
 
 /// Why phone control can't work right now; null when nothing stands in the way.
 enum PhoneBlocker {

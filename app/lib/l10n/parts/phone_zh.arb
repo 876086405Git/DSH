@@ -342,6 +342,7 @@
   "phoneFailureCrashedLate": "DSH 运行中崩溃了",
   "phoneFailureFatal": "引擎报告了致命错误",
   "phoneFailureRestore": "恢复配置",
+  "phoneFailureDisableThirdParty": "停用第三方插件",
   "phoneFailureEnterSafe": "进入安全模式",
   "phoneFailureStartNormal": "正常启动",
   "phoneFailureGlobalPatch": "全局补丁",
@@ -362,6 +363,15 @@
   "phoneSafeRestoreIntro": "DSH 会回到上次正常运行时的配置：",
   "phoneSafeRestoreSettings": "• 设置恢复到当时的版本（现在的另存为备份）",
   "phoneSafeRestoreNote": "不卸载插件、无需联网，停用的插件随时可再开。",
+  "phoneSafeDisableThirdPartyTitle": "停用第三方插件并正常重启？",
+  "phoneSafeDisableThirdPartyStart": "停用并重启",
+  "phoneSafeDisableThirdPartyNone": "当前没有已启用的第三方插件",
+  "phoneSafeDisableThirdPartyIntro": "会从启用列表里移出这些第三方插件，再以正常模式重启：",
+  "phoneSafeDisableThirdPartyNote": "不会卸载插件、不删对话和设置，随时可在插件管理里重新启用。",
+  "phoneSafeDisableThirdPartyStarting": "已停用第三方插件，正在正常启动…",
+  "phoneSafeDisableThirdPartyReopening": "已停用第三方插件，正在重新打开应用以生效…",
+  "phoneSafeDisableThirdPartyFailed": "没能停用第三方插件",
+  "phoneSafeDisableThirdPartySettings": "停用第三方插件并重启",
   "phoneSafeLeaveTitle": "恢复正常模式？",
   "phoneSafeLeaveBody": "恢复原配置与插件启动；安全模式期间改动的网页版设置不会保留。",
   "phoneSafeLeave": "恢复正常模式",
@@ -412,6 +422,14 @@
   },
   "phoneLogLineCount": "{count} 行",
   "@phoneLogLineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSafeDisableThirdPartySettingsHint": "停用已启用的 {count} 个第三方插件并正常重启，不卸载、不删对话",
+  "@phoneSafeDisableThirdPartySettingsHint": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -659,7 +677,7 @@
   "phoneEdgeGlow": "屏幕边缘光效",
   "phoneEdgeGlowHint": "操控时屏幕四周的流光",
   "phoneSystemIsland": "用系统灵动岛显示",
-  "phoneSystemIslandHint": "在小米超级岛、ColorOS 流体云和荣耀 MagicOS 上，用系统灵动岛替代悬浮条展示进度",
+  "phoneSystemIslandHint": "在支持 Android 16 实时更新或 HyperOS 焦点通知的机型上（小米、OPPO/一加/realme、荣耀、Pixel、三星等），用系统灵动岛或状态栏胶囊替代悬浮条",
   "phoneSystemIslandOff": "需先在通知设置开启「实时活动」，未开启时仍显示悬浮条",
   "phoneSystemIslandUnsupported": "这台手机没有可用的系统灵动岛，用悬浮条",
   "phoneDeveloperOptions": "开发者选项",
@@ -860,8 +878,10 @@
   "phoneInterruptionStorageError": "读写任务结束记录失败，请重试；这不代表后台资源已清理。",
   "phoneInterruptionCorrupt": "旧操作可能已生效。重建仅修复损坏记录，不会重放操作。",
   "phoneInterruptionRebuild": "重建记录",
-  "phoneInterruptionHint": "{count} 个任务中断或未保存结束状态，操作可能已生效，请先核对。\n\n点确认仅表示已知悉，不会恢复操作，也不证明后台资源已清理。",
-  "phoneInterruptionAcknowledge": "已核对中断提示",
+  "phoneInterruptionNoticeTitle": "上次手机任务中途中断",
+  "phoneInterruptionUnknownAction": "未记录具体操作",
+  "phoneInterruptionHint": "{count, plural, =1{App 退出时这个任务还没做完，操作结果可能已经发生，请到对应应用里看一眼。} other{App 退出时有 {count} 个任务没做完（上面是最近一个），操作结果可能已经发生，请到对应应用里看一眼。}}\n手机操控照常可用；清掉这条记录不会重做任何操作。",
+  "phoneInterruptionAcknowledge": "我已核对，继续使用",
   "phoneInterruptionRetry": "重试保存或读取",
   "phoneInterruptionActionFailed": "任务记录尚未确认，请重试",
   "@phoneInterruptionHint": {

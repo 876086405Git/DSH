@@ -49,28 +49,11 @@ internal class CompanionFloatRecovery {
     }
 }
 
-/** Dimming keeps the first real picture; framework-ready can still mean blank shaders. */
-internal class CompanionFloatFreeze {
-    private var ready = false
-    private var pictured = false
-    private var requested = false
-    private var applied = false
-
-    fun request(value: Boolean): String? { requested = value; return change() }
-    fun onReady(): String? { ready = true; return change() }
-    fun onPicture(): String? { pictured = true; return change() }
-
-    private fun change(): String? {
-        if (!ready || !pictured || applied == requested) return null
-        applied = requested
-        return if (applied) "freeze" else "thaw"
-    }
-}
-
 /**
- * When her float in 「一直在」 sits half past the edge: idle long enough (no touch, no bubble), or put
- * away by hand (a fling, 「收到边上」). Put away by hand, the bubble up then goes with her and the
- * rest of that reply stays tucked; a new reply brings her out. Pure, for the JVM tests.
+ * When the floating pet or her float sits half past the edge, peeking round it: nothing going on
+ * for long enough (no touch, no bubble), or put away by hand (a fling, 「收到边上」). Put away by
+ * hand, the bubble up then goes with her and the rest of that reply stays tucked; a new reply
+ * brings her out. Pure, for the JVM tests.
  */
 internal class CompanionTuck(private val idleMs: Long) {
     /** Half past the edge now, or sliding there. */
@@ -82,13 +65,13 @@ internal class CompanionTuck(private val idleMs: Long) {
     /**
      * Whether she should be tucked at [now]. [bubble]: one is up; [held]: something keeps her out
      * (a bubble's time, the bar, an answer on its way); [blocked]: a drag, the bar or the menu;
-     * [lastCallAt]: the last touch or call for attention.
+     * [calm]: nothing runs or waits; [lastCallAt]: the last touch or call for attention.
      */
-    fun wanted(resident: Boolean, bubble: Boolean, held: Boolean, blocked: Boolean, dimmed: Boolean, lastCallAt: Long, now: Long): Boolean {
+    fun wanted(bubble: Boolean, held: Boolean, blocked: Boolean, calm: Boolean, lastCallAt: Long, now: Long): Boolean {
         // Counted from her last bubble too, not just the last touch: a reply gets read before she goes.
         if (held || bubble) heldAt = now
-        val idle = dimmed && now - maxOf(lastCallAt, heldAt) >= idleMs
-        val want = resident && !bubble && !blocked && (byHand || idle)
+        val idle = calm && now - maxOf(lastCallAt, heldAt) >= idleMs
+        val want = !bubble && !blocked && (byHand || idle)
         if (!want) byHand = false
         return want
     }

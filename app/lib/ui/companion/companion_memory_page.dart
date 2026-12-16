@@ -39,7 +39,7 @@ class CompanionMemoryPage extends ConsumerStatefulWidget {
   ConsumerState<CompanionMemoryPage> createState() => _CompanionMemoryPageState();
 }
 
-class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
+class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> with WidgetsBindingObserver {
   bool _busy = false;
 
   /// 从通知看到的: only her notes from notifications, with where each came from.
@@ -51,24 +51,67 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
   /// While she can't, the probe runs again now and then: a key or model fixed
   /// elsewhere (settings, the host) has no signal here. It reads live state only.
   Timer? _recheck;
+  bool _resumed = true;
+  bool _tickerEnabled = true;
+  bool _initializedReadiness = false;
+
+  (CompanionMemoryStore, int, int, String?, bool)? _cardsCacheKey;
+  bool _cachedHasNotices = false;
+  List<MemoryRow> _cachedCards = const [];
+
+  bool get _active => mounted && _resumed && _tickerEnabled;
 
   @override
   void initState() {
     super.initState();
+    final phase = WidgetsBinding.instance.lifecycleState;
+    _resumed = phase == null || phase == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
     widget.memory.addListener(_changed);
     widget.memory.maintenanceWork.addListener(_checkAgain);
     unawaited(_clearWidget());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (!_initializedReadiness || _tickerEnabled != enabled) {
+      _initializedReadiness = true;
+      _tickerEnabled = enabled;
+      _syncRecheck();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final next = state == AppLifecycleState.resumed;
+    if (_resumed == next) return;
+    _resumed = next;
+    _syncRecheck();
+  }
+
+  void _syncRecheck() {
+    if (!_active) {
+      _recheck?.cancel();
+      _recheck = null;
+      return;
+    }
     unawaited(_checkReadiness());
   }
 
   // A finished or stopped attempt may come from a route that changed meanwhile.
-  void _checkAgain() => unawaited(_checkReadiness());
+  void _checkAgain() {
+    if (_active) unawaited(_checkReadiness());
+  }
 
   Future<void> _checkReadiness() async {
+    if (!_active) return;
     final readiness = await widget.memory.maintenanceReadiness();
     if (!mounted) return;
-    setState(() => _paused = readiness.available ? null : readiness.reason);
-    if (_paused == null) {
+    final nextPaused = readiness.available ? null : readiness.reason;
+    if (nextPaused != _paused) setState(() => _paused = nextPaused);
+    if (_paused == null || !_active) {
       _recheck?.cancel();
       _recheck = null;
     } else {
@@ -84,11 +127,16 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
       oldWidget.memory.maintenanceWork.removeListener(_checkAgain);
       widget.memory.addListener(_changed);
       widget.memory.maintenanceWork.addListener(_checkAgain);
+      _cardsCacheKey = null;
+      _syncRecheck();
+    } else if (oldWidget.characterId != widget.characterId) {
+      _cardsCacheKey = null;
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.memory.removeListener(_changed);
     widget.memory.maintenanceWork.removeListener(_checkAgain);
     _recheck?.cancel();
@@ -264,55 +312,26 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final notices = widget.memory.store.noticeMemories();
-    // The filter goes with the last note: clearing them returns to all of her memory.
-    final fromNotices = _fromNotices && notices.isNotEmpty;
-    final cards = fromNotices ? notices : widget.memory.store.memoryPageCards(characterId: widget.characterId);
-    final Widget list = cards.isEmpty
-        ? EmptyView(
-            key: const ValueKey('empty'),
-            icon: AppIcons.bookmark,
-            title: l10n.companionMemoryEmpty,
-            message: l10n.companionMemoryEmptyHint,
-            onAction: _busy ? null : _edit,
-            actionLabel: l10n.companionMemoryAdd,
-          )
-        : Padding(
-            key: ValueKey('cards-$fromNotices'),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, row) in cards.indexed) ...[
-                  if (index > 0) const SizedBox(height: 10),
-                  Builder(
-                    builder: (context) {
-                      final source = _noticeSource(row);
-                      final editable = source == null;
-                      final meta = _metaOf(l10n, row, source);
-                      return FadeSlideIn(
-                        index: index,
-                        child: _MemoryCard(
-                          text: row['text']! as String,
-                          tag: meta.tag,
-                          icon: meta.icon,
-                          tint: meta.tint,
-                          actionsTooltip: l10n.companionMemoryActions,
-                          editLabel: l10n.companionMemoryEdit,
-                          forgetLabel: l10n.companionMemoryForget,
-                          editable: editable,
-                          enabled: !_busy,
-                          onTap: _busy || !editable ? null : () => _edit(row),
-                          onEdit: () => unawaited(_edit(row)),
-                          onForget: () => unawaited(_delete(row)),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ),
-          );
+    final store = widget.memory.store;
+    final archive = store.archive;
+    final cacheKey = (
+      store,
+      archive['memory_revision']! as int,
+      archive['control_revision']! as int,
+      widget.characterId,
+      _fromNotices,
+    );
+    if (_cardsCacheKey != cacheKey) {
+      final notices = store.noticeMemories();
+      // The filter goes with the last note: clearing them returns to all of her memory.
+      final fromNotices = _fromNotices && notices.isNotEmpty;
+      _cachedHasNotices = notices.isNotEmpty;
+      _cachedCards = fromNotices ? notices : store.memoryPageCards(characterId: widget.characterId);
+      _cardsCacheKey = cacheKey;
+    }
+    final hasNotices = _cachedHasNotices;
+    final fromNotices = _fromNotices && hasNotices;
+    final cards = _cachedCards;
     final status = switch (_paused) {
       'phone_key_required' => l10n.companionMemoryPausedKey,
       'model_unconfigured' => l10n.companionMemoryPausedModel,
@@ -336,42 +355,6 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
             ),
           )
         : null;
-    final Widget body = notices.isEmpty && banner == null
-        ? list
-        : notices.isEmpty
-        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [banner!, list])
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ?banner,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                child: SegmentedPill<bool>(
-                  key: const ValueKey('memory-filter'),
-                  segments: [
-                    PillSegment(false, l10n.companionMemoryAll),
-                    PillSegment(true, l10n.companionMemoryFromNotices),
-                  ],
-                  selected: fromNotices,
-                  onChanged: (value) => setState(() => _fromNotices = value),
-                  expand: true,
-                ),
-              ),
-              list,
-              if (fromNotices)
-                SheetGroup(
-                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                  children: [
-                    SettingsTile(
-                      icon: AppIcons.delete,
-                      danger: true,
-                      title: l10n.companionMemoryNoticesClear,
-                      onTap: _busy ? null : () => unawaited(_clearNotices()),
-                    ),
-                  ],
-                ),
-            ],
-          );
     return AppPage(
       title: l10n.companionMemoryTitle,
       subtitle: Text(
@@ -381,7 +364,82 @@ class _CompanionMemoryPageState extends ConsumerState<CompanionMemoryPage> {
       actions: [
         IconButton(tooltip: l10n.companionMemoryAdd, icon: const Icon(AppIcons.add), onPressed: _busy ? null : _edit),
       ],
-      slivers: [SliverToBoxAdapter(child: body)],
+      slivers: [
+        if (banner != null) SliverToBoxAdapter(child: banner),
+        if (hasNotices)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: SegmentedPill<bool>(
+                key: const ValueKey('memory-filter'),
+                segments: [
+                  PillSegment(false, l10n.companionMemoryAll),
+                  PillSegment(true, l10n.companionMemoryFromNotices),
+                ],
+                selected: fromNotices,
+                onChanged: (value) => setState(() => _fromNotices = value),
+                expand: true,
+              ),
+            ),
+          ),
+        if (cards.isEmpty)
+          SliverToBoxAdapter(
+            child: EmptyView(
+              key: const ValueKey('empty'),
+              icon: AppIcons.bookmark,
+              title: l10n.companionMemoryEmpty,
+              message: l10n.companionMemoryEmptyHint,
+              onAction: _busy ? null : _edit,
+              actionLabel: l10n.companionMemoryAdd,
+            ),
+          )
+        else
+          SliverPadding(
+            key: ValueKey('cards-$fromNotices'),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            sliver: SliverList.separated(
+              itemCount: cards.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final row = cards[index];
+                final source = _noticeSource(row);
+                final editable = source == null;
+                final meta = _metaOf(l10n, row, source);
+                return FadeSlideIn(
+                  index: index,
+                  child: _MemoryCard(
+                    text: row['text']! as String,
+                    tag: meta.tag,
+                    icon: meta.icon,
+                    tint: meta.tint,
+                    actionsTooltip: l10n.companionMemoryActions,
+                    editLabel: l10n.companionMemoryEdit,
+                    forgetLabel: l10n.companionMemoryForget,
+                    editable: editable,
+                    enabled: !_busy,
+                    onTap: _busy || !editable ? null : () => _edit(row),
+                    onEdit: () => unawaited(_edit(row)),
+                    onForget: () => unawaited(_delete(row)),
+                  ),
+                );
+              },
+            ),
+          ),
+        if (fromNotices)
+          SliverToBoxAdapter(
+            child: SheetGroup(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [
+                SettingsTile(
+                  icon: AppIcons.delete,
+                  danger: true,
+                  title: l10n.companionMemoryNoticesClear,
+                  onTap: _busy ? null : () => unawaited(_clearNotices()),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

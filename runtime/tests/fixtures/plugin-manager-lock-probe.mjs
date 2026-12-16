@@ -60,7 +60,7 @@ try {
     // Event-loop turn, not a deadline advance: lets native timer cancellation destroy hooks run.
     await immediate();
     assert.equal(await readFile(join(dir, 'package.json'), 'utf8'), beforeManifest);
-    assert.equal(await readFile(join(dir, 'package.json.lock'), 'utf8'), `${process.pid}\n`);
+    assert.equal((await readFile(join(dir, 'package.json.lock'), 'utf8')).split('\n')[0], `${process.pid}`);
     const facts = { scenario, ownerDisposed: true, pendingSettled: settled,
       nativeRetryHasRef: timer.hasRef(), nativeRetryDestroyed: destroyed,
       nativeRetryInActiveResources: process.getActiveResourcesInfo().includes('Timeout') };

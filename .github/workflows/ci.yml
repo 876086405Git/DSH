@@ -64,7 +64,7 @@ jobs:
           filters: |
             any: '**'
             ci: &ci .github/workflows/ci.yml
-            app: [*ci, 'app/**', 'tooling/companion/**', 'packages/**', 'sdk/plugin-kit/**', 'runtime/tests/direct/**', 'site/share/**', 'docs/guide/**', 'THIRD_PARTY_NOTICES.md', 'tooling/fixtures/diagnostic-redaction.json']
+            app: [*ci, 'app/**', 'tooling/companion/**', 'packages/**', 'runtime/agent-host/**', 'sdk/plugin-kit/**', 'runtime/tests/direct/**', 'site/share/**', 'docs/guide/**', 'THIRD_PARTY_NOTICES.md', 'tooling/fixtures/diagnostic-redaction.json']
             startup_policy: [*ci, 'app/android/**', 'runtime/tests/direct/**', '**/.gitattributes']
             # The JVM tests read only the Android project; the plugins come from the pubspec.
             android: [*ci, 'app/android/**', 'app/pubspec.*', 'tooling/phone_compare.py']
@@ -545,7 +545,7 @@ jobs:
           node_headers="$(node -p 'require("node:path").resolve(require("node:path").dirname(process.execPath), "../include/node")')"
           test -f "$node_headers/node_api.h"
           c++ -std=c++17 -shared -fPIC -I "$node_headers" tooling/ohos/tests/runtime-zip-zlib.cc -lz -o "$RUNNER_TEMP/ohos-test-zlib.node"
-          OHOS_TEST_ZLIB_ADDON="$RUNNER_TEMP/ohos-test-zlib.node" node --test tooling/ohos/tests/lifecycle-host.test.mjs tooling/ohos/tests/transient-task.test.mjs tooling/ohos/tests/runtime-channel.test.mjs
+          OHOS_TEST_ZLIB_ADDON="$RUNNER_TEMP/ohos-test-zlib.node" node --test tooling/ohos/tests/lifecycle-host.test.mjs tooling/ohos/tests/transient-task.test.mjs tooling/ohos/tests/background-task-submodes.test.mjs tooling/ohos/tests/runtime-channel.test.mjs
           # test_bridge_dependencies.py already runs in `checks` (same inputs/env);
           # test_patch_dsh.py runs here with DSH_FS_LOCAL_ORIGINAL_JS set for its npm patch test.
           python3 -I runtime/tests/test_patch_dsh.py

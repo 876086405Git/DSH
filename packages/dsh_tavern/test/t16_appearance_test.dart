@@ -355,7 +355,9 @@ void main() {
     final exported = codec.decode(await library.exportCard(imported.id, format: TavernCardFormat.charx));
     expect(exported.json, bookEdited.card.json);
     expect(exported.data['assets'], _data(json)['assets']);
-    expect(exported.assets, bookEdited.card.assets);
+    expect(exported.assets, imported.card.assets);
+    expect(bookEdited.assetPaths, imported.assetPaths);
+    expect(bookEdited.card.assets, isEmpty);
     expect(await _files(directory), beforeExport);
     final exportedJson = codec.decode(await library.exportCard(imported.id, format: TavernCardFormat.json));
     expect(exportedJson.data['extensions'], bookEdited.card.data['extensions']);

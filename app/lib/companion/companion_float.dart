@@ -27,8 +27,9 @@ class CompanionFloatOptions {
 
   Map<String, String> get query => {
     'mode': 'float',
+    'dpr': '3',
     'maxTexture': '2048',
-    'maskSize': '1024',
+    'maskSize': '512',
     'antialias': '0',
     'floatZoom': '$zoom',
     'floatY': '$y',

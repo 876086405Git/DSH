@@ -18,6 +18,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../speech/read_aloud.dart';
 import '../../speech/voice_cloud.dart';
+import '../common/edge_fade.dart';
 import '../speech/speech_ui.dart';
 import '../../state/connection_state.dart';
 import '../../state/provider_keys.dart';
@@ -1706,6 +1707,7 @@ class _TavernChatPageState extends ConsumerState<TavernChatPage> {
   }
 
   Future<void> _menu(TavernMessage message, {required bool last}) async {
+    Feel.press();
     final l10n = context.l10n;
     final character = message.role == TavernRole.character;
     final marked = ref.read(tavernBookmarksProvider(widget.chatId).notifier).has(message.nodeId);
@@ -2851,20 +2853,22 @@ class _SlashRow extends StatelessWidget {
       TavernSlash.impersonate => l10n.tavernWriteForMe,
     };
     return _TrayRow(
-      child: ListView.separated(
-        key: const ValueKey('tavern-slash-row'),
-        scrollDirection: Axis.horizontal,
-        itemCount: TavernSlash.values.length,
-        separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
-        itemBuilder: (context, i) {
-          final c = TavernSlash.values[i];
-          return CapsuleChoiceChip(
-            key: ValueKey('tavern-slash-${c.word}'),
-            label: '/${c.word} ${label(c)}',
-            selected: false,
-            onSelected: () => onPick(c),
-          );
-        },
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          key: const ValueKey('tavern-slash-row'),
+          scrollDirection: Axis.horizontal,
+          itemCount: TavernSlash.values.length,
+          separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
+          itemBuilder: (context, i) {
+            final c = TavernSlash.values[i];
+            return CapsuleChoiceChip(
+              key: ValueKey('tavern-slash-${c.word}'),
+              label: '/${c.word} ${label(c)}',
+              selected: false,
+              onSelected: () => onPick(c),
+            );
+          },
+        ),
       ),
     );
   }
@@ -2939,22 +2943,24 @@ class _QuickReplyRow extends StatelessWidget {
   }
 
   Widget _row(List<(String, String)> scriptButtons) => _TrayRow(
-    child: ListView.separated(
-      key: const ValueKey('tavern-quick-replies'),
-      scrollDirection: Axis.horizontal,
-      itemCount: members.length + directed.length + replies.length + scriptButtons.length + (replies.isEmpty ? 1 : 2),
-      separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
-      // The director's suggestions arrive whenever it has them: each new
-      // one fades in, a beat after the one before it.
-      itemBuilder: (context, i) => i < members.length
-          ? CapsuleChoiceChip(
-              key: ValueKey('tavern-speak-${members[i].$1}'),
-              icon: AppIcons.mention,
-              label: members[i].$2,
-              selected: false,
-              onSelected: () => onSpeak?.call(members[i].$1),
-            )
-          : _directedOrReply(context, i - members.length, scriptButtons),
+    child: HorizontalEdgeFade(
+      child: ListView.separated(
+        key: const ValueKey('tavern-quick-replies'),
+        scrollDirection: Axis.horizontal,
+        itemCount: members.length + directed.length + replies.length + scriptButtons.length + (replies.isEmpty ? 1 : 2),
+        separatorBuilder: (_, _) => const SizedBox(width: _TrayRow.gap),
+        // The director's suggestions arrive whenever it has them: each new
+        // one fades in, a beat after the one before it.
+        itemBuilder: (context, i) => i < members.length
+            ? CapsuleChoiceChip(
+                key: ValueKey('tavern-speak-${members[i].$1}'),
+                icon: AppIcons.mention,
+                label: members[i].$2,
+                selected: false,
+                onSelected: () => onSpeak?.call(members[i].$1),
+              )
+            : _directedOrReply(context, i - members.length, scriptButtons),
+      ),
     ),
   );
 
@@ -3448,7 +3454,7 @@ const _Streamed _nothing = (text: '', reasoning: '');
 
 /// The reply being written, rebuilt alone as each piece arrives: its text
 /// as [live] shows it, through the display regex.
-class _StreamingReply extends StatelessWidget {
+class _StreamingReply extends StatefulWidget {
   const _StreamingReply({
     super.key,
     required this.stream,
@@ -3473,69 +3479,134 @@ class _StreamingReply extends StatelessWidget {
   final ValueListenable<int?> thinking;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: stream,
+  State<_StreamingReply> createState() => _StreamingReplyState();
+}
+
+class _StreamingReplyState extends State<_StreamingReply> {
+  late final ValueNotifier<({String reasoning, bool active})> _reasoning;
+  late final ValueNotifier<bool> _waiting;
+  final _thinkingUrgent = ValueNotifier<int>(0);
+  late _ThinkingClock _clock = _ThinkingClock(seconds: widget.thinking);
+
+  @override
+  void initState() {
+    super.initState();
+    final (:text, :reasoning) = widget.stream.value;
+    _reasoning = ValueNotifier((reasoning: reasoning, active: text.isEmpty));
+    _waiting = ValueNotifier(text.isEmpty && reasoning.isEmpty);
+    widget.stream.addListener(_syncStream);
+  }
+
+  @override
+  void didUpdateWidget(_StreamingReply old) {
+    super.didUpdateWidget(old);
+    if (old.stream != widget.stream) {
+      old.stream.removeListener(_syncStream);
+      widget.stream.addListener(_syncStream);
+      _syncStream();
+    }
+    if (old.thinking != widget.thinking) {
+      _clock = _ThinkingClock(seconds: widget.thinking);
+      _thinkingUrgent.value++;
+    }
+  }
+
+  void _syncStream() {
+    final (:text, :reasoning) = widget.stream.value;
+    final waiting = text.isEmpty && reasoning.isEmpty;
+    if (_waiting.value != waiting) _waiting.value = waiting;
+    final next = (reasoning: reasoning, active: text.isEmpty);
+    final prev = _reasoning.value;
+    if (prev != next) {
+      // Flush immediately when the pill appears/disappears or thinking hands
+      // off to body text; mid-reasoning deltas throttle through _EveryBeat.
+      final urgent = prev.reasoning.isEmpty != next.reasoning.isEmpty || prev.active != next.active;
+      _reasoning.value = next;
+      if (urgent) _thinkingUrgent.value++;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.stream.removeListener(_syncStream);
+    _reasoning.dispose();
+    _waiting.dispose();
+    _thinkingUrgent.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Its words are laid out again at most every 50 ms, not with each piece
     // ([live] passes the text on as it comes while the display regex changes
     // nothing): a long reply is not parsed again a hundred times.
-    child: _EveryBeat(
-      listenable: live,
+    final words = _EveryBeat(
+      listenable: widget.live,
       builder: (context) {
-        final shown = live.shown;
+        final shown = widget.live.shown;
         if (shown.isEmpty) return const SizedBox.shrink();
         // Component tags turn into cards once the reply is in; while it is
         // written, only their words.
         return MarkdownBody(
-          text: indent
+          text: widget.indent
               ? tavernIndentParagraphs(tavernComponentTagsOut(tavernStripMarkers(shown)))
               : tavernComponentTagsOut(tavernStripMarkers(shown)),
           streaming: true,
           selectable: false,
         );
       },
-    ),
-    builder: (context, words) {
-      final (:text, :reasoning) = stream.value;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (speaker case final who? when who.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                who,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: tavernNameColor(context, who, lead: lead),
-                  fontWeight: FontWeight.w600,
-                  fontFamily: tavernNameFont(context),
-                ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.speaker case final who? when who.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              who,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: tavernNameColor(context, who, lead: widget.lead),
+                fontWeight: FontWeight.w600,
+                fontFamily: tavernNameFont(context),
               ),
             ),
-          if (reasoning.isNotEmpty)
-            ThinkingPill(
+          ),
+        // Body tokens never mutate _reasoning once text.isNotEmpty, and the
+        // cached _clock keeps ThinkingPill's header memoization intact.
+        _EveryBeat(
+          listenable: _reasoning,
+          immediate: _thinkingUrgent,
+          builder: (context) {
+            final (:reasoning, :active) = _reasoning.value;
+            if (reasoning.isEmpty) return const SizedBox.shrink();
+            return ThinkingPill(
               reasoning: reasoning,
-              active: text.isEmpty,
+              active: active,
               streaming: true,
-              meta: _ThinkingClock(seconds: thinking),
-            ),
-          if (text.isEmpty && reasoning.isEmpty)
-            const Align(alignment: Alignment.centerLeft, child: TypingIndicator())
-          else
-            words!,
-        ],
-      );
-    },
-  );
+              meta: _clock,
+            );
+          },
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: _waiting,
+          child: words,
+          builder: (context, waiting, child) =>
+              waiting ? const Align(alignment: Alignment.centerLeft, child: TypingIndicator()) : child!,
+        ),
+      ],
+    );
+  }
 }
 
 /// Builds again when [listenable] changes, at most once every [beat]; the
-/// last change always gets its build.
+/// last change always gets its build. Changes on [immediate] bypass the beat.
 class _EveryBeat extends StatefulWidget {
-  const _EveryBeat({required this.listenable, required this.builder});
+  const _EveryBeat({required this.listenable, this.immediate, required this.builder});
 
   static const beat = Duration(milliseconds: 50);
 
   final Listenable listenable;
+  final Listenable? immediate;
   final WidgetBuilder builder;
 
   @override
@@ -3550,6 +3621,7 @@ class _EveryBeatState extends State<_EveryBeat> {
   void initState() {
     super.initState();
     widget.listenable.addListener(_changed);
+    widget.immediate?.addListener(_flushNow);
   }
 
   @override
@@ -3559,6 +3631,17 @@ class _EveryBeatState extends State<_EveryBeat> {
       old.listenable.removeListener(_changed);
       widget.listenable.addListener(_changed);
     }
+    if (old.immediate != widget.immediate) {
+      old.immediate?.removeListener(_flushNow);
+      widget.immediate?.addListener(_flushNow);
+    }
+  }
+
+  void _flushNow() {
+    _resting?.cancel();
+    _resting = null;
+    _missed = false;
+    setState(() {});
   }
 
   void _changed() {
@@ -3579,6 +3662,7 @@ class _EveryBeatState extends State<_EveryBeat> {
   @override
   void dispose() {
     widget.listenable.removeListener(_changed);
+    widget.immediate?.removeListener(_flushNow);
     _resting?.cancel();
     super.dispose();
   }

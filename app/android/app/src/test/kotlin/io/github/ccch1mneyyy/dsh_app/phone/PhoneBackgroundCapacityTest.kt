@@ -181,8 +181,8 @@ class PhoneBackgroundCapacityTest {
             var preparations = 0
             f.prepare = { _, _ -> preparations++; null }
             f.time.addAndGet(PhoneTaskSessions.PARK_IDLE_MS - 1)
-            val attempted = f.sessions.run(f.sessions.admit(next), PhoneToolCatalog.SCREEN, mapOf("background" to true))
-            assertTrue(attempted.isError)
+            val foreground = f.sessions.run(f.sessions.admit(next), PhoneToolCatalog.SCREEN, emptyMap())
+            assertFalse(foreground.isError)
             assertEquals(0, preparations)
             assertEquals(1, f.sessions.backgroundHeldSlots())
             f.time.incrementAndGet()
@@ -203,6 +203,86 @@ class PhoneBackgroundCapacityTest {
             assertTrue(f.sessions.retryCleanup(owner.taskId))
             assertEquals(listOf(owner.taskId, owner.taskId), releases)
             assertNull(f.sessions.parkedDisplay(owner.taskId))
+            assertEquals(0, f.sessions.backgroundHeldSlots())
+        }
+    }
+
+    @Test fun nextBackgroundCallReleasesOnlyItsOwnParkedScreenBeforePreparingAFreshOwner() {
+        Fixture(park = { true }).use { f ->
+            f.capacity(2)
+            assertFalse(f.open("A").isError)
+            val old = checkNotNull(f.task("A").tasks.activeOwner())
+            f.end("A")
+            assertFalse(f.open("B", f.b).isError)
+            val other = checkNotNull(f.task("B").tasks.activeOwner())
+            f.end("B")
+            val order = mutableListOf<String>()
+            f.cleanup = { order += "release $it" }
+            f.prepare = { _, owner ->
+                assertNotEquals(old.taskId, owner.taskId)
+                assertNull(f.sessions.parkedDisplay(old.taskId))
+                order += "prepare"; null
+            }
+            f.read = { order += "read" }
+            val next = f.sessions.admit(PhoneCaller("A", "next", "call", 1))
+            assertFalse(f.sessions.run(next, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+            assertEquals(listOf("release ${old.taskId}", "prepare", "read"), order)
+            assertNotNull(f.sessions.parkedDisplay(other.taskId))
+            assertEquals(2, f.sessions.backgroundHeldSlots())
+        }
+    }
+
+    @Test fun unconfirmedReleaseBlocksDispatchUntilANewRequestCanCleanUp() {
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("A").isError)
+            val old = checkNotNull(f.task("A").tasks.activeOwner())
+            f.end("A")
+            val attempts = mutableListOf<Long>()
+            var prepares = 0
+            f.cleanup = { attempts += it; check(attempts.size > 1) }
+            f.prepare = { _, _ -> prepares++; null }
+            fun screen(call: String) = f.sessions.run(f.sessions.admit(PhoneCaller("A", "next", call, 1)),
+                PhoneToolCatalog.SCREEN, mapOf("background" to true))
+            assertTrue(screen("first").isError)
+            assertEquals(0, prepares)
+            assertEquals(true, f.sessions.parkedDisplay(old.taskId)?.get("cleanupFailed"))
+            assertFalse(screen("second").isError)
+            assertEquals(listOf(old.taskId, old.taskId), attempts)
+            assertEquals(1, prepares)
+            assertNull(f.sessions.parkedDisplay(old.taskId))
+        }
+    }
+
+    @Test fun occupiedScreenCanDrainOnIdleWithoutAnotherCallOrATightRetryLoop() {
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("A").isError)
+            val id = f.task("A").tasks.snapshot().id
+            f.end("A")
+            val attempts = mutableListOf<Long>()
+            f.cleanup = { attempts += it; check(attempts.size == 3) }
+            val next = f.sessions.admit(PhoneCaller("A", "next", "call", 1))
+            assertTrue(f.sessions.run(next, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+            for (count in 1..2) {
+                f.time.addAndGet(PhoneTaskSessions.PARK_IDLE_MS - 1)
+                f.sessions.expireParkedDisplays()
+                assertEquals(count, attempts.size)
+                assertEquals(1, f.sessions.backgroundHeldSlots())
+                f.time.incrementAndGet()
+                f.sessions.expireParkedDisplays()
+            }
+            assertEquals(listOf(id, id, id), attempts)
+            assertEquals(0, f.sessions.backgroundHeldSlots())
+        }
+    }
+
+    @Test fun deadlineDuringParkedCleanupPreventsNewChannelPreparation() {
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("A").isError)
+            f.end("A")
+            f.cleanup = { f.time.incrementAndGet() }
+            f.prepare = { _, _ -> error("expired request must not prepare a channel") }
+            val next = f.sessions.admit(PhoneCaller("A", "next", "call", 1), f.time.get() + 1)
+            assertTrue(f.sessions.run(next, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
             assertEquals(0, f.sessions.backgroundHeldSlots())
         }
     }

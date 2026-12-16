@@ -1,0 +1,65 @@
+{
+  "agentApiKeyUseAccount": "用账号登录",
+  "agentApiKeyAccountSignedIn": "已登录",
+  "agentApiKeyAccountBrowser": "用浏览器登录 ChatGPT 账号",
+  "agentApiKeyUse": "用 API Key",
+  "agentApiKeyClaudeHint": "Anthropic 官方，或 DeepSeek、Kimi、智谱等兼容服务",
+  "agentApiKeyCodexHint": "OpenAI 官方，或兼容 Responses 接口的服务",
+  "agentApiKeyUseGemini": "用 Gemini API Key",
+  "agentApiKeyGeminiHint": "在 Google AI Studio 创建的 Key",
+  "agentApiKeyGeminiHelper": "在 Google AI Studio 创建；只保存在主机上，保存后不会再显示",
+  "agentApiKeyNewChatsOnly": "换了以后，新开的对话才会用；已经开着的对话不变。",
+  "agentApiKeySwitched": "之后新开的对话会用 {name} 的 API Key",
+  "@agentApiKeySwitched": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeySwitchFailed": "没能切换：{reason}",
+  "@agentApiKeySwitchFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeyRemoveTitle": "删除 {name} 的 API Key？",
+  "@agentApiKeyRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeyRemoveBody": "主机上保存的 Key 会一起删掉，已经开着的对话不受影响。",
+  "agentApiKeyProvider": "服务",
+  "agentApiKeyOfficial": "官方",
+  "agentApiKeyCustom": "自定义",
+  "agentApiKeyCustomClaudeHint": "兼容 Anthropic 接口的地址",
+  "agentApiKeyCustomCodexHint": "兼容 OpenAI Responses 接口的地址",
+  "agentApiKeyUrlInvalid": "地址要以 https:// 开头，不能带账号、查询参数或 Key",
+  "agentApiKeyMissing": "填一下 API Key",
+  "agentApiKeyInvalid": "Key 里不能有空格或中文字符",
+  "agentApiKeyStaysOnHost": "只保存在主机上，保存后不会再显示",
+  "agentApiKeyReplaces": "会替换已保存的 Key（{tail}）",
+  "@agentApiKeyReplaces": {
+    "placeholders": {
+      "tail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApiKeyModel": "模型（可选）",
+  "agentApiKeyModelHint": "留空用服务的默认模型",
+  "agentApiKeySaving": "正在保存…",
+  "agentApiKeySaveFailed": "没能保存：{reason}",
+  "@agentApiKeySaveFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
+}

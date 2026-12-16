@@ -6,7 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:dsh_client/dsh_client.dart' show ModelSelection;
+import 'package:dsh_client/dsh_client.dart' show AgentPresetInfo, ModelSelection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +16,29 @@ import 'models_state.dart' show modelSelectionScopeProvider;
 /// Presets a new chat never offers: the companion room's own preset is set up
 /// by the room, and the diagnostics one is internal and carries no tools.
 const hiddenNewChatPresets = {'dsh-go-companion-full', 'dsh-go-diagnostics'};
+
+/// Presets a new chat can start with, in the Host's order.
+List<AgentPresetInfo> newChatPresets(List<AgentPresetInfo>? all) => [
+  for (final preset in all ?? const <AgentPresetInfo>[])
+    if (!hiddenNewChatPresets.contains(preset.id)) preset,
+];
+
+/// The Host's default preset among [presets] (the first when none is marked,
+/// or when the marked one is hidden from new chats).
+AgentPresetInfo? defaultPreset(List<AgentPresetInfo> presets) {
+  for (final preset in presets) {
+    if (preset.isDefault) return preset;
+  }
+  return presets.isEmpty ? null : presets.first;
+}
+
+/// The preset a new session starts in instead of one the Host no longer has
+/// (its plugin did not load, #3685): the offered default if it loads, else
+/// the first offered preset that does.
+AgentPresetInfo? presetInsteadOfMissing(List<AgentPresetInfo> all) => defaultPreset([
+  for (final preset in newChatPresets(all))
+    if (preset.broken == null) preset,
+]);
 
 /// What the new-chat screen asked for. Null fields keep the Host's default.
 class NewChatModes {

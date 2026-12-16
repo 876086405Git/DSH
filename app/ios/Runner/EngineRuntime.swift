@@ -362,3 +362,558 @@ final class RuntimeInstaller {
     return String(decoding: text, as: UTF8.self) == file.sha256
   }
 }
+
+/// Strips legacy DSH 0.2.x config keys removed (`z.never()`) or deprecated (`agent-loop.agents`)
+/// in DSH 0.3.0-rc.2 from user `cordis.patch.yml` layers before launch so installed runtimes recover in place.
+enum ProfilePatchMigration {
+  struct Result: Equatable {
+    let text: String
+    let removed: [String]
+    var changed: Bool { !removed.isEmpty }
+  }
+
+  private static let removedKeys: [String: Set<String>] = [
+    "agent-loop": ["agents"],
+    "tools": ["mode", "maxParallelSubCalls"],
+    "api-session-controller": ["nativeOpen"],
+  ]
+
+  static func migrate(dshHome: URL) -> [String] {
+    let targets = [
+      dshHome.appendingPathComponent("profiles/web/cordis.patch.yml"),
+      dshHome.appendingPathComponent("cordis.patch.yml"),
+    ]
+    var removed: [String] = []
+    let fm = FileManager.default
+    for url in targets {
+      guard fm.fileExists(atPath: url.path),
+        let attrs = try? fm.attributesOfItem(atPath: url.path),
+        (attrs[.type] as? FileAttributeType) == .typeRegular,
+        let before = try? String(contentsOf: url, encoding: .utf8)
+      else { continue }
+      let migrated = migrateText(before)
+      guard migrated.changed else { continue }
+      if (try? Data(migrated.text.utf8).write(to: url, options: .atomic)) != nil {
+        removed.append(contentsOf: migrated.removed)
+      }
+    }
+    return removed
+  }
+
+  static func migrateText(_ text: String) -> Result {
+    if !removedKeys.keys.contains(where: { text.contains($0) }) {
+      return Result(text: text, removed: [])
+    }
+    let trimmedStart = text.drop(while: { $0 == " " || $0 == "\t" || $0 == "\r" || $0 == "\n" })
+    if trimmedStart.first == "[", let jsonResult = migrateJson(text) {
+      return jsonResult
+    }
+    return migrateBlockYaml(text)
+  }
+
+  private static func migrateJson(_ text: String) -> Result? {
+    guard let data = text.data(using: .utf8),
+      let raw = try? JSONSerialization.jsonObject(with: data, options: []),
+      var array = raw as? [Any]
+    else { return nil }
+    var removed: [String] = []
+    for i in 0..<array.count {
+      guard var item = array[i] as? [String: Any], item["insert"] == nil,
+        let id = item["id"] as? String, let drop = removedKeys[id],
+        var config = item["config"] as? [String: Any]
+      else { continue }
+      var rowChanged = false
+      for key in drop.sorted() where config[key] != nil {
+        config.removeValue(forKey: key)
+        removed.append("\(id).\(key)")
+        rowChanged = true
+      }
+      if rowChanged {
+        if config.isEmpty { item.removeValue(forKey: "config") } else { item["config"] = config }
+        array[i] = item
+      }
+    }
+    if removed.isEmpty { return Result(text: text, removed: []) }
+    guard let encoded = try? JSONSerialization.data(withJSONObject: array, options: [.prettyPrinted, .sortedKeys]),
+      let serialized = String(data: encoded, encoding: .utf8)
+    else { return nil }
+    let eol = text.contains("\r\n") ? "\r\n" : "\n"
+    let out = serialized.replacingOccurrences(of: "\\/", with: "/").replacingOccurrences(of: "\n", with: eol)
+      + (text.hasSuffix("\n") ? eol : "")
+    return Result(text: out, removed: removed)
+  }
+
+  private static func migrateBlockYaml(_ text: String) -> Result {
+    let eol = text.contains("\r\n") ? "\r\n" : "\n"
+    // Swift treats CRLF as one Character, so normalize before splitting on LF.
+    let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+    let trailingNewline = normalized.hasSuffix("\n")
+    var lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    if trailingNewline, let last = lines.last, last.isEmpty { lines.removeLast() }
+
+    guard let firstItem = lines.firstIndex(where: { line in
+      let t = line.trimmingCharacters(in: .whitespaces)
+      return !t.isEmpty && !t.hasPrefix("#") && t != "---"
+    }) else { return Result(text: text, removed: []) }
+    let firstTrimmed = trimLeadingSpaces(lines[firstItem])
+    guard firstTrimmed == "-" || firstTrimmed.hasPrefix("- ") else { return Result(text: text, removed: []) }
+    let seqIndent = indentOf(lines[firstItem])
+
+    var items: [Range<Int>] = []
+    var itemStart: Int? = firstItem
+    var blockScalarIndent: Int?
+    for i in firstItem..<lines.count {
+      let line = lines[i]
+      if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+      let ind = indentOf(line)
+      let trimmed = trimLeadingSpaces(line)
+      if let anchor = blockScalarIndent {
+        if ind > anchor { continue }
+        blockScalarIndent = nil
+      }
+      if i > firstItem && ind == seqIndent && (trimmed == "-" || trimmed.hasPrefix("- ")) {
+        if let start = itemStart { items.append(start..<i) }
+        itemStart = i
+      } else if i > firstItem && ind < seqIndent && !trimmed.hasPrefix("#") {
+        if let start = itemStart { items.append(start..<i) }
+        itemStart = nil
+        break
+      }
+      if let anchor = blockScalarAnchor(line, ind: ind) { blockScalarIndent = anchor }
+    }
+    if let start = itemStart { items.append(start..<lines.count) }
+
+    var deleteLines = Array(repeating: false, count: lines.count)
+    var replacements: [Int: String] = [:]
+    var removed: [String] = []
+    for range in items {
+      processItem(lines: lines, range: range, seqIndent: seqIndent, deleteLines: &deleteLines, replacements: &replacements, removed: &removed)
+    }
+    if removed.isEmpty { return Result(text: text, removed: []) }
+
+    var kept: [String] = []
+    for i in 0..<lines.count where !deleteLines[i] {
+      kept.append(replacements[i] ?? lines[i])
+    }
+    let out = kept.joined(separator: eol) + (trailingNewline && !kept.isEmpty ? eol : "")
+    return Result(text: out, removed: removed)
+  }
+
+  private static func processItem(
+    lines: [String], range: Range<Int>, seqIndent: Int,
+    deleteLines: inout [Bool], replacements: inout [Int: String], removed: inout [String]
+  ) {
+    let start = range.lowerBound
+    let end = range.upperBound
+    let afterDash = sliceFrom(lines[start], offset: seqIndent + 1)
+    let inlineOffset = afterDash.prefix(while: { $0 == " " }).count
+    let afterSpaces = sliceFrom(afterDash, offset: inlineOffset)
+    let hasInline = !afterSpaces.isEmpty && !afterSpaces.hasPrefix("#")
+    let keyIndent: Int
+    if hasInline {
+      keyIndent = seqIndent + 1 + inlineOffset
+    } else {
+      guard let next = ((start + 1)..<end).first(where: { !isBlankOrComment(lines[$0]) }) else { return }
+      let ind = indentOf(lines[next])
+      guard ind > seqIndent else { return }
+      keyIndent = ind
+    }
+
+    var rowId: String?
+    var hasInsert = false
+    var configLine = -1
+    var configRest = ""
+    var configOnDash = false
+    var blockScalarIndent: Int?
+
+    for i in start..<end {
+      let line = lines[i]
+      if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+      let isDash = i == start && hasInline
+      let ind = isDash ? keyIndent : indentOf(line)
+      if let anchor = blockScalarIndent {
+        if ind > anchor { continue }
+        blockScalarIndent = nil
+      }
+      if i == start && !hasInline { continue }
+      let content = sliceFrom(line, offset: ind)
+      if ind == keyIndent && !content.hasPrefix("#") {
+        if let (rawKey, rest) = parseMappingLine(content) {
+          let key = unquote(rawKey)
+          if key == "insert" { hasInsert = true }
+          else if key == "id" { rowId = unquote(stripComment(rest)) }
+          else if key == "config" {
+            configLine = i
+            configRest = rest
+            configOnDash = isDash
+          }
+          if isBlockScalarHeader(rest) { blockScalarIndent = ind }
+        }
+      } else if let anchor = blockScalarAnchor(line, ind: ind) {
+        blockScalarIndent = anchor
+      }
+    }
+
+    guard !hasInsert, let id = rowId, let drop = removedKeys[id], configLine >= 0 else { return }
+    let restValue = stripComment(configRest).trimmingCharacters(in: .whitespaces)
+    if restValue.isEmpty {
+      stripBlockConfig(
+        lines: lines, configLine: configLine, itemEnd: end, keyIndent: keyIndent, seqIndent: seqIndent,
+        configOnDash: configOnDash, rowId: id, drop: drop, deleteLines: &deleteLines, replacements: &replacements, removed: &removed)
+    } else if restValue.hasPrefix("{") && restValue.hasSuffix("}") {
+      stripFlowConfig(
+        lines: lines, configLine: configLine, seqIndent: seqIndent, configOnDash: configOnDash,
+        rowId: id, drop: drop, deleteLines: &deleteLines, replacements: &replacements, removed: &removed)
+    }
+  }
+
+  private static func stripBlockConfig(
+    lines: [String], configLine: Int, itemEnd: Int, keyIndent: Int, seqIndent: Int, configOnDash: Bool,
+    rowId: String, drop: Set<String>,
+    deleteLines: inout [Bool], replacements: inout [Int: String], removed: inout [String]
+  ) {
+    var configEnd = itemEnd
+    var blockScalarIndent: Int?
+    for i in (configLine + 1)..<itemEnd {
+      let line = lines[i]
+      if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+      let ind = indentOf(line)
+      if let anchor = blockScalarIndent {
+        if ind > anchor { continue }
+        blockScalarIndent = nil
+      }
+      if ind <= keyIndent && !sliceFrom(line, offset: ind).hasPrefix("#") {
+        configEnd = i
+        break
+      }
+      if let anchor = blockScalarAnchor(line, ind: ind) { blockScalarIndent = anchor }
+    }
+
+    guard let firstChild = ((configLine + 1)..<configEnd).first(where: { !isBlankOrComment(lines[$0]) }) else { return }
+    let childIndent = indentOf(lines[firstChild])
+    guard childIndent > keyIndent else { return }
+
+    var childStarts: [(Int, String)] = []
+    blockScalarIndent = nil
+    for i in (configLine + 1)..<configEnd {
+      let line = lines[i]
+      if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+      let ind = indentOf(line)
+      if let anchor = blockScalarIndent {
+        if ind > anchor { continue }
+        blockScalarIndent = nil
+      }
+      let content = sliceFrom(line, offset: ind)
+      if ind == childIndent && !content.hasPrefix("#") && content != "-" && !content.hasPrefix("- "),
+        let (rawKey, rest) = parseMappingLine(content) {
+        childStarts.append((i, unquote(rawKey)))
+        if isBlockScalarHeader(rest) { blockScalarIndent = ind }
+      }
+    }
+
+    var configModified = false
+    for idx in 0..<childStarts.count {
+      let (startLine, key) = childStarts[idx]
+      guard drop.contains(key) else { continue }
+      let limit = idx + 1 < childStarts.count ? childStarts[idx + 1].0 : configEnd
+      var removeEnd = startLine + 1
+      let parsed = parseMappingLine(sliceFrom(lines[startLine], offset: childIndent))
+      let inlineValue = parsed.map { stripComment($0.1).trimmingCharacters(in: .whitespaces) } ?? ""
+      if inlineValue.hasPrefix("&") { continue }
+      let isScalar = parsed.map { isBlockScalarHeader($0.1) } ?? false
+      for j in (startLine + 1)..<limit {
+        let line = lines[j]
+        if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+        let ind = indentOf(line)
+        let content = sliceFrom(line, offset: ind)
+        if isScalar {
+          if ind > childIndent { removeEnd = j + 1 } else { break }
+        } else if ind > childIndent {
+          removeEnd = j + 1
+        } else if inlineValue.isEmpty && ind == childIndent && (content == "-" || content.hasPrefix("- ")) {
+          removeEnd = j + 1
+        } else if !content.hasPrefix("#") {
+          break
+        }
+      }
+      for j in startLine..<removeEnd { deleteLines[j] = true }
+      removed.append("\(rowId).\(key)")
+      configModified = true
+    }
+
+    guard configModified else { return }
+    let anyRemaining = ((configLine + 1)..<configEnd).contains { !deleteLines[$0] && !isBlankOrComment(lines[$0]) }
+    if !anyRemaining {
+      if !configOnDash { deleteLines[configLine] = true }
+      else { replacements[configLine] = String(repeating: " ", count: seqIndent) + "-" }
+    }
+  }
+
+  private static func stripFlowConfig(
+    lines: [String], configLine: Int, seqIndent: Int, configOnDash: Bool,
+    rowId: String, drop: Set<String>,
+    deleteLines: inout [Bool], replacements: inout [Int: String], removed: inout [String]
+  ) {
+    let line = lines[configLine]
+    let chars = Array(line)
+    guard let open = chars.firstIndex(of: "{"), let close = findMatchingBrace(chars, open: open) else { return }
+    let inner = String(chars[(open + 1)..<close])
+    if inner.contains("!!js") || inner.contains("&") || inner.contains("*") { return }
+    guard let entries = splitFlowEntries(inner) else { return }
+    var kept: [String] = []
+    var modified = false
+    for entry in entries {
+      let entryChars = Array(entry)
+      guard let colon = findTopLevelColon(entryChars) else { return }
+      let key = unquote(String(entryChars[0..<colon]))
+      if drop.contains(key) {
+        removed.append("\(rowId).\(key)")
+        modified = true
+      } else {
+        kept.append(entry.trimmingCharacters(in: .whitespaces))
+      }
+    }
+    guard modified else { return }
+    if kept.isEmpty {
+      if !configOnDash { deleteLines[configLine] = true }
+      else { replacements[configLine] = String(repeating: " ", count: seqIndent) + "-" }
+    } else {
+      let prefix = String(chars[0...open])
+      let suffix = String(chars[close..<chars.count])
+      replacements[configLine] = "\(prefix) \(kept.joined(separator: ", ")) \(suffix)"
+    }
+  }
+
+  private static func indentOf(_ line: String) -> Int {
+    line.prefix(while: { $0 == " " }).count
+  }
+
+  private static func trimLeadingSpaces(_ line: String) -> String {
+    String(line.drop(while: { $0 == " " }))
+  }
+
+  private static func sliceFrom(_ line: String, offset: Int) -> String {
+    guard offset <= line.count else { return "" }
+    return String(line.dropFirst(offset))
+  }
+
+  private static func isBlankOrComment(_ line: String) -> Bool {
+    let t = trimLeadingSpaces(line)
+    return t.isEmpty || t.hasPrefix("#")
+  }
+
+  private static func isBlockScalarHeader(_ rest: String) -> Bool {
+    let t = rest.trimmingCharacters(in: .whitespaces)
+    return t.range(of: #"^[|>](?:[+-]?[1-9]?|[1-9][+-]?)(?:\s+#.*)?$"#, options: .regularExpression) != nil
+  }
+
+  private static func blockScalarAnchor(_ line: String, ind: Int) -> Int? {
+    let trimmed = sliceFrom(line, offset: ind)
+    if trimmed.hasPrefix("#") { return nil }
+    let content: String
+    let anchor: Int
+    if trimmed.hasPrefix("- ") {
+      let afterDash = sliceFrom(trimmed, offset: 1)
+      let spaces = afterDash.prefix(while: { $0 == " " }).count
+      content = sliceFrom(afterDash, offset: spaces)
+      if content.isEmpty { return nil }
+      anchor = ind + 1 + spaces
+    } else {
+      content = trimmed
+      anchor = ind
+    }
+    guard let (_, rest) = parseMappingLine(content) else { return nil }
+    return isBlockScalarHeader(rest) ? anchor : nil
+  }
+
+  private static func parseMappingLine(_ content: String) -> (String, String)? {
+    if content.isEmpty || content.hasPrefix("#") { return nil }
+    let chars = Array(content)
+    var quote: Character?
+    var i = 0
+    while i < chars.count {
+      let c = chars[i]
+      if let q = quote {
+        if c == "\\" && q == "\"" && i + 1 < chars.count { i += 2; continue }
+        if c == q { quote = nil }
+      } else {
+        if c == "'" || c == "\"" { quote = c }
+        else if c == "#" && (i == 0 || chars[i - 1] == " ") { return nil }
+        else if c == ":" && (i + 1 == chars.count || chars[i + 1] == " " || chars[i + 1] == "\t") {
+          guard i > 0 else { return nil }
+          return (String(chars[0..<i]).trimmingCharacters(in: .whitespaces), String(chars[(i + 1)..<chars.count]))
+        }
+      }
+      i += 1
+    }
+    return nil
+  }
+
+  private static func stripComment(_ value: String) -> String {
+    let chars = Array(value)
+    var quote: Character?
+    var i = 0
+    while i < chars.count {
+      let c = chars[i]
+      if let q = quote {
+        if c == "\\" && q == "\"" && i + 1 < chars.count { i += 2; continue }
+        if c == q { quote = nil }
+      } else {
+        if c == "'" || c == "\"" { quote = c }
+        else if c == "#" && (i == 0 || chars[i - 1] == " " || chars[i - 1] == "\t") {
+          return String(chars[0..<i])
+        }
+      }
+      i += 1
+    }
+    return value
+  }
+
+  private static func unquote(_ value: String) -> String {
+    let t = value.trimmingCharacters(in: .whitespaces)
+    if t.count >= 2 && ((t.hasPrefix("\"") && t.hasSuffix("\"")) || (t.hasPrefix("'") && t.hasSuffix("'"))) {
+      return String(t.dropFirst().dropLast())
+    }
+    return t
+  }
+
+  private static func findMatchingBrace(_ chars: [Character], open: Int) -> Int? {
+    var depth = 0
+    var quote: Character?
+    var i = open
+    while i < chars.count {
+      let c = chars[i]
+      if let q = quote {
+        if c == "\\" && q == "\"" && i + 1 < chars.count { i += 2; continue }
+        if c == q { quote = nil }
+      } else {
+        if c == "'" || c == "\"" { quote = c }
+        else if c == "{" { depth += 1 }
+        else if c == "}" {
+          depth -= 1
+          if depth == 0 { return i }
+        }
+      }
+      i += 1
+    }
+    return nil
+  }
+
+  private static func splitFlowEntries(_ inner: String) -> [String]? {
+    let chars = Array(inner)
+    var out: [String] = []
+    var brace = 0
+    var bracket = 0
+    var quote: Character?
+    var start = 0
+    var i = 0
+    while i < chars.count {
+      let c = chars[i]
+      if let q = quote {
+        if c == "\\" && q == "\"" && i + 1 < chars.count { i += 2; continue }
+        if c == q { quote = nil }
+      } else {
+        if c == "'" || c == "\"" { quote = c }
+        else if c == "{" { brace += 1 }
+        else if c == "}" { brace -= 1; if brace < 0 { return nil } }
+        else if c == "[" { bracket += 1 }
+        else if c == "]" { bracket -= 1; if bracket < 0 { return nil } }
+        else if c == "," && brace == 0 && bracket == 0 {
+          let part = String(chars[start..<i]).trimmingCharacters(in: .whitespaces)
+          if !part.isEmpty { out.append(part) }
+          start = i + 1
+        }
+      }
+      i += 1
+    }
+    if quote != nil || brace != 0 || bracket != 0 { return nil }
+    let tail = String(chars[start..<chars.count]).trimmingCharacters(in: .whitespaces)
+    if !tail.isEmpty { out.append(tail) }
+    return out
+  }
+
+  private static func findTopLevelColon(_ chars: [Character]) -> Int? {
+    var brace = 0
+    var bracket = 0
+    var quote: Character?
+    var i = 0
+    while i < chars.count {
+      let c = chars[i]
+      if let q = quote {
+        if c == "\\" && q == "\"" && i + 1 < chars.count { i += 2; continue }
+        if c == q { quote = nil }
+      } else {
+        if c == "'" || c == "\"" { quote = c }
+        else if c == "{" { brace += 1 }
+        else if c == "}" { brace -= 1 }
+        else if c == "[" { bracket += 1 }
+        else if c == "]" { bracket -= 1 }
+        else if c == ":" && brace == 0 && bracket == 0 { return i }
+      }
+      i += 1
+    }
+    return nil
+  }
+}
+
+/// Reads and disables third-party bundles in `profiles/web/package.json` without uninstalling
+/// packages or touching `cordis.patch.yml`, giving iOS a one-tap plugin recovery path.
+enum ProfilePlugins {
+  private static func manifestURL(dshHome: URL) -> URL {
+    dshHome.appendingPathComponent("profiles/web/package.json")
+  }
+
+  private static func isRegularFile(_ url: URL) -> Bool {
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return false }
+    return (attrs[.type] as? FileAttributeType) == .typeRegular
+  }
+
+  private static let coreBundles: Set<String> = [
+    "@deepseek-ai/dsh-base",
+    "@deepseek-ai/dsh-web-app",
+    "@deepseek-ai/dsh-client-ui-exec-host",
+  ]
+
+  private static func thirdParty(bundles: [String], deps: Set<String>) -> [String] {
+    var seen = Set<String>()
+    var out: [String] = []
+    for name in bundles where !coreBundles.contains(name) && (deps.contains(name) || !name.hasPrefix("@deepseek-ai/")) {
+      if seen.insert(name).inserted { out.append(name) }
+    }
+    return out
+  }
+
+  static func thirdPartyBundles(dshHome: URL) -> [String] {
+    let url = manifestURL(dshHome: dshHome)
+    guard isRegularFile(url), let data = try? Data(contentsOf: url),
+      let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let dsh = root["dsh"] as? [String: Any],
+      let profile = dsh["profile"] as? [String: Any],
+      let bundles = profile["bundles"] as? [String]
+    else { return [] }
+    let deps = Set(((root["dependencies"] as? [String: Any]) ?? [:]).keys)
+    return thirdParty(bundles: bundles, deps: deps)
+  }
+
+  static func disableThirdPartyBundles(dshHome: URL) throws -> [String] {
+    let url = manifestURL(dshHome: dshHome)
+    guard isRegularFile(url) else { return [] }
+    let data = try Data(contentsOf: url)
+    guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      var dsh = root["dsh"] as? [String: Any],
+      var profile = dsh["profile"] as? [String: Any],
+      let bundles = profile["bundles"] as? [String]
+    else { return [] }
+    let deps = Set(((root["dependencies"] as? [String: Any]) ?? [:]).keys)
+    let disabled = thirdParty(bundles: bundles, deps: deps)
+    if disabled.isEmpty { return [] }
+    let disabledSet = Set(disabled)
+    profile["bundles"] = bundles.filter { !disabledSet.contains($0) }
+    dsh["profile"] = profile
+    root["dsh"] = dsh
+    let encoded = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+    let text = String(decoding: encoded, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/") + "\n"
+    try Data(text.utf8).write(to: url, options: .atomic)
+    return disabled
+  }
+}

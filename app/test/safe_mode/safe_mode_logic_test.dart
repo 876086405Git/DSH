@@ -108,6 +108,22 @@ void main() {
       expect(m.body, '必需组件 agent-loop 没通过启动检查');
     });
 
+    test('offers disableThirdParty on fatal failures only when third-party plugins are enabled', () {
+      final withPlugins = FailureCardModel.of(
+        startupFailure(recent: const []),
+        lkgUseful: false,
+        hasThirdPartyPlugins: true,
+      );
+      expect(withPlugins.secondary, contains(FailureAction.disableThirdParty));
+      expect(
+        FailureCardModel.of(startupFailure(safeMode: true), lkgUseful: false, hasThirdPartyPlugins: true).secondary,
+        isNot(contains(FailureAction.disableThirdParty)),
+      );
+      final description = SafeModeActions.describeDisableThirdParty(const ['dshmarket', 'save-token']);
+      expect(description, contains('dshmarket、save-token'));
+      expect(description, contains('不会卸载插件'));
+    });
+
     test('killed by the system: restart, no safe mode', () {
       final m = FailureCardModel.of(RuntimeFailure(kind: FailureKind.killed, at: failedAt), lkgUseful: true);
       expect(m.primary, FailureAction.retry);

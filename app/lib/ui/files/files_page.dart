@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart';
 import '../../state/workspace_state.dart';
@@ -51,7 +52,7 @@ class WorkspaceFilesPage extends ConsumerWidget {
       handleBack: true,
       now: now,
       builder: (context, slivers, refresh) => RefreshIndicator(
-        onRefresh: refresh,
+        onRefresh: feelRefresh(refresh),
         edgeOffset: MediaQuery.paddingOf(context).top + 56,
         child: AppPage(
           title: l10n.botsFiles,

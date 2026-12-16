@@ -63,7 +63,7 @@ extension on _DshUiChartViewState {
   }
 }
 
-class _FunnelGeometry {
+class _FunnelGeometry implements _Disposable {
   _FunnelGeometry(this.chart, Size size, this.row, _Styles styles) {
     final values = chart.series.first.values;
     final n = values.length;
@@ -98,6 +98,13 @@ class _FunnelGeometry {
   late final double half;
 
   double get barHeight => math.min(row * 0.62, 28);
+
+  @override
+  void dispose() {
+    _disposePainters(names);
+    _disposePainters(valueLabels);
+    _disposePainters(rates);
+  }
 }
 
 class _FunnelPainter extends CustomPainter {

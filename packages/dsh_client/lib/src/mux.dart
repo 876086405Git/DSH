@@ -16,8 +16,8 @@
 /// carries `emit`, `waterfall` and `cancel` items.
 ///
 /// The physical link comes from a [DshCarrier]: the `/api/remote.mux`
-/// WebSocket for [DshHttpCarrier] (the Host pings every 2 s; `dart:io`
-/// answers), or an encrypted tunnel connection for remote carriers. This
+/// WebSocket for [DshHttpCarrier] (`dart:io` answers server pings), or an
+/// encrypted tunnel connection for remote carriers. This
 /// class owns everything above one link: ready handshake, generations,
 /// reconnect backoff and pending-request bookkeeping.
 ///
@@ -90,6 +90,7 @@ class MuxOptions {
   const MuxOptions({
     this.readyTimeout = const Duration(seconds: 15),
     this.pingInterval = const Duration(seconds: 15),
+    this.loopbackPingInterval,
     this.retryCaps = const [
       Duration(milliseconds: 500),
       Duration(seconds: 1),
@@ -104,10 +105,16 @@ class MuxOptions {
   /// Deadline for the `ready` item after the socket opens (Host default 15 s).
   final Duration readyTimeout;
 
-  /// Client ping cadence; a missing pong closes the socket (dead-link
-  /// detection). Used by WebSocket carriers; tunnel carriers run their own
-  /// health checks.
-  final Duration pingInterval;
+  /// Client ping cadence on non-loopback or forwarded WebSocket links; a
+  /// missing pong closes the socket (dead-link detection). Tunnel carriers run
+  /// their own health checks.
+  final Duration? pingInterval;
+
+  /// Client ping cadence on direct loopback links (`127.0.0.1` / `::1` /
+  /// `localhost` without a forwarded [DshConnection.hostHeader]). Null skips
+  /// redundant client pings; kernel TCP EOF/RST and server heartbeats cover
+  /// local links.
+  final Duration? loopbackPingInterval;
 
   /// Backoff caps per attempt (50-100 % jitter), the last one repeats; same
   /// schedule as the official web client.

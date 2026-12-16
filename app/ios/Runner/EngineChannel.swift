@@ -825,6 +825,19 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
         case "lastKnownGood":
           let none: [String] = []
           reply(["available": false, "at": nil, "disable": none, "enable": none, "changed": none, "patchChanged": false, "empty": true] as [String: Any?])
+        case "thirdPartyPlugins":
+          reply(ProfilePlugins.thirdPartyBundles(dshHome: dshHome))
+        case "disableThirdPartyPlugins":
+          guard pending == nil else { throw EngineFailure("runtime_not_stopped", "运行时正在安装或启动。") }
+          let phase = native?.currentState()["phase"] as? String ?? "idle"
+          if ["starting", "running", "stopping"].contains(phase) {
+            throw EngineFailure("runtime_not_stopped", "请先停止本机引擎再停用插件。")
+          }
+          let disabled = try ProfilePlugins.disableThirdPartyBundles(dshHome: dshHome)
+          if !disabled.isEmpty {
+            _ = appendLog("[dsh-app] disabled third-party plugin(s) for recovery: " + disabled.joined(separator: ", "), stream: "system")
+          }
+          reply(disabled)
         case "storageStatus":
           reply(["granted": false, "permission": false, "legacy": false, "guestPath": ""] as [String: Any])
         case "networkMetered":
@@ -1160,6 +1173,10 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       }
       try writeInstructions(visualReplies: visualReplies)
+      let migrated = ProfilePatchMigration.migrate(dshHome: dshHome)
+      if !migrated.isEmpty {
+        _ = appendLog("[dsh-app] migrated deprecated DSH 0.3 config key(s): " + migrated.joined(separator: ", "), stream: "system")
+      }
       if native == nil { native = try NativeEngine() }
       for (key, value) in environment where key.uppercased().range(of: "KEY|TOKEN|SECRET|PASSWORD", options: .regularExpression) != nil {
         rememberSecret(value)

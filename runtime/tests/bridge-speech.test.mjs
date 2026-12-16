@@ -102,7 +102,7 @@ async function fixture(t, options = {}) {
       if (name === 'credentials') return credentials;
     },
     effect(fn) { const stop = fn(); if (typeof stop === 'function') dispose.push(stop); },
-    inject(_deps, fn) { fn(ctx); },
+    inject(deps, fn) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) fn(ctx); },
   };
   // Even a broken implementation must never send a test credential to the real service.
   t.mock.method(globalThis, 'fetch', (url, init) => {

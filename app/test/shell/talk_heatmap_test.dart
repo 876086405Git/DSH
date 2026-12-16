@@ -4,6 +4,7 @@ import 'package:dsh_app/state/github_stars_state.dart';
 import 'package:dsh_app/state/talk_backfill.dart';
 import 'package:dsh_app/state/talk_days_state.dart';
 import 'package:dsh_app/state/visit_days_state.dart';
+import 'package:dsh_app/ui/common/edge_fade.dart';
 import 'package:dsh_app/ui/common/sliding_number.dart';
 import 'package:dsh_app/ui/shell/talk_heatmap.dart';
 import 'package:dsh_app/ui/shell/visit_calendar.dart';
@@ -244,6 +245,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(_shown(tester), 0);
       expect(find.text('聊一轮，今天这格就会亮起来'), findsOneWidget);
+    });
+
+    testWidgets('isolates heatmap painter in RepaintBoundary and fades reversed scroll via EdgeFadeMask', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'talk.days': _days({'20261211': 4}),
+        'talk.seen': '20261211:4',
+      });
+      _phone(tester);
+      await tester.pumpWidget(_sheet());
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      final heatPaint = find.descendant(of: find.byType(TalkHeatmap), matching: find.byType(CustomPaint)).last;
+      final boundary = find.ancestor(of: heatPaint, matching: find.byType(RepaintBoundary));
+      expect(boundary, findsWidgets);
+
+      final maskFinder = find.descendant(of: find.byType(TalkHeatmap), matching: find.byType(EdgeFadeMask));
+      expect(maskFinder, findsOneWidget);
+      final mask = tester.renderObject<RenderHorizontalEdgeFade>(maskFinder);
+      // Opens at today (right edge): left edge fades past weeks, right edge is flush (0).
+      expect(mask.start, greaterThan(0));
+      expect(mask.end, 0);
+
+      // Drag right to scroll into older weeks (revealing right edge fade too).
+      await tester.drag(find.descendant(of: find.byType(TalkHeatmap), matching: find.byType(SingleChildScrollView)), const Offset(120, 0));
+      await tester.pumpAndSettle();
+      expect(mask.end, greaterThan(0));
     });
   });
 }

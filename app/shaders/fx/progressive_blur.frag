@@ -55,42 +55,55 @@ void main() {
   }
 
   float angle0 = ign(fc) * 6.2831853;
+  vec2 dir = vec2(cos(angle0), sin(angle0));
   vec4 sum = texture(u_texture, uv);
   float total_w = 1.0;
 
-  // Ring 1: r = 0.28 * radius, Gaussian weight exp(-2.0 * 0.28^2) ~= 0.855, 8 taps.
+  // Incremental 2x2 ring rotations avoid 36 per-tap trig calls; outer rings
+  // fade in smoothly via smoothstep so ring transitions stay C1-continuous.
+  float ring2_mix = smoothstep(1.8, 2.6, radius);
+
+  // Ring 1: 6 taps, contracts from 0.55 to 0.32 as Ring 2 enters.
   {
-    float r = radius * 0.28;
-    float w = 0.855;
+    const mat2 rot6 = mat2(0.5, 0.86602540, -0.86602540, 0.5);
+    float r = radius * mix(0.55, 0.32, ring2_mix);
+    float w = 0.815;
+    vec2 d = dir;
+    for (int i = 0; i < 6; i++) {
+      vec2 o = d * r * inv_size;
+      sum += texture(u_texture, clamp(uv + o, half_px, 1.0 - half_px)) * w;
+      total_w += w;
+      d = rot6 * d;
+    }
+  }
+
+  // Ring 2: 8 taps at r = 0.64 * radius, skipped when radius <= 1.8px.
+  if (radius > 1.8) {
+    const mat2 phase2 = mat2(0.92387953, 0.38268343, -0.38268343, 0.92387953);
+    const mat2 rot8 = mat2(0.70710678, 0.70710678, -0.70710678, 0.70710678);
+    float r = radius * 0.64;
+    float w = 0.441 * ring2_mix;
+    vec2 d = phase2 * dir;
     for (int i = 0; i < 8; i++) {
-      float a = angle0 + float(i) * 0.78539816;
-      vec2 o = vec2(cos(a), sin(a)) * r * inv_size;
+      vec2 o = d * r * inv_size;
       sum += texture(u_texture, clamp(uv + o, half_px, 1.0 - half_px)) * w;
       total_w += w;
+      d = rot8 * d;
     }
   }
 
-  // Ring 2: r = 0.60 * radius, Gaussian weight exp(-2.0 * 0.60^2) ~= 0.487, 12 taps.
-  {
-    float r = radius * 0.60;
-    float w = 0.487;
-    for (int i = 0; i < 12; i++) {
-      float a = angle0 + 0.26179939 + float(i) * 0.52359878;
-      vec2 o = vec2(cos(a), sin(a)) * r * inv_size;
-      sum += texture(u_texture, clamp(uv + o, half_px, 1.0 - half_px)) * w;
-      total_w += w;
-    }
-  }
-
-  // Ring 3: r = 0.96 * radius, Gaussian weight exp(-2.0 * 0.96^2) ~= 0.158, 16 taps.
-  {
+  // Ring 3: 10 taps at r = 0.96 * radius, skipped when radius <= 5.5px.
+  if (radius > 5.5) {
+    const mat2 phase3 = mat2(0.95105652, 0.30901699, -0.30901699, 0.95105652);
+    const mat2 rot10 = mat2(0.80901699, 0.58778525, -0.58778525, 0.80901699);
     float r = radius * 0.96;
-    float w = 0.158;
-    for (int i = 0; i < 16; i++) {
-      float a = angle0 + 0.19634954 + float(i) * 0.39269908;
-      vec2 o = vec2(cos(a), sin(a)) * r * inv_size;
+    float w = 0.158 * smoothstep(5.5, 7.5, radius);
+    vec2 d = phase3 * dir;
+    for (int i = 0; i < 10; i++) {
+      vec2 o = d * r * inv_size;
       sum += texture(u_texture, clamp(uv + o, half_px, 1.0 - half_px)) * w;
       total_w += w;
+      d = rot10 * d;
     }
   }
 

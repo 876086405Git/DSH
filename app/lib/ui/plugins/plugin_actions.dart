@@ -32,6 +32,8 @@ Future<PluginInstallJob> runPluginInstall(BuildContext context, PluginInstallReq
   final host = container.read(pluginHostProvider);
   final job = await container.read(pluginInstallsProvider.notifier).install(request);
   final name = request.title ?? request.name;
+  // The bar you watched filled: installed. Felt once for the job, however many waited on it.
+  if (job.phase == PluginInstallPhase.succeeded) Feel.finished(once: job.requestId);
   switch (job.phase) {
     case PluginInstallPhase.succeeded when job.needsRestart:
       if (host?.isLocal ?? false) {

@@ -17,6 +17,7 @@ import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui.dart';
 import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_timer.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -157,11 +158,11 @@ void main() {
       expect((sent('scheduleTimer').single['title'], sent('scheduleTimer').single['text']), ('番茄', '5 秒到了'));
 
       now = now.add(const Duration(milliseconds: 3500));
-      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 60));
       expect(sent('cancelTimer'), hasLength(1), reason: 'taken back just before the end');
 
       now = now.add(const Duration(seconds: 2));
-      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 60));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('时间到'), findsOneWidget);
       expect(haptics.where((h) => h == 'success'), hasLength(1));
@@ -180,7 +181,7 @@ void main() {
       await tester.tap(find.text('开始'));
       await tester.pump();
       now = now.add(const Duration(seconds: 4));
-      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 60));
       expect(sent('cancelTimer'), hasLength(1));
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -322,7 +323,8 @@ void main() {
       expect(sent('scheduleTimer'), hasLength(2), reason: 'scrolled off again: handed back');
 
       now = now.add(const Duration(seconds: 2));
-      await tester.pump(const Duration(milliseconds: 16));
+      // Offscreen countdown uses a single one-shot completion timer (1 s remaining at scroll-off).
+      await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('时间到', skipOffstage: false), findsOneWidget);
       expect(haptics.where((h) => h == 'success'), isEmpty);
@@ -556,6 +558,107 @@ void main() {
       await at(400);
       expect(tester.takeException(), isNull);
       expect(tester.getRect(find.text('12:34:56')).top, lessThan(tester.getRect(find.text('365')).bottom));
+    });
+  });
+
+  testWidgets('a running timer uses no 120 Hz Ticker and pauses UI updates when scrolled offscreen', (tester) async {
+    var now = DateTime(2026, 12, 11, 20);
+    await withClock(Clock(() => now), () async {
+      usePhoneView(tester);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        testApp(
+          Scaffold(
+            body: SingleChildScrollView(
+              controller: scroll,
+              child: Column(
+                children: [
+                  const SizedBox(height: 2000),
+                  DshUiBlock(source: jsonEncode({'type': 'timer', 'mode': 'up'})),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      await tester.tap(find.text('开始'));
+      // Let button press / label switch finish; the running timer itself uses no Ticker.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(SchedulerBinding.instance.transientCallbackCount, 0);
+
+      // Scroll offscreen: stopwatch pauses UI ticking completely.
+      scroll.jumpTo(0);
+      await tester.pump();
+      await tester.pump();
+      now = now.add(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('00:00.0', skipOffstage: false), findsOneWidget);
+
+      // Scroll back into sight: syncs immediately to elapsed time.
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('00:03.0'), findsOneWidget);
+    });
+  });
+
+  testWidgets('covering the timer with a pushed route during takeOver hands 时间到 back to the alarm', (tester) async {
+    var now = DateTime(2026, 12, 11, 20);
+    await withClock(Clock(() => now), () async {
+      usePhoneView(tester);
+      late BuildContext rootContext;
+      await tester.pumpWidget(
+        testApp(
+          Builder(
+            builder: (context) {
+              rootContext = context;
+              return Scaffold(
+                body: DshUiScope(
+                  sessionId: 's1',
+                  messageId: 'a1',
+                  state: DshUiState.live,
+                  child: DshUiBlock(source: jsonEncode({'type': 'timer', 'seconds': 5})),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('开始'));
+      await tester.pump();
+      expect(sent('scheduleTimer'), hasLength(1));
+
+      // Enter the final _takeOver window while on screen: card withdraws the OS alarm.
+      now = now.add(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(sent('cancelTimer'), hasLength(1));
+
+      // Push another route over the timer: OS alarm must be re-armed immediately.
+      unawaited(
+        Navigator.of(rootContext).push<void>(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('covered'))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('covered'), findsOneWidget);
+      expect(sent('scheduleTimer'), hasLength(2), reason: 'route push hands alarm back to OS');
+
+      // Timer expires while covered: settles quietly with no in-app haptic buzz.
+      now = now.add(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(haptics.where((h) => h == 'success'), isEmpty);
+
+      // Pop back: card already shows 时间到.
+      Navigator.of(rootContext).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('时间到'), findsOneWidget);
     });
   });
 }

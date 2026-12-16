@@ -8,7 +8,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../../feel/feel.dart';
 import '../theme/motion.dart';
+import 'edge_fade.dart';
 
 /// Long press with a body: held, the thing sinks a little; when the press lands it
 /// springs up past its size, as the menu opens. The standard tier only has the press.
@@ -80,7 +82,7 @@ class _HoldLiftState extends State<HoldLift> with SingleTickerProviderStateMixin
   void _fire() {
     // A quick kick on top of the sink: it passes its size even from not very deep.
     _settle(velocity: -6);
-    widget.onLongPress?.call();
+    if (widget.onLongPress case final press?) Feel.unlessFelt(press, Haptic.press);
   }
 
   @override
@@ -89,7 +91,7 @@ class _HoldLiftState extends State<HoldLift> with SingleTickerProviderStateMixin
     // The tiers differ by a remount, only ever seen from 设置 → 性能, so that the
     // standard tier's tree is exactly the plain GestureDetector.
     if (onLongPress == null || !AppMotion.fluid(context)) {
-      return GestureDetector(behavior: widget.behavior, onLongPress: onLongPress, child: widget.child);
+      return GestureDetector(behavior: widget.behavior, onLongPress: feelPress(onLongPress), child: widget.child);
     }
     return GestureDetector(
       behavior: widget.behavior,
@@ -279,15 +281,16 @@ class _RollingCountState extends State<RollingCount> with SingleTickerProviderSt
       animation: _curved,
       builder: (context, _) {
         final t = _curved.value;
-        return ClipRect(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < length; i++)
-                if (oldChars[i] == newChars[i])
-                  if (newChars[i] != ' ') text(newChars[i]) else const SizedBox.shrink()
-                else
-                  Stack(
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < length; i++)
+              if (oldChars[i] == newChars[i])
+                if (newChars[i] != ' ') text(newChars[i]) else const SizedBox.shrink()
+              else
+                // Faded out past the line rather than cut at it.
+                RollFade(
+                  child: Stack(
                     alignment: Alignment.center,
                     children: [
                       if (oldChars[i] != ' ')
@@ -296,8 +299,8 @@ class _RollingCountState extends State<RollingCount> with SingleTickerProviderSt
                         Transform.translate(offset: Offset(0, sign * distance * (1 - t)), child: text(newChars[i])),
                     ],
                   ),
-            ],
-          ),
+                ),
+          ],
         );
       },
     );

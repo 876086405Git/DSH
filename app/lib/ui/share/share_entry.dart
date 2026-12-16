@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../share_code/conversation_redact.dart' show redactText;
+import '../../share_code/conversation_share.dart' show ConversationShare;
 import '../../share_code/plugin_share.dart' show marketPluginShareWebLink;
 import '../../state/artifact_files.dart';
 import '../../state/artifacts.dart';
@@ -44,9 +45,40 @@ Future<void> shareReply(BuildContext context, AssistantChatItem reply) async {
     );
     return showSharePanel(context, ConversationSubject(replay: source, reply: done));
   }
+  if (AgentShareScope.maybeOf(context) case final agent?) {
+    return showSharePanel(context, ConversationSubject(replay: agent.source(), reply: reply));
+  }
   final sessionId = ProviderScope.containerOf(context, listen: false).read(currentSessionProvider);
   if (sessionId == null) return;
   return showSharePanel(context, ConversationSubject(sessionId: sessionId, reply: reply));
+}
+
+/// An external agent's conversation: 「分享」 inside it shares it, never the
+/// DSH chat behind it. Read when 分享 is tapped, so it does not rebuild rows.
+class AgentShareScope extends InheritedWidget {
+  const AgentShareScope({
+    super.key,
+    required this.title,
+    required this.items,
+    required this.turns,
+    this.model,
+    required super.child,
+  });
+
+  final String title;
+  final List<ChatItem> items;
+  final List<TurnTrace> turns;
+  final String? model;
+
+  static AgentShareScope? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<AgentShareScope>();
+
+  ReplaySource source() => ReplaySource(
+    share: ConversationShare(title: title, start: DateTime.now(), entries: const [], model: model),
+    state: ChatState(items: items, turns: turns, title: title, loading: false),
+  );
+
+  @override
+  bool updateShouldNotify(AgentShareScope oldWidget) => false;
 }
 
 /// 「分享」 on a conversation (the drawer): the panel at 「整段对话」. Works for

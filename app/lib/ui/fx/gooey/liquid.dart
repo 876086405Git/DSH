@@ -76,6 +76,11 @@ class Liquid extends StatefulWidget {
   static double slopeFor(double contrast, double blur, double devicePixelRatio) =>
       math.max(contrast, blur * devicePixelRatio / 0.39);
 
+  /// Records whether the most recent [_RenderLiquid._paintLiquid] call used the
+  /// zero-`saveLayer` static fast path (debug/test builds only).
+  @visibleForTesting
+  static bool debugLastPaintUsedStaticFastPath = false;
+
   @override
   State<Liquid> createState() => _LiquidState();
 }
@@ -564,7 +569,115 @@ class _RenderLiquid extends RenderProxyBox {
     super.paint(context, offset);
   }
 
+  RRect? _staticRRect() {
+    if (!_engine.asleep) return null;
+    LiquidBlob? single;
+    for (final blob in _engine.blobs) {
+      if (!blob.box.hasSize) continue;
+      if (single != null) return null;
+      single = blob;
+    }
+    if (single == null) return null;
+    final body = single.body;
+    if (body != null) {
+      if (body.hasTail || body.stretch != 0 || body.bending) return null;
+      if (body.w <= 0 || body.h <= 0) return null;
+      // Stay on the goo filter when sharp corners would be noticeably rounded by blur.
+      if (_blur > 0 && body.paintR < _blur) return null;
+      return RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(body.cx, body.cy), width: body.w, height: body.h),
+        Radius.circular(body.paintR),
+      );
+    }
+    final size = single.box.size;
+    if (size.width <= 0 || size.height <= 0) return null;
+    final f = MatrixUtils.transformRect(single.box.getTransformTo(this), Offset.zero & size);
+    final rrect = _blobRRect(f, single.radius, size.width);
+    if (_blur > 0 &&
+        (rrect.tlRadiusX < _blur ||
+            rrect.trRadiusX < _blur ||
+            rrect.brRadiusX < _blur ||
+            rrect.blRadiusX < _blur)) {
+      return null;
+    }
+    return rrect;
+  }
+
+  static RRect _blobRRect(Rect f, BorderRadius radius, double baseW) {
+    final s = baseW > 0 ? f.width / baseW : 1.0;
+    var tl = math.max(0.0, radius.topLeft.x * s);
+    var tr = math.max(0.0, radius.topRight.x * s);
+    var br = math.max(0.0, radius.bottomRight.x * s);
+    var bl = math.max(0.0, radius.bottomLeft.x * s);
+    if (tl == tr && tr == br && br == bl) {
+      return RRect.fromRectAndRadius(f, Radius.circular(pillRadius(tl, f.width, f.height)));
+    }
+    final k = [
+      1.0,
+      f.width / math.max(1e-6, tl + tr),
+      f.width / math.max(1e-6, bl + br),
+      f.height / math.max(1e-6, tl + bl),
+      f.height / math.max(1e-6, tr + br),
+    ].reduce(math.min);
+    return RRect.fromRectAndCorners(
+      f,
+      topLeft: Radius.circular(tl * k),
+      topRight: Radius.circular(tr * k),
+      bottomRight: Radius.circular(br * k),
+      bottomLeft: Radius.circular(bl * k),
+    );
+  }
+
+  void _paintStatic(Canvas canvas, Offset offset, RRect rrect) {
+    canvas
+      ..save()
+      ..translate(offset.dx, offset.dy);
+    for (var i = _shadows.length - 1; i >= 0; i--) {
+      final s = _shadows[i];
+      if (s.inset) continue;
+      final shadowRect = (s.spread == 0 ? rrect : rrect.inflate(s.spread)).shift(s.offset);
+      if (shadowRect.width <= 0 || shadowRect.height <= 0) continue;
+      final paint = Paint()..color = s.color;
+      if (s.blur > 0) paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, s.blur / 2);
+      canvas.drawRRect(shadowRect, paint);
+    }
+    canvas.drawRRect(rrect, Paint()..color = _fill);
+    for (final s in _shadows) {
+      if (!s.inset) continue;
+      final paint = Paint()..color = s.color;
+      if (s.blur > 0) paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, s.blur / 2);
+      final cut = (s.spread == 0 ? rrect : rrect.deflate(s.spread)).shift(s.offset);
+      canvas
+        ..save()
+        ..clipRRect(rrect);
+      if (cut.width <= 0 || cut.height <= 0) {
+        canvas.drawRRect(rrect, paint);
+      } else {
+        final pad = s.blur * 3 + s.offset.dx.abs() + s.offset.dy.abs() + s.spread.abs() + 8;
+        final band = Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(rrect.outerRect.inflate(pad))
+          ..addRRect(cut);
+        canvas.drawPath(band, paint);
+      }
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
   void _paintLiquid(Canvas canvas, Offset offset) {
+    if (_staticRRect() case final rrect?) {
+      assert(() {
+        Liquid.debugLastPaintUsedStaticFastPath = true;
+        return true;
+      }());
+      _paintStatic(canvas, offset, rrect);
+      return;
+    }
+    assert(() {
+      Liquid.debugLastPaintUsedStaticFastPath = false;
+      return true;
+    }());
     final passes = _passes ??= _build();
     // The filter region: the group's box plus the goo's reach and some slack.
     final region = (Offset.zero & size).inflate((_blur * 3 + _filterPadding).ceilToDouble());

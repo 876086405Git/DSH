@@ -8,7 +8,8 @@ import preferences from '@ohos.data.preferences';
 import type { HostState, HostEvent, HostOptions, HostLifecycleSnapshot } from 'libdsh_host.so';
 import { loadNativeHost, peekNativeHost, nativeHostState, nativeHostTouched, configureNativeRecovery, NativeRecoveryGate } from './NativeHost';
 import { RuntimeChannelError, RuntimeManifest, RuntimeFile, RuntimeInstaller, RuntimeLogs, RuntimeLogEntry,
-  InstallProgress, validateEnvironment, validateStartOptions, resolveNativeLibraryDir } from './RuntimeCore';
+  InstallProgress, validateEnvironment, validateStartOptions, resolveNativeLibraryDir,
+  migrateLegacyProfilePatch, findThirdPartyBundles, disableThirdPartyBundlesInManifest } from './RuntimeCore';
 import { OhosRuntimeStorage } from './OhosRuntimeStorage';
 import { RuntimeRecovery } from './RuntimeRecovery';
 import { OhosRecoveryStorage } from './OhosRecoveryStorage';
@@ -117,6 +118,7 @@ export class RuntimeController {
   private runningSince: number | null = null;
   private markedHealthy: boolean = false;
   private runMode: string = 'normal';
+  private lkgStorage: OhosLastKnownGoodStorage;
   private lastGood: RuntimeLastKnownGood;
   private bootProfile: LkgBoot | null = null;
   private pinnedProfile: boolean = false;
@@ -161,7 +163,8 @@ export class RuntimeController {
   constructor(context: common.Context) {
     this.context = context;
     this.recovery = new RuntimeRecovery(new OhosRecoveryStorage(context), context.filesDir);
-    this.lastGood = new RuntimeLastKnownGood(new OhosLastKnownGoodStorage(context));
+    this.lkgStorage = new OhosLastKnownGoodStorage(context);
+    this.lastGood = new RuntimeLastKnownGood(this.lkgStorage);
     this.persistedLogs = PersistedRuntimeLog.get(context.filesDir);
     this.lifecycle = new RuntimeLifecycle(new OhosLifecycleTransport(),
       (): string => backgroundComputePermission(context.applicationInfo.accessTokenId),
@@ -673,6 +676,38 @@ export class RuntimeController {
     } finally { this.pending = null; this.startPolling(); this.emitStatus(); }
   }
 
+  async thirdPartyPlugins(): Promise<string[]> {
+    const manifestPath = this.paths.dshHome + '/profiles/web/package.json';
+    try {
+      if (!await this.storage.exists(manifestPath)) return [];
+      return findThirdPartyBundles(await this.storage.readText(manifestPath));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async disableThirdPartyPlugins(): Promise<string[]> {
+    if (this.pending !== null) throw new RuntimeChannelError('ohos_lkg_busy', '运行时操作尚未完成。');
+    if (this.resetRequested || this.recovery.status().resetPending) {
+      throw new RuntimeChannelError('ohos_restart_required', '重置尚未完成，请重新打开应用。');
+    }
+    this.pending = 'restore'; this.startPolling();
+    try {
+      await this.initialize(); this.assertLkgStopped(); await this.lkgPin;
+      if (this.lkgRecovering || this.lastGood.blocked()) {
+        throw new RuntimeChannelError('ohos_lkg_pending', '配置恢复尚未完成，请先完成恢复。');
+      }
+      await this.lkgStorage.assertUnlocked();
+      const manifestPath = this.paths.dshHome + '/profiles/web/package.json';
+      if (!await this.storage.exists(manifestPath)) return [];
+      const result = disableThirdPartyBundlesInManifest(await this.storage.readText(manifestPath));
+      if (!result.changed) return [];
+      await this.storage.writeTextAtomic(manifestPath, result.text);
+      this.logNote('[dsh-app] disabled third-party plugin(s) for recovery: ' + result.disabled.join(', '));
+      return result.disabled;
+    } finally { this.pending = null; this.startPolling(); this.emitStatus(); }
+  }
+
   async install(dropKept: boolean): Promise<void> {
     if (dropKept) throw new RuntimeChannelError('ohos_unsupported', '鸿蒙尚不支持丢弃已暂存的保留项，请先完成恢复。');
     if (this.pending !== null) throw new RuntimeChannelError('install_busy', '运行时正在安装或启动。');
@@ -751,6 +786,7 @@ export class RuntimeController {
       this.traceStart('native host loaded');
       this.bootProfile = null; this.pinnedProfile = false; this.runningSince = null; this.markedHealthy = false;
       if (selectedMode === 'normal') {
+        await this.migrateProfilePatches(dshHome);
         try { this.bootProfile = await this.lastGood.captureBoot(); }
         catch (_) { this.logNote('本次启动配置无法建立可靠恢复快照；正常启动仍将继续。'); }
       }
@@ -776,6 +812,26 @@ export class RuntimeController {
       throw error as Error;
     } finally {
       this.pending = null; this.collect(); this.emitStatus();
+    }
+  }
+
+  private async migrateProfilePatches(dshHome: string): Promise<void> {
+    const targets: string[] = [dshHome + '/profiles/web/cordis.patch.yml', dshHome + '/cordis.patch.yml'];
+    const removed: string[] = [];
+    for (const target of targets) {
+      try {
+        if (!await this.storage.exists(target)) continue;
+        const before = await this.storage.readText(target);
+        const migrated = migrateLegacyProfilePatch(before);
+        if (!migrated.changed) continue;
+        await this.storage.writeTextAtomic(target, migrated.text);
+        for (const key of migrated.removed) removed.push(key);
+      } catch (_) {
+        // Leave startup to DSH rather than aborting if a patch file is unreadable or symlinked.
+      }
+    }
+    if (removed.length > 0) {
+      this.logNote('[dsh-app] migrated deprecated DSH 0.3 config key(s): ' + removed.join(', '));
     }
   }
 

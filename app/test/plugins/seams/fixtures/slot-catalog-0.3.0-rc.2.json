@@ -480,6 +480,12 @@
     "replaceRisk": "none"
   },
   {
+    "key": "plugins.item.control",
+    "kind": "keyed",
+    "scope": "root",
+    "replaceRisk": "shadows-shipped-ui"
+  },
+  {
     "key": "plugins.row.config",
     "kind": "keyed",
     "scope": "root",
