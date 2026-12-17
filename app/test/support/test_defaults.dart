@@ -2,6 +2,7 @@
 // `test/flutter_test_config.dart` when a file has a process to itself, and
 // again before each file of a bundle (`support/bundle.dart`).
 
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/performance/performance_state.dart';
 import 'package:dsh_app/pets/pet_sheets.dart';
@@ -13,6 +14,8 @@ import 'english_preview.dart';
 import 'quiet_performance.dart';
 
 void applyTestDefaults() {
+  // Tests run on a computer here; phone tests keep the phone layout, desktop ones opt in.
+  debugDesktop = false;
   // The chat page's pet is drawn only where a test asks for it
   // (test/pets/): elsewhere a sheet decoding in a stray real-async window
   // would make screens flicker between with and without a pet.

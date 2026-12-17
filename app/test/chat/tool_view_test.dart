@@ -132,4 +132,30 @@ void main() {
     expect(red.style!.color, palette[1]);
     expect(stripAnsi('\x1B[1mbold\x1B[0m'), 'bold');
   });
+
+  test('work in a room is told by what was done', () {
+    (String, String) row(Map<String, Object?> args) {
+      final view = ToolView.of(tool('w${args.hashCode}', 'peers_work', args));
+      return (view.verb, view.summary);
+    }
+
+    expect(
+      row({
+        'title': '登录重构',
+        'with': ['codex'],
+      }),
+      ('拉了一个群', '登录重构'),
+    );
+    expect(
+      row({
+        'add': [
+          {'title': '补测试'},
+          {'title': '改超时'},
+        ],
+      }),
+      ('列出要做的事', '补测试 · 改超时'),
+    );
+    expect(row({'done': '**修好了**\n细节'}), ('做完一件事', '修好了'));
+    expect(row({}), ('看看群里的任务', ''));
+  });
 }

@@ -1,0 +1,126 @@
+{
+  "fixtureFormat": "dsh-go.gateway-vectors",
+  "fixtureFormatVersion": 1,
+  "suite": "Noise_IK_25519_ChaChaPoly_SHA256",
+  "encoding": "base64url-no-padding",
+  "note": "Synthetic keys. The handshake payloads are the exact UTF-8 bytes of the JSON given. A message on the pipe is u16 big endian length + Noise message (framed, hex).",
+  "prologue": {
+    "text": "dsh-go-gateway/1",
+    "bytes": "ZHNoLWdvLWdhdGV3YXkvMQ"
+  },
+  "staticKeys": {
+    "initiator": {
+      "privateKey": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+      "publicKey": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y"
+    },
+    "responder": {
+      "privateKey": "UFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+      "publicKey": "OS0XSjizsb6vrx_oJIcIQcX6UxvG6v22QCwSRmRIjBw"
+    }
+  },
+  "ephemeralPrivateKeys": {
+    "initiator": "kJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq8",
+    "responder": "0NHS09TV1tfY2drb3N3e3-Dh4uPk5ebn6Onq6-zt7u8"
+  },
+  "ids": {
+    "note": "id = first 16 hex digits of sha256(public key); the UDP discovery \"find\" is the same",
+    "initiator": "1aeb44c4f0f5c20c",
+    "responder": "c48949995e535be0"
+  },
+  "handshakes": [
+    {
+      "name": "paired",
+      "hello": "{\"v\":1,\"name\":\"Phone\",\"platform\":\"android\",\"pair\":\"cGFpci1zZWNyZXQtMTIzNA\"}",
+      "reply": "{\"v\":1,\"name\":\"Desk\",\"id\":\"c48949995e535be0\",\"platform\":\"win32\",\"version\":\"0.1.0\",\"token\":\"host-token\"}",
+      "message1": "n9etbc_0KY3T-W1bGyr5EKBTWxSI1_j6uzSamCiAthWZTf_IqJZ7EojgTeoviDGhq_wRf6EeiuwtD8dufjHS9Pu5J38eiA9Ubb9l6pFdPbje1lZcqvdfUQVe4jbIcm3b_TX6lKYg8hAwJoBef8MqMF1BpMMbVVbeHBc46bDh9z4JaQQlw0u92n7zf4gjugAapsTVfhHE4JF0xNYVH359U_TLgzIxkEGb2vbT",
+      "message2": "az7mdGNYPL49wI_p0HZcJmb_UhDdUnydhwXkSSfIDVXG3yVVl4QSMmMY_7RoVkURefvFXpaijVJGtheGCiGnGwcVhO7-f3Rbti-5iMBmSiDYDp1kVRGBtWcpDh2G2ntFchLFT2puONWeDMg2jbtDEQj0I45H9AcrB6RTDfxDbIdTeUlRqKZcnC23U9ogh2y1QFuixldzhg",
+      "framed1": "00ab9fd7ad6dcff4298dd3f96d5b1b2af910a0535b1488d7f8fabb349a982880b615994dffc8a8967b1288e04dea2f8831a1abfc117fa11e8aec2d0fc76e7e31d2f4fbb9277f1e880f546dbf65ea915d3db8ded6565caaf75f51055ee236c8726ddbfd35fa94a620f2103026805e7fc32a305d41a4c31b5556de1c1738e9b0e1f73e09690425c34bbdda7ef37f8823ba001aa6c4d57e11c4e09174c4d6151f7e7d53f4cb83323190419bdaf6d3",
+      "framed2": "00976b3ee67463583cbe3dc08fe9d0765c2666ff5210dd527c9d8705e44927c80d55c6df2555978412326318ffb46856451179fbc55e96a28d5246b617860a21a71b071584eefe7f745bb62fb988c0664a20d80e9d64551181b567290e1d86da7b457212c54f6a6e38d59e0cc8368dbb431108f4238e47f4072b07a4530dfc436c8753794951a8a65c9c2db753da20876cb5405ba2c6577386"
+    },
+    {
+      "name": "unknown device, host answers with an error and closes",
+      "hello": "{\"v\":1,\"name\":\"Phone\",\"platform\":\"android\"}",
+      "reply": "{\"v\":1,\"error\":\"unknown\"}",
+      "message1": "n9etbc_0KY3T-W1bGyr5EKBTWxSI1_j6uzSamCiAthWZTf_IqJZ7EojgTeoviDGhq_wRf6EeiuwtD8dufjHS9Pu5J38eiA9Ubb9l6pFdPbje1lZcqvdfUQVe4jbIcm3b_TX6lKYg8hAwJoBef8MqMF1BpMMbVVbeHBdpMZSTU-k6HnU12OPqKnCuKA",
+      "message2": "az7mdGNYPL49wI_p0HZcJmb_UhDdUnydhwXkSSfIDVXG3yVVl4QSMmgL4L44Tl13aebFEtX3ihQZWn6qbTbkbbXfeFINohHZGg",
+      "framed1": "008b9fd7ad6dcff4298dd3f96d5b1b2af910a0535b1488d7f8fabb349a982880b615994dffc8a8967b1288e04dea2f8831a1abfc117fa11e8aec2d0fc76e7e31d2f4fbb9277f1e880f546dbf65ea915d3db8ded6565caaf75f51055ee236c8726ddbfd35fa94a620f2103026805e7fc32a305d41a4c31b5556de1c176931949353e93a1e7535d8e3ea2a70ae28",
+      "framed2": "00496b3ee67463583cbe3dc08fe9d0765c2666ff5210dd527c9d8705e44927c80d55c6df255597841232680be0be384e5d7769e6c512d5f78a14195a7eaa6d36e46db5df78520da211d91a"
+    }
+  ],
+  "transportNote": "continues the first handshake; plaintext is u8 type, u32 big endian stream, content (types: 0 open, 1 data, 2 end, 3 reset, 4 credit, 5 ping, 6 pong)",
+  "transport": [
+    {
+      "sender": "initiator",
+      "name": "open agents",
+      "plaintext": "AAAAAAF7InNlcnZpY2UiOiJhZ2VudHMifQ",
+      "ciphertext": "JX46sdO7ImBN24oGA5X4QBLeex7CcE6e1YLxTois0gFUrCX7_6Ep0yM",
+      "framed": "0029257e3ab1d3bb22604ddb8a060395f84012de7b1ec2704e9ed582f14e88acd20154ac25fbffa129d323"
+    },
+    {
+      "sender": "initiator",
+      "name": "data",
+      "plaintext": "AQAAAAFHRVQgL2RzaC1nby92MS9nYXRld2F5IEhUVFAvMS4xDQoNCg",
+      "ciphertext": "m-yxx710iL74NesDT_fxgX9xAxHRwx7hwMds1IQCBeqB1He-PG3ZVVE6GTiY9gV3PPX4lY9zCHM",
+      "framed": "00389becb1c7bd7488bef835eb034ff7f1817f710311d1c31ee1c0c76cd4840205ea81d477be3c6dd955513a193898f605773cf5f8958f730873"
+    },
+    {
+      "sender": "responder",
+      "name": "credit",
+      "plaintext": "BAAAAAEAAQAA",
+      "ciphertext": "YCskXD_T-8dZzIvGFKBn3_uhaNVWBbhgtg",
+      "framed": "0019602b245c3fd3fbc759cc8bc614a067dffba168d55605b860b6"
+    },
+    {
+      "sender": "responder",
+      "name": "open hive",
+      "plaintext": "AAAAAAJ7InNlcnZpY2UiOiJoaXZlIn0",
+      "ciphertext": "gsoFSJSQ6E_3k0rz5NRi_Hk-gW3fQAQNehRTFLJPBLftIn454mpG",
+      "framed": "002782ca05489490e84ff7934af3e4d462fc793e816ddf40040d7a145314b24f04b7ed227e39e26a46"
+    },
+    {
+      "sender": "initiator",
+      "name": "end",
+      "plaintext": "AgAAAAE",
+      "ciphertext": "ekTO8m04PIcotxFQvnPTaNJaHnV5",
+      "framed": "00157a44cef26d383c8728b71150be73d368d25a1e7579"
+    },
+    {
+      "sender": "responder",
+      "name": "reset",
+      "plaintext": "AwAAAAJyZWZ1c2Vk",
+      "ciphertext": "XlpK_DQP9aCtZF3ZxU6cKL-vyU_1Dyoe9T7LiQ",
+      "framed": "001c5e5a4afc340ff5a0ad645dd9c54e9c28bfafc94ff50f2a1ef53ecb89"
+    },
+    {
+      "sender": "initiator",
+      "name": "ping",
+      "plaintext": "BQAAAAA",
+      "ciphertext": "jPUAWpfjJHAgFI_irb4tEuASDEQR",
+      "framed": "00158cf5005a97e3247020148fe2adbe2d12e0120c4411"
+    },
+    {
+      "sender": "responder",
+      "name": "pong",
+      "plaintext": "BgAAAAA",
+      "ciphertext": "_uKeQKAouqpY94LEb_qJBWGzak05",
+      "framed": "0015fee29e40a028baaa58f782c46ffa890561b36a4d39"
+    }
+  ],
+  "link": {
+    "text": "dshgo://pair?v=1&k=OS0XSjizsb6vrx_oJIcIQcX6UxvG6v22QCwSRmRIjBw&s=cGFpci1zZWNyZXQtMTIzNA&n=Desk&a=192.168.1.20:47200,10.0.0.5:47200",
+    "parsed": {
+      "v": 1,
+      "k": "OS0XSjizsb6vrx_oJIcIQcX6UxvG6v22QCwSRmRIjBw",
+      "s": "cGFpci1zZWNyZXQtMTIzNA",
+      "n": "Desk",
+      "a": [
+        "192.168.1.20:47200",
+        "10.0.0.5:47200"
+      ]
+    }
+  },
+  "discovery": {
+    "find": "{\"dshgo\":1,\"find\":\"c48949995e535be0\"}",
+    "here": "{\"dshgo\":1,\"here\":\"c48949995e535be0\",\"port\":47200}"
+  }
+}

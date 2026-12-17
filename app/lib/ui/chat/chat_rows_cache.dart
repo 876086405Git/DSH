@@ -161,6 +161,13 @@ class ChatRowsCache {
     // A call in a run of three or more: its group (live, at the end).
     if (after is! ToolChatItem) return null;
     for (var i = rows.length - 1; i >= 0; i--) {
+      if (rows[i] case PeerTalkRow(:final tools, :final earlier, :final live)) {
+        final j = tools.indexWhere((tool) => tool.key == before.key);
+        if (j < 0) continue;
+        if (!_sameDraft(tools[j], before)) return null;
+        if (i < _unchangedPrefix!) _unchangedPrefix = i;
+        return _patchRow(rows, i, PeerTalkRow([...tools]..[j] = after, earlier: earlier, live: live));
+      }
       if (rows[i] case final ToolGroupRow group) {
         final j = group.tools.indexWhere((tool) => tool.key == before.key);
         // Another group (an earlier run of calls) may hold the draft.

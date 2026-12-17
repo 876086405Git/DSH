@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
@@ -28,11 +28,13 @@ import '../../state/run_activity.dart';
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/settings_state.dart';
 import '../../state/voice_state.dart';
+import '../agents/header_agents.dart' show HeaderBack;
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
+import '../hive/second_look_sheet.dart';
 import '../pets/pet_perch.dart';
 import '../pets/pet_stage.dart';
 import '../remote/agent_inventory_pages.dart';
@@ -89,9 +91,12 @@ final _busySendProvider = Provider.autoDispose<String?>((ref) {
 /// held: the full-screen editor), the tray, the quote, dictation, send modes
 /// while a turn runs, the model at its foot, a draft kept per conversation.
 class AgentChatScreen extends ConsumerStatefulWidget {
-  const AgentChatScreen({super.key, this.onOpenDrawer});
+  const AgentChatScreen({super.key, this.onOpenDrawer, this.back});
 
   final VoidCallback? onOpenDrawer;
+
+  /// Opened over another page (the hive, a room): the header's 「‹」 returns to it.
+  final HeaderBack? back;
 
   @override
   ConsumerState<AgentChatScreen> createState() => _AgentChatScreenState();
@@ -430,14 +435,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   }
 
   /// The composer's own keys: Esc closes the send-mode toolbar, then the palette.
+  /// Never intercepts active IME composition.
   KeyEventResult _composerKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+    final composing = _input.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return KeyEventResult.ignored;
     if (_sendToolbar != null) {
       _dismissSendToolbar();
       return KeyEventResult.handled;
     }
-    final composing = _input.value.composing;
-    if (composing.isValid && !composing.isCollapsed) return KeyEventResult.ignored;
     if (_palette(_commandsOf(ref.read(agentChatProvider))) == null) return KeyEventResult.ignored;
     _dismissPalette();
     return KeyEventResult.handled;
@@ -562,6 +568,11 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   }
 
   /// 「引用」 on a message: the passage above the composer.
+  Future<void> _secondLook(String backend) async {
+    final ask = await showSecondLookSheet(context, self: backend);
+    if (ask != null) await ref.read(agentChatProvider.notifier).send(ask);
+  }
+
   void _quote(String passage) {
     ref.read(composerQuoteProvider.notifier).set(_draftKey, passage);
     _focus.requestFocus();
@@ -735,10 +746,10 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     // title, and the agent's name is what tells this chat apart.
     final started = view.started || view.saved != null || view.items.isNotEmpty;
     final connected = view.connected && connection != null;
-    final size = MediaQuery.sizeOf(context);
-    final narrow = size.width < WindowClass.mediumMin;
+    final viewport = ChatViewport.of(context);
+    final narrow = viewport.narrow;
     // DSH's rule for the model at the composer's foot: a phone held upright.
-    final composerOpens = narrow && size.height >= WindowClass.compactHeight;
+    final composerOpens = viewport.composerOpens;
     final approval = view.approvals.firstOrNull;
     final question = view.questions.firstOrNull;
     // As DSH's header: what waits on you, else how the turn went, read out.
@@ -802,9 +813,11 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     // Mirrors _send: pictures and a quote stay a message while a question waits.
     final answerInComposer = _composerQuestion(view) != null && _drafts.isEmpty && quote == null;
     final toolbarOpen = _sendToolbar != null && connected && view.running && AppMotion.dynamicToolbar(context);
-    // A new chat's mode is the one it will start on, as DSH's permission pill.
+    // Permission mode stays accessible above the composer (or beside the run strip)
+    // even in default/auto mode so users can always inspect or switch it.
     final modes = ref.watch(agentChatControlsProvider).view;
-    final modeBesideStrip = activity != null && !typing && agentShowsMode(modes);
+    final hasModeEntry = agentShowsMode(modes);
+    final modeBesideStrip = activity != null && !typing && hasModeEntry;
 
     final scaffold = Scaffold(
       backgroundColor: Colors.transparent,
@@ -848,10 +861,14 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                           pending: view.pending,
                           onRespond: controller.respond,
                           onAllowAlways: controller.allowAlways,
+                          onAllowForSession: controller.allowForSession,
                           onAnswer: controller.answer,
                           onDismissQuestion: controller.dismissQuestion,
                           onOpenSubagent: _openLane,
                           onQuote: _quote,
+                          onSecondLook: ref.watch(secondLookProvider(view.backendId)).isEmpty
+                              ? null
+                              : () => unawaited(_secondLook(view.backendId)),
                           onOpenTurn: _openProgress,
                           toTop: _toTop,
                           // Under the header and the composer, as DSH's list.
@@ -868,6 +885,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
             status: status,
             detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
             onOpenDrawer: widget.onOpenDrawer,
+            back: widget.back,
             onNewChat: started
                 ? () {
                     Feel.tick();
@@ -931,14 +949,13 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                       ),
               ),
             ),
-            // Off the default permission mode, the mode rides above the
-            // composer like DSH's 「完全权限」 pill (beside the strip while a
-            // turn runs).
+            // Always show the compact permission entry above the composer when idle
+            // (calm on default, highlighted with quick-reset on bypass).
             SmoothSize(
               duration: AppMotion.of(context, AppMotion.standard),
               curve: AppMotion.std,
               alignment: Alignment.bottomLeft,
-              child: activity == null && agentShowsMode(modes)
+              child: activity == null && !typing && !awaited && hasModeEntry
                   ? Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Align(
@@ -1028,7 +1045,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     SendMode.steer => null,
                     SendMode.interrupt => l10n.agentRunningHintInterrupt,
                     _ when view.queuesWhileRunning => l10n.agentRunningHintQueue,
-                    _ => l10n.agentRunningHintBusy,
+                    _ => isDesktop ? l10n.desktopAgentRunningHintBusy : l10n.agentRunningHintBusy,
                   },
                   placeholder: l10n.agentBackendPlaceholder(label),
                   // The page's context: Scaffold drops the keyboard inset below.

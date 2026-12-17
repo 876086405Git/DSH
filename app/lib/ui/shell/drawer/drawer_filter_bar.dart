@@ -4,6 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../desktop/platform.dart';
+import '../../../desktop/ui/desktop_bits.dart';
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/drawer_view_state.dart';
 import '../../../state/session_attention_state.dart';
@@ -19,12 +22,16 @@ import '../../theme/theme.dart';
 class DrawerFilterBar extends ConsumerWidget {
   const DrawerFilterBar({super.key});
 
-  /// Gap between capsules.
+  /// Gap between capsules on mobile.
   static const gap = 8.0;
+
+  /// Compact gap on desktop so all four filters fit cleanly inside a 256px sidebar.
+  static const desktopGap = 4.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final desktop = isDesktop;
     final filter = ref.watch(drawerFilterProvider);
     final scope = ref.watch(drawerScopeProvider);
     if (scope == null || (scope.sessions.isEmpty && filter == DrawerFilter.all)) {
@@ -42,6 +49,7 @@ class DrawerFilterBar extends ConsumerWidget {
       _ => f.label,
     };
     final theme = Theme.of(context);
+    final spacing = desktop ? desktopGap : gap;
     // On the drawer's glass the chips' opaque canvas would hide their faint
     // fill (the capsule clears it only in dark mode).
     return Theme(
@@ -53,21 +61,93 @@ class DrawerFilterBar extends ConsumerWidget {
           child: Row(
             children: [
               for (final (i, f) in DrawerFilter.values.indexed) ...[
-                if (i > 0) const SizedBox(width: gap),
+                if (i > 0) SizedBox(width: spacing),
                 Semantics(
                   label: l10n.shellFilterLabel(label(f)),
                   selected: f == filter,
                   excludeSemantics: true,
                   button: true,
                   onTap: () => ref.read(drawerFilterProvider.notifier).set(f),
-                  child: CapsuleChoiceChip(
-                    label: label(f),
-                    selected: f == filter,
-                    onSelected: () => ref.read(drawerFilterProvider.notifier).set(f),
-                  ),
+                  child: desktop
+                      ? _DesktopFilterChip(
+                          key: ValueKey('drawer-filter-${f.name}'),
+                          label: label(f),
+                          selected: f == filter,
+                          onSelected: () => ref.read(drawerFilterProvider.notifier).set(f),
+                        )
+                      : CapsuleChoiceChip(
+                          label: label(f),
+                          selected: f == filter,
+                          onSelected: () => ref.read(drawerFilterProvider.notifier).set(f),
+                        ),
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact frosted filter capsule sized so all four filters fit inside the 256px desktop sidebar.
+class _DesktopFilterChip extends StatelessWidget {
+  const _DesktopFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onSelected;
+
+  static const _radius = BorderRadius.all(Radius.circular(999));
+  static const _hoverDuration = Duration(milliseconds: 120);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final surfaces = DshSurfaces.maybeOf(context);
+    final hairline = surfaces?.card.hairline ?? scheme.onSurface.withValues(alpha: dark ? 0.08 : 0.07);
+    final rest = selected
+        ? scheme.onSurface
+        : surfaces != null
+        ? surfaces.pill.fill.withValues(alpha: dark ? 0.055 : 0.48)
+        : (dark ? Colors.white.withValues(alpha: 0.055) : scheme.onSurface.withValues(alpha: 0.045));
+    final border = selected
+        ? BorderSide(color: scheme.onSurface, width: 0.5)
+        : BorderSide(color: hairline, width: 0.5);
+    final hoverBorder = BorderSide(color: scheme.onSurface.withValues(alpha: dark ? 0.16 : 0.13), width: 0.5);
+    return DesktopHover(
+      onTap: () => Feel.unlessFelt(onSelected, Haptic.tick),
+      selected: selected,
+      borderRadius: _radius,
+      rest: rest,
+      border: border,
+      hoverBorder: hoverBorder,
+      duration: _hoverDuration,
+      cursor: SystemMouseCursors.click,
+      child: SizedBox(
+        height: 26,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8.5),
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontSize: 12,
+                height: 1.1,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? scheme.surface : scheme.onSurfaceVariant,
+              ),
+            ),
           ),
         ),
       ),

@@ -4,6 +4,9 @@ import 'package:flutter/services.dart' show BinaryMessenger;
 import 'package:flutter/widgets.dart';
 
 import '../../clipboard/paste_button_messenger.dart';
+import '../../desktop/channels.dart';
+import '../../desktop/platform.dart';
+import '../../desktop/wheel_glide.dart';
 
 /// 动画时钟防跳帧。
 ///
@@ -55,7 +58,16 @@ class SteadyFrameBinding extends WidgetsFlutterBinding {
     super.handleBeginFrame(rawTimeStamp == null ? null : FrameClock.instance.adjust(rawTimeStamp));
   }
 
+  /// On a computer a wheel's notches are played out over a few frames (wheel_glide.dart).
+  late final WheelGlide? _wheel = isDesktop ? WheelGlide(send: super.handlePointerEvent) : null;
+
+  @override
+  void handlePointerEvent(PointerEvent event) {
+    if (_wheel?.take(event) ?? false) return;
+    super.handlePointerEvent(event);
+  }
+
   @override
   BinaryMessenger createBinaryMessenger() =>
-      clipboardMessengerFor(Platform.operatingSystem, super.createBinaryMessenger());
+      withDesktopChannels(clipboardMessengerFor(Platform.operatingSystem, super.createBinaryMessenger()));
 }

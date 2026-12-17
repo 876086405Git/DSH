@@ -95,5 +95,7 @@
   "agentHandoffChecks": "跑过的命令：",
   "agentHandoffExit": "退出码 {code}",
   "@agentHandoffExit": {"placeholders": {"code": {"type": "int"}}},
-  "agentHandoffAsk": "先看看现在的状态，再告诉我你打算怎么继续。"
+  "agentHandoffAsk": "先看看现在的状态，再告诉我你打算怎么继续。",
+  "agentAlreadyAllowed": "已经在另一台设备上允许了",
+  "agentAlreadyRefused": "已经在另一台设备上拒绝了"
 }

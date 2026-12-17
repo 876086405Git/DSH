@@ -18,11 +18,14 @@ import '../l10n/l10n.dart';
 import '../notify/chat_alerts.dart' show companionHostKey;
 import '../state/chat_state.dart';
 import '../state/connection_state.dart';
+import '../state/agent_backend_state.dart' show agentNewChatCwdProvider;
+import '../state/agent_known_state.dart' show knownAgentsProvider;
 import '../state/android_features.dart';
 import '../state/hosts_state.dart';
 import '../state/models_state.dart';
 import '../state/read_list_identity.dart';
 import '../state/run_pulse.dart' show estimateTokens;
+import '../state/sessions_state.dart' show localWorkspaceDir;
 import '../state/settings_state.dart';
 import '../state/talk_days_state.dart';
 import 'companion_agent_loop.dart';
@@ -35,6 +38,8 @@ import 'companion_agent_tools.dart';
 import 'companion_context.dart';
 import 'companion_elapsed_clock.dart';
 import 'companion_session_tools.dart';
+import 'companion_hive.dart';
+import 'companion_hive_tools.dart';
 import 'companion_host_memory_transport.dart';
 import 'companion_light.dart';
 import 'companion_memory.dart';
@@ -63,6 +68,7 @@ part 'companion_agent_full_session.dart';
 part 'companion_agent_resident.dart';
 part 'companion_agent_notices.dart';
 part 'companion_agent_screen_classifier.dart';
+part 'companion_agent_telling.dart';
 
 /// One phone loop in either room mode. The caller supplies the tool bindings
 /// once per original user source, including any genuine foreground capability.
@@ -72,7 +78,7 @@ class CompanionAgent extends ChangeNotifier {
 
   CompanionAgent({
     required this._client,
-    required this._apiKey,
+    required this._mind,
     this._onUsage,
     this._onUsageSettled,
     this._ref,
@@ -154,7 +160,7 @@ class CompanionAgent extends ChangeNotifier {
   // The resident Observer can outlive a Visit; keep one elapsed origin here.
   final _screenClock = CompanionElapsedClock();
   final http.Client Function() _client;
-  final String Function() _apiKey;
+  final CompanionMind Function() _mind;
   final void Function(CompanionUsage)? _onUsage;
   final void Function(Map<String, Object?>, {required bool partial})? _onUsageSettled;
   _CompanionAgentRun? _run;
@@ -267,7 +273,7 @@ class CompanionAgent extends ChangeNotifier {
           await visit.sendInSession(run, scope);
         } on Object catch (error) {
           final retry = visit.hostAttempt;
-          final phone = CompanionLightMemoryTransport(apiKey: _apiKey, client: _client);
+          final phone = _phoneRoute();
           final failure = _turnFailure(error);
           final eligible = failure is CompanionHostError && {
             CompanionHostFailure.disconnected, CompanionHostFailure.unavailable, CompanionHostFailure.modelUnavailable,
@@ -329,9 +335,12 @@ class CompanionAgent extends ChangeNotifier {
       run.isCurrent() &&
       run.memory.store.hasControlRevision(run.controlRevision);
 
+  /// The phone's own route, to what the person has her think with now.
+  CompanionLightMemoryTransport _phoneRoute() => CompanionLightMemoryTransport(mind: _mind(), client: _client);
+
   /// Her model for one stateless text round outside a turn (the porch's card and visits): Full,
   /// the bound Host session's model, whichever provider the engine serves it from (a third-party
-  /// one included, Agent calls or not); otherwise the phone's DeepSeek route. With neither, a
+  /// one included, Agent calls or not); otherwise the phone's own route. With neither, a
   /// [CompanionHostError]. With the room closed, she is the character the settings hold.
   Future<CompanionMemoryTransport?> auxiliaryRoute() async => _modelTransport(
     isCurrent: () => !_disposed,
@@ -353,9 +362,9 @@ class CompanionAgent extends ChangeNotifier {
     if (ref == null) {
       final route = _memoryTransport?.call();
       if (forMemory || route is CompanionHostMemoryTransport) {
-        return route ?? CompanionLightMemoryTransport(apiKey: _apiKey, client: _client);
+        return route ?? _phoneRoute();
       }
-      return CompanionLightMemoryTransport(apiKey: _apiKey, client: _client);
+      return _phoneRoute();
     }
     final mode = ref.read(companionModeProvider);
     final connection = ref.read(activeConnectionProvider).value;
@@ -363,11 +372,11 @@ class CompanionAgent extends ChangeNotifier {
       // The existing background route may deliberately be unconfigured while
       // chat has its own valid key/client. Keep those Light contracts separate.
       return forMemory
-          ? _memoryTransport?.call() ?? CompanionLightMemoryTransport(apiKey: _apiKey, client: _client)
-          : CompanionLightMemoryTransport(apiKey: _apiKey, client: _client);
+          ? _memoryTransport?.call() ?? _phoneRoute()
+          : _phoneRoute();
     }
     // Full keeps its source and tools when only this model round uses the phone.
-    final phone = CompanionLightMemoryTransport(apiKey: _apiKey, client: _client);
+    final phone = _phoneRoute();
     if (connection == null) {
       if (phone.configured) return phone;
       throw const CompanionHostError(CompanionHostFailure.disconnected);
@@ -556,7 +565,14 @@ class CompanionAgent extends ChangeNotifier {
       _turnCurrent(run) &&
       switch (error) {
         CompanionHostError(hostFailure: CompanionHostFailure.modelUnavailable) => false,
-        CompanionLightError(failure: CompanionLightFailure.noKey || CompanionLightFailure.badKey) => false,
+        CompanionLightError(
+          failure:
+              CompanionLightFailure.noKey ||
+              CompanionLightFailure.badKey ||
+              CompanionLightFailure.noModel ||
+              CompanionLightFailure.noCredit,
+        ) =>
+          false,
         _ => true,
       };
 
@@ -672,7 +688,7 @@ class CompanionAgent extends ChangeNotifier {
     int historyCount,
   ) async {
     final selected = run.phoneRoute
-        ? CompanionLightMemoryTransport(apiKey: _apiKey, client: _client)
+        ? _phoneRoute()
         : await _modelTransport(isCurrent: () => _turnCurrent(run));
     if (!_current(run)) return null;
     if (selected is! CompanionAgentModelTransport) {
@@ -691,7 +707,9 @@ class CompanionAgent extends ChangeNotifier {
     CompanionAgentModelTransport route = selected;
     while (true) {
       if (!_current(run)) return null;
-      var messages = messagesFrom(0);
+      List<Map<String, Object?>> messagesAfter(int skip) =>
+          companionMessagesFor(messagesFrom(skip), host: route is CompanionHostMemoryTransport);
+      var messages = messagesAfter(0);
       var input = CompanionAgentInput(system: system, messages: messages, tools: toolJson);
       final source = ModelSelection(provider: route.provider, model: route.model);
       final requestId = run.memory.store.reserveRequest(
@@ -701,7 +719,7 @@ class CompanionAgent extends ChangeNotifier {
         inputTokens: estimateTokens(input.json).ceil(),
         outputTokens: 800,
       )!;
-      final request = _CompanionAgentRequest(requestId, lightModel: source.model);
+      final request = _CompanionAgentRequest(requestId);
       run.request = request;
       run.memory.retainReceipt(request.settled.future);
       final priorText = run.text;
@@ -722,7 +740,7 @@ class CompanionAgent extends ChangeNotifier {
               skipped < historyCount) {
             // Rebuild from raw old lines: adjacent users may have been merged
             // with the current input. Current data and exchanges stay intact.
-            messages = messagesFrom(++skipped);
+            messages = messagesAfter(++skipped);
             input = input.withMessages(messages);
           }
           request.hostInput = input;
@@ -794,7 +812,7 @@ class CompanionAgent extends ChangeNotifier {
         answered = message != null;
         return message == null ? null : (message: message, requestId: requestId);
       } on CompanionHostError catch (error) {
-        final phone = CompanionLightMemoryTransport(apiKey: _apiKey, client: _client);
+        final phone = _phoneRoute();
         if (route is! CompanionHostMemoryTransport ||
             error.hostFailure == CompanionHostFailure.selectionChanged ||
             !request.notSentProven ||
@@ -963,7 +981,7 @@ class CompanionAgent extends ChangeNotifier {
     run.discard = discard;
     // A photo she is looking at for this turn is a request of its own.
     for (final abort in run.aborts.toList()) {
-      abort.abort();
+      abort();
     }
     final request = run.request;
     if (request != null) {
@@ -1048,7 +1066,7 @@ class _CompanionAgentRun {
   int? noticeDeliveryEpoch;
   int savedRows = 0;
   // Tool-side model requests (a photo look) that Stop must abort with the turn.
-  final aborts = <DshHttpAbort>{};
+  final aborts = <void Function()>{};
   String text = '';
   bool hasSessionReply = false;
   String? sessionActivity;
@@ -1058,7 +1076,7 @@ class _CompanionAgentRun {
 }
 
 class _CompanionAgentRequest extends CompanionAgentModelRequest {
-  _CompanionAgentRequest(super.id, {super.lightModel});
+  _CompanionAgentRequest(super.id);
 
   ({String provider, String model, Map<String, Object?> usage, DateTime saidAt})? completedReply;
   bool replyJournaled = false;

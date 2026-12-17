@@ -447,4 +447,121 @@ void main() {
     await expectLater(channel.installBackend('other'), failure);
     expect(socket.sent.length, 2);
   });
+
+  test('setMode returns effective mode and synthetic flag, defaulting safely for older Hosts', () async {
+    final (socket, channel) = fixture();
+    socket.result = {'mode': 'bypassPermissions', 'synthetic': true};
+    expect(await channel.setMode('claude/s1', 'bypassPermissions'), (mode: 'bypassPermissions', synthetic: true));
+
+    socket.result = {'mode': 'acceptEdits'};
+    expect(await channel.setMode('claude/s1', 'acceptEdits'), (mode: 'acceptEdits', synthetic: false));
+
+    // Older Hosts return an empty map `{}`.
+    socket.result = <String, Object?>{};
+    expect(await channel.setMode('claude/s1', 'plan'), (mode: 'plan', synthetic: false));
+
+    expect(socket.sent.map((r) => (r['op'], r['key'], r['mode'])), [
+      ('mode', 'claude/s1', 'bypassPermissions'),
+      ('mode', 'claude/s1', 'acceptEdits'),
+      ('mode', 'claude/s1', 'plan'),
+    ]);
+  });
+
+  test('create and resume pass optional mode and parse syntheticBypass capabilities', () async {
+    final (socket, channel) = fixture();
+    socket.handle = (r) {
+      if (r['op'] == 'link') {
+        socket.push({'id': r['id'], 'ok': false, 'error': {'code': 'unknown-op', 'message': 'no links'}});
+        return;
+      }
+      socket.reply(r, {
+        'key': 'claude/s1',
+        'backendId': 'claude',
+        'sessionId': 's1',
+        'cwd': '/w',
+        'status': 'idle',
+        'capabilities': {
+          'permissions': true,
+          'modes': {
+            'current': 'bypassPermissions',
+            'options': [
+              {'id': 'default', 'label': 'Default'},
+              {'id': 'bypassPermissions', 'label': 'Bypass'},
+            ],
+          },
+          'syntheticBypass': true,
+        },
+        'events': <Object?>[],
+      });
+    };
+    final created = await channel.create('claude', cwd: '/w', mode: 'bypassPermissions');
+    expect((created.capabilities.mode, created.capabilities.syntheticBypass), ('bypassPermissions', true));
+    expect(created.capabilities.copyWith(mode: 'default', syntheticBypass: false).syntheticBypass, isFalse);
+
+    final resumed = await channel.resume('claude', 's1', cwd: '/w', mode: 'acceptEdits');
+    expect(resumed.capabilities.syntheticBypass, isTrue);
+
+    final opens = socket.sent.where((r) => r['op'] == 'open').toList();
+    expect(opens.map((r) => r['mode']), ['bypassPermissions', 'acceptEdits']);
+
+    // Also supports top-level syntheticBypass on attachment snapshot.
+    final fromTop = AgentAttachment.fromJson({'key': 'claude/s2', 'syntheticBypass': true, 'capabilities': {}});
+    expect(fromTop.capabilities.syntheticBypass, isTrue);
+  });
+
+  test('respondPermission includes non-empty reject message and omits blank ones', () async {
+    final (socket, channel) = fixture();
+    socket.result = <String, Object?>{};
+    await channel.respondPermission('claude/s1', 'p1', 'reject', message: 'not now');
+    await channel.respondPermission('claude/s1', 'p2', 'reject', message: '   ');
+    expect(socket.sent.map((r) => r['decision']), [
+      {'kind': 'reject', 'message': 'not now'},
+      {'kind': 'reject'},
+    ]);
+  });
+
+  test('setMode over remote carrier returns {mode, synthetic} and falls back cleanly on {}', () async {
+    final calls = <Map<String, Object?>>[];
+    Object? nextResult = {'mode': 'bypassPermissions', 'synthetic': true};
+    final carrier = _RemoteCarrier((endpoint, args) {
+      expect(endpoint, agentBackendsCallEndpoint);
+      final req = (args['request']! as Map).cast<String, Object?>();
+      calls.add(req);
+      return {'ok': true, 'result': nextResult};
+    });
+    final client = DshClient.withCarrier(carrier);
+    addTearDown(client.close);
+    final channel = client.openAgentChannel();
+    addTearDown(channel.dispose);
+
+    expect(await channel.setMode('claude/s1', 'bypassPermissions'), (mode: 'bypassPermissions', synthetic: true));
+    nextResult = <String, Object?>{};
+    expect(await channel.setMode('claude/s1', 'default'), (mode: 'default', synthetic: false));
+    expect(calls, [
+      {'op': 'mode', 'key': 'claude/s1', 'mode': 'bypassPermissions'},
+      {'op': 'mode', 'key': 'claude/s1', 'mode': 'default'},
+    ]);
+  });
+}
+
+class _RemoteCarrier extends DshCarrier {
+  _RemoteCarrier(this._onCall);
+
+  final Object? Function(String endpoint, Map<String, Object?> args) _onCall;
+
+  @override
+  String get kind => 'remote-test';
+
+  @override
+  DshTracer? get tracer => null;
+
+  @override
+  Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async =>
+      RpcOk(_onCall(endpoint, args));
+
+  @override
+  Future<DshMuxLink> openLink(MuxOptions options) => Future.error(const DshTransportException('no mux'));
+
+  @override
+  Future<void> close() async {}
 }

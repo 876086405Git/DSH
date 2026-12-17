@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'package:dsh_client/companion.dart' show MemorySelection, companionGraphemePrefix;
+import 'package:dsh_client/dsh_client.dart' show CompanionScreenImage;
 
 /// Batching estimate, never a bill: keep the existing Chinese/ASCII rule of
 /// thumb, count whitespace too, and budget other Unicode by its UTF-8 bytes.
@@ -40,7 +41,7 @@ class CompanionContextEvent {
   final DateTime at;
   final String detail;
 
-  static const kinds = {'pet', 'feed', 'task-finished', 'renamed', 'screen'};
+  static const kinds = {'pet', 'feed', 'task-finished', 'renamed', 'screen', 'hive'};
 
   Map<String, Object?> toJson() {
     if (!_identifier(id) ||
@@ -227,6 +228,7 @@ List<Map<String, Object?>> companionRequestMessages(
   CompanionTurnContext? context,
   MemorySelection? memory,
   String? assistantPage,
+  CompanionScreenImage? image,
 }) {
   if (history.isEmpty || history.last.role != 'user') throw const FormatException('A request must end with user text');
   final out = <Map<String, Object?>>[];
@@ -239,8 +241,14 @@ List<Map<String, Object?>> companionRequestMessages(
           i == history.length - 1 &&
               ((context != null && !context.isEmpty) ||
                   (memory != null && memory.ids.isNotEmpty) ||
-                  assistantPage != null)
+                  assistantPage != null ||
+                  image != null)
           ? [
+              if (image != null)
+                {
+                  'type': 'image',
+                  'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': image.toJson()['data']},
+                },
               {'type': 'text', 'text': line.text},
               if (context != null && !context.isEmpty) {'type': 'text', 'text': context.text},
               if (memory != null && memory.ids.isNotEmpty) {'type': 'text', 'text': memory.block},

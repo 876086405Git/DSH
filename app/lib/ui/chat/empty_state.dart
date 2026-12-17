@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petTakesWhaleProvider;
@@ -74,39 +75,66 @@ const defaultSuggestions = <ChatSuggestion>[
 
 /// Tips about using DSH Go, one at a time under the suggestions. Each names
 /// a gesture or entry the app really has (see the handlers it describes):
-/// none about what 精简模式 put away ([hidden]).
-List<String> defaultTips({Set<SlimFeature> hidden = const {}}) => [
-  appL10n.viewTipSteer,
-  appL10n.viewTipMidRun,
-  appL10n.viewTipSlash,
-  appL10n.viewTipMention,
-  appL10n.viewTipReplyMenu,
-  appL10n.viewTipEditResend,
-  appL10n.viewTipQuote,
-  appL10n.viewTipTitleDetails,
-  appL10n.viewTipContextRing,
-  appL10n.viewTipDrawerMenu,
-  appL10n.viewTipSearch,
-  appL10n.viewTipSettingsSearch,
-  appL10n.viewTipModelHere,
-  appL10n.viewTipQuickPanel,
-  appL10n.viewTipFolderNewChat,
-  appL10n.viewTipSwitchHost,
-  appL10n.viewTipPasteImage,
-  appL10n.viewTipLauncher,
-  if (!hidden.contains(SlimFeature.pets)) ...[appL10n.viewTipPetBubble, appL10n.viewTipPetPlay],
-  appL10n.viewTipActivityStrip,
-  appL10n.viewTipImageZoom,
-  appL10n.viewTipQueuedRecall,
-  appL10n.viewTipKeyboard,
-  appL10n.viewTipShareIn,
-  appL10n.viewTipShareSelect,
-  appL10n.viewTipChartDrag,
-  appL10n.viewTipCopyPath,
-  if (!hidden.contains(SlimFeature.companion)) appL10n.viewTipCompanion,
-  appL10n.viewTipAnswerInline,
-  appL10n.viewTipWallpaper,
-];
+/// none about what 精简模式 put away ([hidden]), and on desktop none about
+/// mobile-only gestures (long-press, swipe, launcher icon, floating pets).
+List<String> defaultTips({Set<SlimFeature> hidden = const {}}) {
+  if (isDesktop) {
+    return [
+      appL10n.desktopTipSteer,
+      appL10n.viewTipMidRun,
+      appL10n.viewTipSlash,
+      appL10n.viewTipMention,
+      appL10n.desktopTipReplyMenu,
+      appL10n.desktopTipEditResend,
+      appL10n.viewTipQuote,
+      appL10n.viewTipTitleDetails,
+      appL10n.viewTipContextRing,
+      appL10n.desktopTipDrawerMenu,
+      appL10n.desktopTipSearch,
+      appL10n.viewTipSearch,
+      appL10n.viewTipModelHere,
+      appL10n.viewTipActivityStrip,
+      appL10n.viewTipQueuedRecall,
+      appL10n.desktopTipShortcuts,
+      appL10n.viewTipChartDrag,
+      appL10n.desktopTipCopyPath,
+      appL10n.viewTipAnswerInline,
+      appL10n.viewTipWallpaper,
+    ];
+  }
+  return [
+    appL10n.viewTipSteer,
+    appL10n.viewTipMidRun,
+    appL10n.viewTipSlash,
+    appL10n.viewTipMention,
+    appL10n.viewTipReplyMenu,
+    appL10n.viewTipEditResend,
+    appL10n.viewTipQuote,
+    appL10n.viewTipTitleDetails,
+    appL10n.viewTipContextRing,
+    appL10n.viewTipDrawerMenu,
+    appL10n.viewTipSearch,
+    appL10n.viewTipSettingsSearch,
+    appL10n.viewTipModelHere,
+    appL10n.viewTipQuickPanel,
+    appL10n.viewTipFolderNewChat,
+    appL10n.viewTipSwitchHost,
+    appL10n.viewTipPasteImage,
+    appL10n.viewTipLauncher,
+    if (!hidden.contains(SlimFeature.pets)) ...[appL10n.viewTipPetBubble, appL10n.viewTipPetPlay],
+    appL10n.viewTipActivityStrip,
+    appL10n.viewTipImageZoom,
+    appL10n.viewTipQueuedRecall,
+    appL10n.viewTipKeyboard,
+    appL10n.viewTipShareIn,
+    appL10n.viewTipShareSelect,
+    appL10n.viewTipChartDrag,
+    appL10n.viewTipCopyPath,
+    if (!hidden.contains(SlimFeature.companion)) appL10n.viewTipCompanion,
+    appL10n.viewTipAnswerInline,
+    appL10n.viewTipWallpaper,
+  ];
+}
 
 /// 当前时间的来源(测试里固定它,让问候语可复现)。
 @visibleForTesting
@@ -517,7 +545,7 @@ class ChatEmptyState extends StatelessWidget {
       if (suggestions.isNotEmpty)
         SuggestionCards(suggestions: suggestions, enabled: connected, onSuggestion: onSuggestion, firstIndex: order),
       if (connected && tipList.isNotEmpty) ...[
-        const SizedBox(height: tipGap),
+        SizedBox(height: isDesktop ? 10 : tipGap),
         FadeSlideIn(
           index: order + suggestions.length,
           // The tip's bulb sits 10 inside its tap area.

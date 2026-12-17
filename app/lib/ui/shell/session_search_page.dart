@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dsh_client/dsh_client.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
+import '../../desktop/ui/desktop_bits.dart' show desktopFocusRing, desktopHoverFill;
 import '../../l10n/l10n.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
@@ -147,6 +150,10 @@ class SessionSearchPage extends ConsumerStatefulWidget {
 class _SessionSearchPageState extends ConsumerState<SessionSearchPage> {
   final _field = TextEditingController();
   final _focus = FocusNode();
+  final _highlightedKey = GlobalKey();
+  int _selectedIndex = 0;
+  String _resultSignature = '';
+  List<SessionSearchResult> _flatResults = const [];
 
   @override
   void initState() {
@@ -166,6 +173,87 @@ class _SessionSearchPageState extends ConsumerState<SessionSearchPage> {
     _focus.requestFocus();
   }
 
+  int _syncResults(List<SessionSearchResult> flat) {
+    _flatResults = flat;
+    final signature = flat.map((r) => '${r.archived ? 'a' : 'c'}:${r.session.sessionId}').join('\u0000');
+    if (signature != _resultSignature) {
+      _resultSignature = signature;
+      _selectedIndex = flat.isEmpty ? -1 : 0;
+    } else if (flat.isEmpty) {
+      _selectedIndex = -1;
+    } else if (_selectedIndex < 0 || _selectedIndex >= flat.length) {
+      _selectedIndex = 0;
+    }
+    return _selectedIndex;
+  }
+
+  void _scrollHighlightedIntoView(bool toStart) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _highlightedKey.currentContext;
+      if (!mounted || ctx == null) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          ctx,
+          alignmentPolicy: toStart
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: AppMotion.of(context, AppMotion.quick),
+          curve: AppMotion.std,
+        ),
+      );
+    });
+  }
+
+  void _moveSelection(int delta) {
+    final count = _flatResults.length;
+    if (count == 0) return;
+    final base = _selectedIndex < 0 ? 0 : _selectedIndex;
+    var next = (base + delta) % count;
+    if (next < 0) next += count;
+    setState(() => _selectedIndex = next);
+    final toStart = next != base ? next < base : delta < 0;
+    _scrollHighlightedIntoView(toStart);
+  }
+
+  bool _activateHighlighted() {
+    if (_flatResults.isEmpty) return false;
+    final index = _selectedIndex.clamp(0, _flatResults.length - 1);
+    final result = _flatResults[index];
+    if (result.archived) {
+      unawaited(_openArchived(context, ref, result.session, (id) => Navigator.of(context).pop(id)));
+    } else {
+      Navigator.of(context).pop(result.session.sessionId);
+    }
+    return true;
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final composing = _field.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      unawaited(Navigator.of(context).maybePop());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      if (_flatResults.isEmpty) return KeyEventResult.ignored;
+      _moveSelection(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      if (_flatResults.isEmpty) return KeyEventResult.ignored;
+      _moveSelection(-1);
+      return KeyEventResult.handled;
+    }
+    if (isDesktop && (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter)) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      return _activateHighlighted() ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -173,68 +261,80 @@ class _SessionSearchPageState extends ConsumerState<SessionSearchPage> {
     final padding = MediaQuery.paddingOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dshSystemOverlay(theme.brightness),
-      child: AppBackdrop(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          // A phone on its side: clear of the cutout on both sides.
-          body: SideSafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(height: padding.top),
-                BackdropGroup(
-                  child: Padding(
-                    // 12 on both sides, like every page header.
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final back = GlassIconButton(
-                          icon: AppIcons.back,
-                          tooltip: l10n.commonBack,
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        );
-                        final field = _SearchField(
-                          controller: _field,
-                          focusNode: _focus,
-                          onClear: _clear,
-                          autofocus: !widget.archivedOnly,
-                          hint: widget.archivedOnly ? l10n.shellArchived : null,
-                        );
-                        // Wide: the field over the results' column, centred;
-                        // the back key stays at the edge, like a page's.
-                        if (SessionSearchPage.centresField(constraints.maxWidth + 24)) {
-                          return Stack(
-                            alignment: Alignment.center,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleKey,
+        child: AppBackdrop(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            // A phone on its side: clear of the cutout on both sides.
+            body: SideSafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(height: padding.top),
+                  BackdropGroup(
+                    child: Padding(
+                      // 12 on both sides, like every page header.
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final back = GlassIconButton(
+                            icon: AppIcons.back,
+                            tooltip: l10n.commonBack,
+                            onPressed: () => Navigator.of(context).maybePop(),
+                          );
+                          final field = _SearchField(
+                            controller: _field,
+                            focusNode: _focus,
+                            onClear: _clear,
+                            onSubmit: isDesktop
+                                ? () {
+                                    if (!_activateHighlighted()) _focus.requestFocus();
+                                  }
+                                : null,
+                            autofocus: !widget.archivedOnly,
+                            hint: widget.archivedOnly ? l10n.shellArchived : null,
+                          );
+                          // Wide: the field over the results' column, centred;
+                          // the back key stays at the edge, like a page's.
+                          if (SessionSearchPage.centresField(constraints.maxWidth + 24)) {
+                            return Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Align(alignment: Alignment.centerLeft, child: back),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: AppSpace.floatingWidth),
+                                  child: field,
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
                             children: [
-                              Align(alignment: Alignment.centerLeft, child: back),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: AppSpace.floatingWidth),
-                                child: field,
-                              ),
+                              back,
+                              const SizedBox(width: 8),
+                              Expanded(child: field),
                             ],
                           );
-                        }
-                        return Row(
-                          children: [
-                            back,
-                            const SizedBox(width: 8),
-                            Expanded(child: field),
-                          ],
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: ScrollEdgeFade(
-                    child: _SearchBody(
-                      now: widget.now,
-                      archivedOnly: widget.archivedOnly,
-                      onPick: (id) => Navigator.of(context).pop(id),
+                  Expanded(
+                    child: ScrollEdgeFade(
+                      child: _SearchBody(
+                        now: widget.now,
+                        archivedOnly: widget.archivedOnly,
+                        highlightedKey: _highlightedKey,
+                        onResults: _syncResults,
+                        onPick: (id) => Navigator.of(context).pop(id),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -248,6 +348,7 @@ class _SearchField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.onClear,
+    this.onSubmit,
     this.autofocus = true,
     this.hint,
   });
@@ -258,6 +359,7 @@ class _SearchField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final VoidCallback onClear;
+  final VoidCallback? onSubmit;
 
   @override
   Widget build(BuildContext context) {
@@ -279,8 +381,8 @@ class _SearchField extends StatelessWidget {
           autofocus: autofocus,
           textInputAction: TextInputAction.search,
           inputFormatters: [LengthLimitingTextInputFormatter(200)],
-          // The search key shows the results the keyboard was hiding.
-          onSubmitted: (_) => focusNode.unfocus(),
+          // On phones the search key hides the soft keyboard; on desktop Enter opens the highlighted result.
+          onSubmitted: (_) => onSubmit != null ? onSubmit!() : focusNode.unfocus(),
           style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.3),
           textAlignVertical: TextAlignVertical.center,
           decoration: InputDecoration(
@@ -318,9 +420,17 @@ class _SearchField extends StatelessWidget {
 enum _ArchivedAction { restore, delete }
 
 class _SearchBody extends ConsumerWidget {
-  const _SearchBody({required this.onPick, this.now, this.archivedOnly = false});
+  const _SearchBody({
+    required this.onPick,
+    required this.onResults,
+    this.highlightedKey,
+    this.now,
+    this.archivedOnly = false,
+  });
 
   final bool archivedOnly;
+  final GlobalKey? highlightedKey;
+  final int Function(List<SessionSearchResult>) onResults;
 
   final ValueChanged<String> onPick;
   final DateTime? now;
@@ -337,9 +447,12 @@ class _SearchBody extends ConsumerWidget {
     }
     final connected = ref.watch(activeConnectionProvider.select((c) => c.value != null));
     final host = ref.watch(activeHostProvider);
-    final hostName = ref.watch(hostNameProvider(host)) ?? (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
+    final hostName =
+        ref.watch(hostNameProvider(host)) ??
+        (host.isLocal ? (isDesktop ? l10n.desktopThisComputer : l10n.commonThisPhone) : l10n.commonRemoteHost);
 
     if (!connected && (sessions.value?.isEmpty ?? true)) {
+      onResults(const []);
       return _Notice(
         icon: host.isLocal ? AppIcons.power : AppIcons.disconnected,
         title: host.isLocal ? l10n.shellEngineNotRunning : l10n.shellHostNotConnected(hostName),
@@ -347,6 +460,7 @@ class _SearchBody extends ConsumerWidget {
       );
     }
     if (sessions.value == null && sessions.hasError) {
+      onResults(const []);
       return _Notice(
         icon: AppIcons.offline,
         title: l10n.shellChatsLoadFailed,
@@ -354,6 +468,7 @@ class _SearchBody extends ConsumerWidget {
       );
     }
     if (view.query.isEmpty && !archivedOnly) {
+      onResults(const []);
       final titlesOnly = ref.watch(sessionContentSearchProvider)?.knownUnsupported ?? false;
       return _Notice(
         icon: AppIcons.search,
@@ -361,7 +476,10 @@ class _SearchBody extends ConsumerWidget {
         body: titlesOnly ? l10n.shellSearchTitlesHint : l10n.shellSearchContentHint,
       );
     }
-    if (sessions.value == null) return _Notice(icon: AppIcons.loading, title: l10n.shellLoadingChatsEllipsis);
+    if (sessions.value == null) {
+      onResults(const []);
+      return _Notice(icon: AppIcons.loading, title: l10n.shellLoadingChatsEllipsis);
+    }
 
     late final archived = ref.read(sessionsProvider.notifier).archivedSessions;
     final results = !archivedOnly
@@ -374,9 +492,11 @@ class _SearchBody extends ConsumerWidget {
             showFolders: view.query.isEmpty ? archived.map((s) => s.cwd).toSet().length > 1 : view.results.showFolders,
           );
     if (archivedOnly && view.query.isEmpty && archived.isEmpty) {
+      onResults(const []);
       return _Notice(icon: AppIcons.archive, title: l10n.shellArchived, body: l10n.shellNoChatsYet);
     }
     if (results.isEmpty) {
+      onResults(const []);
       if (view.content == ContentSearchStatus.pending) {
         return const Padding(padding: EdgeInsets.only(top: 12), child: _ContentFooter.pending());
       }
@@ -393,16 +513,25 @@ class _SearchBody extends ConsumerWidget {
       );
     }
 
+    final flat = [...results.active, ...results.archived];
+    final synced = onResults(flat);
+    final activeHighlight = isDesktop && synced >= 0 ? synced.clamp(0, flat.length - 1) : -1;
     final current = ref.watch(currentSessionProvider);
     final clock = now ?? DateTime.now();
-    Widget tile(SessionSearchResult r) => SearchResultTile(
-      result: r,
-      terms: results.terms,
-      showFolder: results.showFolders,
-      current: r.session.sessionId == current,
-      now: clock,
-      onTap: () => r.archived ? _openArchived(context, ref, r.session) : onPick(r.session.sessionId),
-    );
+    Widget tile(SessionSearchResult r, int flatIndex) {
+      final highlighted = flatIndex == activeHighlight;
+      return SearchResultTile(
+        key: highlighted ? highlightedKey : null,
+        result: r,
+        terms: results.terms,
+        showFolder: results.showFolders,
+        current: r.session.sessionId == current,
+        highlighted: highlighted,
+        now: clock,
+        onTap: () => r.archived ? _openArchived(context, ref, r.session, onPick) : onPick(r.session.sessionId),
+      );
+    }
+
     final side = SessionSearchPage.sideFor(MediaQuery.sizeOf(context).width);
     final activeCount = results.active.length;
     final footerIndex = results.length + (results.archived.isEmpty ? 0 : 1);
@@ -413,18 +542,24 @@ class _SearchBody extends ConsumerWidget {
       itemBuilder: (context, i) {
         if (i == footerIndex) return _ContentFooter(view: view);
         final row = i < activeCount
-            ? tile(results.active[i])
+            ? tile(results.active[i], i)
             : i == activeCount
             ? _Eyebrow(l10n.shellArchived)
-            : tile(results.archived[i - activeCount - 1]);
+            : tile(results.archived[i - activeCount - 1], i - 1);
         return FadeSlideIn(index: i, child: row);
       },
     );
   }
+}
 
-  /// Archived conversations can't be opened as they are (the Host stops their
-  /// work); offer to restore before opening, or permanently delete them.
-  Future<void> _openArchived(BuildContext context, WidgetRef ref, SessionSummary session) async {
+/// Archived conversations can't be opened as they are (the Host stops their
+/// work); offer to restore before opening, or permanently delete them.
+Future<void> _openArchived(
+  BuildContext context,
+  WidgetRef ref,
+  SessionSummary session,
+  ValueChanged<String> onPick,
+) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final owner = container.read(activeHostProvider);
     final connection = container.read(activeConnectionProvider).value;
@@ -495,7 +630,6 @@ class _SearchBody extends ConsumerWidget {
       hosts.close();
       connections.close();
     }
-  }
 }
 
 /// One search hit: highlighted title with its date, the folder when the host's
@@ -507,6 +641,7 @@ class SearchResultTile extends StatelessWidget {
     required this.terms,
     required this.showFolder,
     required this.current,
+    this.highlighted = false,
     required this.now,
     required this.onTap,
   });
@@ -515,6 +650,9 @@ class SearchResultTile extends StatelessWidget {
   final List<String> terms;
   final bool showFolder;
   final bool current;
+
+  /// Keyboard-selected hit on desktop (↑ / ↓ + Enter).
+  final bool highlighted;
   final DateTime now;
   final VoidCallback onTap;
 
@@ -524,7 +662,10 @@ class SearchResultTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
-    final shape = Squircle.border(AppShape.md);
+    final shape = Squircle.border(
+      AppShape.md,
+      side: highlighted ? BorderSide(color: desktopFocusRing(context), width: 1.2) : BorderSide.none,
+    );
     final session = result.session;
     final title = sessionTitle(session);
     final folder = showFolder ? folderLabel(session.cwd) : null;
@@ -535,7 +676,7 @@ class SearchResultTile extends StatelessWidget {
 
     return Semantics(
       button: true,
-      selected: current,
+      selected: current || highlighted,
       label: [
         title,
         if (session.running) l10n.shellCurrentlyRunning,
@@ -560,12 +701,13 @@ class SearchResultTile extends StatelessWidget {
               duration: AppMotion.of(context, AppMotion.quick),
               curve: AppMotion.std,
               builder: (context, t, child) {
-                final fill = sessionSelectionColor(context);
+                final base = sessionSelectionColor(context);
+                final currentFill = base.withValues(alpha: base.a * t);
+                final fill = highlighted
+                    ? Color.alphaBlend(desktopHoverFill(context), currentFill)
+                    : currentFill;
                 return Ink(
-                  decoration: ShapeDecoration(
-                    color: fill.withValues(alpha: fill.a * t),
-                    shape: shape,
-                  ),
+                  decoration: ShapeDecoration(color: fill, shape: shape),
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
                   child: child,
                 );
@@ -584,7 +726,7 @@ class SearchResultTile extends StatelessWidget {
                             fontSize: 15,
                             height: 1.4,
                             color: result.archived ? scheme.onSurfaceVariant : scheme.onSurface,
-                            fontWeight: current ? FontWeight.w600 : FontWeight.w500,
+                            fontWeight: current || highlighted ? FontWeight.w600 : FontWeight.w500,
                           ),
                           highlight: hit,
                         ),
@@ -598,6 +740,10 @@ class SearchResultTile extends StatelessWidget {
                         date,
                         style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: colors.textTertiary)),
                       ),
+                      if (highlighted) ...[
+                        const SizedBox(width: 8),
+                        Icon(AppIcons.enterKey, size: 14, color: colors.textTertiary),
+                      ],
                     ],
                   ),
                   if (folder != null) ...[

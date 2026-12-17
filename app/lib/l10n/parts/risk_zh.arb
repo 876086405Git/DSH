@@ -7,6 +7,30 @@
   "riskAllowForChatTitle": "本对话都允许？",
   "riskAllowForChatBody": "这个对话之后的命令和改动都直接放行，可在输入框上方随时关闭。",
   "riskAllowForChatAction": "全部允许",
+  "riskAllowForRoomTitle": "本房间放行 {name}？",
+  "@riskAllowForRoomTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "riskAllowForRoomBody": "这个房间里 {name} 之后的操作将直接放行，可在成员权限里随时改回。",
+  "@riskAllowForRoomBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "riskAllowForRoomAction": "放行 {name}",
+  "@riskAllowForRoomAction": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "riskPetOverlayTitle": "显示在其他应用上层？",
   "riskPetOverlayBody": "在系统设置给 DSH Go 开「显示在其他应用上层」，宠物就能跨 App 出现。",
   "riskPetOverlayAction": "去设置",

@@ -2541,7 +2541,7 @@ void main() {
     store.markRequestSent(id);
     const receipt = {'provider': 'deepseek', 'model': model, 'complete': true, 'terminal': 'complete',
       'input_uncached': 12, 'output_tokens': 8, 'stop_reason': 'end_turn', 'http_status': 200};
-    expect(store.deferNoticeUsage(requestId: id, model: model, usage: receipt), isTrue);
+    expect(store.deferNoticeUsage(requestId: id, provider: 'deepseek', model: model, usage: receipt), isTrue);
     deferScreen('screen::notice-peer');
     final path = '${store.databasePath}.screen-usage.sqlite';
     final side = sqlite3.open(path);

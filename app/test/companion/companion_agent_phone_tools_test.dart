@@ -355,7 +355,7 @@ void main() {
     final requests = <Map<String, Object?>>[];
     final executedMemory = <String>[];
     final agent = CompanionAgent(
-      apiKey: () => 'synthetic',
+      mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
       client: () => MockClient.streaming((request, body) async {
         requests.add(jsonDecode(await body.bytesToString()) as Map<String, Object?>);
         return _modelReply(switch (requests.length) {

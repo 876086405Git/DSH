@@ -11,6 +11,7 @@
 // The tavern keeps the whole-screen veil ([CompanionLogLayout.page]).
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' show max, min, pi;
 import 'dart:ui' show ImageFilter;
 
@@ -40,6 +41,7 @@ import '../theme/semantic_colors.dart';
 import '../theme/surfaces.dart';
 import '../theme/typography.dart';
 import 'companion_chrome.dart';
+import 'companion_hive_card.dart';
 
 /// Her colour in the log: the pink of her bond pearls.
 const companionLogHerTone = Color(0xFFFF9DB5);
@@ -105,6 +107,18 @@ class CompanionLogEntry {
       screen = false,
       tool = null;
 
+  /// A room in the hive she opened for the person; [text] is its id.
+  const CompanionLogEntry.room(this.text)
+    : speaker = CompanionLogSpeaker.room,
+      code = false,
+      who = null,
+      tone = null,
+      messageId = null,
+      at = null,
+      screen = false,
+      tool = null,
+      files = null;
+
   final CompanionLogSpeaker speaker;
   final String text;
 
@@ -154,7 +168,7 @@ class CompanionLogEntry {
   String toString() => '${speaker.name}: $text';
 }
 
-enum CompanionLogSpeaker { her, you, narration, files }
+enum CompanionLogSpeaker { her, you, narration, files, room }
 
 /// How the log sits: the tavern's whole-screen veil, or her room's drawer at
 /// half or full height.
@@ -240,6 +254,12 @@ List<CompanionLogEntry> companionLogFromChat(
       final time = a.$2.at!.compareTo(b.$2.at!);
       return time == 0 ? a.$1.compareTo(b.$1) : time;
     });
+  final rooms = <CompanionLogEntry>[];
+  void takeRooms() {
+    out.addAll(rooms);
+    rooms.clear();
+  }
+
   var aside = 0;
   // Files of turns before the earliest one fetched wait for that turn.
   var file = 0;
@@ -262,8 +282,18 @@ List<CompanionLogEntry> companionLogFromChat(
       out.add(asides[aside++].$2);
     }
     final kept = _read[item] ??= [?_entryOf(item, emotions, actions)];
-    out.addAll(kept);
+    for (final entry in kept) {
+      if (entry.speaker == CompanionLogSpeaker.room) {
+        rooms.add(entry);
+        continue;
+      }
+      // A room stands under what she says of it, in the turn it was opened in.
+      if (entry.speaker == CompanionLogSpeaker.you) takeRooms();
+      out.add(entry);
+      if (entry.speaker == CompanionLogSpeaker.her) takeRooms();
+    }
   }
+  takeRooms();
   // Files of the last fetched turn follow its messages.
   for (final group in artifacts.skip(file)) {
     out.add(CompanionLogEntry.files(group));
@@ -298,6 +328,8 @@ CompanionLogEntry? _entryOf(ChatItem item, Map<String, String> emotions, Map<Str
       return said.isEmpty ? null : CompanionLogEntry.you(dshUiReplyChip(said) ?? said, at: time);
     case AssistantChatItem(:final id, :final text, :final streaming, :final time, :final screenLine):
       return _her(text, emotions, actions, streaming: streaming, messageId: id, at: time, screen: screenLine);
+    case ToolChatItem(name: 'companion_hive_start', :final resultText) when _roomOf(resultText) != null:
+      return CompanionLogEntry.room(_roomOf(resultText)!);
     case ToolChatItem():
       final view = ToolView.of(item);
       final subject = view.summary.trim();
@@ -308,6 +340,18 @@ CompanionLogEntry? _entryOf(ChatItem item, Map<String, String> emotions, Map<Str
       );
     default:
       return null;
+  }
+}
+
+/// The room `hive_start` opened (companion_hive_tools.dart); null while it runs or when it failed.
+String? _roomOf(String result) {
+  try {
+    return switch (jsonDecode(result)) {
+      {'ok': true, 'room': final String room} => room,
+      _ => null,
+    };
+  } on FormatException {
+    return null;
   }
 }
 
@@ -1778,6 +1822,17 @@ class _LogLine extends StatelessWidget {
                   ],
                 )
               : ArtifactCard(sessionId: id, group: entry.files!),
+        );
+      case CompanionLogSpeaker.room:
+        return Padding(
+          padding: EdgeInsets.only(top: first ? 0 : 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.88),
+              child: CompanionHiveCard(room: entry.text),
+            ),
+          ),
         );
       case CompanionLogSpeaker.her || CompanionLogSpeaker.you:
         break;

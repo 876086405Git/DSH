@@ -65,7 +65,6 @@ class CompanionHostMemoryTransport implements CompanionAgentModelTransport {
   @override
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
-    String? reservedModel,
     required String category,
     required String system,
     required String input,

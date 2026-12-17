@@ -203,6 +203,7 @@ class _Archive {
       mapHandoff: handoff,
       ui: ui,
       apiKey: 'actual-test-key',
+      mind: const CompanionMind.deepseek(apiKey: 'actual-test-key'),
       lightClientFactory: client ?? () => MockClient((_) async => http.Response('not selected', 503)),
       requestId: nextId,
       host: host,
@@ -1285,6 +1286,7 @@ void main() {
         mapHandoff: archive.handoff,
         ui: archive.ui,
         apiKey: 'actual-test-key',
+        mind: const CompanionMind.deepseek(apiKey: 'actual-test-key'),
         lightClientFactory: () => MockClient((_) async => http.Response('not selected', 503)),
         requestId: archive.nextId,
         host: CompanionAgentTaskHost(

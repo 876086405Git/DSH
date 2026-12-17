@@ -64,6 +64,7 @@ class PetSprite extends StatefulWidget {
     this.bundle,
     this.still = false,
     this.paused = false,
+    this.minFrameMs = 0,
   });
 
   final PetPack pack;
@@ -89,6 +90,11 @@ class PetSprite extends StatefulWidget {
   /// Unlike [still], this does not reset the frame or restart the animation.
   final bool paused;
 
+  /// Optional minimum display interval in milliseconds for looping animations.
+  /// When larger than a frame's native `ms`, multiple frames are strided together
+  /// so the real-time cycle duration stays identical while reducing frame wakeups.
+  final int minFrameMs;
+
   @override
   State<PetSprite> createState() => PetSpriteState();
 }
@@ -109,6 +115,7 @@ class PetSpriteState extends State<PetSprite> with WidgetsBindingObserver, Singl
   /// sheet decodes).
   PetAnimation? _shown;
   int _frame = 0;
+  int? _pendingNextFrame;
   Timer? _timer;
   final _clock = Stopwatch()..start();
   Duration? _due;
@@ -178,6 +185,8 @@ class PetSpriteState extends State<PetSprite> with WidgetsBindingObserver, Singl
       _start();
     } else if (oldWidget.paused != widget.paused) {
       _pauseChanged();
+    } else if (oldWidget.minFrameMs != widget.minFrameMs) {
+      _schedule();
     }
   }
 
@@ -281,7 +290,27 @@ class PetSpriteState extends State<PetSprite> with WidgetsBindingObserver, Singl
       }
       return;
     }
-    _arm(Duration(milliseconds: anim.frames[_frame].ms), _advance);
+    final (nextFrame, delayMs) = _nextStep(anim, _frame, widget.minFrameMs);
+    _pendingNextFrame = nextFrame;
+    _arm(Duration(milliseconds: delayMs), _advance);
+  }
+
+  static (int?, int) _nextStep(PetAnimation anim, int current, int minFrameMs) {
+    final frames = anim.frames;
+    if (minFrameMs <= 0 || !anim.loop || frames.length <= 1) {
+      final next = current + 1 >= frames.length ? (anim.loop ? 0 : null) : current + 1;
+      return (next, frames[current].ms);
+    }
+    var index = current;
+    var totalMs = 0;
+    var steps = 0;
+    while (steps < frames.length) {
+      totalMs += frames[index].ms;
+      index = (index + 1) % frames.length;
+      steps++;
+      if (totalMs >= minFrameMs) break;
+    }
+    return (index, totalMs);
   }
 
   void _cancelTimer() {
@@ -328,15 +357,12 @@ class PetSpriteState extends State<PetSprite> with WidgetsBindingObserver, Singl
     final anim = _shown;
     if (anim == null || !mounted) return;
     final previousCell = anim.frames[_frame].i;
-    if (_frame + 1 >= anim.frames.length) {
-      if (!anim.loop) {
-        _end();
-        return;
-      }
-      _frame = 0;
-    } else {
-      _frame++;
+    final next = _pendingNextFrame;
+    if (next == null) {
+      _end();
+      return;
     }
+    _frame = next % anim.frames.length;
     // Repeated cells still advance on their original clock, without repainting.
     if (anim.frames[_frame].i != previousCell) _repaint.value++;
     _schedule();

@@ -58,3 +58,8 @@ export 'src/transport/peer_connection.dart';
 export 'src/transport/relay_transport.dart';
 export 'src/transport/transport.dart';
 export 'src/transport/webrtc_transport.dart';
+
+export 'src/gateway/channel.dart';
+export 'src/gateway/dial.dart';
+export 'src/gateway/pair_link.dart';
+export 'src/gateway/session.dart';

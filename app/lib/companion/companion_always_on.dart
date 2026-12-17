@@ -597,7 +597,8 @@ class _ResidentUi
         CompanionInitiativeRoom,
         CompanionAgentAmbientUi,
         CompanionAgentNotificationUi,
-        CompanionAgentNoticeUi {
+        CompanionAgentNoticeUi,
+        CompanionTellingUi {
   _ResidentUi(this.owner);
   final CompanionAlwaysOnOwner owner;
   @override
@@ -615,6 +616,23 @@ class _ResidentUi
   @override
   Future<bool> deliverFollowup({required String id, required String text}) =>
       owner.channel.deliver(epoch: owner._status.epoch, name: owner._name, text: text, id: id);
+  @override
+  bool get canTell =>
+      owner.active &&
+      !owner.agent.running &&
+      owner._voices.isEmpty &&
+      owner._voicePreparations.isEmpty &&
+      (presentationAvailable || owner._status.notificationAvailable);
+  @override
+  Future<bool> tell(CompanionTelling telling) async {
+    final (:id, :text, note: _, :emotion) = telling;
+    if (presentationAvailable && await presentLine(id: 'hive:$id', text: text, emotion: emotion, speak: true)) return true;
+    try {
+      return await deliverFollowup(id: 'hive:$id', text: text);
+    } on PlatformException {
+      return false;
+    }
+  }
   @override
   Future<bool> deliverNotice({required String id, required String text, required int noticeEpoch}) => owner.channel
       .deliver(epoch: owner._status.epoch, name: owner._name, text: text, id: id, noticeEpoch: noticeEpoch);

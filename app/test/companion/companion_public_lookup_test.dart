@@ -135,6 +135,7 @@ class _Archive {
     direct: CompanionLookupDirect(
       client: () => MockClient(reply),
       apiKey: () => key,
+      mind: CompanionMind.deepseek(apiKey: key),
       nowMilliseconds: () => now,
       estimateTokens: estimate ?? (_) => 1000,
     ),
@@ -183,6 +184,7 @@ void main() {
   }) => CompanionLookupDirect(
     client: () => client,
     apiKey: () => key,
+    mind: CompanionMind.deepseek(apiKey: key),
     nowMilliseconds: () => now,
     estimateTokens: estimate ?? (text) => text.runes.length,
   );
@@ -1024,7 +1026,7 @@ void main() {
     final transport = direct(
       MockClient((request) async {
         posts++;
-        expect(request.url.toString(), companionLightEndpoint);
+        expect(request.url.toString(), const CompanionMind.deepseek().endpoint.toString());
         expect(request.headers['x-api-key'], 'deepseek-test-key');
         expect(request.body, checked);
         final body = jsonDecode(request.body) as Map;

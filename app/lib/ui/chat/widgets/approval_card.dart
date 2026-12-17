@@ -22,6 +22,25 @@ typedef ApprovalResponder = Future<void> Function(ApprovalRequest request, Appro
 /// "本对话都允许":允许这一次,并让本对话之后的审批都自动放行。
 typedef ApprovalAllowAll = Future<void> Function(ApprovalRequest request);
 
+/// 外部 Agent 的"本对话全部放行":切到 bypass/full-access 并返回失败原因(成功为 null)。
+typedef ApprovalAllowForSession = Future<String?> Function(ApprovalRequest request);
+
+final _allowAlwaysPrefix = RegExp(
+  r'^(?:always\s+allow|allow\s+always|always|总是允许|始终允许)[\s:：·\-]*',
+  caseSensitive: false,
+);
+
+/// Formats a backend `allow-always` option label honestly: strips redundant
+/// generic prefixes and surfaces the narrow rule scope (`允许此类 · git status`),
+/// falling back to concise `允许此类` when the backend sent only a generic label.
+String formatAllowAlwaysLabel(L10n l10n, String? rawLabel) {
+  final trimmed = rawLabel?.trim() ?? '';
+  if (trimmed.isEmpty) return l10n.chatAllowSimilar;
+  final scope = trimmed.replaceFirst(_allowAlwaysPrefix, '').trim();
+  if (scope.isEmpty) return l10n.chatAllowSimilar;
+  return l10n.chatAllowSimilarRule(scope);
+}
+
 /// 审批卡:**屏幕上最显眼的东西,但不靠大红色**。
 ///
 /// 本机没有 bash 沙箱,审批是最后一道闸。外壳与标题行是 [ChatCard] 的
@@ -45,6 +64,8 @@ class ApprovalCard extends StatefulWidget {
     required this.request,
     required this.onRespond,
     this.onAllowAll,
+    this.onAllowAlways,
+    this.onAllowForSession,
     this.view,
     this.onRiskRouteChanged,
   });
@@ -52,8 +73,14 @@ class ApprovalCard extends StatefulWidget {
   final ApprovalRequest request;
   final ApprovalResponder onRespond;
 
-  /// null 时不显示"本对话都允许"。
+  /// DSH 原生对话的"本对话都允许";null 时不显示。
   final ApprovalAllowAll? onAllowAll;
+
+  /// 外部 Agent 后端提供的窄范围"允许此类";仅在 `request.offersAllowAlways` 为真时显示。
+  final ApprovalAllowAll? onAllowAlways;
+
+  /// 外部 Agent 的"本对话全部放行";触发风险确认后切至放行模式。
+  final ApprovalAllowForSession? onAllowForSession;
   final ValueChanged<ModalRoute<Object?>>? onRiskRouteChanged;
 
   /// 对应的工具调用(有的话用它的命令 / 路径做正文)。
@@ -63,13 +90,15 @@ class ApprovalCard extends StatefulWidget {
   State<ApprovalCard> createState() => _ApprovalCardState();
 }
 
+enum _ApprovalBusy { reject, allowOnce, allowAlways, allowForSession }
+
 class _ApprovalCardState extends State<ApprovalCard> {
-  ApprovalDecision? _busy;
+  _ApprovalBusy? _busy;
 
   Future<void> _respond(ApprovalDecision decision) async {
     if (_busy != null) return;
     Feel.tap();
-    setState(() => _busy = decision);
+    setState(() => _busy = decision == ApprovalDecision.reject ? _ApprovalBusy.reject : _ApprovalBusy.allowOnce);
     await widget.onRespond(widget.request, decision);
     // 成功时卡片会随 HostRequestCancelled 消失;失败时恢复可点。
     if (mounted) setState(() => _busy = null);
@@ -83,9 +112,34 @@ class _ApprovalCardState extends State<ApprovalCard> {
     if (!await confirmRisk(context, RiskNotices.allowForChat, onRouteChanged: widget.onRiskRouteChanged) || !mounted) {
       return;
     }
-    setState(() => _busy = ApprovalDecision.allowOnce);
+    setState(() => _busy = _ApprovalBusy.allowOnce);
     await allowAll(widget.request);
     if (mounted) setState(() => _busy = null);
+  }
+
+  Future<void> _allowAlways() async {
+    final allowAlways = widget.onAllowAlways;
+    if (_busy != null || allowAlways == null || !widget.request.offersAllowAlways) return;
+    Feel.tap();
+    setState(() => _busy = _ApprovalBusy.allowAlways);
+    await allowAlways(widget.request);
+    if (mounted) setState(() => _busy = null);
+  }
+
+  Future<void> _allowForSession() async {
+    final allowForSession = widget.onAllowForSession;
+    if (_busy != null || allowForSession == null) return;
+    Feel.tap();
+    if (!await confirmRisk(context, RiskNotices.allowForChat, onRouteChanged: widget.onRiskRouteChanged) || !mounted) {
+      return;
+    }
+    setState(() => _busy = _ApprovalBusy.allowForSession);
+    final error = await allowForSession(widget.request);
+    if (!mounted) return;
+    setState(() => _busy = null);
+    if (error != null && error.trim().isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(error.trim())));
+    }
   }
 
   String get _title {
@@ -154,7 +208,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         side: BorderSide(color: colors.outline.withValues(alpha: 0.5)),
                       ),
-                      child: _BusySwap(busy: _busy == ApprovalDecision.reject, child: Text(l10n.chatDecline)),
+                      child: _BusySwap(busy: _busy == _ApprovalBusy.reject, child: Text(l10n.chatDecline)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -166,7 +220,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       child: _BusySwap(
-                        busy: _busy == ApprovalDecision.allowOnce,
+                        busy: _busy == _ApprovalBusy.allowOnce,
                         color: colors.onPrimary,
                         child: Text(l10n.chatAllowOnce),
                       ),
@@ -174,7 +228,52 @@ class _ApprovalCardState extends State<ApprovalCard> {
                   ),
                 ],
               ),
-              if (widget.onAllowAll != null)
+              if (widget.onAllowAlways != null && widget.request.offersAllowAlways) ...[
+                const SizedBox(height: 8),
+                Tooltip(
+                  message: widget.request.allowAlwaysLabel ?? '',
+                  child: FilledButton.tonal(
+                    key: const ValueKey('approval-allow-always'),
+                    onPressed: _busy == null ? _allowAlways : null,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    child: _BusySwap(
+                      busy: _busy == _ApprovalBusy.allowAlways,
+                      color: colors.onSecondaryContainer,
+                      child: Text(
+                        formatAllowAlwaysLabel(l10n, widget.request.allowAlwaysLabel),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (widget.onAllowForSession != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Center(
+                    child: TextButton(
+                      key: const ValueKey('approval-allow-session'),
+                      onPressed: _busy == null ? _allowForSession : null,
+                      style: TextButton.styleFrom(
+                        foregroundColor: dsh.warning,
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        textStyle: theme.textTheme.labelMedium?.copyWith(fontSize: 13),
+                      ),
+                      child: _BusySwap(
+                        busy: _busy == _ApprovalBusy.allowForSession,
+                        color: dsh.warning,
+                        child: Text(l10n.chatAllowSessionBypass),
+                      ),
+                    ),
+                  ),
+                )
+              else if (widget.onAllowAll != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Center(

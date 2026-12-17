@@ -196,7 +196,7 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
       final models = await fetchTavernModels(_baseUrl.text.trim(), await _currentKey(), headers: headers);
       if (!mounted) return;
       if (models.isEmpty) return setState(() => _fetchNote = l10n.tavernChannelNoModels);
-      final picked = await _pickModel(context, models, _model.text.trim());
+      final picked = await pickTavernModel(context, models, _model.text.trim());
       if (picked != null && mounted) {
         _model.text = picked;
         setState(() => _modelError = null);
@@ -481,7 +481,7 @@ class _TavernChannelEditPageState extends ConsumerState<TavernChannelEditPage> {
 }
 
 /// The endpoint's models in a sheet with a search field; the one tapped.
-Future<String?> _pickModel(BuildContext context, List<String> models, String current) => showAppSheet<String>(
+Future<String?> pickTavernModel(BuildContext context, List<String> models, String current) => showAppSheet<String>(
   context,
   isScrollControlled: true,
   heightFactor: 0.8,

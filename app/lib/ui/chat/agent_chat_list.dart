@@ -21,6 +21,7 @@ import 'widgets/change_card.dart';
 import 'widgets/command_row.dart';
 import 'widgets/message_stamp.dart';
 import 'widgets/notice_row.dart';
+import 'widgets/peer_message.dart';
 import 'widgets/question_card.dart';
 import 'widgets/tool_row.dart';
 import 'widgets/turn_footnote.dart';
@@ -43,10 +44,12 @@ class AgentChatList extends ConsumerStatefulWidget {
     this.pending,
     this.onRespond,
     this.onAllowAlways,
+    this.onAllowForSession,
     this.onAnswer,
     this.onDismissQuestion,
     this.onOpenSubagent,
     this.onQuote,
+    this.onSecondLook,
     this.onOpenTurn,
     this.toTop,
     this.readOnly = false,
@@ -67,12 +70,16 @@ class AgentChatList extends ConsumerStatefulWidget {
   final PendingPrompt? pending;
   final ApprovalResponder? onRespond;
   final ApprovalAllowAll? onAllowAlways;
+  final ApprovalAllowForSession? onAllowForSession;
   final QuestionResponder? onAnswer;
   final Future<void> Function(UserQuestionRequest request)? onDismissQuestion;
   final SubagentOpener? onOpenSubagent;
 
   /// 「引用」 on a message: the passage above the composer, as DSH's.
   final ValueChanged<String>? onQuote;
+
+  /// 「叫别的 Agent 看看」, for the last reply.
+  final VoidCallback? onSecondLook;
 
   /// A turn's footnote tapped: where the turn's steps are (DSH opens its
   /// trajectory there).
@@ -313,6 +320,10 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
           : item,
       showActions: showActions,
       onQuote: widget.readOnly ? null : widget.onQuote,
+      onSecondLook:
+          widget.readOnly || widget.running || !identical(widget.items.whereType<AssistantChatItem>().lastOrNull, item)
+          ? null
+          : widget.onSecondLook,
       footnote: footnote == null ? null : TurnFootnote(trace: footnote, onTap: widget.onOpenTurn),
       onTap: stamp == null ? null : () => _toggleStamp(item.key),
       stamp: stamp == null ? null : MessageStampLine(id: item.key, open: _stamp, label: stamp),
@@ -321,6 +332,10 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
 
   /// The files sent with a message show as cards, not as the paths the agent reads.
   Widget _sent(UserChatItem item, String key) {
+    final peer = parsePeerDelivery(item.requestId, item.text);
+    if (peer != null) {
+      return PeerMessages(delivery: peer, items: widget.items, attachments: _sentAttachments('u${item.seq}', const []));
+    }
     final (:text, :files) = splitUploadedFiles(item.text);
     return UserBubble(
       text: text,
@@ -361,9 +376,10 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
           item: item,
           card: card,
           onRespond: respond,
-          onAllowAll: widget.readOnly || !(item.pendingApproval?.offersAllowAlways ?? false)
+          onAllowAlways: widget.readOnly || !(item.pendingApproval?.offersAllowAlways ?? false)
               ? null
               : widget.onAllowAlways,
+          onAllowForSession: widget.readOnly ? null : widget.onAllowForSession,
           onOpenSubagent: widget.onOpenSubagent,
         ),
         item.key,
@@ -372,9 +388,11 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
         tools: tools,
         live: live,
         onRespond: respond,
-        onAllowAll: widget.readOnly ? null : widget.onAllowAlways,
+        onAllowAlways: widget.readOnly ? null : widget.onAllowAlways,
+        onAllowForSession: widget.readOnly ? null : widget.onAllowForSession,
         onOpenSubagent: widget.onOpenSubagent,
       ),
+      final PeerTalkRow row => PeerTalk(row: row, self: ref.read(agentChatProvider).session?.backendId ?? ''),
       // The list draws the fold itself, with this for the rows inside.
       TurnProcessRow() => const SizedBox.shrink(),
       NoticeRowData(:final item) => NoticeRow(item: item),
@@ -384,7 +402,8 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
       ApprovalRow(:final request) => ApprovalCard(
         request: request,
         onRespond: respond,
-        onAllowAll: widget.readOnly || !request.offersAllowAlways ? null : widget.onAllowAlways,
+        onAllowAlways: widget.readOnly || !request.offersAllowAlways ? null : widget.onAllowAlways,
+        onAllowForSession: widget.readOnly ? null : widget.onAllowForSession,
       ),
       QuestionRow(:final request) => agentQuestionCard(
         request: request,

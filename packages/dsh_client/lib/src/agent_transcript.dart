@@ -231,6 +231,7 @@ class AgentTranscript {
   String? model;
   String? title;
   String? mode;
+  bool syntheticBypass = false;
   String? effort;
   String? cwd;
   String? backendVersion;
@@ -307,6 +308,7 @@ class AgentTranscript {
     _clear();
     status = 'idle';
     model = title = mode = effort = cwd = backendVersion = null;
+    syntheticBypass = false;
     contextUsed = contextMax = null;
     todos = const [];
     goal = null;
@@ -400,7 +402,10 @@ class AgentTranscript {
       case 'session.ready':
         model = asString(event['model']) ?? model;
         cwd = asString(event['cwd']) ?? cwd;
-        mode = asString(event['permissionMode']) ?? mode;
+        mode = asString(event['permissionMode']) ?? asString(event['mode']) ?? mode;
+        if (event.containsKey('syntheticBypass') || event.containsKey('synthetic')) {
+          syntheticBypass = (event['syntheticBypass'] ?? event['synthetic']) == true;
+        }
         effort = asString(event['effort']) ?? effort;
         backendVersion = asString(event['backendVersion']) ?? backendVersion;
         contextMax = asInt(event['contextWindow']) ?? contextMax;
@@ -422,7 +427,12 @@ class AgentTranscript {
       case 'effort.changed':
         effort = asString(event['effort']);
       case 'mode.changed':
-        mode = asString(event['modeId']) ?? mode;
+        mode = asString(event['modeId']) ?? asString(event['mode']) ?? mode;
+        if (event.containsKey('syntheticBypass') || event.containsKey('synthetic')) {
+          syntheticBypass = (event['syntheticBypass'] ?? event['synthetic']) == true;
+        } else if (mode != null && !const {'bypassPermissions', 'full-access', 'danger-full-access'}.contains(mode)) {
+          syntheticBypass = false;
+        }
       case 'commands.changed':
         commandsRevision++;
       case 'turn.start':
@@ -1143,6 +1153,19 @@ class AgentTranscript {
   /// `ask_user_question` / `skill` / `read_image` (MCP tools keep their
   /// `mcp__…` names) with the arguments DSH's cards read. [_Normal.hidden]:
   /// drawn elsewhere (Claude's Task* list feeds the todo dock).
+  /// A call as it would show in a chat, for a place that has nothing but its name and
+  /// what it is about.
+  static ToolChatItem callOf(String name, JsonMap args, {String? title}) {
+    final normal = _normalize(name, jsonEncode(args), title == null ? null : {'title': title});
+    return ToolChatItem(
+      callId: '',
+      name: normal.name,
+      arguments: jsonEncode(normal.args),
+      status: ToolStatus.running,
+      meta: normal.meta,
+    );
+  }
+
   static _Normal _normalize(String name, String argsJson, JsonMap? view) {
     final args = asMapOrEmpty(tryDecodeJson(argsJson));
     final title = asString(view?['title']);
@@ -1153,6 +1176,12 @@ class AgentTranscript {
         if (entry.value != null) entry.key: entry.value,
     }, meta);
 
+    // The Host's own tools for talking to other agents, as a DSH session has them.
+    // An ACP agent names the tool in the title.
+    if ([name, title ?? ''].where((each) => each.startsWith('mcp__peers__')).firstOrNull case final own?) {
+      final tool = own.substring('mcp__peers__'.length);
+      return _Normal(tool == 'peers' ? tool : 'peers_$tool', args, null);
+    }
     switch (name) {
       case 'Bash' || 'PowerShell' || 'execute':
         return to('bash', {
@@ -1356,17 +1385,27 @@ class _Turn {
 }
 
 /// One of an agent's own answers to a permission request.
-typedef AgentPermissionOption = ({String id, String kind, String name});
+typedef AgentPermissionOption = ({String id, String kind, String label});
 
 /// What an agent's permission request and question carry beyond DSH's own.
 extension AgentApprovalRequest on ApprovalRequest {
   /// The backend's answers (`allow-once`, `allow-always`, `reject`…).
   List<AgentPermissionOption> get agentOptions => [
     for (final option in asListOrEmpty(raw['options']).map(asMapOrEmpty))
-      (id: asString(option['id']) ?? '', kind: asString(option['kind']) ?? '', name: asString(option['name']) ?? ''),
+      (
+        id: asString(option['id']) ?? '',
+        kind: asString(option['kind']) ?? '',
+        label: asString(option['label']) ?? asString(option['name']) ?? '',
+      ),
   ];
 
   bool get offersAllowAlways => agentOptions.any((o) => o.kind == 'allow-always');
+
+  /// Human-readable label of the first `allow-always` option when non-empty.
+  String? get allowAlwaysLabel {
+    final label = agentOptions.where((o) => o.kind == 'allow-always').firstOrNull?.label.trim();
+    return label == null || label.isEmpty ? null : label;
+  }
 }
 
 /// How an agent's question is answered: a plan to approve, a sign-in step,

@@ -343,10 +343,10 @@ export function apply(ctx, config) {
   };
 
   // External agent sessions: one hub for the bridge's lifetime, served over HTTP/WS and Remote.
-  // Its sessions get ask_dsh straight from this bridge; agent hosts elsewhere find it in ask.json.
+  // Its sessions and DSH's talk to each other (agents/peers.js); agent hosts elsewhere reach DSH through ask.json.
   const ask = createDshAsk(() => ctx.get('sessionController'));
   ctx.effect(() => () => ask.close(), 'dsh-go-bridge: ask_dsh');
-  const agentHost = mountAgentHost(ctx, { mcpServers: async (cwd, key) => [await ask.server(cwd, key)] });
+  const agentHost = mountAgentHost(ctx, { skips: agent => isCompanion(agent) });
   const hostTerminals = mountHostTerminals(ctx);
   ctx.inject(['sessionController'], () => {
     void ask.publish().catch(error => ctx.logger?.warn?.(`ask_dsh discovery unavailable (${error?.code ?? 'failed'})`));

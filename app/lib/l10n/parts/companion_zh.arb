@@ -254,8 +254,25 @@
   "companionModelFlashHint": "快，也省",
   "companionModelPro": "DeepSeek V4 Pro",
   "companionModelProHint": "更聪明，慢一些、贵一些",
-  "companionLightNoKey": "轻量模式要用 DeepSeek API Key，在设置里填上就能和我聊啦。",
+  "companionMindOther": "别的模型",
+  "companionMindOtherHint": "填上地址和 Key，接上任意服务",
+  "companionMindImages": "能看图片",
+  "companionMindImagesHint": "打开后，她可以帮你看相册里的照片",
+  "companionMindWorks": "通了，可以用。",
+  "companionMindFailed": "没试成：{detail}",
+  "@companionMindFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMindUse": "就用它",
+  "companionLightNoKey": "我还没有能用的模型。在设置里填上 DeepSeek API Key，或者在「她的模型」里换一个，就能和我聊啦。",
   "companionLightBadKey": "API Key 好像不对，或者已经失效了。",
+  "companionLightNoModel": "那边找不到这个模型，看看模型名和地址对不对。",
+  "companionLightNoCredit": "账户里没有余额了，充值后再来找我吧。",
+  "companionLightUnreachable": "连不上模型那边，看看网络和地址对不对。",
   "companionLightBusy": "那边有点忙，等一下再和我说吧。",
   "companionNotConnectedTryLight": "现在连不上电脑那边。你可以检查连接，或在「对话方式」里换成轻量模式。",
   "companionHostModelUnavailable": "电脑那边还没选好模型。选好后我们再聊，或在「对话方式」里换成轻量模式。",
@@ -1319,7 +1336,7 @@
       }
     }
   },
-  "companionNoticesFooter": "只把你选的 App 通知发给她用的模型（目前为 DeepSeek）。原文不存，只留她记下的近况（记忆页可删），本机仅存条数、用量和去重标记。锁屏时不看。",
+  "companionNoticesFooter": "只把你选的 App 通知发给她用的模型。原文不存，只留她记下的近况（记忆页可删），本机仅存条数、用量和去重标记。锁屏时不看。",
   "companionNoticesFailed": "没改成，再试一次",
   "companionNoticeLevelOff": "不看",
   "companionNoticeLevelOffHint": "这个 App 的通知她不读",

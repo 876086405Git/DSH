@@ -253,6 +253,11 @@ abstract final class AppIcons {
   static const sshHost = DshGlyphs.terminalWindow;
   static const remoteHost = DshGlyphs.devices;
   static const remoteHosts = DshGlyphs.devices;
+
+  /// How a paired device is reached: the same network, straight across, through a relay.
+  static const pathLan = DshGlyphs.broadcast;
+  static const pathDirect = DshGlyphs.link;
+  static const pathRelay = DshGlyphs.cloud;
   static const webConsole = DshGlyphs.globe;
   static const checkUpdate = DshGlyphs.arrowCircleUp;
   static const autoUpdate = DshGlyphs.clockClockwise;
@@ -506,6 +511,9 @@ abstract final class AppIcons {
   static const removeMember = DshGlyphs.userMinus;
   static const makeAdmin = DshGlyphs.crownSimple;
   static const team = DshGlyphs.usersThree;
+
+  /// 蜂巢:各台设备上的 Agent 和它们之间的来往。
+  static const hive = DshGlyphs.graph;
   static const conversations = DshGlyphs.chats;
   static const chat = DshGlyphs.chatCircle;
   static const announcement = DshGlyphs.megaphone;

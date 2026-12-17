@@ -4,7 +4,7 @@
   "sources": [
     {
       "path": "app/test/companion/companion_host_memory_transport_test.dart",
-      "sha256": "a307cdd85a66e3e5718ebb2fcfa08f2bf215e67a7891099528c85c1b4c6a0503"
+      "sha256": "960fce5d3e3a2731b6cfdf2f3f9caee534f679e28864eb80f3480058041d32bb"
     },
     {
       "path": "app/test/companion/companion_host_usage_owner_test.dart",
@@ -24,27 +24,27 @@
     },
     {
       "path": "app/test/companion/companion_light_test.dart",
-      "sha256": "942b47c6aa56f820c25c3b86ec7ef26fe4dd9f80f0d2bc60bd709ba02860a705"
+      "sha256": "3ccef9f5b7318f7874188b0dfb3a41123cdd6a2fa7d3fc55ebd9dea40da96374"
     },
     {
       "path": "app/test/companion/companion_memory_control_replay_test.dart",
-      "sha256": "9a44d95eddc4b8c2468a0909753b3d74ce0b294d98a6c6cf33e29b9d07742485"
+      "sha256": "f0d05423f421ed709c5e467373e8fcbc3f2a9cbb8bffb2b6f384eb7335859fa3"
     },
     {
       "path": "app/test/companion/companion_memory_dates_replay_test.dart",
-      "sha256": "ed1149ccfe2353a8f07978f4e833eca13c7a9dcc5a25c3e4268643310a931d4c"
+      "sha256": "1c9f0137f0b938ac191441f0b59f95f77bf5f9050dae38e87010ba4b316e1662"
     },
     {
       "path": "app/test/companion/companion_memory_idle_replay_test.dart",
-      "sha256": "fcc5d4dbb76ba1a3c0603c91c1a7b46f523784a8e6d830af6a9faa08ac835d0b"
+      "sha256": "4b9ebb58d3f11abd4b0518daceaa302b01db8ab38bfb9bf65af3755699cb1276"
     },
     {
       "path": "app/test/companion/companion_memory_input_test.dart",
-      "sha256": "7f6bf62e316a108305a74d02a943d2a4a83f88c656e478aa894f74ab3e209ea3"
+      "sha256": "86c56298313b30a108b0d3572a2a0465e8f12c7f78b30ee004705aaa68739195"
     },
     {
       "path": "app/test/companion/companion_memory_lifecycle_test.dart",
-      "sha256": "da660f8208f05903db5b178541f124a549fa9ea927198cdc52eb08cf06ff7df1"
+      "sha256": "5ffcc2d340914bc64c1ac3d43c043060dad55af416e578cf5f0bc209b0ccc1b0"
     },
     {
       "path": "app/test/companion/companion_memory_owner_test.dart",
@@ -52,11 +52,11 @@
     },
     {
       "path": "app/test/companion/companion_memory_worker_test.dart",
-      "sha256": "14d7e873eb41ab499e0b1d5becc0298db4658ebc9e6d1449f0f404a558c3e988"
+      "sha256": "771041e49da75a1d1627650c77fe9cf0e7be241f73d97ee0e7e4f63fd83759a8"
     },
     {
       "path": "app/test/companion/companion_page_test.dart",
-      "sha256": "8e5f749a645541d6eeaa71af4f9e752343f555e479faed02d5cfb4d79b598c17"
+      "sha256": "2c1418990c3ac9b7ff2401c9b1b0fb141f4d4fedac4e2643fc9845fc884568df"
     },
     {
       "path": "app/test/companion/companion_recall_room_test.dart",
@@ -92,7 +92,7 @@
     },
     {
       "path": "app/test/flutter_test_config.dart",
-      "sha256": "16b5eeafdad695f862a923ddcae1d46c750f81bf8ba03a7bb2752d09def3faa9"
+      "sha256": "5b6fa71667d72acd9d29a0b4c79c5bb0a16f643cc677c8d6f8c2b141e00e3656"
     },
     {
       "path": "app/test/support/bundle.dart",
@@ -104,7 +104,7 @@
     },
     {
       "path": "app/test/support/companion_notes_peer.dart",
-      "sha256": "8dafe139457fcbbfa42b4e75b89a89dea03a386bd49be6deb43fe8d7bb93eee0"
+      "sha256": "68a78ec89c3aaf2edafe0179338068a5e35777acf39ddb41e247e4c9d02511c6"
     },
     {
       "path": "app/test/support/companion_session_peer.dart",
@@ -112,7 +112,7 @@
     },
     {
       "path": "app/test/support/test_defaults.dart",
-      "sha256": "5ee71d775f7e4ed373ea6b3b90bc9c6b191a53ebbcc08ec04f4c9d3299ae1753"
+      "sha256": "2d742de600a5d5c81f91ae335d5c5de89abc6b7b3abd3d783ee09419923ee904"
     },
     {
       "path": "app/test/support/test_fonts.dart",
@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/dsh_client/test/companion_memory_flow_test.dart",
-      "sha256": "7a959c6905c9c2c7096e8a0ab315b35b5e91a7cdb41f38d965dea9762b32b7bb"
+      "sha256": "244d8ac2c1522354b78d497e96a6c9bcb615efed99a637363cda0f0755f30f95"
     },
     {
       "path": "packages/dsh_client/test/companion_memory_merge_rules_test.dart",

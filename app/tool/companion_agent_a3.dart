@@ -388,7 +388,7 @@ class _Replay {
         if (open == null) throw StateError('No active manual replay turn');
         return open();
       },
-      apiKey: () => key,
+      mind: () => CompanionMind.deepseek(apiKey: key),
     );
     agent = currentAgent;
     final handoff = CompanionMapHandoff(maps);
@@ -556,6 +556,7 @@ class _Replay {
           mapHandoff: handoff,
           ui: _ManualTaskUi(isTurnCurrent, (task) => record('task_accepted', {'task': task})),
           apiKey: key,
+          mind: CompanionMind.deepseek(apiKey: key),
           lightClientFactory: () => openTurnClient(),
           requestId: companionMemoryId,
         );

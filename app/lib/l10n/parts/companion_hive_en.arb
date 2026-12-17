@@ -1,0 +1,19 @@
+{
+  "companionHiveLineDecide": "“{room}” needs you to decide: {question}",
+  "companionHiveLineChoose": "“{room}” needs you to decide: {question} ({options})",
+  "companionHiveLineAllow": "{agent} is waiting in “{room}” for you to allow something. Have a look?",
+  "companionHiveLineTrouble": "{agent} can’t go on in “{room}”: {reason}",
+  "companionHiveLineStuck": "“{room}” has stopped at “{task}”. Shall I give them a nudge?",
+  "companionHiveLinePaused": "They went back and forth a lot in “{room}” and stopped. Go on?",
+  "companionHiveLineDone": "“{room}” is done: {result}",
+  "companionHiveLineDonePlain": "“{room}” is done. Have a look?",
+  "companionHiveAway": "{device} isn’t connected",
+  "companionHiveCard": "Room “{room}”, {status}",
+  "companionHiveHelpers": "Who she asks for help",
+  "companionHiveHelpersAbout": "When you have her put agents to work and name nobody, she asks these.",
+  "companionHiveHelpersAll": "Everyone signed in",
+  "companionHiveHelpersAllAbout": "On the device in use",
+  "companionHiveHelpersCount": "{count} picked",
+  "companionHiveHelpersNotHere": "Not on this device",
+  "companionHiveHelpersNobody": "Connect a device that has agents to pick from them here."
+}

@@ -390,6 +390,7 @@ class CompanionPromptCapability {
     this.phoneMemory = false,
     int? phoneMemoryVersion,
     this.selectedPage = false,
+    this.hive = false,
     this.chatUsage = false,
   }) : phoneMemoryVersion = phoneMemoryVersion ?? (phoneMemory ? 2 : 0);
   final String instanceId;
@@ -415,6 +416,9 @@ class CompanionPromptCapability {
 
   /// This bridge accepts a shared page in the matching request-only sidecar.
   final bool selectedPage;
+
+  /// This bridge takes the hive tools of the phone and what she heard of her rooms.
+  final bool hive;
 
   /// Owner-only observations for marked ordinary chat calls. This is not
   /// complete billing coverage for background, compaction, or other agents.
@@ -459,6 +463,7 @@ class CompanionPromptCapability {
       phoneMemory: map['phoneMemory'] == true,
       phoneMemoryVersion: map['phoneMemoryVersion'] as int?,
       selectedPage: map['selectedPage'] == true,
+      hive: map['hive'] == true,
       chatUsage: map['chatUsage'] == true,
     );
   }

@@ -1,0 +1,150 @@
+{
+  "desktopChats": "对话",
+  "desktopDevices": "设备",
+  "desktopAgents": "Agent",
+  "desktopFoldSidebar": "收起侧栏",
+  "desktopUnfoldSidebar": "展开侧栏",
+  "desktopResizeSidebar": "拖动调整侧栏宽度",
+  "desktopMinimize": "最小化",
+  "desktopMaximize": "最大化",
+  "desktopRestore": "还原",
+  "desktopClose": "关闭",
+  "desktopRecent": "最近",
+  "desktopThisComputer": "这台电脑",
+  "desktopStarting": "正在启动",
+  "desktopFailed": "没有启动",
+  "desktopFailedText": "这台电脑的主机没能启动",
+  "desktopDevicesOnline": "{count} 台设备在线",
+  "@desktopDevicesOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopNoDeviceOnline": "没有设备在线",
+  "desktopShortcuts": "快捷键",
+  "desktopKeySearch": "搜索对话",
+  "desktopKeyNewChat": "新对话",
+  "desktopKeySections": "切换对话、蜂巢、设备、Agent",
+  "desktopKeySidebar": "收起或展开侧栏",
+  "desktopKeySettings": "设置",
+  "desktopKeyBack": "返回",
+  "desktopKeySend": "发送",
+  "desktopKeyNewLine": "换行",
+  "desktopKeyHelp": "快捷键",
+  "desktopRenameComputer": "给这台电脑改名",
+  "desktopComputerName": "电脑名",
+  "desktopPairTitle": "连接手机",
+  "desktopPairHint": "用手机版 DSH Go 扫一扫",
+  "desktopPairExpires": "{time} 后失效",
+  "@desktopPairExpires": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPairExpired": "已失效",
+  "desktopPairRenew": "换一个",
+  "desktopPairCopy": "复制链接",
+  "desktopPaired": "已连上",
+  "desktopPairAnother": "再连一台",
+  "desktopDevicesKnown": "已连接的设备",
+  "desktopDevicesKnownHint": "它们能看到这台电脑上的 Agent",
+  "desktopDevicesNone": "还没有设备",
+  "desktopDevicesNoneHint": "扫左边的码，手机就连上了",
+  "desktopOnline": "在线",
+  "desktopAway": "离线",
+  "desktopAwaySince": "离线 · {ago}",
+  "@desktopAwaySince": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPathLan": "局域网",
+  "desktopPathP2p": "直连",
+  "desktopPathRelay": "中转",
+  "desktopRemove": "移除",
+  "desktopRemoveAsk": "移除「{name}」？",
+  "@desktopRemoveAsk": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoveText": "会马上断开，再连要重新扫码",
+  "desktopJoin": "加入另一台电脑",
+  "desktopJoinHint": "粘贴那台电脑的配对链接",
+  "desktopJoinAction": "加入",
+  "desktopJoinFailed": "没有加入，链接可能已失效",
+  "desktopHiveRooms": "群",
+  "desktopHiveActivity": "动态",
+  "desktopDshRunning": "在运行",
+  "desktopDshFound": "已找到",
+  "desktopNeedsPart": "还差一个运行组件",
+  "desktopWelcome": "欢迎使用 DSH Go",
+  "desktopWelcomeText": "先看看这台电脑上有什么，再连上手机",
+  "desktopStepComputer": "这台电脑",
+  "desktopStepPhone": "手机",
+  "desktopStepStart": "开始",
+  "desktopScanTitle": "这台电脑上的 Agent",
+  "desktopScanText": "找到的都能直接用，也能和手机上的一起干活",
+  "desktopScanLooking": "正在查看…",
+  "desktopCanInstall": "可以装上",
+  "desktopSignIn": "登录",
+  "desktopNext": "下一步",
+  "desktopSkip": "跳过",
+  "desktopStart": "开始",
+  "desktopPhoneTitle": "连上手机",
+  "desktopReadyTitle": "准备好了",
+  "desktopReadyText": "以后在「设备」里连手机",
+  "desktopReadyAgents": "{count} 个 Agent 可用",
+  "@desktopReadyAgents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopReadyPhone": "已连上 {name}",
+  "@desktopReadyPhone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopTipSteer": "生成中右键发送键，可以插话、排队或打断",
+  "desktopTipReplyMenu": "右键 AI 的回复，可以复制、引用或重新生成",
+  "desktopTipEditResend": "右键自己的消息，可以改写后重发，原对话不动",
+  "desktopTipDrawerMenu": "右键侧栏里的对话，可以置顶、改名或归档",
+  "desktopTipCopyPath": "改动卡里右键某个文件，可以复制它的路径",
+  "desktopTipShortcuts": "Enter 发送、Shift+Enter 换行，按 Ctrl+/ 查看全部快捷键",
+  "desktopTipSearch": "按 Ctrl+K 搜索对话，方向键选中后回车直接打开",
+  "desktopAgentRunningHintBusy": "生成中 · 右键发送可打断",
+  "desktopActivityTipSpeed": "右键胶囊，可看实时出字速度",
+  "desktopActivityTipSendModes": "右键发送键，可选排队或中断",
+  "desktopActivityTipFork": "右键回复，可分叉或重新回答",
+  "desktopActivityTipEditResend": "右键已发消息，可编辑后重发",
+  "desktopActivityTipSearch": "按 Ctrl+K 快速搜索历史对话",
+  "desktopActivityTipShortcuts": "按 Ctrl+/ 查看全部快捷键",
+  "desktopFirewallMissingTitle": "允许局域网访问",
+  "desktopFirewallMissingBody": "要让同一个 Wi-Fi 里的手机找到这台电脑，Windows 需要允许 DSH Go 主机接入专用网络，要你确认一次。",
+  "desktopFirewallMissingAction": "允许通过防火墙",
+  "desktopFirewallBlockedTitle": "Windows 防火墙正在阻止连接",
+  "desktopFirewallBlockedBody": "Windows 里有一条阻止规则，同一个 Wi-Fi 里的手机暂时找不到这台电脑。确认后会自动换成专用网络放行规则。",
+  "desktopFirewallBlockedAction": "修复防火墙规则",
+  "desktopFirewallAllowing": "等待确认…",
+  "desktopFirewallCancelled": "已取消确认。这台电脑照常用，只是手机暂时连不上，随时可再点一次。",
+  "desktopFirewallFailed": "没能添加防火墙规则，请稍后再试。",
+  "desktopCloseToTray": "关闭窗口时收进托盘",
+  "desktopCloseToTrayHint": "主机继续在后台运行，从托盘可随时重新打开；关闭后点窗口关闭键会直接退出",
+  "desktopFeelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错和切换模式时的提示音",
+  "desktopEnterSends": "按 Enter 发送",
+  "desktopEnterSendsHint": "开启后，Enter 发送、Shift+Enter 换行；关闭后，Ctrl/⌘+Enter 发送。",
+  "desktopSoundsSection": "声音"
+}

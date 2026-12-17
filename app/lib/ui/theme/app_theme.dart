@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../desktop/platform.dart';
 import 'accent.dart';
 import 'app_icons.dart';
 import 'ink_glow.dart';
@@ -173,6 +174,9 @@ ThemeData _build(
     scaffoldBackgroundColor: scheme.surface,
     canvasColor: scheme.surface,
     textTheme: textTheme,
+    // Tests run on a computer too and keep the phone's type unless they ask for the desktop.
+    fontFamily: isDesktop ? AppType.desktopFamily(Platform.operatingSystem) : null,
+    fontFamilyFallback: isDesktop ? AppType.desktopFallback(Platform.operatingSystem) : null,
     extensions: [colors, surfaces, themeStyle],
     pageTransitionsTheme: transitions,
     visualDensity: VisualDensity.standard,

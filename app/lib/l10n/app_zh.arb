@@ -1541,6 +1541,8 @@
     }
   },
   "agentHandoffAsk": "先看看现在的状态，再告诉我你打算怎么继续。",
+  "agentAlreadyAllowed": "已经在另一台设备上允许了",
+  "agentAlreadyRefused": "已经在另一台设备上拒绝了",
   "agentControlModel": "模型",
   "agentControlMode": "权限模式",
   "agentControlModeSemantics": "权限模式：{mode}",
@@ -1562,6 +1564,10 @@
   "agentControlModeFullAccess": "不受沙箱限制，也不再请求同意，请谨慎使用",
   "agentControlModeCodexPlan": "先调研和规划，沿用当前的权限",
   "agentControlModeCustom": "沿用配置文件里的沙箱和审批设置",
+  "agentControlModeCodexPhone": "手机无沙箱，运行命令仍会询问；免确认请选「完全访问」",
+  "agentControlModeAsleepHint": "当前对话休眠中，切换仅在本对话唤醒后生效",
+  "agentControlModeSyntheticNote": "当前由主机自动放行工具权限，提问与方案确认仍会由你决定。",
+  "agentControlModeResetBypass": "关闭全部放行",
   "agentControlCompact": "压缩上下文",
   "agentControlCompactHint": "把之前的对话总结成摘要，腾出空间",
   "agentControlCompactTitle": "压缩上下文？",
@@ -1842,6 +1848,96 @@
       }
     }
   },
+  "peersToolList": "看看有哪些 Agent",
+  "peersToolSend": "发给别的 Agent",
+  "peersToolWait": "等回复",
+  "peersToolRead": "看对话",
+  "peersAsk": "问 {agent}",
+  "@peersAsk": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "peersTell": "留言给 {agent}",
+  "@peersTell": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "peersReply": "回答",
+  "peersWithdraw": "撤回提问",
+  "peersAsks": "问",
+  "peersAnswers": "回答",
+  "peersNotes": "留言",
+  "peersSilent": "没有答复",
+  "peersTalk": "和 {agents} 商量",
+  "@peersTalk": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      }
+    }
+  },
+  "peersWaiting": "等 {agents} 回复",
+  "@peersWaiting": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      }
+    }
+  },
+  "peersSays": "{agent}：{text}",
+  "@peersSays": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "peersReplyTo": "回答 {agent}",
+  "@peersReplyTo": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "peersCut": "后面还有 {count} 字，在 {agent} 的对话里",
+  "@peersCut": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "peersWhole": "看原文 · {count} 字",
+  "@peersWhole": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peersWorkOpen": "拉了一个群",
+  "peersWorkDone": "做完一件事",
+  "peersWorkAsk": "请你决定",
+  "peersWorkDrop": "放下一件事",
+  "peersWorkTake": "认领一件事",
+  "peersWorkAdd": "列出要做的事",
+  "peersWorkStep": "报了进度",
+  "peersWorkLook": "看看群里的任务",
   "agentSettingsTitle": "Agent 设置",
   "agentSettingsEntryHint": "登录、API Key 和新对话默认值",
   "agentSettingsSignInGroup": "账号与登录",
@@ -3791,6 +3887,16 @@
   },
   "chatDecline": "拒绝",
   "chatAllowOnce": "允许本次",
+  "chatAllowSimilar": "允许此类",
+  "chatAllowSimilarRule": "允许此类 · {rule}",
+  "@chatAllowSimilarRule": {
+    "placeholders": {
+      "rule": {
+        "type": "String"
+      }
+    }
+  },
+  "chatAllowSessionBypass": "本对话全部放行",
   "chatAllowForChat": "本对话都允许",
   "chatSaveToDownloads": "存到「下载」",
   "chatCopyPath": "复制路径",
@@ -4871,8 +4977,25 @@
   "companionModelFlashHint": "快，也省",
   "companionModelPro": "DeepSeek V4 Pro",
   "companionModelProHint": "更聪明，慢一些、贵一些",
-  "companionLightNoKey": "轻量模式要用 DeepSeek API Key，在设置里填上就能和我聊啦。",
+  "companionMindOther": "别的模型",
+  "companionMindOtherHint": "填上地址和 Key，接上任意服务",
+  "companionMindImages": "能看图片",
+  "companionMindImagesHint": "打开后，她可以帮你看相册里的照片",
+  "companionMindWorks": "通了，可以用。",
+  "companionMindFailed": "没试成：{detail}",
+  "@companionMindFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "companionMindUse": "就用它",
+  "companionLightNoKey": "我还没有能用的模型。在设置里填上 DeepSeek API Key，或者在「她的模型」里换一个，就能和我聊啦。",
   "companionLightBadKey": "API Key 好像不对，或者已经失效了。",
+  "companionLightNoModel": "那边找不到这个模型，看看模型名和地址对不对。",
+  "companionLightNoCredit": "账户里没有余额了，充值后再来找我吧。",
+  "companionLightUnreachable": "连不上模型那边，看看网络和地址对不对。",
   "companionLightBusy": "那边有点忙，等一下再和我说吧。",
   "companionNotConnectedTryLight": "现在连不上电脑那边。你可以检查连接，或在「对话方式」里换成轻量模式。",
   "companionHostModelUnavailable": "电脑那边还没选好模型。选好后我们再聊，或在「对话方式」里换成轻量模式。",
@@ -5936,7 +6059,7 @@
       }
     }
   },
-  "companionNoticesFooter": "只把你选的 App 通知发给她用的模型（目前为 DeepSeek）。原文不存，只留她记下的近况（记忆页可删），本机仅存条数、用量和去重标记。锁屏时不看。",
+  "companionNoticesFooter": "只把你选的 App 通知发给她用的模型。原文不存，只留她记下的近况（记忆页可删），本机仅存条数、用量和去重标记。锁屏时不看。",
   "companionNoticesFailed": "没改成，再试一次",
   "companionNoticeLevelOff": "不看",
   "companionNoticeLevelOffHint": "这个 App 的通知她不读",
@@ -6076,6 +6199,338 @@
   "companionBindSessionUnsupported": "这台主机的引擎版本太旧，先升级主机再绑定旧会话吧。",
   "companionBindSessionInUse": "这段对话正绑在另一位伙伴身上。",
   "companionBindSessionFailed": "没绑上，稍后再试一次。",
+  "companionHiveLineDecide": "「{room}」那边等你拿个主意：{question}",
+  "@companionHiveLineDecide": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLineChoose": "「{room}」那边等你拿个主意：{question}（{options}）",
+  "@companionHiveLineChoose": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "question": {
+        "type": "String"
+      },
+      "options": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLineAllow": "{agent} 在「{room}」里停着，等你点一下允许，去看看？",
+  "@companionHiveLineAllow": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLineTrouble": "「{room}」里 {agent} 做不下去了：{reason}",
+  "@companionHiveLineTrouble": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "agent": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLineStuck": "「{room}」停在「{task}」了，要我去催一声吗？",
+  "@companionHiveLineStuck": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLinePaused": "「{room}」里来回说了好多遍，先停下了。要继续吗？",
+  "@companionHiveLinePaused": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLineDone": "「{room}」做完啦：{result}",
+  "@companionHiveLineDone": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "result": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveLineDonePlain": "「{room}」做完啦，去看看？",
+  "@companionHiveLineDonePlain": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveAway": "{device}没连上",
+  "@companionHiveAway": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveCard": "群「{room}」，{status}",
+  "@companionHiveCard": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "companionHiveHelpers": "默认找谁帮忙",
+  "companionHiveHelpersAbout": "让她请 Agent 做事，没说找谁时，就找这几位。",
+  "companionHiveHelpersAll": "登录好的都找",
+  "companionHiveHelpersAllAbout": "在正在用的设备上",
+  "companionHiveHelpersCount": "{count} 位",
+  "@companionHiveHelpersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "companionHiveHelpersNotHere": "这台设备上没有",
+  "companionHiveHelpersNobody": "连上有 Agent 的设备，就能在这里选。",
+  "computerThisComputer": "这台电脑",
+  "computerErrUnknown": "{name} 已经不认识这台设备了，可能在电脑上被移除过。请重新扫码配对。",
+  "@computerErrUnknown": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "computerErrVersion": "{name} 的版本和这个 App 不兼容，请把两边都更新到最新。",
+  "@computerErrVersion": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "computerErrUnreachable": "连不上 {name}。请确认它开着，并且和这台设备在同一个网络里。",
+  "@computerErrUnreachable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "computerNoDshTitle": "这台电脑上没有 DSH。其他 Agent 和蜂巢照常可用，对话、文件这些要 DSH。",
+  "computerDshIdleTitle": "DSH 还没启动。其他 Agent 和蜂巢照常可用，对话和文件要先启动它。",
+  "computerNoChatsYet": "启动 DSH 后，对话会列在这里",
+  "computerStartDsh": "启动 DSH",
+  "computerInstallDsh": "安装 DSH",
+  "computerDshFailed": "DSH 没能启动：{error}",
+  "@computerDshFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "computerSectionTitle": "电脑",
+  "computerSectionFooter": "装有 DSH Go 桌面版的电脑，扫它的配对二维码即可，不需要账号和 SSH。",
+  "computerPairEntry": "扫码配对电脑",
+  "computerPairSubtitle": "扫描电脑上 DSH Go 显示的二维码，或粘贴它的配对链接",
+  "computerPairAddress": "地址",
+  "computerPairHint": "只配对你自己的电脑：这条链接让这台设备获得它的全部 Agent。",
+  "computerPairErrNotLink": "这不是电脑的配对链接。",
+  "computerPairErrExpired": "配对码过期或已经用过了。请在电脑上重新生成一个。",
+  "computerPairErrUnreachable": "连不上这台电脑。请确认它开着，并且和这台设备在同一个网络里。",
+  "computerPairErrRefused": "这台电脑拒绝了配对（版本不兼容或不认识这个码）。",
+  "computerRemoveTitle": "移除 {name}？",
+  "@computerRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "computerRemoveBody": "移除后这台设备不再连它；要再连需要重新配对。电脑那边的记录不会自动删除。",
+  "computerRemove": "移除",
+  "computerRename": "名称",
+  "desktopChats": "对话",
+  "desktopDevices": "设备",
+  "desktopAgents": "Agent",
+  "desktopFoldSidebar": "收起侧栏",
+  "desktopUnfoldSidebar": "展开侧栏",
+  "desktopResizeSidebar": "拖动调整侧栏宽度",
+  "desktopMinimize": "最小化",
+  "desktopMaximize": "最大化",
+  "desktopRestore": "还原",
+  "desktopClose": "关闭",
+  "desktopRecent": "最近",
+  "desktopThisComputer": "这台电脑",
+  "desktopStarting": "正在启动",
+  "desktopFailed": "没有启动",
+  "desktopFailedText": "这台电脑的主机没能启动",
+  "desktopDevicesOnline": "{count} 台设备在线",
+  "@desktopDevicesOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopNoDeviceOnline": "没有设备在线",
+  "desktopShortcuts": "快捷键",
+  "desktopKeySearch": "搜索对话",
+  "desktopKeyNewChat": "新对话",
+  "desktopKeySections": "切换对话、蜂巢、设备、Agent",
+  "desktopKeySidebar": "收起或展开侧栏",
+  "desktopKeySettings": "设置",
+  "desktopKeyBack": "返回",
+  "desktopKeySend": "发送",
+  "desktopKeyNewLine": "换行",
+  "desktopKeyHelp": "快捷键",
+  "desktopRenameComputer": "给这台电脑改名",
+  "desktopComputerName": "电脑名",
+  "desktopPairTitle": "连接手机",
+  "desktopPairHint": "用手机版 DSH Go 扫一扫",
+  "desktopPairExpires": "{time} 后失效",
+  "@desktopPairExpires": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPairExpired": "已失效",
+  "desktopPairRenew": "换一个",
+  "desktopPairCopy": "复制链接",
+  "desktopPaired": "已连上",
+  "desktopPairAnother": "再连一台",
+  "desktopDevicesKnown": "已连接的设备",
+  "desktopDevicesKnownHint": "它们能看到这台电脑上的 Agent",
+  "desktopDevicesNone": "还没有设备",
+  "desktopDevicesNoneHint": "扫左边的码，手机就连上了",
+  "desktopOnline": "在线",
+  "desktopAway": "离线",
+  "desktopAwaySince": "离线 · {ago}",
+  "@desktopAwaySince": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPathLan": "局域网",
+  "desktopPathP2p": "直连",
+  "desktopPathRelay": "中转",
+  "desktopRemove": "移除",
+  "desktopRemoveAsk": "移除「{name}」？",
+  "@desktopRemoveAsk": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoveText": "会马上断开，再连要重新扫码",
+  "desktopJoin": "加入另一台电脑",
+  "desktopJoinHint": "粘贴那台电脑的配对链接",
+  "desktopJoinAction": "加入",
+  "desktopJoinFailed": "没有加入，链接可能已失效",
+  "desktopHiveRooms": "群",
+  "desktopHiveActivity": "动态",
+  "desktopDshRunning": "在运行",
+  "desktopDshFound": "已找到",
+  "desktopNeedsPart": "还差一个运行组件",
+  "desktopWelcome": "欢迎使用 DSH Go",
+  "desktopWelcomeText": "先看看这台电脑上有什么，再连上手机",
+  "desktopStepComputer": "这台电脑",
+  "desktopStepPhone": "手机",
+  "desktopStepStart": "开始",
+  "desktopScanTitle": "这台电脑上的 Agent",
+  "desktopScanText": "找到的都能直接用，也能和手机上的一起干活",
+  "desktopScanLooking": "正在查看…",
+  "desktopCanInstall": "可以装上",
+  "desktopSignIn": "登录",
+  "desktopNext": "下一步",
+  "desktopSkip": "跳过",
+  "desktopStart": "开始",
+  "desktopPhoneTitle": "连上手机",
+  "desktopReadyTitle": "准备好了",
+  "desktopReadyText": "以后在「设备」里连手机",
+  "desktopReadyAgents": "{count} 个 Agent 可用",
+  "@desktopReadyAgents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopReadyPhone": "已连上 {name}",
+  "@desktopReadyPhone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopTipSteer": "生成中右键发送键，可以插话、排队或打断",
+  "desktopTipReplyMenu": "右键 AI 的回复，可以复制、引用或重新生成",
+  "desktopTipEditResend": "右键自己的消息，可以改写后重发，原对话不动",
+  "desktopTipDrawerMenu": "右键侧栏里的对话，可以置顶、改名或归档",
+  "desktopTipCopyPath": "改动卡里右键某个文件，可以复制它的路径",
+  "desktopTipShortcuts": "Enter 发送、Shift+Enter 换行，按 Ctrl+/ 查看全部快捷键",
+  "desktopTipSearch": "按 Ctrl+K 搜索对话，方向键选中后回车直接打开",
+  "desktopAgentRunningHintBusy": "生成中 · 右键发送可打断",
+  "desktopActivityTipSpeed": "右键胶囊，可看实时出字速度",
+  "desktopActivityTipSendModes": "右键发送键，可选排队或中断",
+  "desktopActivityTipFork": "右键回复，可分叉或重新回答",
+  "desktopActivityTipEditResend": "右键已发消息，可编辑后重发",
+  "desktopActivityTipSearch": "按 Ctrl+K 快速搜索历史对话",
+  "desktopActivityTipShortcuts": "按 Ctrl+/ 查看全部快捷键",
+  "desktopFirewallMissingTitle": "允许局域网访问",
+  "desktopFirewallMissingBody": "要让同一个 Wi-Fi 里的手机找到这台电脑，Windows 需要允许 DSH Go 主机接入专用网络，要你确认一次。",
+  "desktopFirewallMissingAction": "允许通过防火墙",
+  "desktopFirewallBlockedTitle": "Windows 防火墙正在阻止连接",
+  "desktopFirewallBlockedBody": "Windows 里有一条阻止规则，同一个 Wi-Fi 里的手机暂时找不到这台电脑。确认后会自动换成专用网络放行规则。",
+  "desktopFirewallBlockedAction": "修复防火墙规则",
+  "desktopFirewallAllowing": "等待确认…",
+  "desktopFirewallCancelled": "已取消确认。这台电脑照常用，只是手机暂时连不上，随时可再点一次。",
+  "desktopFirewallFailed": "没能添加防火墙规则，请稍后再试。",
+  "desktopCloseToTray": "关闭窗口时收进托盘",
+  "desktopCloseToTrayHint": "主机继续在后台运行，从托盘可随时重新打开；关闭后点窗口关闭键会直接退出",
+  "desktopFeelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错和切换模式时的提示音",
+  "desktopEnterSends": "按 Enter 发送",
+  "desktopEnterSendsHint": "开启后，Enter 发送、Shift+Enter 换行；关闭后，Ctrl/⌘+Enter 发送。",
+  "desktopSoundsSection": "声音",
+  "desktopWindowTrayOpen": "打开",
+  "desktopWindowTrayPair": "配对手机",
+  "desktopWindowTrayQuit": "退出",
+  "desktopWindowTrayTip": "DSH Go",
   "automaticDiagnosticsRecover": "恢复本地记录",
   "automaticDiagnosticsRecoverHint": "仅恢复本机已有的分析记录，跳过旧故障，不会重新发起请求。",
   "automaticDiagnosticsTitle": "自动故障分析",
@@ -7957,6 +8412,747 @@
   "harmonyReminderSet": "已设提醒",
   "harmonyReminderRefused": "系统未接受提醒，未设置（可能达上限或本版未开通）。",
   "harmonyPluginVoiceUnavailable": "这台设备不能听你开口",
+  "hiveTitle": "蜂巢",
+  "hiveSubtitle": "看 Agent 们在哪、在做什么，拉几个一起做事",
+  "hiveYou": "你",
+  "hiveOnline": "在线",
+  "hiveBusy": "在忙",
+  "hiveIdle": "空闲",
+  "hiveWaitsForYou": "等你决定",
+  "hiveCounts": "{devices} 台设备 · {agents} 个 Agent · {busy} 个在忙",
+  "@hiveCounts": {
+    "placeholders": {
+      "devices": {
+        "type": "int"
+      },
+      "agents": {
+        "type": "int"
+      },
+      "busy": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveCountsQuiet": "{devices} 台设备 · {agents} 个 Agent",
+  "@hiveCountsQuiet": {
+    "placeholders": {
+      "devices": {
+        "type": "int"
+      },
+      "agents": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveLastHour": "最近 1 小时",
+  "hiveBackToNow": "{time} · 回到现在",
+  "@hiveBackToNow": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveJustNow": "刚刚",
+  "hiveSecondsAgo": "{count} 秒前",
+  "@hiveSecondsAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveMinutesAgo": "{count} 分钟前",
+  "@hiveMinutesAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveHoursAgo": "{count} 小时前",
+  "@hiveHoursAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveDaysAgo": "{count} 天前",
+  "@hiveDaysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveClaimed": "认领了「{task}」",
+  "@hiveClaimed": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveFinished": "做完了「{task}」",
+  "@hiveFinished": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveGaveBack": "放下了「{task}」",
+  "@hiveGaveBack": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveAsksYou": "问你：{question}",
+  "@hiveAsksYou": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveWaitsOn": "等你：{task}",
+  "@hiveWaitsOn": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveDoing": "{agent} 在{task}",
+  "@hiveDoing": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveAllDone": "都做完了",
+  "hiveNobodyYet": "等人认领",
+  "hiveStopped": "停下了",
+  "hiveNoTasks": "{agent} 在看怎么分工",
+  "@hiveNoTasks": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveNewRoom": "拉一个群",
+  "hiveNewRoomHint": "想做成什么？",
+  "hiveNewRoomWho": "叫上谁",
+  "hiveNewRoomWhere": "在哪个文件夹",
+  "hiveNewRoomHome": "主目录",
+  "hiveNewRoomStart": "开始",
+  "hiveEmptyTitle": "还没有一起做过事",
+  "hiveEmptyText": "拉几个 Agent 进一个群，说说想做成什么，它们自己分工。",
+  "hiveNoAgents": "这里还没有 Agent",
+  "hiveNoAgentsText": "连上一台电脑，或在设置里装一个 Agent，它就会住进来。",
+  "hiveSayTo": "对{name}说…",
+  "@hiveSayTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveEverybody": "大家",
+  "hiveOpenChat": "进入对话",
+  "hiveNewChatWith": "新对话",
+  "hiveFilesAdd": "加图片或文件",
+  "hiveFilesPictures": "图片",
+  "hiveFilesFiles": "文件",
+  "hiveFilesTooMany": "一次最多带 {count} 个",
+  "@hiveFilesTooMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveFilesTooBig": "超过 {size} 的没有加上",
+  "@hiveFilesTooBig": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveFilesFailed": "没能读取",
+  "hiveFilesRemove": "去掉 {name}",
+  "@hiveFilesRemove": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveFilesElsewhere": "在另一台设备上",
+  "hiveFilesOnly": "见附件",
+  "hiveRecipientKey": "对谁说：{name}",
+  "@hiveRecipientKey": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomMembersTitle": "成员",
+  "roomMemberAway": "没连上",
+  "hiveOpenChatOf": "进入 {name} 的对话",
+  "@hiveOpenChatOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveAsksTitle": "等你决定",
+  "hiveAsksMore": "还有 {count} 条",
+  "@hiveAsksMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveAsksApproveAllOnce": "全部允许本次 ({count})",
+  "@hiveAsksApproveAllOnce": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveAskWantsLeave": "等你允许",
+  "hiveAskAsksYou": "问你",
+  "hiveAskAllow": "允许",
+  "hiveAskAlways": "总是允许",
+  "hiveAskDeny": "拒绝",
+  "hiveAskAllowForRoom": "本房间放行 {name}",
+  "@hiveAskAllowForRoom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveAskRejectWithReason": "拒绝并说明原因",
+  "hiveAskRejectReasonHint": "说明拒绝原因…",
+  "hiveAskOwnWords": "用你的话回答…",
+  "hiveAskFailed": "没送到，再试一次",
+  "hiveModeAsk": "每次询问",
+  "hiveModeAuto": "自动编辑",
+  "hiveModePlan": "计划",
+  "hiveModeReadOnly": "只读",
+  "hiveModeBypass": "全部放行",
+  "hiveModeSemantics": "{name}的权限：{mode}",
+  "@hiveModeSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveSeatModeTitle": "{name} 的权限",
+  "@hiveSeatModeTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveNewRoomPermissions": "各成员权限",
+  "hiveKeyTooltip": "蜂巢",
+  "hiveKeyRoom": "回到群「{room}」",
+  "@hiveKeyRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveSend": "发送",
+  "hiveClose": "关闭",
+  "hiveExchanged": "来往 {count} 条",
+  "@hiveExchanged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveThisDevice": "你手上的这台",
+  "hiveConnected": "已连接",
+  "roomMembers": "{agents} 个 Agent 和你",
+  "@roomMembers": {
+    "placeholders": {
+      "agents": {
+        "type": "int"
+      }
+    }
+  },
+  "roomBoard": "看板",
+  "roomProgress": "{total} 件做完 {done} 件",
+  "@roomProgress": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      },
+      "done": {
+        "type": "int"
+      }
+    }
+  },
+  "roomNobody": "没人认领",
+  "roomYourCall": "等你",
+  "roomTook": "{agent} 用了 {minutes} 分钟",
+  "@roomTook": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "roomGiveTo": "叫谁来做",
+  "roomAddTo": "补一句给 {agent}…",
+  "@roomAddTo": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "roomAbout": "「{task}」{text}",
+  "@roomAbout": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "roomWhole": "看原文 · {count} 字",
+  "@roomWhole": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomLess": "收起",
+  "roomWorking": "{agent} 在{task}",
+  "@roomWorking": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "roomPaused": "都停下了，说句话就接着做",
+  "roomAddTask": "加一件事",
+  "roomStopAll": "全部停下",
+  "roomOther": "别的…",
+  "roomFailed": "没有送到：{reason}",
+  "@roomFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "roomWaitsFor": "要等「{task}」",
+  "@roomWaitsFor": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveTrouble": "没能继续：{reason}",
+  "@hiveTrouble": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveAfresh": "原来的对话打不开了，换了一个新的接着做",
+  "roomNewTask": "要做什么？",
+  "roomHeldUp": "{agent} 在等你允许一个操作",
+  "@roomHeldUp": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveStuck": "停在「{task}」",
+  "@hiveStuck": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "roomStuck": "停在「{task}」了，说句话就接着做",
+  "@roomStuck": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveStill": "{minutes} 分钟没动静",
+  "@hiveStill": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveStillWho": "{agent} {minutes} 分钟没动静了",
+  "@hiveStillWho": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveHow": "怎么做",
+  "hiveHowSplit": "分工做",
+  "hiveHowSplitAbout": "拆成几件，各做一份",
+  "hiveHowEach": "各想各的",
+  "hiveHowEachAbout": "都答一遍，再合成结论",
+  "hiveNewRoomSplit": "{agent} 先看怎么分，别的来认领。可按成员单独设置权限，进群后也能随时改。",
+  "@hiveNewRoomSplit": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveNewRoomFirst": "由谁开头",
+  "hiveNewRoomSplitWith": "{agent} 先看怎么分，{others} 同时开始熟悉情况，别的来认领。可按成员单独设置权限，进群后也能随时改。",
+  "@hiveNewRoomSplitWith": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "others": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveNewRoomEach": "互相看不到，都答完了由 {agent} 合成一个结论。可按成员单独设置权限。",
+  "@hiveNewRoomEach": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveNewRoomElsewhere": "别的设备上用同名的文件夹，没有就用主目录",
+  "hiveAcross": "和其他设备互通",
+  "hiveAcrossAbout": "经过这台手机传话：互相提问，进同一个群",
+  "roomAway": "{agents} 的设备没连上，回来会接着做",
+  "@roomAway": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveLook": "叫别的 Agent 看看",
+  "hiveLookHint": "请它独立看一遍，意见带回这里",
+  "hiveLookFocus": "重点看什么？可以不填",
+  "hiveLookGo": "请它看看",
+  "hiveLookAsk": "请 {agents} 独立看一遍你刚才做的。告诉我它提了什么，你同意哪些、改了哪些。",
+  "@hiveLookAsk": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveLookAskFocus": "请 {agents} 独立看一遍你刚才做的，重点看：{focus}。告诉我它提了什么，你同意哪些、改了哪些。",
+  "@hiveLookAskFocus": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      },
+      "focus": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveViewOf": "{agent} 的看法",
+  "@hiveViewOf": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveThinking": "{agents} 还在想",
+  "@hiveThinking": {
+    "placeholders": {
+      "agents": {
+        "type": "String"
+      }
+    }
+  },
+  "roomSee": "去看看",
+  "roomSideOpen": "群的详情",
+  "roomSideStarted": "{ago}开始",
+  "@roomSideStarted": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "roomSideTasks": "任务",
+  "roomSideSaid": "发言",
+  "roomSideTime": "用时",
+  "roomSpanMinutes": "{minutes} 分钟",
+  "@roomSpanMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "roomSpanHours": "{hours} 小时 {minutes} 分",
+  "@roomSpanHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "roomSideSayTo": "对{agent}说",
+  "@roomSideSayTo": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "roomSideFiles": "图片和文件",
+  "roomSideFolder": "工作目录",
+  "roomSideCopyFolder": "复制工作目录",
+  "roomLiveThinking": "在想…",
+  "roomLiveBefore": "刚才：{what}",
+  "@roomLiveBefore": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "roomMade": "产出",
+  "roomMadeGone": "文件不在了，或者太大，这里看不了",
+  "roomMadeNoPreview": "这种文件在这里看不了",
+  "hiveNowTitle": "正在进行",
+  "hiveLastHourCount": "{count} 条动态",
+  "@hiveLastHourCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomDigestProgress": "进展",
+  "roomDigestStuck": "卡着",
+  "roomDigestYours": "等你",
+  "roomDigestNothing": "还没有做完的事",
+  "roomDigestSilent": "{agent} 在「{task}」上 {minutes} 分钟没动静",
+  "@roomDigestSilent": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "task": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "roomDigestWaits": "「{task}」在等「{other}」",
+  "@roomDigestWaits": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      },
+      "other": {
+        "type": "String"
+      }
+    }
+  },
+  "roomChronicleTitle": "时间脉络",
+  "roomChronicleGap": "休止 {span}",
+  "@roomChronicleGap": {
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "roomChronicleSteps": "推进了 {count} 步",
+  "@roomChronicleSteps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomChronicleSaid": "{count} 句话",
+  "@roomChronicleSaid": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomChronicleMore": "更早的 {count} 条",
+  "@roomChronicleMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveMsgInRoomToYou": "在「{room}」对你说",
+  "@hiveMsgInRoomToYou": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgInRoomToAll": "在「{room}」对大家说",
+  "@hiveMsgInRoomToAll": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgOpenedRoom": "发起了群「{room}」",
+  "@hiveMsgOpenedRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgEachAlone": "在「{room}」各想各的",
+  "@hiveMsgEachAlone": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgAssignedInRoom": "在「{room}」指派任务",
+  "@hiveMsgAssignedInRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgAnsweredInRoom": "在「{room}」回复",
+  "@hiveMsgAnsweredInRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgTookOver": "已接手",
+  "hiveMsgCompletedTask": "已完成",
+  "hiveMsgTaskOffer": "新任务",
+  "hiveMsgTaskAssigned": "派发任务",
+  "hiveMsgTaskReminder": "继续任务",
+  "hiveMsgTaskRefusedNote": "上次操作未获允许，可换个方式或向你确认",
+  "hiveMsgSynthesize": "汇总复核",
+  "hiveMsgFinalReview": "全部完成 · 复核",
+  "hiveMsgFinalReviewBody": "所有任务已完成，检查整体是否一致并总结结果。",
+  "hiveMsgNotice": "蜂巢消息",
+  "hiveMsgEmptyReply": "未输出回复内容",
+  "hiveMsgContextTasks": "{count} 项任务",
+  "@hiveMsgContextTasks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveMsgContextNews": "{count} 条动态",
+  "@hiveMsgContextNews": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveMsgContextRoom": "群「{room}」",
+  "@hiveMsgContextRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgTaskYours": "进行中",
+  "hiveMsgTaskDoneBy": "{who} 已完成",
+  "@hiveMsgTaskDoneBy": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgTaskDoingBy": "{who} 进行中",
+  "@hiveMsgTaskDoingBy": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "hiveMsgSessionReset": "原会话未恢复，已在新会话继续",
   "hostDetailsConnectionType": "连接方式",
   "hostDetailsSshNetworkHint": "通过 SSH 隧道连接。此连接不提供 LAN / P2P 路径检测或延迟测量。",
   "hubSessionDetails": "对话详情",
@@ -14141,6 +15337,30 @@
   "riskAllowForChatTitle": "本对话都允许？",
   "riskAllowForChatBody": "这个对话之后的命令和改动都直接放行，可在输入框上方随时关闭。",
   "riskAllowForChatAction": "全部允许",
+  "riskAllowForRoomTitle": "本房间放行 {name}？",
+  "@riskAllowForRoomTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "riskAllowForRoomBody": "这个房间里 {name} 之后的操作将直接放行，可在成员权限里随时改回。",
+  "@riskAllowForRoomBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "riskAllowForRoomAction": "放行 {name}",
+  "@riskAllowForRoomAction": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "riskPetOverlayTitle": "显示在其他应用上层？",
   "riskPetOverlayBody": "在系统设置给 DSH Go 开「显示在其他应用上层」，宠物就能跨 App 出现。",
   "riskPetOverlayAction": "去设置",
@@ -14296,6 +15516,7 @@
   "searchKwCommandTimeout": "超时,命令超时,时间限制",
   "searchKwWebSearchKey": "搜索 Key,联网 Key",
   "searchKwChatLogUpload": "隐私,日志,上传日志,对话日志",
+  "searchKwPairComputer": "电脑,扫码,配对,桌面端,局域网",
   "searchKwAddSshHost": "SSH,添加主机,连接电脑",
   "searchKwRemoteAutoConnect": "自动连接,启动时连接",
   "searchKwPermissionCurrent": "本对话都允许,这个对话,当前权限",

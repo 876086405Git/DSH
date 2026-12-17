@@ -16,14 +16,15 @@ import '../../theme/theme.dart';
 import '../render/markdown_body.dart';
 import 'message_actions.dart' show copyMessage;
 
-/// What the message menu offers, in its order. The ones with a [hint] open a
-/// new conversation and sit in the second group.
+/// What the message menu offers, in its order. The ones that open a new conversation
+/// ([forks]) sit in the second group.
 enum MessageAction {
   copy(AppIcons.copy),
   selectText(AppIcons.selectText),
   quote(AppIcons.quote),
   share(AppIcons.share),
   readAloud(AppIcons.readAloud),
+  secondLook(AppIcons.hive),
   regenerate(AppIcons.regenerate),
   branch(AppIcons.fork),
   edit(AppIcons.edit);
@@ -37,12 +38,14 @@ enum MessageAction {
     MessageAction.quote => appL10n.chatQuote,
     MessageAction.share => appL10n.commonShare,
     MessageAction.readAloud => appL10n.speechReadAloud,
+    MessageAction.secondLook => appL10n.hiveLook,
     MessageAction.regenerate => appL10n.chatRegenerate,
     MessageAction.branch => appL10n.chatBranchFromHere,
     MessageAction.edit => appL10n.chatEditAndResend,
   };
 
   String? get hint => switch (this) {
+    MessageAction.secondLook => appL10n.hiveLookHint,
     MessageAction.regenerate => appL10n.chatRegenerateHint,
     MessageAction.branch => appL10n.chatBranchHint,
     MessageAction.edit => appL10n.chatEditResendHint,

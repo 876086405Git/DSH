@@ -10,7 +10,8 @@ const ROOT = '/dsh-go/v1/companion/session-tools';
 const allowed = new Set(['remember', 'forget', 'revise', 'related', 'merge', 'person',
   'diary', 'relationship', 'impression', 'quiet', 'cancel', 'postpone', 'ask_later', 'recall', 'task_status',
   'reminder', 'map_open', 'photos_recent', 'photo_view', 'recent_notices', 'notify_user',
-  'notes_to_todo', 'find_draft', 'compare_drafts', 'receipts_to_sheet']);
+  'notes_to_todo', 'find_draft', 'compare_drafts', 'receipts_to_sheet',
+  'hive_look', 'hive_start', 'hive_say', 'hive_answer', 'hive_stop']);
 const webChanges = new Set(['forget', 'revise', 'quiet', 'cancel', 'postpone', 'merge', 'person', 'impression', 'diary', 'relationship']);
 const unavailable = message => new CompanionError(409, 'device-unavailable', message);
 const isMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);

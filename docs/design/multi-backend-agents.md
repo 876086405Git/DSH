@@ -60,6 +60,10 @@ Pi 暂不支持 ask_dsh：pi-acp 0.0.36 不转发 mcpServers。
 
 暂停，之后再做。已有远程接缝保留，后续继续核对 Host 部署、watch 首快照大小和打开成功后订阅失败的处理。
 
+## Agent 互通和群
+
+同一台主机上的 Agent 可以互相提问，也可以进群一起做事；DSH 会话是其中一员。会话日志本身也作为流给 App 读。见 [蜂巢](agent-hive.md)。
+
 ## 实现与验证入口
 
 - [hub.js](../../runtime/agent-host/lib/agents/hub.js)：所有权、历史接缝、输入登记与取消；回归集中在 `runtime/tests/agent-host-{history,submission,cancel,stale-events}.test.mjs`。

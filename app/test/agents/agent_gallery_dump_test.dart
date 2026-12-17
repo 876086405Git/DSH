@@ -737,6 +737,185 @@ const _goal = <String, Object?>{
   },
 };
 
+/// Codex asked for a review, asks back, is answered, and its answer comes home;
+/// then the DSH session next door leaves a note and an ask.
+AgentChatView _peers() => _sessionView([
+  _ready(mode: 'default'),
+  {'type': 'user.message', 'id': 'p1', 'seq': 1, 'time': _at(0), 'source': 'user', 'text': '让 Codex 审一下刚改的登录逻辑。'},
+  {'type': 'turn.start', 'turn': 1, 'time': _at(1)},
+  for (final (index, (tool, args, result)) in [
+    ('send', {'to': 'codex', 'message': '审一下 lib/auth 里刚改的登录逻辑，指出会重复提交的地方。'}, 'a1 is with Codex (codex/01a2).'),
+    (
+      'wait',
+      <String, Object?>{},
+      'While you wait, you are asked:\n\na2 from Codex (codex/01a2), another agent working for the same person:\n\n'
+          '看哪个分支？基线是 main 吗？\n\nAnswer with send(reply_to: "a2") before you go on.',
+    ),
+    ('send', {'reply_to': 'a2', 'message': '看 hive 分支，基线是 main。'}, 'a2 is answered, back to Codex (codex/01a2).'),
+  ].indexed) ...[
+    {
+      'type': 'tool.call',
+      'callId': 'p$index',
+      'seq': 2 + index,
+      'turn': 1,
+      'name': 'mcp__peers__$tool',
+      'argsJson': jsonEncode(args),
+      'time': _at(2 + index),
+    },
+    {'type': 'tool.result', 'callId': 'p$index', 'turn': 1, 'text': result, 'time': _at(3 + index)},
+  ],
+  {
+    'type': 'assistant.message',
+    'attemptId': 'p1',
+    'seq': 8,
+    'turn': 1,
+    'blocks': [
+      {'type': 'text', 'text': 'Codex 还在看，有结果我会接着处理。'},
+    ],
+    'time': _at(20),
+  },
+  {
+    'type': 'turn.end',
+    'turn': 1,
+    'reason': {'kind': 'completed'},
+    'time': _at(20),
+  },
+  {
+    'type': 'user.message',
+    'id': 'peer-1-x',
+    'seq': 9,
+    'time': _at(90),
+    'source': 'user',
+    'text':
+        'A note from DSH (dsh/s1):\n我把 AuthApi 的超时改成了 15 秒。\n\n'
+        'Codex (codex/01a2) answered a1:\n\n有一处会重复提交：submit() 在等待返回时没有上锁，连点两次会发出两个请求。'
+        '建议在进入时设置 _submitting，结束时在 finally 里复位。其余没有问题。',
+  },
+  {'type': 'turn.start', 'turn': 2, 'time': _at(91)},
+  {
+    'type': 'assistant.message',
+    'attemptId': 'p2',
+    'seq': 10,
+    'turn': 2,
+    'blocks': [
+      {'type': 'text', 'text': 'Codex 找到一处重复提交，我现在给 `submit()` 上锁。'},
+    ],
+    'time': _at(96),
+  },
+  {
+    'type': 'turn.end',
+    'turn': 2,
+    'reason': {'kind': 'completed'},
+    'time': _at(97),
+  },
+  {
+    'type': 'user.message',
+    'id': 'peer-2-x',
+    'seq': 11,
+    'time': _at(120),
+    'source': 'user',
+    'text':
+        'a3 from DSH (dsh/s1), another agent working for the same person:\n\n改完以后能把测试也跑一遍吗？\n\n'
+        'What you say last in this turn goes back as the answer. If something is unclear, ask back with send(to: "dsh/s1").',
+  },
+]);
+
+/// Two asked at once: one has answered, the other is still at it.
+AgentChatView _peersMany() => _sessionView([
+  _ready(mode: 'default'),
+  {'type': 'user.message', 'id': 'p1', 'seq': 1, 'time': _at(0), 'source': 'user', 'text': '让 Codex 和 DSH 各看一遍登录逻辑。'},
+  {'type': 'turn.start', 'turn': 1, 'time': _at(1)},
+  for (final (index, (tool, args, result)) in [
+    ('send', {'to': 'codex', 'message': '找出登录里会重复提交的地方。'}, 'a1 is with Codex (codex/01a2).'),
+    ('send', {'to': 'dsh', 'message': '看一下登录接口的超时设得合不合适。'}, 'a2 is with DSH (dsh/s1).'),
+    (
+      'wait',
+      <String, Object?>{},
+      'DSH (dsh/s1) answered a2:\n\n现在是 60 秒，太长了，建议改成 15 秒。\n\n${'登录接口正常在两秒内返回。超过十五秒基本是网络断了，继续等只会让人以为卡住。' * 12}',
+    ),
+    ('wait', <String, Object?>{}, null),
+  ].indexed) ...[
+    {
+      'type': 'tool.call',
+      'callId': 'm$index',
+      'seq': 2 + index,
+      'turn': 1,
+      'name': 'mcp__peers__$tool',
+      'argsJson': jsonEncode(args),
+      'time': _at(2 + index),
+    },
+    if (result != null) {'type': 'tool.result', 'callId': 'm$index', 'turn': 1, 'text': result, 'time': _at(3 + index)},
+  ],
+  {'type': 'session.status', 'status': 'running'},
+]);
+
+/// The same talk while Codex is still looking.
+AgentChatView _peersLive() => _sessionView([
+  _ready(mode: 'default'),
+  {'type': 'user.message', 'id': 'p1', 'seq': 1, 'time': _at(0), 'source': 'user', 'text': '让 Codex 审一下刚改的登录逻辑。'},
+  {'type': 'turn.start', 'turn': 1, 'time': _at(1)},
+  {
+    'type': 'tool.call',
+    'callId': 'l0',
+    'seq': 2,
+    'turn': 1,
+    'name': 'mcp__peers__send',
+    'argsJson': jsonEncode({'to': 'codex', 'message': '审一下 lib/auth 里刚改的登录逻辑，指出会重复提交的地方。'}),
+    'time': _at(2),
+  },
+  {
+    'type': 'tool.result',
+    'callId': 'l0',
+    'turn': 1,
+    'text': 'a1 is with Codex (codex/01a2). Call wait if you need the answer now.',
+    'time': _at(3),
+  },
+  {
+    'type': 'tool.call',
+    'callId': 'l1',
+    'seq': 3,
+    'turn': 1,
+    'name': 'mcp__peers__wait',
+    'argsJson': '{}',
+    'time': _at(4),
+  },
+  {
+    'type': 'tool.result',
+    'callId': 'l1',
+    'turn': 1,
+    'text':
+        'While you wait, you are asked:\n\na2 from Codex (codex/01a2), another agent working for the same person:\n\n'
+        '看哪个分支？基线是 main 吗？\n\nAnswer with send(reply_to: "a2") before you go on.',
+    'time': _at(20),
+  },
+  {
+    'type': 'tool.call',
+    'callId': 'l2',
+    'seq': 4,
+    'turn': 1,
+    'name': 'mcp__peers__send',
+    'argsJson': jsonEncode({'reply_to': 'a2', 'message': '看 hive 分支，基线是 main。'}),
+    'time': _at(22),
+  },
+  {
+    'type': 'tool.result',
+    'callId': 'l2',
+    'turn': 1,
+    'text': 'a2 is answered, back to Codex (codex/01a2).',
+    'time': _at(23),
+  },
+  {
+    'type': 'tool.call',
+    'callId': 'l3',
+    'seq': 5,
+    'turn': 1,
+    'name': 'mcp__peers__wait',
+    'argsJson': '{}',
+    'time': _at(24),
+  },
+  {'type': 'session.status', 'status': 'running'},
+]);
+
 /// One message waiting for the turn and one that did not go out.
 AgentChatView _queue() => _sessionView([
   ..._runningEvents(),
@@ -775,7 +954,7 @@ class _FakeAgentChat extends AgentChatController {
   Future<void> setModel(String model) async {}
 
   @override
-  Future<void> setMode(String mode) async {}
+  Future<String?> setMode(String mode) async => null;
 
   @override
   Future<void> setEffort(String? effort) async {}
@@ -1366,6 +1545,27 @@ void main() {
       shot(
         '7-queue',
         overrides: () => _overrides(chat: _queue()),
+        home: _agentChat,
+      );
+      shot(
+        '7-peers',
+        overrides: () => _overrides(chat: _peers()),
+        home: _agentChat,
+      );
+      shot(
+        '7-peers-open',
+        overrides: () => _overrides(chat: _peers()),
+        home: _agentChat,
+        act: (tester) => tester.tap(find.textContaining('商量').first),
+      );
+      shot(
+        '7-peers-live',
+        overrides: () => _overrides(chat: _peersLive()),
+        home: _agentChat,
+      );
+      shot(
+        '7-peers-many',
+        overrides: () => _overrides(chat: _peersMany()),
         home: _agentChat,
       );
       shot(

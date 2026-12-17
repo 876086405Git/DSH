@@ -447,9 +447,11 @@ class MentionPickerController extends ChangeNotifier {
   }
 
   /// Hardware keys while the picker is open: ↑ ↓ move, Enter / Tab pick
-  /// (Tab opens a folder), Esc closes.
+  /// (Tab opens a folder), Esc closes. Never intercepts active IME composition.
   KeyEventResult handleKey(FocusNode node, KeyEvent event) {
     if (!isOpen || event is KeyUpEvent) return KeyEventResult.ignored;
+    final composing = input.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return KeyEventResult.ignored;
     final key = event.logicalKey;
     final all = items;
     if (key == LogicalKeyboardKey.escape) {

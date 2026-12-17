@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
 import '../../state/settings_state.dart';
 import '../common/progressive_blur.dart';
 import '../common/ui_trace.dart';
@@ -19,6 +20,29 @@ import '../pets/pet_perch.dart';
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../theme/theme.dart';
 import 'chat_header.dart';
+
+/// Viewport size breakpoints for chat screens: isolates [ChatScreen] and
+/// [AgentChatScreen] from per-pixel [MediaQuery.sizeOf] rebuilds during desktop
+/// sidebar folding and window resizing while still updating immediately when a
+/// breakpoint is crossed.
+class ChatViewport extends InheritedWidget {
+  const ChatViewport({super.key, required this.narrow, required this.composerOpens, required super.child});
+
+  final bool narrow;
+  final bool composerOpens;
+
+  static ({bool narrow, bool composerOpens}) of(BuildContext context) {
+    final inherited = context.dependOnInheritedWidgetOfExactType<ChatViewport>();
+    if (inherited != null) return (narrow: inherited.narrow, composerOpens: inherited.composerOpens);
+    final size = MediaQuery.sizeOf(context);
+    final narrow = size.width < WindowClass.mediumMin;
+    return (narrow: narrow, composerOpens: narrow && size.height >= WindowClass.compactHeight);
+  }
+
+  @override
+  bool updateShouldNotify(ChatViewport oldWidget) =>
+      oldWidget.narrow != narrow || oldWidget.composerOpens != composerOpens;
+}
 
 /// 聊天页的整页框架:消息列表铺满整页,玻璃顶栏、斜杠面板和浮动输入条叠在上面;
 /// 输入条后面的底色遮罩和渐进模糊让滚到它下面的内容淡掉。DSH 自己的对话和外部
@@ -72,19 +96,24 @@ class ChatChrome extends StatelessWidget {
   /// header and the dock step aside until the keyboard goes, so the latest
   /// messages stay in sight above the composer.
   static bool typingOf(BuildContext context) =>
-      MediaQuery.sizeOf(context).height < WindowClass.compactHeight && MediaQuery.viewInsetsOf(context).bottom > 0;
+      MediaQuery.viewInsetsOf(context).bottom > 0 && MediaQuery.sizeOf(context).height < WindowClass.compactHeight;
 
   /// Where the list's content starts: below the header, or only below the
-  /// status bar while the header is aside ([typing]).
-  static double headerHeightOf(BuildContext context, {required bool typing}) =>
-      typing ? MediaQuery.paddingOf(context).top + AppSpace.sm : ChatHeader.heightOf(context);
+  /// status bar while the header is aside ([typing]). On desktop [ChatLayout]
+  /// starts the body slot directly below the header bar so scrolled content
+  /// never collides with the floating header pills.
+  static double headerHeightOf(BuildContext context, {required bool typing}) => typing
+      ? MediaQuery.paddingOf(context).top + AppSpace.sm
+      : isDesktop
+      ? AppSpace.sm
+      : ChatHeader.heightOf(context);
 
   @override
   Widget build(BuildContext context) {
     return CustomMultiChildLayout(
-      delegate: ChatLayout(edges.veilHeight),
+      delegate: ChatLayout(edges.veilHeight, desktop: isDesktop && !aside),
       children: [
-        LayoutId(id: _Slot.body, child: body),
+        LayoutId(id: _Slot.body, child: RepaintBoundary(child: body)),
         LayoutId(id: _Slot.pluginOverlay, child: pluginOverlay),
         // Progressive blur aligned 1:1 with the bottom veil's dynamic feather
         // band (+6dp tucked behind the solid composer veil), positioned
@@ -415,7 +444,7 @@ enum _Slot { body, pluginOverlay, veilBlur, veil, header, palette, composer }
 /// 不走「帧后报高度、下一帧再 setState」:那样胶囊升起 / 收回的每一帧列表
 /// 都晚一拍,最后一条消息和胶囊之间时而压住、时而露出一道缝。
 class ChatLayout extends MultiChildLayoutDelegate {
-  ChatLayout(this.veilHeight);
+  ChatLayout(this.veilHeight, {this.desktop = false});
 
   /// 列表视口伸到输入条上沿以下的距离:底色从这里往下实心;静止贴底时向上羽化
   /// [bottomRestFeather]（恰好落在列表 8dp 底部留白内,末条消息保持清晰）,
@@ -436,6 +465,10 @@ class ChatLayout extends MultiChildLayoutDelegate {
   /// 布局之后才画,这一帧就按新高度画。
   final ValueNotifier<double> veilHeight;
 
+  /// Desktop separates [_Slot.body] cleanly beneath [_Slot.header] so scrolled
+  /// message text and footnotes never bleed behind the top-bar glass pills.
+  final bool desktop;
+
   @override
   void performLayout(Size size) {
     final width = size.width;
@@ -449,15 +482,17 @@ class ChatLayout extends MultiChildLayoutDelegate {
     final solid = math.max(0.0, composer.height - bodyOverlap);
     veilHeight.value = solid;
 
-    layoutChild(_Slot.body, BoxConstraints.tight(Size(width, math.max(0, top + bodyOverlap))));
-    positionChild(_Slot.body, Offset.zero);
+    final header = layoutChild(_Slot.header, along);
+    positionChild(_Slot.header, Offset.zero);
+    final bodyTop = desktop ? header.height : 0.0;
+    final bodyHeight = math.max(0.0, top + bodyOverlap - bodyTop);
+    layoutChild(_Slot.body, BoxConstraints.tight(Size(width, bodyHeight)));
+    positionChild(_Slot.body, Offset(0, bodyTop));
     final blurOffset = math.max(0.0, solid - bottomBlurOverlap);
     layoutChild(_Slot.veilBlur, BoxConstraints.tight(Size(width, bottomBlurHeight)));
     positionChild(_Slot.veilBlur, Offset(0, size.height - blurOffset - bottomBlurHeight));
     layoutChild(_Slot.veil, BoxConstraints.tight(size));
     positionChild(_Slot.veil, Offset.zero);
-    final header = layoutChild(_Slot.header, along);
-    positionChild(_Slot.header, Offset.zero);
     // Web content cannot paint or receive touches on native navigation/input.
     layoutChild(_Slot.pluginOverlay, BoxConstraints.tight(Size(width, math.max(0, top - header.height))));
     positionChild(_Slot.pluginOverlay, Offset(0, header.height));
@@ -471,14 +506,14 @@ class ChatLayout extends MultiChildLayoutDelegate {
         'height': size.height,
         'composerHeight': composer.height,
         'composerTop': top,
-        'bodyHeight': math.max(0, top + bodyOverlap),
+        'bodyHeight': bodyHeight,
         'paletteHeight': palette.height,
       });
     }
   }
 
   @override
-  bool shouldRelayout(ChatLayout oldDelegate) => oldDelegate.veilHeight != veilHeight;
+  bool shouldRelayout(ChatLayout oldDelegate) => oldDelegate.veilHeight != veilHeight || oldDelegate.desktop != desktop;
 }
 
 /// Applies the 对话字号 setting to chat content only (header and composer

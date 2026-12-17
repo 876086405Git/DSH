@@ -24,17 +24,19 @@ export async function readInstalled() {
 
 /** What a version is: its paths and bytes. The App computes the same for the one it carries. */
 export async function contentHash(root = PACKAGE) {
-  const files = [];
-  for (const part of PARTS) {
-    if (part.includes('.')) { files.push(join(root, part)); continue; }
-    for (const entry of await readdir(join(root, part), { recursive: true, withFileTypes: true })) {
-      if (entry.isFile()) files.push(join(entry.parentPath, entry.name));
-    }
-  }
-  const hash = createHash('sha256');
+  const listed = await Promise.all(PARTS.map(async part => {
+    const full = join(root, part);
+    if (part.includes('.')) return [full];
+    const entries = await readdir(full, { recursive: true, withFileTypes: true });
+    return entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+  }));
+  const files = listed.flat();
   const named = files.map(file => [relative(root, file).replaceAll('\\', '/'), file]).sort(([a], [b]) => (a < b ? -1 : 1));
-  for (const [name, file] of named) {
-    const bytes = await readFile(file);
+  const contents = await Promise.all(named.map(([, file]) => readFile(file)));
+  const hash = createHash('sha256');
+  for (let i = 0; i < named.length; i++) {
+    const [name] = named[i];
+    const bytes = contents[i];
     hash.update(`${name}\0${bytes.length}\0`).update(bytes);
   }
   return hash.digest('hex').slice(0, 16);

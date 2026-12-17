@@ -78,6 +78,22 @@ final class ToolGroupRow extends ChatRow {
   String get key => 'g${tools.first.key}';
 }
 
+/// 和别的 Agent 的一段来往:连续的几次「问 / 等 / 答」画成一条对话。它是给人看的,
+/// 一轮收起后留在外面。
+final class PeerTalkRow extends ChatRow {
+  const PeerTalkRow(this.tools, {this.earlier = const [], this.live = false});
+  final List<ToolChatItem> tools;
+
+  /// What this turn already said to them, in runs before this one: whom it waits
+  /// for may have been asked there.
+  final List<ToolChatItem> earlier;
+
+  /// The turn runs and this is the last of it.
+  final bool live;
+  @override
+  String get key => 'pt${tools.first.key}';
+}
+
 final class NoticeRowData extends ChatRow {
   const NoticeRowData(this.item);
   final NoticeChatItem item;
@@ -249,7 +265,28 @@ List<ChatRow> deriveRows({
       run = <ToolChatItem>[];
     }
 
-    for (final tool in tools) {
+    for (var i = 0; i < tools.length; i++) {
+      final tool = tools[i];
+      if (isPeerTool(tool)) {
+        var end = i + 1;
+        while (end < tools.length && isPeerTool(tools[end])) {
+          end++;
+        }
+        final talk = tools.sublist(i, end);
+        // Looking who is here, with nobody spoken to, is an ordinary call.
+        if (talk.any((tool) => tool.name == 'peers_send' || tool.name == 'peers_wait')) {
+          flushRun();
+          rows.add(
+            PeerTalkRow(
+              talk,
+              earlier: turnTools.takeWhile((tool) => !identical(tool, talk.first)).where(isPeerTool).toList(),
+              live: live && end == tools.length,
+            ),
+          );
+          i = end - 1;
+          continue;
+        }
+      }
       if (hasToolCard(tool)) {
         flushRun();
         rows.add(ToolCallRow(tool));

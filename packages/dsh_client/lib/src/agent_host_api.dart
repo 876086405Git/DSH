@@ -87,6 +87,17 @@ extension AgentHostApi on DshConnection {
   Future<AgentHostService> agentHostService() async =>
       _answer(await get(_path, timeout: const Duration(seconds: 20)));
 
+  /// Liveness check without asking the host to query installed state or OS login items.
+  Future<void> agentHostPing({Duration timeout = const Duration(seconds: 10)}) async {
+    final response = await get(_path, query: const {'ping': '1'}, timeout: timeout);
+    if (response.statusCode == 200) return;
+    final json = asMapOrEmpty(tryDecodeJson(response.text));
+    throw DshHttpException(
+      response.statusCode,
+      asString(asMapOrEmpty(json['error'])['message']) ?? 'the agent host refused',
+    );
+  }
+
   /// [action]: `stop`, `restart`, or `restart-idle` once no agent works.
   Future<AgentHostService> changeAgentHost({String? action, bool? autostart}) async => _answer(
     await postJson(_path, {'action': ?action, 'autostart': ?autostart}, timeout: const Duration(seconds: 30)),

@@ -13,6 +13,7 @@ import 'package:dsh_app/companion/companion_context.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/state/companion_agent_state.dart' show companionSocialRouteProvider;
 import 'package:dsh_app/state/settings_state.dart' show AppSettings, settingsProvider;
@@ -802,7 +803,7 @@ void main() {
       final db = sqlite3.open(path), lock = sqlite3.open(path);
       final store = CompanionMemoryStore(db, nowMilliseconds: () => _time);
       final owner = CompanionMemoryOwner(store, CompanionLocal.at(folder));
-      final agent = CompanionAgent(apiKey: () => '', client: () => throw StateError('unexpected phone request'),
+      final agent = CompanionAgent(mind: () => const CompanionMind.deepseek(), client: () => throw StateError('unexpected phone request'),
         memoryTransport: () => route, onUsage: (_) {
           if (afterUsage) lock.execute('BEGIN IMMEDIATE');
         });

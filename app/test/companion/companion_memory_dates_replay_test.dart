@@ -117,13 +117,13 @@ class _Phone {
     final callId = 'date-$inputsBefore';
     var posts = 0;
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'offline-replay-placeholder',
+      mind: const CompanionMind.deepseek(apiKey: 'offline-replay-placeholder'),
       client: () => MockClient((request) async {
         posts++;
         expect(request.method, 'POST');
-        expect(request.url.toString(), companionLightEndpoint);
+        expect(request.url.toString(), const CompanionMind.deepseek().endpoint.toString());
         final body = jsonDecode(request.body) as MemoryRow;
-        expect(body['model'], companionLightModel);
+        expect(body['model'], companionLightModels.first);
         expect(body['system'], contains('phone memory using the supplied memory tools'));
         expect(body['thinking'], {'type': 'disabled'});
         expect(body['stream'], isTrue);
@@ -186,7 +186,7 @@ class _Phone {
 void _receipt(MemoryRow receipt, int attemptedAt, String localDay) {
   expect(receipt['category'], 'extract');
   expect(receipt['provider'], 'deepseek');
-  expect(receipt['model'], companionLightModel);
+  expect(receipt['model'], companionLightModels.first);
   expect(receipt['reserved_at_ms'], attemptedAt);
   expect(receipt['sent_at_ms'], attemptedAt);
   expect(receipt['state'], 'finished');

@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/companion_agent_state.dart' show companionSocialRouteProvider;
-import '../../state/settings_state.dart' show settingsProvider;
 import '../../usage/usage_stats.dart';
 import '../companion_light.dart' show CompanionHostError, CompanionHostFailure, CompanionUsage;
 import '../companion_memory_worker.dart' show CompanionAuxiliaryError, CompanionMemoryTransport;
@@ -44,7 +43,6 @@ SocialModel socialModel(Ref ref) {
       final requestId = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
       final reply = await transport.call(
         requestId: 'social-$requestId',
-        reservedModel: ref.read(settingsProvider).companionLightModel,
         // A Host's text-only round takes the memory kinds; a card or a visit is a plain followup.
         category: 'followup',
         system: system,

@@ -17,6 +17,7 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_known_state.dart';
 import '../../state/agent_live_state.dart';
+import '../../state/connection_state.dart';
 import '../chat/agent/agent_mark.dart';
 import '../common/app_sheet.dart';
 import '../common/pressable.dart';
@@ -44,7 +45,15 @@ class AgentEngineBar extends ConsumerWidget {
     final l10n = context.l10n;
     final choice = ref.watch(agentBackendChoiceProvider);
     final agents = ref.watch(knownAgentsProvider);
-    if (agents.isEmpty) return const SizedBox.shrink();
+    final hasNativeDsh = hostHasNativeDsh(
+      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
+    );
+    final options = resolveAgentEngineOptions(
+      known: agents,
+      dshLabel: l10n.agentBackendDsh,
+      hasNativeDsh: hasNativeDsh,
+    );
+    if (options.isEmpty) return const SizedBox.shrink();
     // What each is doing, asked only while the drawer is on screen.
     final live = TickerMode.valuesOf(context).enabled
         ? ref.watch(agentLiveProvider).value ?? const <AgentLiveSession>[]
@@ -70,22 +79,16 @@ class AgentEngineBar extends ConsumerWidget {
               child: Row(
                 spacing: 6,
                 children: [
-                  _EngineCapsule(
-                    id: AgentMark.dshId,
-                    label: l10n.agentBackendDsh,
-                    selected: choice == null,
-                    onTap: () => unawaited(ref.read(agentBackendChoiceProvider.notifier).select(null)),
-                  ),
-                  for (final agent in agents)
+                  for (final option in options)
                     _EngineCapsule(
-                      id: agent.id,
-                      label: agent.label,
-                      selected: choice == agent.id,
-                      tone: toneOf(agent.id),
+                      id: option.iconId,
+                      label: option.label,
+                      selected: choice == option.backendId,
+                      tone: option.backendId == null ? null : toneOf(option.backendId!),
                       // Signing in first; that page chooses it once it can run.
-                      onTap: () => agent.signInMissing
-                          ? push(AgentSignInPage.route(agent.id, choose: true))
-                          : unawaited(ref.read(agentBackendChoiceProvider.notifier).select(agent.id)),
+                      onTap: () => option.signInMissing && option.backendId != null
+                          ? push(AgentSignInPage.route(option.backendId!, choose: true))
+                          : unawaited(ref.read(agentBackendChoiceProvider.notifier).select(option.backendId)),
                     ),
                 ],
               ),

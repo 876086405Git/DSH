@@ -2569,6 +2569,12 @@ class L10nEn extends L10n {
   String get agentHandoffAsk => 'First look at where things stand, then tell me how you plan to continue.';
 
   @override
+  String get agentAlreadyAllowed => 'Already allowed on another device';
+
+  @override
+  String get agentAlreadyRefused => 'Already declined on another device';
+
+  @override
   String get agentControlModel => 'Model';
 
   @override
@@ -2611,6 +2617,20 @@ class L10nEn extends L10n {
 
   @override
   String get agentControlModeCustom => 'Uses the sandbox and approval settings from its config';
+
+  @override
+  String get agentControlModeCodexPhone =>
+      'No sandbox on phone, so commands still ask; pick Full access to skip prompts';
+
+  @override
+  String get agentControlModeAsleepHint => 'This chat is asleep — applies to this chat when it resumes';
+
+  @override
+  String get agentControlModeSyntheticNote =>
+      'Host-side auto-approval is active; questions and plan reviews still ask you.';
+
+  @override
+  String get agentControlModeResetBypass => 'Turn off bypass';
 
   @override
   String get agentControlCompact => 'Compact context';
@@ -3032,6 +3052,106 @@ class L10nEn extends L10n {
   String agentInstructionSaveFailed(String error) {
     return 'Couldn\'t save: $error';
   }
+
+  @override
+  String get peersToolList => 'See who is here';
+
+  @override
+  String get peersToolSend => 'Message an agent';
+
+  @override
+  String get peersToolWait => 'Wait for an answer';
+
+  @override
+  String get peersToolRead => 'Read a conversation';
+
+  @override
+  String peersAsk(String agent) {
+    return 'Ask $agent';
+  }
+
+  @override
+  String peersTell(String agent) {
+    return 'Note to $agent';
+  }
+
+  @override
+  String get peersReply => 'Answer';
+
+  @override
+  String get peersWithdraw => 'Withdraw the ask';
+
+  @override
+  String get peersAsks => 'asks';
+
+  @override
+  String get peersAnswers => 'answers';
+
+  @override
+  String get peersNotes => 'left a note';
+
+  @override
+  String get peersSilent => 'did not answer';
+
+  @override
+  String peersTalk(String agents) {
+    return 'With $agents';
+  }
+
+  @override
+  String peersWaiting(String agents) {
+    return 'Waiting for $agents';
+  }
+
+  @override
+  String peersSays(String agent, String text) {
+    return '$agent: $text';
+  }
+
+  @override
+  String peersReplyTo(String agent) {
+    return 'answers $agent';
+  }
+
+  @override
+  String peersCut(int count, String agent) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString more characters in $agent’s conversation';
+  }
+
+  @override
+  String peersWhole(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return 'Read it all · $countString characters';
+  }
+
+  @override
+  String get peersWorkOpen => 'Opened a room';
+
+  @override
+  String get peersWorkDone => 'Finished a task';
+
+  @override
+  String get peersWorkAsk => 'Asks you';
+
+  @override
+  String get peersWorkDrop => 'Gave a task back';
+
+  @override
+  String get peersWorkTake => 'Took a task';
+
+  @override
+  String get peersWorkAdd => 'Listed tasks';
+
+  @override
+  String get peersWorkStep => 'Reported progress';
+
+  @override
+  String get peersWorkLook => 'Looked at the room';
 
   @override
   String get agentSettingsTitle => 'Agent settings';
@@ -6424,6 +6544,17 @@ class L10nEn extends L10n {
   String get chatAllowOnce => 'Allow once';
 
   @override
+  String get chatAllowSimilar => 'Allow similar';
+
+  @override
+  String chatAllowSimilarRule(String rule) {
+    return 'Allow similar · $rule';
+  }
+
+  @override
+  String get chatAllowSessionBypass => 'Allow all in this chat';
+
+  @override
   String get chatAllowForChat => 'Allow for chat';
 
   @override
@@ -8266,10 +8397,43 @@ class L10nEn extends L10n {
   String get companionModelProHint => 'Smarter, a bit slower and costlier';
 
   @override
-  String get companionLightNoKey => 'Light mode needs a DeepSeek API key. Add one in Settings and we can talk.';
+  String get companionMindOther => 'Another model';
+
+  @override
+  String get companionMindOtherHint => 'Any service, by its address and key';
+
+  @override
+  String get companionMindImages => 'Reads images';
+
+  @override
+  String get companionMindImagesHint => 'She can look at photos in your album for you';
+
+  @override
+  String get companionMindWorks => 'It works.';
+
+  @override
+  String companionMindFailed(String detail) {
+    return 'That didn\'t work: $detail';
+  }
+
+  @override
+  String get companionMindUse => 'Use it';
+
+  @override
+  String get companionLightNoKey =>
+      'I don\'t have a model to think with yet. Add a DeepSeek API key in Settings, or pick another under Her model, and we can talk.';
 
   @override
   String get companionLightBadKey => 'The API key seems wrong, or it is no longer valid.';
+
+  @override
+  String get companionLightNoModel => 'They don\'t have this model over there. Check its name and the address.';
+
+  @override
+  String get companionLightNoCredit => 'The account is out of credit. Top it up and come find me.';
+
+  @override
+  String get companionLightUnreachable => 'I can\'t reach the model. Check the network and the address.';
 
   @override
   String get companionLightBusy => 'It is busy over there. Tell me again in a bit?';
@@ -10264,7 +10428,7 @@ class L10nEn extends L10n {
 
   @override
   String get companionNoticesFooter =>
-      'Sends notifications from selected apps only to her model (DeepSeek for now). Raw text isn’t saved—only her brief notes (deletable in Memories), plus local counts, usage, and dedup markers. Paused while locked.';
+      'Sends notifications from selected apps only to her model. Raw text isn’t saved—only her brief notes (deletable in Memories), plus local counts, usage, and dedup markers. Paused while locked.';
 
   @override
   String get companionNoticesFailed => 'That didn\'t go through; try again';
@@ -10544,6 +10708,526 @@ class L10nEn extends L10n {
 
   @override
   String get companionBindSessionFailed => 'Couldn’t bind that chat. Try again later.';
+
+  @override
+  String companionHiveLineDecide(String room, String question) {
+    return '“$room” needs you to decide: $question';
+  }
+
+  @override
+  String companionHiveLineChoose(String room, String question, String options) {
+    return '“$room” needs you to decide: $question ($options)';
+  }
+
+  @override
+  String companionHiveLineAllow(String room, String agent) {
+    return '$agent is waiting in “$room” for you to allow something. Have a look?';
+  }
+
+  @override
+  String companionHiveLineTrouble(String room, String agent, String reason) {
+    return '$agent can’t go on in “$room”: $reason';
+  }
+
+  @override
+  String companionHiveLineStuck(String room, String task) {
+    return '“$room” has stopped at “$task”. Shall I give them a nudge?';
+  }
+
+  @override
+  String companionHiveLinePaused(String room) {
+    return 'They went back and forth a lot in “$room” and stopped. Go on?';
+  }
+
+  @override
+  String companionHiveLineDone(String room, String result) {
+    return '“$room” is done: $result';
+  }
+
+  @override
+  String companionHiveLineDonePlain(String room) {
+    return '“$room” is done. Have a look?';
+  }
+
+  @override
+  String companionHiveAway(String device) {
+    return '$device isn’t connected';
+  }
+
+  @override
+  String companionHiveCard(String room, String status) {
+    return 'Room “$room”, $status';
+  }
+
+  @override
+  String get companionHiveHelpers => 'Who she asks for help';
+
+  @override
+  String get companionHiveHelpersAbout => 'When you have her put agents to work and name nobody, she asks these.';
+
+  @override
+  String get companionHiveHelpersAll => 'Everyone signed in';
+
+  @override
+  String get companionHiveHelpersAllAbout => 'On the device in use';
+
+  @override
+  String companionHiveHelpersCount(int count) {
+    return '$count picked';
+  }
+
+  @override
+  String get companionHiveHelpersNotHere => 'Not on this device';
+
+  @override
+  String get companionHiveHelpersNobody => 'Connect a device that has agents to pick from them here.';
+
+  @override
+  String get computerThisComputer => 'This computer';
+
+  @override
+  String computerErrUnknown(String name) {
+    return '$name no longer knows this device; it may have been removed there. Scan its code again to pair.';
+  }
+
+  @override
+  String computerErrVersion(String name) {
+    return '$name runs a version this app cannot talk to. Update both.';
+  }
+
+  @override
+  String computerErrUnreachable(String name) {
+    return 'Cannot reach $name. Make sure it is on and on the same network as this device.';
+  }
+
+  @override
+  String get computerNoDshTitle =>
+      'This computer has no DSH. Its other agents and the hive work as usual; conversations and files need DSH.';
+
+  @override
+  String get computerDshIdleTitle =>
+      'DSH is not running. Other agents and the hive work as usual; chats and files need it started.';
+
+  @override
+  String get computerNoChatsYet => 'Chats appear here once DSH runs';
+
+  @override
+  String get computerStartDsh => 'Start DSH';
+
+  @override
+  String get computerInstallDsh => 'Install DSH';
+
+  @override
+  String computerDshFailed(String error) {
+    return 'DSH did not start: $error';
+  }
+
+  @override
+  String get computerSectionTitle => 'Computers';
+
+  @override
+  String get computerSectionFooter =>
+      'Computers with DSH Go for desktop: scan the pairing code it shows. No account or SSH needed.';
+
+  @override
+  String get computerPairEntry => 'Pair a computer by scanning';
+
+  @override
+  String get computerPairSubtitle => 'Scan the code DSH Go shows on the computer, or paste its pairing link';
+
+  @override
+  String get computerPairAddress => 'Address';
+
+  @override
+  String get computerPairHint => 'Pair only your own computer: this link gives this device all of its agents.';
+
+  @override
+  String get computerPairErrNotLink => 'That is not a computer\'s pairing link.';
+
+  @override
+  String get computerPairErrExpired => 'The code has expired or was used already. Make a new one on the computer.';
+
+  @override
+  String get computerPairErrUnreachable =>
+      'Cannot reach this computer. Make sure it is on and on the same network as this device.';
+
+  @override
+  String get computerPairErrRefused =>
+      'The computer refused to pair (incompatible version, or it does not know this code).';
+
+  @override
+  String computerRemoveTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String get computerRemoveBody =>
+      'This device will no longer connect to it; pair again to reconnect. The record on the computer is not deleted for you.';
+
+  @override
+  String get computerRemove => 'Remove';
+
+  @override
+  String get computerRename => 'Name';
+
+  @override
+  String get desktopChats => 'Chats';
+
+  @override
+  String get desktopDevices => 'Devices';
+
+  @override
+  String get desktopAgents => 'Agents';
+
+  @override
+  String get desktopFoldSidebar => 'Hide sidebar';
+
+  @override
+  String get desktopUnfoldSidebar => 'Show sidebar';
+
+  @override
+  String get desktopResizeSidebar => 'Drag to resize the sidebar';
+
+  @override
+  String get desktopMinimize => 'Minimize';
+
+  @override
+  String get desktopMaximize => 'Maximize';
+
+  @override
+  String get desktopRestore => 'Restore';
+
+  @override
+  String get desktopClose => 'Close';
+
+  @override
+  String get desktopRecent => 'Recent';
+
+  @override
+  String get desktopThisComputer => 'This computer';
+
+  @override
+  String get desktopStarting => 'Starting';
+
+  @override
+  String get desktopFailed => 'Not running';
+
+  @override
+  String get desktopFailedText => 'The host on this computer didn\'t start';
+
+  @override
+  String desktopDevicesOnline(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count devices online',
+      one: '1 device online',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get desktopNoDeviceOnline => 'No device online';
+
+  @override
+  String get desktopShortcuts => 'Keyboard shortcuts';
+
+  @override
+  String get desktopKeySearch => 'Search chats';
+
+  @override
+  String get desktopKeyNewChat => 'New chat';
+
+  @override
+  String get desktopKeySections => 'Chats, Hive, Devices, Agents';
+
+  @override
+  String get desktopKeySidebar => 'Hide or show the sidebar';
+
+  @override
+  String get desktopKeySettings => 'Settings';
+
+  @override
+  String get desktopKeyBack => 'Back';
+
+  @override
+  String get desktopKeySend => 'Send';
+
+  @override
+  String get desktopKeyNewLine => 'New line';
+
+  @override
+  String get desktopKeyHelp => 'Shortcuts';
+
+  @override
+  String get desktopRenameComputer => 'Rename this computer';
+
+  @override
+  String get desktopComputerName => 'Computer name';
+
+  @override
+  String get desktopPairTitle => 'Connect a phone';
+
+  @override
+  String get desktopPairHint => 'Scan with DSH Go on your phone';
+
+  @override
+  String desktopPairExpires(String time) {
+    return 'Expires in $time';
+  }
+
+  @override
+  String get desktopPairExpired => 'Expired';
+
+  @override
+  String get desktopPairRenew => 'New code';
+
+  @override
+  String get desktopPairCopy => 'Copy link';
+
+  @override
+  String get desktopPaired => 'Connected';
+
+  @override
+  String get desktopPairAnother => 'Connect another';
+
+  @override
+  String get desktopDevicesKnown => 'Paired devices';
+
+  @override
+  String get desktopDevicesKnownHint => 'They can reach the agents on this computer';
+
+  @override
+  String get desktopDevicesNone => 'No devices yet';
+
+  @override
+  String get desktopDevicesNoneHint => 'Scan the code to connect a phone';
+
+  @override
+  String get desktopOnline => 'Online';
+
+  @override
+  String get desktopAway => 'Offline';
+
+  @override
+  String desktopAwaySince(String ago) {
+    return 'Offline · $ago';
+  }
+
+  @override
+  String get desktopPathLan => 'Local network';
+
+  @override
+  String get desktopPathP2p => 'Direct';
+
+  @override
+  String get desktopPathRelay => 'Relay';
+
+  @override
+  String get desktopRemove => 'Remove';
+
+  @override
+  String desktopRemoveAsk(String name) {
+    return 'Remove “$name”?';
+  }
+
+  @override
+  String get desktopRemoveText => 'It disconnects at once; scan again to reconnect';
+
+  @override
+  String get desktopJoin => 'Join another computer';
+
+  @override
+  String get desktopJoinHint => 'Paste that computer\'s pairing link';
+
+  @override
+  String get desktopJoinAction => 'Join';
+
+  @override
+  String get desktopJoinFailed => 'Couldn\'t join; the link may have expired';
+
+  @override
+  String get desktopHiveRooms => 'Rooms';
+
+  @override
+  String get desktopHiveActivity => 'Activity';
+
+  @override
+  String get desktopDshRunning => 'Running';
+
+  @override
+  String get desktopDshFound => 'Found';
+
+  @override
+  String get desktopNeedsPart => 'Needs one component';
+
+  @override
+  String get desktopWelcome => 'Welcome to DSH Go';
+
+  @override
+  String get desktopWelcomeText => 'First what this computer has, then your phone';
+
+  @override
+  String get desktopStepComputer => 'This computer';
+
+  @override
+  String get desktopStepPhone => 'Phone';
+
+  @override
+  String get desktopStepStart => 'Start';
+
+  @override
+  String get desktopScanTitle => 'Agents on this computer';
+
+  @override
+  String get desktopScanText => 'Each one found works here and with your phone';
+
+  @override
+  String get desktopScanLooking => 'Looking…';
+
+  @override
+  String get desktopCanInstall => 'Can be installed';
+
+  @override
+  String get desktopSignIn => 'Sign in';
+
+  @override
+  String get desktopNext => 'Next';
+
+  @override
+  String get desktopSkip => 'Skip';
+
+  @override
+  String get desktopStart => 'Start';
+
+  @override
+  String get desktopPhoneTitle => 'Connect your phone';
+
+  @override
+  String get desktopReadyTitle => 'All set';
+
+  @override
+  String get desktopReadyText => 'Connect a phone later in Devices';
+
+  @override
+  String desktopReadyAgents(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count agents ready',
+      one: '1 agent ready',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String desktopReadyPhone(String name) {
+    return '$name connected';
+  }
+
+  @override
+  String get desktopTipSteer => 'While it works, right-click Send to steer, queue or interrupt';
+
+  @override
+  String get desktopTipReplyMenu => 'Right-click a reply to copy, quote or regenerate it';
+
+  @override
+  String get desktopTipEditResend => 'Right-click your message to edit and resend — the original stays';
+
+  @override
+  String get desktopTipDrawerMenu => 'Right-click a chat in the sidebar to pin, rename or archive it';
+
+  @override
+  String get desktopTipCopyPath => 'Right-click a file in a changes card to copy its path';
+
+  @override
+  String get desktopTipShortcuts => 'Enter sends, Shift+Enter adds a line — press Ctrl+/ for all shortcuts';
+
+  @override
+  String get desktopTipSearch => 'Press Ctrl+K to search chats, then use arrows and Enter to open';
+
+  @override
+  String get desktopAgentRunningHintBusy => 'Working · right-click send to interrupt';
+
+  @override
+  String get desktopActivityTipSpeed => 'Right-click pill for live speed';
+
+  @override
+  String get desktopActivityTipSendModes => 'Right-click Send to queue/stop';
+
+  @override
+  String get desktopActivityTipFork => 'Right-click reply to fork/retry';
+
+  @override
+  String get desktopActivityTipEditResend => 'Right-click message to edit';
+
+  @override
+  String get desktopActivityTipSearch => 'Press Ctrl+K to search chats';
+
+  @override
+  String get desktopActivityTipShortcuts => 'Press Ctrl+/ for all shortcuts';
+
+  @override
+  String get desktopFirewallMissingTitle => 'Allow local network access';
+
+  @override
+  String get desktopFirewallMissingBody =>
+      'For phones on the same Wi-Fi to find this computer, Windows needs to allow the DSH Go host on private networks (one-time confirmation).';
+
+  @override
+  String get desktopFirewallMissingAction => 'Allow in Firewall';
+
+  @override
+  String get desktopFirewallBlockedTitle => 'Blocked by Windows Firewall';
+
+  @override
+  String get desktopFirewallBlockedBody =>
+      'A Windows Firewall block rule is stopping phones on the same Wi-Fi from finding this computer. Confirm to replace it with a private-network allow rule.';
+
+  @override
+  String get desktopFirewallBlockedAction => 'Fix Firewall Rule';
+
+  @override
+  String get desktopFirewallAllowing => 'Waiting for confirmation…';
+
+  @override
+  String get desktopFirewallCancelled =>
+      'Confirmation cancelled. This computer works as usual, though phones on Wi-Fi can’t connect yet — you can try again anytime.';
+
+  @override
+  String get desktopFirewallFailed => 'Couldn’t add the firewall rule. Please try again.';
+
+  @override
+  String get desktopCloseToTray => 'Minimize to tray on close';
+
+  @override
+  String get desktopCloseToTrayHint => 'Keep the host running in the tray; turn off to quit when closing the window';
+
+  @override
+  String get desktopFeelSoundsHint =>
+      'Short sounds when you send, when a reply finishes or stops, for approvals, questions, errors and switches';
+
+  @override
+  String get desktopEnterSends => 'Send with Enter';
+
+  @override
+  String get desktopEnterSendsHint =>
+      'When on, Enter sends and Shift+Enter inserts a new line. When off, Ctrl/⌘+Enter sends.';
+
+  @override
+  String get desktopSoundsSection => 'Sounds';
+
+  @override
+  String get desktopWindowTrayOpen => 'Open';
+
+  @override
+  String get desktopWindowTrayPair => 'Pair a phone';
+
+  @override
+  String get desktopWindowTrayQuit => 'Quit';
+
+  @override
+  String get desktopWindowTrayTip => 'DSH Go';
 
   @override
   String get automaticDiagnosticsRecover => 'Recover local records';
@@ -13839,6 +14523,702 @@ class L10nEn extends L10n {
 
   @override
   String get harmonyPluginVoiceUnavailable => 'This device can\'t listen for you';
+
+  @override
+  String get hiveTitle => 'Hive';
+
+  @override
+  String get hiveSubtitle => 'See where your agents are and what they do, and put some to work together';
+
+  @override
+  String get hiveYou => 'You';
+
+  @override
+  String get hiveOnline => 'Online';
+
+  @override
+  String get hiveBusy => 'Working';
+
+  @override
+  String get hiveIdle => 'Idle';
+
+  @override
+  String get hiveWaitsForYou => 'Waits for you';
+
+  @override
+  String hiveCounts(int devices, int agents, int busy) {
+    return '$devices devices · $agents agents · $busy working';
+  }
+
+  @override
+  String hiveCountsQuiet(int devices, int agents) {
+    return '$devices devices · $agents agents';
+  }
+
+  @override
+  String get hiveLastHour => 'Last hour';
+
+  @override
+  String hiveBackToNow(String time) {
+    return '$time · Back to now';
+  }
+
+  @override
+  String get hiveJustNow => 'Just now';
+
+  @override
+  String hiveSecondsAgo(int count) {
+    return '${count}s ago';
+  }
+
+  @override
+  String hiveMinutesAgo(int count) {
+    return '${count}m ago';
+  }
+
+  @override
+  String hiveHoursAgo(int count) {
+    return '${count}h ago';
+  }
+
+  @override
+  String hiveDaysAgo(int count) {
+    return '${count}d ago';
+  }
+
+  @override
+  String hiveClaimed(String task) {
+    return 'took “$task”';
+  }
+
+  @override
+  String hiveFinished(String task) {
+    return 'finished “$task”';
+  }
+
+  @override
+  String hiveGaveBack(String task) {
+    return 'gave back “$task”';
+  }
+
+  @override
+  String hiveAsksYou(String question) {
+    return 'asks you: $question';
+  }
+
+  @override
+  String hiveWaitsOn(String task) {
+    return 'Waits for you: $task';
+  }
+
+  @override
+  String hiveDoing(String agent, String task) {
+    return '$agent: $task';
+  }
+
+  @override
+  String get hiveAllDone => 'All done';
+
+  @override
+  String get hiveNobodyYet => 'Free to take';
+
+  @override
+  String get hiveStopped => 'Stopped';
+
+  @override
+  String hiveNoTasks(String agent) {
+    return '$agent is working out the parts';
+  }
+
+  @override
+  String get hiveNewRoom => 'New room';
+
+  @override
+  String get hiveNewRoomHint => 'What should come of it?';
+
+  @override
+  String get hiveNewRoomWho => 'Who joins';
+
+  @override
+  String get hiveNewRoomWhere => 'Which folder';
+
+  @override
+  String get hiveNewRoomHome => 'Home folder';
+
+  @override
+  String get hiveNewRoomStart => 'Start';
+
+  @override
+  String get hiveEmptyTitle => 'Nothing done together yet';
+
+  @override
+  String get hiveEmptyText =>
+      'Put a few agents in a room and say what should come of it. They split the work themselves.';
+
+  @override
+  String get hiveNoAgents => 'No agents here yet';
+
+  @override
+  String get hiveNoAgentsText => 'Connect a computer, or install an agent in Settings, and it moves in.';
+
+  @override
+  String hiveSayTo(String name) {
+    return 'Say to $name…';
+  }
+
+  @override
+  String get hiveEverybody => 'everybody';
+
+  @override
+  String get hiveOpenChat => 'Open chat';
+
+  @override
+  String get hiveNewChatWith => 'New chat';
+
+  @override
+  String get hiveFilesAdd => 'Add pictures or files';
+
+  @override
+  String get hiveFilesPictures => 'Pictures';
+
+  @override
+  String get hiveFilesFiles => 'Files';
+
+  @override
+  String hiveFilesTooMany(int count) {
+    return 'Up to $count at a time';
+  }
+
+  @override
+  String hiveFilesTooBig(String size) {
+    return 'Those over $size were left out';
+  }
+
+  @override
+  String get hiveFilesFailed => 'Could not be read';
+
+  @override
+  String hiveFilesRemove(String name) {
+    return 'Remove $name';
+  }
+
+  @override
+  String get hiveFilesElsewhere => 'On another device';
+
+  @override
+  String get hiveFilesOnly => 'See attached';
+
+  @override
+  String hiveRecipientKey(String name) {
+    return 'To: $name';
+  }
+
+  @override
+  String get roomMembersTitle => 'Members';
+
+  @override
+  String get roomMemberAway => 'Out of reach';
+
+  @override
+  String hiveOpenChatOf(String name) {
+    return 'Open $name\'s chat';
+  }
+
+  @override
+  String get hiveAsksTitle => 'Waiting for you';
+
+  @override
+  String hiveAsksMore(int count) {
+    return '$count more';
+  }
+
+  @override
+  String hiveAsksApproveAllOnce(int count) {
+    return 'Allow all once ($count)';
+  }
+
+  @override
+  String get hiveAskWantsLeave => 'needs your OK';
+
+  @override
+  String get hiveAskAsksYou => 'asks you';
+
+  @override
+  String get hiveAskAllow => 'Allow';
+
+  @override
+  String get hiveAskAlways => 'Always allow';
+
+  @override
+  String get hiveAskDeny => 'Deny';
+
+  @override
+  String hiveAskAllowForRoom(String name) {
+    return 'Allow $name in room';
+  }
+
+  @override
+  String get hiveAskRejectWithReason => 'Deny with reason';
+
+  @override
+  String get hiveAskRejectReasonHint => 'Reason to deny…';
+
+  @override
+  String get hiveAskOwnWords => 'Answer in your own words…';
+
+  @override
+  String get hiveAskFailed => 'Not delivered. Try again';
+
+  @override
+  String get hiveModeAsk => 'Ask';
+
+  @override
+  String get hiveModeAuto => 'Auto';
+
+  @override
+  String get hiveModePlan => 'Plan';
+
+  @override
+  String get hiveModeReadOnly => 'Read-only';
+
+  @override
+  String get hiveModeBypass => 'Bypass';
+
+  @override
+  String hiveModeSemantics(String name, String mode) {
+    return '$name permissions: $mode';
+  }
+
+  @override
+  String hiveSeatModeTitle(String name) {
+    return '$name permissions';
+  }
+
+  @override
+  String get hiveNewRoomPermissions => 'Permissions';
+
+  @override
+  String get hiveKeyTooltip => 'Hive';
+
+  @override
+  String hiveKeyRoom(String room) {
+    return 'Back to “$room”';
+  }
+
+  @override
+  String get hiveSend => 'Send';
+
+  @override
+  String get hiveClose => 'Close';
+
+  @override
+  String hiveExchanged(int count) {
+    return '$count messages';
+  }
+
+  @override
+  String get hiveThisDevice => 'In your hand';
+
+  @override
+  String get hiveConnected => 'Connected';
+
+  @override
+  String roomMembers(int agents) {
+    return '$agents agents and you';
+  }
+
+  @override
+  String get roomBoard => 'Tasks';
+
+  @override
+  String roomProgress(int total, int done) {
+    return '$done of $total done';
+  }
+
+  @override
+  String get roomNobody => 'Nobody yet';
+
+  @override
+  String get roomYourCall => 'Your call';
+
+  @override
+  String roomTook(String agent, int minutes) {
+    return '$agent took $minutes min';
+  }
+
+  @override
+  String get roomGiveTo => 'Give it to';
+
+  @override
+  String roomAddTo(String agent) {
+    return 'Add a word for $agent…';
+  }
+
+  @override
+  String roomAbout(String task, String text) {
+    return '“$task”: $text';
+  }
+
+  @override
+  String roomWhole(int count) {
+    return 'Read it all · $count characters';
+  }
+
+  @override
+  String get roomLess => 'Less';
+
+  @override
+  String roomWorking(String agent, String task) {
+    return '$agent: $task';
+  }
+
+  @override
+  String get roomPaused => 'Everybody stopped. Say something and they go on';
+
+  @override
+  String get roomAddTask => 'Add a task';
+
+  @override
+  String get roomStopAll => 'Stop everybody';
+
+  @override
+  String get roomOther => 'Something else…';
+
+  @override
+  String roomFailed(String reason) {
+    return 'Not delivered: $reason';
+  }
+
+  @override
+  String roomWaitsFor(String task) {
+    return 'After “$task”';
+  }
+
+  @override
+  String hiveTrouble(String reason) {
+    return 'could not go on: $reason';
+  }
+
+  @override
+  String get hiveAfresh => 'lost its conversation and goes on in a new one';
+
+  @override
+  String get roomNewTask => 'What needs doing?';
+
+  @override
+  String roomHeldUp(String agent) {
+    return '$agent waits for your permission';
+  }
+
+  @override
+  String hiveStuck(String task) {
+    return 'Stuck at “$task”';
+  }
+
+  @override
+  String roomStuck(String task) {
+    return 'Stuck at “$task”. Say a word and it goes on';
+  }
+
+  @override
+  String hiveStill(int minutes) {
+    return 'nothing for $minutes min';
+  }
+
+  @override
+  String hiveStillWho(String agent, int minutes) {
+    return '$agent: nothing for $minutes min';
+  }
+
+  @override
+  String get hiveHow => 'How';
+
+  @override
+  String get hiveHowSplit => 'Split it';
+
+  @override
+  String get hiveHowSplitAbout => 'Parts, one each';
+
+  @override
+  String get hiveHowEach => 'Each alone';
+
+  @override
+  String get hiveHowEachAbout => 'Several answers, one conclusion';
+
+  @override
+  String hiveNewRoomSplit(String agent) {
+    return '$agent works out the parts, the others take them. Permissions can be set per agent now or anytime in the room.';
+  }
+
+  @override
+  String get hiveNewRoomFirst => 'Who starts';
+
+  @override
+  String hiveNewRoomSplitWith(String agent, String others) {
+    return '$agent works out the parts while $others read up on it; the others take what is left. Permissions can be set per agent now or anytime in the room.';
+  }
+
+  @override
+  String hiveNewRoomEach(String agent) {
+    return 'None sees the others; when all are done, $agent puts them together. Permissions can be set per agent.';
+  }
+
+  @override
+  String get hiveNewRoomElsewhere => 'On another device: the folder of the same name, else home';
+
+  @override
+  String get hiveAcross => 'Talk across devices';
+
+  @override
+  String get hiveAcrossAbout => 'Through this phone: ask each other, share rooms';
+
+  @override
+  String roomAway(String agents) {
+    return 'Out of reach: $agents. They go on when back';
+  }
+
+  @override
+  String get hiveLook => 'Have another agent look';
+
+  @override
+  String get hiveLookHint => 'It looks on its own; what it finds comes back here';
+
+  @override
+  String get hiveLookFocus => 'What to look at? May be left empty';
+
+  @override
+  String get hiveLookGo => 'Ask';
+
+  @override
+  String hiveLookAsk(String agents) {
+    return 'Have $agents look over what you just did, on its own. Then tell me what it found, what you agree with and what you changed.';
+  }
+
+  @override
+  String hiveLookAskFocus(String agents, String focus) {
+    return 'Have $agents look over what you just did, on its own, above all: $focus. Then tell me what it found, what you agree with and what you changed.';
+  }
+
+  @override
+  String hiveViewOf(String agent) {
+    return 'What $agent thinks';
+  }
+
+  @override
+  String hiveThinking(String agents) {
+    return '$agents: still thinking';
+  }
+
+  @override
+  String get roomSee => 'Take a look';
+
+  @override
+  String get roomSideOpen => 'Room details';
+
+  @override
+  String roomSideStarted(String ago) {
+    return 'Started $ago';
+  }
+
+  @override
+  String get roomSideTasks => 'Tasks';
+
+  @override
+  String get roomSideSaid => 'Messages';
+
+  @override
+  String get roomSideTime => 'Time';
+
+  @override
+  String roomSpanMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String roomSpanHours(int hours, int minutes) {
+    return '$hours h $minutes min';
+  }
+
+  @override
+  String roomSideSayTo(String agent) {
+    return 'Speak to $agent';
+  }
+
+  @override
+  String get roomSideFiles => 'Pictures and files';
+
+  @override
+  String get roomSideFolder => 'Working folder';
+
+  @override
+  String get roomSideCopyFolder => 'Copy working folder';
+
+  @override
+  String get roomLiveThinking => 'Thinking…';
+
+  @override
+  String roomLiveBefore(String what) {
+    return 'Before: $what';
+  }
+
+  @override
+  String get roomMade => 'Results';
+
+  @override
+  String get roomMadeGone => 'The file is gone, or too large to show here';
+
+  @override
+  String get roomMadeNoPreview => 'This kind of file cannot be shown here';
+
+  @override
+  String get hiveNowTitle => 'Now';
+
+  @override
+  String hiveLastHourCount(int count) {
+    return '$count events';
+  }
+
+  @override
+  String get roomDigestProgress => 'Progress';
+
+  @override
+  String get roomDigestStuck => 'Held up';
+
+  @override
+  String get roomDigestYours => 'Yours';
+
+  @override
+  String get roomDigestNothing => 'Nothing is done yet';
+
+  @override
+  String roomDigestSilent(String agent, String task, int minutes) {
+    return '$agent has been silent on “$task” for $minutes min';
+  }
+
+  @override
+  String roomDigestWaits(String task, String other) {
+    return '“$task” waits for “$other”';
+  }
+
+  @override
+  String get roomChronicleTitle => 'Chronicle';
+
+  @override
+  String roomChronicleGap(String span) {
+    return 'Idle for $span';
+  }
+
+  @override
+  String roomChronicleSteps(int count) {
+    return '$count steps on';
+  }
+
+  @override
+  String roomChronicleSaid(int count) {
+    return '$count messages';
+  }
+
+  @override
+  String roomChronicleMore(int count) {
+    return '$count earlier';
+  }
+
+  @override
+  String hiveMsgInRoomToYou(String room) {
+    return 'to you in “$room”';
+  }
+
+  @override
+  String hiveMsgInRoomToAll(String room) {
+    return 'in “$room”';
+  }
+
+  @override
+  String hiveMsgOpenedRoom(String room) {
+    return 'opened “$room”';
+  }
+
+  @override
+  String hiveMsgEachAlone(String room) {
+    return 'each alone in “$room”';
+  }
+
+  @override
+  String hiveMsgAssignedInRoom(String room) {
+    return 'assigned a task in “$room”';
+  }
+
+  @override
+  String hiveMsgAnsweredInRoom(String room) {
+    return 'answered in “$room”';
+  }
+
+  @override
+  String get hiveMsgTookOver => 'took over';
+
+  @override
+  String get hiveMsgCompletedTask => 'completed';
+
+  @override
+  String get hiveMsgTaskOffer => 'free task';
+
+  @override
+  String get hiveMsgTaskAssigned => 'task assigned';
+
+  @override
+  String get hiveMsgTaskReminder => 'reminder';
+
+  @override
+  String get hiveMsgTaskRefusedNote => 'The previous action wasn\'t allowed; try another way or ask';
+
+  @override
+  String get hiveMsgSynthesize => 'synthesize';
+
+  @override
+  String get hiveMsgFinalReview => 'all done · review';
+
+  @override
+  String get hiveMsgFinalReviewBody =>
+      'All tasks are done. Check that the whole holds together and summarize the result.';
+
+  @override
+  String get hiveMsgNotice => 'Hive message';
+
+  @override
+  String get hiveMsgEmptyReply => 'Finished without saying anything';
+
+  @override
+  String hiveMsgContextTasks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count tasks', one: '1 task');
+    return '$_temp0';
+  }
+
+  @override
+  String hiveMsgContextNews(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count updates', one: '1 update');
+    return '$_temp0';
+  }
+
+  @override
+  String hiveMsgContextRoom(String room) {
+    return '“$room”';
+  }
+
+  @override
+  String get hiveMsgTaskYours => 'yours';
+
+  @override
+  String hiveMsgTaskDoneBy(String who) {
+    return 'done by $who';
+  }
+
+  @override
+  String hiveMsgTaskDoingBy(String who) {
+    return '$who working';
+  }
+
+  @override
+  String get hiveMsgSessionReset => 'New session started for this room';
 
   @override
   String get hostDetailsConnectionType => 'Connection type';
@@ -24760,6 +26140,21 @@ class L10nEn extends L10n {
   String get riskAllowForChatAction => 'Allow all';
 
   @override
+  String riskAllowForRoomTitle(String name) {
+    return 'Allow $name in this room?';
+  }
+
+  @override
+  String riskAllowForRoomBody(String name) {
+    return '$name will run commands and edits in this room without asking. You can change it back anytime in member permissions.';
+  }
+
+  @override
+  String riskAllowForRoomAction(String name) {
+    return 'Allow $name';
+  }
+
+  @override
   String get riskPetOverlayTitle => 'Show over other apps?';
 
   @override
@@ -25159,6 +26554,9 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwChatLogUpload => 'privacy,logs,upload logs,telemetry';
+
+  @override
+  String get searchKwPairComputer => 'computer,desktop,scan,pair,qr,lan';
 
   @override
   String get searchKwAddSshHost => 'ssh,add host,connect computer';

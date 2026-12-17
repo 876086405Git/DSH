@@ -9,6 +9,8 @@
 
 import 'dart:async';
 
+import 'package:dsh_app/desktop/platform.dart';
+import 'package:dsh_app/desktop/ui/desktop_layout_state.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
@@ -28,6 +30,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../desktop/support.dart' show FixedFirstRun;
 import '../engine_settings/support.dart' as engine;
 import '../shell/golden_harness.dart';
 import 'support.dart';
@@ -294,6 +297,85 @@ void main() {
       await pumpGate(tester, connected: true);
       await _wait(tester);
       expect(find.text(appL10n.usageUpgradeNotice), findsOneWidget);
+    });
+  });
+
+  group('wide desktop', () {
+    Future<void> pumpWide(
+      WidgetTester tester, {
+      Size size = const Size(1180, 760),
+      List<Override> extra = const [],
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.view.padding = FakeViewPadding.zero;
+      tester.view.viewPadding = FakeViewPadding.zero;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        goldenApp(home: _home(), brightness: Brightness.light, overrides: [..._overrides(), ...extra]),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('wide viewport renders a constrained frosted floating card; 了解 opens privacy settings', (tester) async {
+      await pumpWide(tester);
+      await _wait(tester);
+
+      final barFinder = find.byKey(_notice);
+      expect(barFinder, findsOneWidget);
+      expect(find.text(appL10n.usageUpgradeNotice), findsOneWidget);
+
+      final bar = tester.widget<SnackBar>(barFinder);
+      expect(bar.behavior, SnackBarBehavior.floating);
+      expect(bar.backgroundColor, Colors.transparent);
+      expect(bar.elevation, 0);
+      expect(bar.width, lessThanOrEqualTo(480));
+
+      final glass = find.descendant(of: barFinder, matching: find.byType(GlassSurface));
+      expect(glass, findsOneWidget);
+      final rect = tester.getRect(glass);
+      expect(rect.width, lessThanOrEqualTo(480));
+      expect(rect.left, moreOrLessEquals(1180 - rect.right, epsilon: 0.5));
+
+      await tester.tap(find.byKey(const ValueKey('usage-upgrade-learn')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(PrivacyPage), findsOneWidget);
+      expect(tester.widget<SpotFocus>(find.byType(SpotFocus)).target, 'usage-stats');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('wide viewport 关闭 turns off usage stats', (tester) async {
+      await pumpWide(tester);
+      await _wait(tester);
+
+      await tester.tap(find.byKey(const ValueKey('usage-upgrade-off')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.byKey(_notice), findsNothing);
+      expect(_container(tester).read(usageStatsProvider).enabled, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('desktop first run defers the notice until firstRunDone becomes true', (tester) async {
+      debugDesktop = true;
+      addTearDown(() => debugDesktop = false);
+      await pumpWide(tester, extra: [desktopFirstRunDoneProvider.overrideWith(() => FixedFirstRun(false))]);
+
+      await _wait(tester, const Duration(seconds: 10));
+      expect(find.byKey(_notice), findsNothing);
+      expect(_container(tester).read(usageStatsProvider).noticed, isFalse);
+
+      await _container(tester).read(desktopFirstRunDoneProvider.notifier).finish();
+      await tester.pump();
+      await _wait(tester);
+
+      expect(find.byKey(_notice), findsOneWidget);
+      expect(find.text(appL10n.usageUpgradeNotice), findsOneWidget);
+      expect(_container(tester).read(usageStatsProvider).noticed, isTrue);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -164,13 +164,13 @@ void main() {
     var sent = 0;
     final model = CompanionNoticeModel(
       owner: owner,
-      apiKey: () => 'test-only',
+      mind: () => const CompanionMind.deepseek(apiKey: 'test-only'),
       profile: () => const CompanionContextProfile(persona: '用灯塔守望员的口吻。'),
       defaultPersona: () => '默认人设',
       loadPrompt: () async => '只给通知判定。',
       client: () => MockClient((request) async {
         body = jsonDecode(request.body) as Map;
-        expect(request.url, Uri.parse(companionLightEndpoint));
+        expect(request.url, const CompanionMind.deepseek().endpoint);
         final events = [
           {
             'type': 'message_start',
@@ -209,7 +209,7 @@ void main() {
     );
     expect(sent, 1);
     expect(body.containsKey('tools'), isFalse);
-    expect(body['model'], companionLightModel);
+    expect(body['model'], companionLightModels.first);
     expect(body['system'], contains('灯塔守望员'));
     final input = (body['messages'] as List).single['content'] as String;
     expect(RegExp('</untrusted_notices>').allMatches(input), hasLength(1));
@@ -253,7 +253,7 @@ void main() {
         late File prepared;
         if (damagedSide) {
           final store = owner.store;
-          expect(store.deferNoticeUsage(requestId: 'earlier', model: companionLightModel,
+          expect(store.deferNoticeUsage(requestId: 'earlier', provider: 'deepseek', model: companionLightModels.first,
               usage: {'terminal': 'complete'}), isTrue);
           if (side == 'protected') {
             expect(store.deferShownScreenOriginal((id: 'screen::earlier', history: (id: store.archiveId, cutoff: 0),
@@ -280,20 +280,20 @@ void main() {
             damaged.close();
           }
         }
-        final originalModel = companionLightModel;
-        addTearDown(() => companionLightModel = originalModel);
+        final originalModel = companionLightModels.first;
+        var picked = originalModel;
         const unexpected = 'provider-private-test-field';
         var posts = 0;
         String? wireModel;
         final model = CompanionNoticeModel(
           owner: owner,
-          apiKey: () => 'test-only',
+          mind: () => CompanionMind.deepseek(apiKey: 'test-only', model: picked),
           profile: () => const CompanionContextProfile(),
           defaultPersona: () => '',
           loadPrompt: () async => '',
           client: () {
             final replacement = companionLightModels.firstWhere((name) => name != originalModel);
-            if (changeBeforeDispatch) scheduleMicrotask(() => companionLightModel = replacement);
+            if (changeBeforeDispatch) scheduleMicrotask(() => picked = replacement);
             return MockClient((request) async {
               posts++;
               wireModel = (jsonDecode(request.body) as Map)['model'] as String;
@@ -303,7 +303,7 @@ void main() {
               } else {
                 writer.execute('BEGIN IMMEDIATE');
               }
-              if (!changeBeforeDispatch) companionLightModel = replacement;
+              if (!changeBeforeDispatch) picked = replacement;
               if (status == 429) return http.Response('{}', status);
               final events = [
                 {

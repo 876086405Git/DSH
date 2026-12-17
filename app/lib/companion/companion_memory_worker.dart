@@ -71,7 +71,6 @@ abstract interface class CompanionMemoryTransport {
 
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
-    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -104,21 +103,23 @@ abstract interface class CompanionAgentModelTransport implements CompanionMemory
   });
 }
 
+/// The phone's own route, to what she thinks with when it was made: the model
+/// reserved, the address asked and the key sent are always one service's.
 class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
-  CompanionLightMemoryTransport({required this.apiKey, http.Client Function()? client})
+  CompanionLightMemoryTransport({required this.mind, http.Client Function()? client})
     : _client = client ?? http.Client.new;
 
-  final String Function() apiKey;
+  final CompanionMind mind;
   final http.Client Function() _client;
 
   @override
-  String get provider => 'deepseek';
+  String get provider => mind.provider;
 
   @override
-  String get model => companionLightModel;
+  String get model => mind.model;
 
   @override
-  bool get configured => apiKey().trim().isNotEmpty;
+  bool get configured => mind.configured;
 
   @override
   bool get agentConfigured => configured;
@@ -141,7 +142,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     int maxTokens = 800,
   }) => request.read(
     client: _client(),
-    apiKey: apiKey().trim(),
+    mind: mind,
     system: system,
     messages: messages,
     tools: tools,
@@ -160,7 +161,6 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
   @override
   Future<CompanionAuxiliaryReply> call({
     required String requestId,
-    String? reservedModel,
     required String category,
     required String system,
     required String input,
@@ -169,6 +169,7 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     required void Function() onDispatchUncertain,
     required void Function() onSent,
     required void Function(Map<String, Object?>) onUsage,
+    CompanionScreenImage? image,
   }) async {
     final client = _client();
     unawaited(cancelled.then((_) => client.close()));
@@ -178,10 +179,10 @@ class CompanionLightMemoryTransport implements CompanionAgentModelTransport {
     try {
       await for (final delta in streamCompanionReply(
         client: client,
-        model: reservedModel,
-        apiKey: apiKey(),
+        mind: mind,
         system: system,
         lines: [CompanionLine.user(input)],
+        image: image,
         maxTokens: maxTokens,
         onSent: () {
           onSent();
@@ -444,7 +445,6 @@ class CompanionMemoryWorker {
       final archiveId = store.archive['id']! as String;
       final reply = await route.call(
         requestId: requestId,
-        reservedModel: requestModel,
         category: 'followup',
         system: system,
         input: input,
@@ -868,7 +868,7 @@ class CompanionMemoryWorker {
       outputTokens: memoryBatchOutputTokens,
     );
     if (id == null) throw const _MemoryRequestBudget();
-    final request = _request = CompanionAgentModelRequest(id, lightModel: requestModel);
+    final request = _request = CompanionAgentModelRequest(id);
     Map<String, Object?>? receipt;
     int? pendingHostSentAt;
     void finish(Map<String, Object?>? usage, String terminal) {

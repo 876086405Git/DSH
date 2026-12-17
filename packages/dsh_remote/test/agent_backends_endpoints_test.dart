@@ -33,7 +33,8 @@ void main() {
         .map((request) => ((request.$2['payload'] as Map<String, Object?>)['args'] as Map<String, Object?>)['request'])
         .whereType<Map<String, Object?>>().map((request) => request['op']), ['list', 'sessions', 'open', 'submit']);
     await f.channel.detach(_key);
-    expect(f.rpcs.single.closedStreams, hasLength(1));
+    expect(f.rpcs.single.linkProbes, hasLength(1));
+    expect(f.rpcs.single.closedStreams.where((id) => !f.rpcs.single.linkProbes.contains(id)), hasLength(1));
     expect(f.host.closes, 0);
   });
 
@@ -260,8 +261,13 @@ void main() {
     await finished.future;
     await _turn();
     expect(rpc.watches, isEmpty);
-    expect(rpc.requests.where((request) => request.$1 == 'harness.remote.stream.open' &&
-        request.$2['endpoint'] == _watch), hasLength(2));
+    expect(
+      rpc.requests.where((request) =>
+          request.$1 == 'harness.remote.stream.open' &&
+          request.$2['endpoint'] == _watch &&
+          !rpc.linkProbes.contains(request.$2['streamId'])),
+      hasLength(2),
+    );
     expect(f.host.opens, 0);
     expect(f.host.submissions, 0);
   });
@@ -277,7 +283,17 @@ void main() {
     hold.release.complete();
     await _turn();
     expect(f.host.opens, 1);
-    expect(f.rpcs.single.requests.map((request) => request.$1), ['harness.remote.call']);
+    expect(f.rpcs.single.watches, isEmpty);
+    expect(
+      f.rpcs.single.requests
+          .where((request) =>
+              request.$1 == 'harness.remote.call' ||
+              (request.$1 == 'harness.remote.stream.open' &&
+                  request.$2['endpoint'] == _watch &&
+                  !f.rpcs.single.linkProbes.contains(request.$2['streamId'])))
+          .map((request) => request.$1),
+      ['harness.remote.call'],
+    );
   });
 
   test('the existing agentImage API reads exact bytes by session key and image id', () async {
@@ -376,6 +392,7 @@ class _Rpc implements RemoteRpcClient {
   final bool allowed;
   final requests = <(String, Map<String, Object?>)>[];
   final watches = <String, String>{};
+  final linkProbes = <String>{};
   final closedStreams = <String>[];
   final _transferBytes = <int>[];
   final _done = Completer<SecureChannelClosed>();
@@ -424,11 +441,16 @@ class _Rpc implements RemoteRpcClient {
         expect(p['endpoint'], _watch);
         if (host.watchFailure case final failure?) throw failure;
         final request = (((p['payload'] as Map<String, Object?>)['args'] as Map<String, Object?>)['request'] as Map<String, Object?>);
-        watches[id] = request['key']! as String;
+        final key = request['key'] as String?;
+        if (key == null) {
+          linkProbes.add(id);
+          throw const RemoteRpcException('BAD_REQUEST', 'key is required');
+        }
+        watches[id] = key;
         final hold = host.holdWatch;
         host.holdWatch = null;
         if (hold != null) { hold.id = id; hold.entered.complete(); await hold.release.future; }
-        item(id, {'op': 'attached', ...host.snapshot(request['key']! as String)});
+        item(id, {'op': 'attached', ...host.snapshot(key)});
         host.afterWatch?.call(this, id);
       }
       return null;

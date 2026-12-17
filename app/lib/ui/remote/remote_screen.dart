@@ -12,6 +12,7 @@ import '../../state/account_api.dart' show AccountProfile;
 import '../../state/app_info.dart';
 import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
+import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
@@ -160,6 +161,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
         const _AccountCard(),
         _ActiveCard(active: active),
         if (signedIn) _RelayHostsSection(onUse: (h) => unawaited(_use(h)), onOffline: _useOffline),
+        const _ComputersSection(),
         SettingsSection(
           title: l10n.remoteSshHosts,
           footer: Text(l10n.remoteSshRequirements),
@@ -502,6 +504,94 @@ class _EdgeIconButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Computers paired by their DSH Go code (no account, no SSH).
+class _ComputersSection extends ConsumerWidget {
+  const _ComputersSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final computers = ref.watch(computersProvider.select((s) => s.computers));
+    final active = ref.watch(activeHostProvider);
+    return SettingsSection(
+      title: l10n.computerSectionTitle,
+      footer: Text(l10n.computerSectionFooter),
+      children: [
+        for (final computer in computers)
+          Builder(
+            builder: (context) {
+              final host = HostRef.computer(computer.id);
+              final view = active == host ? watchHostStatus(ref, host) : null;
+              return SettingsTile(
+                key: ValueKey('computer-${computer.id}'),
+                icon: hostKindIcon(HostKind.computer),
+                tinted: false,
+                title: computer.name,
+                subtitle: computer.addresses.firstOrNull,
+                onTap: () async {
+                  final navigator = Navigator.of(context);
+                  if (await activateHost(context, ref, host) && navigator.mounted) unawaited(navigator.maybePop());
+                },
+                value: view == null ? null : _HostState(view),
+                trailing: _EdgeIconButton(
+                  icon: const Icon(AppIcons.configure, size: 20),
+                  tooltip: l10n.commonEdit,
+                  onPressed: () => unawaited(_editComputer(context, ref, computer)),
+                ),
+              );
+            },
+          ),
+        SettingsTile(
+          icon: AppIcons.qrCode,
+          tinted: false,
+          spot: Spots.pairComputer,
+          title: l10n.computerPairEntry,
+          onTap: () => Navigator.of(context).push(RemotePairingPage.route(computers: true)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Renames a paired computer, or removes it.
+Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer computer) async {
+  final l10n = context.l10n;
+  final name = TextEditingController(text: computer.name);
+  final result = await showAppDialog<String>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(computer.name),
+      content: TextField(
+        controller: name,
+        decoration: InputDecoration(labelText: l10n.computerRename),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, 'remove'), child: Text(l10n.computerRemove)),
+        TextButton(onPressed: () => Navigator.pop(dialog), child: Text(l10n.commonCancel)),
+        FilledButton(onPressed: () => Navigator.pop(dialog, 'save'), child: Text(l10n.commonSave)),
+      ],
+    ),
+  );
+  final computers = ref.read(computersProvider.notifier);
+  if (result == 'save') {
+    await computers.rename(computer.id, name.text);
+  } else if (result == 'remove' && context.mounted) {
+    final sure = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.computerRemoveTitle(computer.name)),
+        content: Text(l10n.computerRemoveBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.computerRemove)),
+        ],
+      ),
+    );
+    if (sure == true) await computers.remove(computer.id);
+  }
+  name.dispose();
 }
 
 class _SshRow extends ConsumerWidget {

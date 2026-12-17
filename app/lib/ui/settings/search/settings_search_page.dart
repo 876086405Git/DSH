@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../desktop/platform.dart';
 import '../../../l10n/l10n.dart';
 import '../../../performance/performance_state.dart';
 import '../../../state/android_features.dart';
@@ -93,7 +94,7 @@ class SettingsSearchPage extends ConsumerStatefulWidget {
   /// The few words offered before anything is typed.
   static List<String> suggestions(L10n l10n) => [
     l10n.searchSuggestDark,
-    l10n.searchSuggestBackground,
+    if (!isDesktop) l10n.searchSuggestBackground else l10n.hubSettingsInterface,
     l10n.searchSuggestPermission,
     l10n.searchSuggestTextSize,
   ];
@@ -171,9 +172,11 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
     final l10n = context.l10n;
     final query = _field.text;
     ref.watch(_pluginSpotsProvider); // alive between searches, as before the index
-    final androidFeatures = ref.watch(androidSystemFeaturesProvider);
-    List<SearchHit> search({required bool androidFeatures}) =>
-        ref.watch(_searchIndexProvider((androidFeatures: androidFeatures, locale: l10n.localeName))).search(query);
+    final desktop = isDesktop;
+    final androidFeatures = !desktop && ref.watch(androidSystemFeaturesProvider);
+    List<SearchHit> search({required bool androidFeatures}) => ref
+        .watch(_searchIndexProvider((androidFeatures: androidFeatures, desktop: desktop, locale: l10n.localeName)))
+        .search(query);
     final hits = query.trim().isEmpty ? const <SearchHit>[] : search(androidFeatures: androidFeatures);
     final session = ref.watch(currentSessionProvider);
     return AppPage(
@@ -196,7 +199,10 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
             if (query.trim().isEmpty)
               ..._idle(context)
             else if (hits.isEmpty)
-              _NoResults(query: query.trim(), notHere: !androidFeatures && search(androidFeatures: true).isNotEmpty)
+              _NoResults(
+                query: query.trim(),
+                notHere: !desktop && !androidFeatures && search(androidFeatures: true).isNotEmpty,
+              )
             else ...[
               for (final (title, group) in [
                 (l10n.commonSettings, hits.where((h) => !h.isFeature).toList()),
@@ -260,7 +266,7 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
   }
 }
 
-typedef _IndexKey = ({bool androidFeatures, String locale});
+typedef _IndexKey = ({bool androidFeatures, bool desktop, String locale});
 
 /// Catalog or language changes rebuild the index; query edits do not.
 /// Older plugin titles use AppLocale.current even when passed a locale.
@@ -271,7 +277,8 @@ final _searchIndexProvider = Provider.autoDispose.family<SettingsSearchIndex, _I
     zh: lookupL10n(AppLocale.zhCN),
     en: lookupL10n(AppLocale.en),
     androidFeatures: key.androidFeatures,
-    ios: ref.watch(operatingSystemProvider) == 'ios',
+    ios: !key.desktop && ref.watch(operatingSystemProvider) == 'ios',
+    desktop: key.desktop,
   ),
 );
 

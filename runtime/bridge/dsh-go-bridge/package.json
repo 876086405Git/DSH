@@ -24,6 +24,7 @@
     "lib/native/*.js",
     "lib/exec-hosts/*.js",
     "lib/agents/*.js",
+    "lib/hive/*.js",
     "lib/terminals/*.js",
     "lib/vendor/agent-backends",
     "cordis.patch.yml",

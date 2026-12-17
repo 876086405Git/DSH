@@ -414,6 +414,11 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | smart-turn v3.2（模型文件 `assets/speech/smart-turn-v3.2-cpu.onnx`） | `f766f81` | BSD-2-Clause | Copyright (c) 2024–2025, Daily | 语音通话判断一句话说完没有 |
 | sherpa-onnx（pub 包 `sherpa_onnx`、`sherpa_onnx_android_*`） | 1.13.4 | Apache-2.0 | Xiaomi Corporation 与 k2-fsa 贡献者 | 手机上的流式语音识别；它带的 `libonnxruntime.so` 也是 ONNX Runtime 1.27.0，只打包一份 |
 | Streaming Zipformer 中英双语模型（不随 APK，按需下载，csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20） | `98590b7` | Apache-2.0 | csukuangfj；上游 pfluo/k2fsa-zipformer-chinese-english-mixed | 实时字幕；许可全文随 APK 的 `assets/licenses/streaming-asr-model-APACHE-2.0.txt` |
+| window_manager、tray_manager（pub 包，只用于 Windows 桌面版；含各自的 Windows 插件代码） | 0.5.2、0.5.3 | MIT | Copyright (c) 2022-present LiJianying | 桌面版的自绘标题栏、窗口大小与位置记忆、系统托盘；移动端构建不含 |
+| screen_retriever、menu_base（上两者的依赖） | 0.2.2、0.1.1 | MIT | Copyright (c) 2022 LiJianying | 窗口落在哪块屏幕上；托盘菜单模型 |
+| shortid（pub 包，menu_base 的依赖） | 0.1.2 | BSD-3-Clause | Copyright (c) 2018, 0xff00ff | 托盘菜单项的编号 |
+| Node.js（Windows 桌面版随包的 `data/node/node.exe`，由 tooling/build-desktop.ps1 从 nodejs.org 下载并核对 SHA-256） | 22 LTS（版本与哈希固定在脚本里） | MIT 及其捆绑组件的许可 | Node.js contributors | 桌面版的主机（`runtime/agent-host`）用它运行 |
+| Microsoft Visual C++ Redistributable（Windows 桌面版 Profile/Release 随包的 VC143 CRT DLL：`msvcp140*.dll`、`vcruntime140*.dll`、`concrt140.dll`，由 `app/windows/CMakeLists.txt` 通过 CMake `InstallRequiredSystemLibraries` 从构建机 Visual Studio Redist 目录收集） | 随构建机 MSVC v143 工具集（VS 2022） | [Microsoft Visual Studio 可再分发代码条款](https://learn.microsoft.com/visualstudio/releases/2022/redistribution)（Microsoft 免费分发的运行时二进制，非开源） | Microsoft Corporation | 桌面版 `dsh_go.exe` 与各 Windows 原生插件 DLL 的 C++ 运行时，免预装 VC++ Redistributable |
 
 ### tawcroot（tawc，MIT）
 
@@ -590,6 +595,7 @@ Copyright (c) 2023 LobeHub                                     (Lobe Icons)
 Copyright (c) 2021 RikkaW                                      (Shizuku-API)
 Copyright (c) 2018 湖北捷智云技术有限公司                        (flutter_webrtc)
 Copyright (c) 2015 Howard Yang                                 (react-native-webrtc)
+Copyright (c) 2022-present LiJianying                           (window_manager, tray_manager, screen_retriever, menu_base)
 Copyright © 2010-2026 three.js authors                         (Three.js)
 ```
 

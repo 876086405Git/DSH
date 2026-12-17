@@ -8,6 +8,7 @@ import 'package:dsh_app/companion/companion_context.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_client/companion.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -31,7 +32,7 @@ class _Phone {
       nowMilliseconds: () => now,
     );
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'offline-replay-placeholder',
+      mind: const CompanionMind.deepseek(apiKey: 'offline-replay-placeholder'),
       client: () => MockClient((request) async {
         final body = jsonDecode(request.body) as MemoryRow;
         posts.add(body);

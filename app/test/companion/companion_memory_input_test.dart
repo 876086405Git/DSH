@@ -26,10 +26,10 @@ class _InputPhone {
       nowMilliseconds: () => _at,
     );
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'offline-replay-placeholder',
+      mind: const CompanionMind.deepseek(apiKey: 'offline-replay-placeholder'),
       client: () => MockClient((request) async {
         expect(request.method, 'POST');
-        expect(request.url, Uri.parse(companionLightEndpoint));
+        expect(request.url, const CompanionMind.deepseek().endpoint);
         final bytes = List<int>.of(request.bodyBytes);
         bodies.add(bytes);
         final wire = utf8.decode(bytes);

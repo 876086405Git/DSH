@@ -192,7 +192,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> with TickerProvider
     final side = _side.value;
     final shown = _panel.value;
 
-    final railExtent = AdaptiveMetrics.railWidth + inset.left;
+    // No rail: the desktop window's sidebar stands outside, the chat starts at the edge.
+    final railExtent = widget.rail == null ? 0.0 : AdaptiveMetrics.railWidth + inset.left;
     final sidebarExtent = AdaptiveMetrics.sidebarWidth + inset.left;
     final leftExtent = expanded ? lerpDouble(railExtent, sidebarExtent, side)! : 0.0;
     final panelFull = _panelWidth + inset.right;

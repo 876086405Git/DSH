@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dsh_app/companion/companion_light.dart' show companionLightEndpoint, companionLightModel;
+import 'package:dsh_app/companion/companion_light.dart' show CompanionMind, companionLightModels;
 import 'package:dsh_client/dsh_client.dart';
 import 'package:http/http.dart' as http;
 
@@ -112,7 +112,7 @@ class HostModelRoute {
     'v': 1,
     'instanceId': instanceId,
     'provider': provider,
-    'model': companionLightModel,
+    'model': companionLightModels.first,
     'supported': true,
     'capability': {
       'physicalDispatch': 'fetch-invoked',
@@ -304,7 +304,7 @@ class _HostModelRelay {
       'type': 'accepted',
       'instanceId': HostModelRoute.instanceId,
       'provider': HostModelRoute.provider,
-      'model': companionLightModel,
+      'model': companionLightModels.first,
     });
     final dispatchAt = DateTime.now().millisecondsSinceEpoch;
     emit({'type': 'dispatch', 'boundary': 'fetch-invoked', 'atMs': dispatchAt});
@@ -332,10 +332,10 @@ class _HostModelRelay {
         },
     ];
     final tools = body['tools'] as List? ?? const [];
-    final request = http.Request('POST', Uri.parse(companionLightEndpoint))
+    final request = http.Request('POST', const CompanionMind.deepseek().endpoint)
       ..headers.addAll({'content-type': 'application/json', 'accept': 'text/event-stream'})
       ..body = jsonEncode({
-        'model': companionLightModel,
+        'model': companionLightModels.first,
         'stream': true,
         'max_tokens': body['maxTokens'],
         'thinking': {'type': 'disabled'},
@@ -473,7 +473,7 @@ class _HostModelRelay {
             'message': {
               'content': content,
               'stopReason': calls ? 'tool_use' : 'end_turn',
-              'source': {'kind': 'model', 'provider': HostModelRoute.provider, 'model': companionLightModel},
+              'source': {'kind': 'model', 'provider': HostModelRoute.provider, 'model': companionLightModels.first},
             },
           });
         }
@@ -498,7 +498,7 @@ class _HostModelRelay {
       if (_error != null) 'error': {'code': _error},
       'usage': {
         'provider': HostModelRoute.provider,
-        'model': companionLightModel,
+        'model': companionLightModels.first,
         'start_usage': _startUsage,
         'final_usage': _finalUsage,
         'start_event': _startUsage == null ? null : 'message_start',

@@ -12,6 +12,7 @@ import 'package:dsh_app/companion/companion_initiative_owner.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_residency.dart';
 import 'package:dsh_app/companion/companion_state.dart';
@@ -180,7 +181,7 @@ void main() {
       });
       final voice = CompanionVoice(voiceChannel);
       final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root);
-      final background = CompanionLightMemoryTransport(apiKey: () => '');
+      final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
       final container = ProviderContainer(overrides: [
         operatingSystemProvider.overrideWithValue(os),
         activeHostProvider.overrideWith(_Host.new),
@@ -196,7 +197,7 @@ void main() {
             ref: ref,
             memoryTransport: () => background,
             host: () => null,
-            apiKey: () => '',
+            mind: () => const CompanionMind.deepseek(),
             client: () => MockClient((_) async => _reply()),
           );
           ref.onDispose(agent.dispose);
@@ -407,7 +408,7 @@ void main() {
       });
       final voice = CompanionVoice(voiceChannel);
       final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root);
-      final background = CompanionLightMemoryTransport(apiKey: () => '');
+      final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
       final container = ProviderContainer(overrides: [
         operatingSystemProvider.overrideWithValue(os),
         activeHostProvider.overrideWith(_Host.new),
@@ -423,7 +424,7 @@ void main() {
             ref: ref,
             memoryTransport: () => background,
             host: () => null,
-            apiKey: () => 'controlled-phone-key',
+            mind: () => const CompanionMind.deepseek(apiKey: 'controlled-phone-key'),
             client: () => MockClient((request) async {
               modelRequests.add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
               if (modelRequests.length == 1) return _reply(text: opening, openApp: true, toolId: 'open-first');
@@ -665,13 +666,13 @@ void main() {
       }
       return http.Response.bytes([0x49, 0x44, 0x33, 0x03, 0], 200);
     }), () async => root);
-    final background = CompanionLightMemoryTransport(apiKey: () => '');
+    final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
     final provider = Provider<({CompanionAgent agent, CompanionAlwaysOnOwner owner})>((ref) {
       final agent = CompanionAgent(
         ref: ref,
         memoryTransport: () => background,
         host: () => null,
-        apiKey: () => 'controlled-screen-key',
+        mind: () => const CompanionMind.deepseek(apiKey: 'controlled-screen-key'),
         client: () => MockClient((_) async => _reply()),
       );
       final owner = CompanionAlwaysOnOwner(ref, agent, ref.read(companionResidencyProvider.notifier));
@@ -922,13 +923,13 @@ void main() {
 
       final voice = CompanionVoice(voiceChannel);
       final speaker = CompanionSpeaker(voice, () => MockClient((_) async => _reply()), () async => root, resolve);
-      final background = CompanionLightMemoryTransport(apiKey: () => '');
+      final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
       final provider = Provider<({CompanionAgent agent, CompanionAlwaysOnOwner owner})>((ref) {
         final agent = CompanionAgent(
           ref: ref,
           memoryTransport: () => background,
           host: () => null,
-          apiKey: () => key,
+          mind: () => CompanionMind.deepseek(apiKey: key),
           client: () => MockClient((_) async => _reply()),
         );
         final owner = CompanionAlwaysOnOwner(ref, agent, ref.read(companionResidencyProvider.notifier));
@@ -1127,7 +1128,7 @@ void main() {
       }),
       () async => root,
     );
-    final background = CompanionLightMemoryTransport(apiKey: () => '');
+    final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
     final container = ProviderContainer(
       overrides: [
         activeHostProvider.overrideWith(_Host.new),
@@ -1140,7 +1141,7 @@ void main() {
             ref: ref,
             memoryTransport: () => background,
             host: () => null,
-            apiKey: () => 'controlled-phone-key',
+            mind: () => const CompanionMind.deepseek(apiKey: 'controlled-phone-key'),
             client: () => MockClient((_) async {
               if (++modelCalls == 1) return _reply(text: opening, openApp: true);
               if (!nextRound.isCompleted) nextRound.complete();
@@ -1282,7 +1283,7 @@ void main() {
     });
     final voice = CompanionVoice(voiceChannel);
     final speaker = CompanionSpeaker(voice, () => MockClient((_) async => http.Response('', 503)), () async => root);
-    final background = CompanionLightMemoryTransport(apiKey: () => '');
+    final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
     late final CompanionAgent agent;
     var modelCalls = 0;
     final container = ProviderContainer(
@@ -1298,7 +1299,7 @@ void main() {
             ref: ref,
             memoryTransport: () => background,
             host: () => null,
-            apiKey: () => 'controlled-float-key',
+            mind: () => const CompanionMind.deepseek(apiKey: 'controlled-float-key'),
             client: () => MockClient((_) async {
               if (++modelCalls == 1) return _reply(text: '$mark$answer');
               // Anything else she notifies while looking at the screen.

@@ -22,6 +22,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../desktop/platform.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
 import '../../../state/agent_settings_state.dart';
@@ -105,8 +106,11 @@ class AgentEmptyState extends ConsumerWidget {
     l10n.agentTipHistory,
     l10n.viewTipSlash,
     l10n.viewTipContextRing,
-    l10n.viewTipQuickPanel,
-    if (!backendId.startsWith('acp:')) ...[l10n.viewTipSteer, l10n.viewTipMidRun],
+    if (isDesktop) l10n.desktopTipShortcuts else l10n.viewTipQuickPanel,
+    if (!backendId.startsWith('acp:')) ...[
+      isDesktop ? l10n.desktopTipSteer : l10n.viewTipSteer,
+      l10n.viewTipMidRun,
+    ],
   ];
 
   @override
@@ -131,7 +135,8 @@ class AgentEmptyState extends ConsumerWidget {
       alignment: DshThemeStyle.of(context).emptyState.layout == ThemeEmptyLayout.editorial
           ? WrapAlignment.start
           : WrapAlignment.center,
-      spacing: 2,
+      spacing: isDesktop ? 6 : 2,
+      runSpacing: isDesktop ? 4 : 0,
       children: [
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 190),

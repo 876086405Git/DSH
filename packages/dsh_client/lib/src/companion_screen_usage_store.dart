@@ -62,10 +62,14 @@ extension CompanionScreenUsageStore on CompanionMemoryStore {
   }
 
   /// Only the filtered receipt for this dispatched notice crosses into the accounting journal.
-  bool deferNoticeUsage({required String requestId, required String model, required Map<String, Object?> usage}) =>
-      _writeScreenReceipt((journal) {
-        _saveUsageReceipt(journal, 'notice_receipts', archiveId, requestId, 'deepseek', model, usage);
-      }, retryAfterIsolation: true);
+  bool deferNoticeUsage({
+    required String requestId,
+    required String provider,
+    required String model,
+    required Map<String, Object?> usage,
+  }) => _writeScreenReceipt((journal) {
+    _saveUsageReceipt(journal, 'notice_receipts', archiveId, requestId, provider, model, usage);
+  }, retryAfterIsolation: true);
 
   void _saveUsageReceipt(Database journal, String table, String archiveId, String requestId,
       String provider, String model, Object payload) {

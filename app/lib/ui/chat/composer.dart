@@ -14,6 +14,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/expand_reveal.dart';
@@ -1139,60 +1140,69 @@ class _SendButtonState extends State<_SendButton> {
       _KeyMode.mic => (AppIcons.voice, 20.0, l10n.chatVoiceInput),
       _KeyMode.stopVoice => (AppIcons.stopGenerating, 18.0, l10n.chatStopVoiceInput),
     };
-    return Semantics(
+    final button = Semantics(
       button: true,
       enabled: enabled,
       label: widget.busy && mode == _KeyMode.stopRun ? l10n.commonStopping : label,
-      child: GestureDetector(
-        onTap: enabled ? widget.onTap : null,
-        onLongPress: widget.onLongPress == null
-            ? null
-            : () {
-                setState(() => _pressed = false);
-                Feel.press();
-                widget.onLongPress!();
-              },
-        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-        onTapCancel: () => setState(() => _pressed = false),
-        child: AnimatedScale(
-          scale: _pressed ? 0.9 : 1,
-          duration: fluid && !_pressed ? AppMotion.thumbCurve.duration : AppMotion.of(context, AppMotion.press),
-          curve: fluid && !_pressed ? AppMotion.thumbCurve : AppMotion.std,
-          child: AnimatedContainer(
-            duration: AppMotion.of(context, AppMotion.quick),
-            width: _keySize,
-            height: _keySize,
-            decoration: keyShape != null
-                ? ShapeDecoration(
-                    color: bg,
-                    shape: keyShape.copyWith(side: outline),
-                  )
-                : outlinedKey
-                ? BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.fromBorderSide(outline))
-                : BoxDecoration(color: bg, shape: BoxShape.circle),
-            child: AnimatedSwitcher(
-              duration: fluid ? AppMotion.standard : AppMotion.of(context, AppMotion.quick),
-              switchInCurve: fluid ? Curves.linear : AppMotion.enter,
-              switchOutCurve: Curves.linear,
-              transitionBuilder: (child, anim) =>
-                  fluid ? _FluidKeySwap(animation: anim, child: child) : ScaleTransition(scale: anim, child: child),
-              child: widget.busy
-                  ? fluid
-                        ? Center(
-                            key: const ValueKey('busy'),
-                            child: QuietArc(size: 16, color: fg),
-                          )
-                        : Padding(
-                            key: const ValueKey('busy'),
-                            padding: const EdgeInsets.all(11),
-                            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-                          )
-                  : Icon(icon, key: ValueKey(mode), size: size, color: fg),
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          onTap: enabled ? widget.onTap : null,
+          onLongPress: widget.onLongPress == null
+              ? null
+              : () {
+                  setState(() => _pressed = false);
+                  Feel.press();
+                  widget.onLongPress!();
+                },
+          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+          onTapCancel: () => setState(() => _pressed = false),
+          child: AnimatedScale(
+            scale: _pressed ? 0.9 : 1,
+            duration: fluid && !_pressed ? AppMotion.thumbCurve.duration : AppMotion.of(context, AppMotion.press),
+            curve: fluid && !_pressed ? AppMotion.thumbCurve : AppMotion.std,
+            child: AnimatedContainer(
+              duration: AppMotion.of(context, AppMotion.quick),
+              width: _keySize,
+              height: _keySize,
+              decoration: keyShape != null
+                  ? ShapeDecoration(
+                      color: bg,
+                      shape: keyShape.copyWith(side: outline),
+                    )
+                  : outlinedKey
+                  ? BoxDecoration(color: bg, shape: BoxShape.circle, border: Border.fromBorderSide(outline))
+                  : BoxDecoration(color: bg, shape: BoxShape.circle),
+              child: AnimatedSwitcher(
+                duration: fluid ? AppMotion.standard : AppMotion.of(context, AppMotion.quick),
+                switchInCurve: fluid ? Curves.linear : AppMotion.enter,
+                switchOutCurve: Curves.linear,
+                transitionBuilder: (child, anim) =>
+                    fluid ? _FluidKeySwap(animation: anim, child: child) : ScaleTransition(scale: anim, child: child),
+                child: widget.busy
+                    ? fluid
+                          ? Center(
+                              key: const ValueKey('busy'),
+                              child: QuietArc(size: 16, color: fg),
+                            )
+                          : Padding(
+                              key: const ValueKey('busy'),
+                              padding: const EdgeInsets.all(11),
+                              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                            )
+                    : Icon(icon, key: ValueKey(mode), size: size, color: fg),
+              ),
             ),
           ),
         ),
       ),
+    );
+    if (!isDesktop) return button;
+    return Tooltip(
+      message: widget.busy && mode == _KeyMode.stopRun ? l10n.commonStopping : label,
+      waitDuration: const Duration(milliseconds: 500),
+      child: button,
     );
   }
 }

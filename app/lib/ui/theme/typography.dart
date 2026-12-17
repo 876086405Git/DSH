@@ -47,7 +47,29 @@ abstract final class AppType {
   static const monoFeatures = [FontFeature.disable('calt'), FontFeature.disable('liga')];
 
   /// 等宽回退:系统等宽 → 中文(代码注释里的中文落到系统黑体)。
-  static const monoFallback = <String>['monospace', 'Noto Sans Mono CJK SC', 'Noto Sans CJK SC'];
+  static const monoFallback = <String>[
+    'monospace',
+    'Noto Sans Mono CJK SC',
+    'Noto Sans CJK SC',
+    'Noto Sans SC',
+    'Microsoft YaHei UI',
+  ];
+
+  /// A computer's own sans for the whole app, null where the system's default is right
+  /// (phones). Windows 11 carries Noto Sans SC as a variable font: every weight the type
+  /// ladder asks for is a real one, and Latin and Chinese come from one design. Older
+  /// Windows falls to YaHei, which has no medium or semibold of its own.
+  static String? desktopFamily(String operatingSystem) => switch (operatingSystem) {
+    'windows' => 'Noto Sans SC',
+    _ => null,
+  };
+
+  static List<String>? desktopFallback(String operatingSystem) => switch (operatingSystem) {
+    'windows' => const ['Microsoft YaHei UI', 'Segoe UI', 'Segoe UI Emoji'],
+    'macos' => const ['PingFang SC'],
+    'linux' => const ['Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei'],
+    _ => null,
+  };
 
   /// [t] with every style's glyph locale set to [locale] (null: unchanged).
   /// The English UI passes zh_CN so Chinese content keeps Chinese shapes.
