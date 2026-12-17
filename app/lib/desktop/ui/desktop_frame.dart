@@ -26,6 +26,7 @@ import '../../state/adaptive_layout_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../../ui/chat/chat_chrome.dart' show ChatViewport;
+import '../../ui/features/all_features_page.dart';
 import '../../ui/hive/hive_front.dart';
 import '../../ui/hive/hive_page.dart';
 import '../../ui/remote/agent_sign_in_page.dart';
@@ -68,6 +69,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   /// Built once first shown, then kept: each part stays as it was left.
   final _shown = <DesktopSection>{};
   bool _searching = false;
+  bool _featuresOn = false;
   final _settingsOn = <DesktopSection>{};
 
   // Memoize derived desktop themes: desktopScrollbars() allocates fresh
@@ -143,6 +145,24 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   /// Settings, and every other page, open beside the sidebar over the part in front.
   void push(Widget page) => unawaited(_front?.push(MaterialPageRoute<void>(builder: (_) => page)));
+
+  void _openFeatures() {
+    ref.read(desktopSectionProvider.notifier).show(DesktopSection.chat);
+    if (_featuresOn) return;
+    final navigator = _navigators[DesktopSection.chat]!.currentState;
+    if (navigator == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(desktopSectionProvider) == DesktopSection.chat) _openFeatures();
+      });
+      return;
+    }
+    _featuresOn = true;
+    unawaited(
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const AllFeaturesPage())).whenComplete(() {
+        _featuresOn = false;
+      }),
+    );
+  }
 
   void _openSettings() {
     final section = ref.read(desktopSectionProvider);
@@ -269,6 +289,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
         onSection: show,
         onNewChat: _newChat,
         onChatShown: _showChat,
+        onFeatures: _openFeatures,
         onSettings: _openSettings,
         onManageWorkspaces: () => push(const WorkspacesPage()),
         onAgentSignIn: _signInAgent,

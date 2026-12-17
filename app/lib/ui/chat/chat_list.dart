@@ -32,6 +32,7 @@ import '../../state/regenerate.dart';
 import '../../state/reply_versions_state.dart';
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
+import '../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../common/app_dialog.dart';
 import '../common/bleed.dart';
 import '../hive/second_look_sheet.dart';
@@ -1319,11 +1320,15 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   }
 
   Widget _footnote(TurnTrace trace) => Consumer(
-    builder: (context, ref, _) => TurnFootnote(
-      trace: trace,
-      notes: ref.watch(nativeTurnNoteProvider((widget.sessionId, trace.turn))),
-      onTap: () => showTrajectorySheet(context, sessionId: widget.sessionId, turn: trace.turn),
-    ),
+    builder: (context, ref, _) {
+      if (ref.watch(uiHiddenProvider(UiHideItem.turnFooter))) return const SizedBox.shrink();
+      return TurnFootnote(
+        trace: trace,
+        showTokens: !ref.watch(uiHiddenProvider(UiHideItem.tokenCount)),
+        notes: ref.watch(nativeTurnNoteProvider((widget.sessionId, trace.turn))),
+        onTap: () => showTrajectorySheet(context, sessionId: widget.sessionId, turn: trace.turn),
+      );
+    },
   );
 
   Future<void> _branch(AssistantChatItem item) async {
@@ -1592,6 +1597,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       );
     }
     final bubble = UserBubble(
+      item: item,
       text: withoutAppNotes(item.text),
       attachments: item.images.isEmpty && item.files.isEmpty
           ? null

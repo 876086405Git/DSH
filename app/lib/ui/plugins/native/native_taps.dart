@@ -80,10 +80,12 @@ class NativeComposerScope extends InheritedWidget {
 
 // ── Controls at work ─────────────────────────────────────────────────────────
 
-/// Which control a tap came from: one per plugin control (and per reply,
-/// for message-menu items).
-String nativeControlKey(String package, NativeSurface surface, String id, {String? messageId}) =>
-    '$package|${surface.wire}|$id|${messageId ?? ''}';
+/// Which control a tap came from: one per plugin control (per reply for
+/// message-menu items, per conversation for session actions).
+String nativeControlKey(String package, NativeSurface surface, String id, {String? messageId, String? sessionId}) {
+  final item = surface == NativeSurface.sessionActions ? sessionId : messageId;
+  return '$package|${surface.wire}|$id|${item ?? ''}';
+}
 
 /// A control whose tap is still out.
 @immutable
@@ -188,6 +190,7 @@ Future<void> runNativeAction(
   DshGoScope scope = DshGoScope.none,
   String? message,
   NativeComposerHost? composer,
+  VoidCallback? onReveal,
 }) async {
   if (!context.mounted || !ref.context.mounted) return;
   composer ??= NativeComposerScope.maybeOf(context);
@@ -196,7 +199,13 @@ Future<void> runNativeAction(
   // next frame. Do not send that scope with the new composer's contents.
   if (targetComposer != null && targetComposer.sessionId != scope.sessionId) return;
   final owner = targetComposer?.draftOwner;
-  bool current() => ref.context.mounted && (targetComposer == null || identical(targetComposer.draftOwner, owner));
+  final host = ref.read(activeHostProvider);
+  final bridge = ref.read(nativeBridgeProvider);
+  bool current() =>
+      ref.context.mounted &&
+      ref.read(activeHostProvider) == host &&
+      identical(ref.read(nativeBridgeProvider), bridge) &&
+      (targetComposer == null || identical(targetComposer.draftOwner, owner));
   if (action.effects.isNotEmpty) {
     Feel.tick();
     final plugin = ref.read(nativeContributionsProvider).plugin(action.package);
@@ -215,6 +224,7 @@ Future<void> runNativeAction(
         composer: composer,
         issues: issues,
         stillCurrent: current,
+        onReveal: onReveal,
       );
     }
     if (current()) ref.read(nativeDiagnosticsProvider.notifier).report(action.package, '/runtime/${action.id}', issues);
@@ -230,6 +240,7 @@ Future<void> runNativeAction(
     message: message,
     composer: composer,
     stillCurrent: current,
+    onReveal: onReveal,
   );
 }
 
@@ -256,6 +267,7 @@ Future<bool> runNativeTap(
   bool userGesture = true,
   DateTime? gestureAt,
   bool Function()? stillCurrent,
+  VoidCallback? onReveal,
 }) async {
   if (!context.mounted || !ref.context.mounted) return false;
   final clock = ref.read(nativeClockProvider);
@@ -267,7 +279,13 @@ Future<bool> runNativeTap(
   final title = ref.read(nativePluginTitleProvider(package));
   composer ??= NativeComposerScope.maybeOf(context);
   final work = ref.read(nativeWorkProvider.notifier);
-  final control = nativeControlKey(package, surface, action ?? id, messageId: scope.messageId);
+  final control = nativeControlKey(
+    package,
+    surface,
+    action ?? id,
+    messageId: scope.messageId,
+    sessionId: scope.sessionId,
+  );
   if (work.busy(control)) return false;
   if (plugin == null || client == null) {
     if (userGesture && nativeTapIsFresh(tappedAt, clock())) _toast(context, l10n.plugslotsNoResponse(title));
@@ -345,6 +363,7 @@ Future<bool> runNativeTap(
       tappedAt: tappedAt,
       stream: conn == null ? null : stream,
       composer: composer,
+      onReveal: onReveal,
       invocation: DshGoInvocation(
         pkg: package,
         id: id,
@@ -410,6 +429,7 @@ Future<bool> _invoke(
   required DateTime tappedAt,
   required DshGoStream? stream,
   required NativeComposerHost? composer,
+  VoidCallback? onReveal,
   required DshGoInvocation invocation,
 }) async {
   final l10n = context.l10n;
@@ -486,6 +506,7 @@ Future<bool> _invoke(
       composer: composer,
       issues: issues,
       stillCurrent: () => guard.current,
+      onReveal: onReveal,
     );
   }
   for (final effect in parsed.whereType<PickFileEffect>()) {
@@ -632,6 +653,7 @@ Future<bool> _invoke(
                 composer: composer,
                 issues: later,
                 stillCurrent: () => guard.current,
+                onReveal: onReveal,
               );
             }
           default:
@@ -713,6 +735,7 @@ Future<void> _runEffect(
   NativeComposerHost? composer,
   required List<NativeIssue> issues,
   bool Function()? stillCurrent,
+  VoidCallback? onReveal,
 }) async {
   if (stillCurrent?.call() == false) return;
   final l10n = context.l10n;
@@ -720,11 +743,11 @@ Future<void> _runEffect(
   final sessionId = scope.sessionId ?? composer?.sessionId;
   switch (effect) {
     case InsertEffect(:final text):
-      insertIntoComposer(context, ref, text, sessionId: sessionId, composer: composer);
+      insertIntoComposer(context, ref, text, sessionId: sessionId, composer: composer, onReveal: onReveal);
     case CommandEffect(:final line):
       await runComposerCommand(context, ref, line, sessionId: sessionId);
     case OpenEffect(:final page?):
-      await openNativePage(context, ref, page, sessionId: sessionId);
+      await openNativePage(context, ref, page, sessionId: sessionId, onReveal: onReveal);
     case OpenEffect(:final panel?):
       final target = plugin.panels.where((p) => p.id == panel).firstOrNull;
       if (target == null) {
@@ -777,13 +800,16 @@ void insertIntoComposer(
   String text, {
   String? sessionId,
   NativeComposerHost? composer,
+  VoidCallback? onReveal,
 }) {
   if (composer != null) {
     composer.insert(text);
     return;
   }
+  final inserts = ref.read(composerInsertProvider.notifier);
   Navigator.of(context).popUntil((route) => route.isFirst);
-  ref.read(composerInsertProvider.notifier).request(ComposerInsert(token: text, sessionId: sessionId));
+  onReveal?.call();
+  inserts.request(ComposerInsert(token: text, sessionId: sessionId));
 }
 
 /// `/name args` in [sessionId]; a short note without an open conversation.
@@ -796,7 +822,13 @@ Future<void> runComposerCommand(BuildContext context, WidgetRef ref, String line
 }
 
 /// An app page by its ui.json / 全部功能 id, `new-chat` or `settings`.
-Future<void> openNativePage(BuildContext context, WidgetRef ref, String id, {String? sessionId}) async {
+Future<void> openNativePage(
+  BuildContext context,
+  WidgetRef ref,
+  String id, {
+  String? sessionId,
+  VoidCallback? onReveal,
+}) async {
   final os = ref.read(operatingSystemProvider);
   // On HarmonyOS, Android's own pages lead to its form of them; with none, say so.
   final page = os == 'ohos' ? SettingsIndex.ohosLink(id) : id;
@@ -809,8 +841,10 @@ Future<void> openNativePage(BuildContext context, WidgetRef ref, String id, {Str
   final navigator = Navigator.of(context);
   switch (page) {
     case 'new-chat':
+      final sessions = ref.read(currentSessionProvider.notifier);
       navigator.popUntil((route) => route.isFirst);
-      ref.read(currentSessionProvider.notifier).select(null);
+      onReveal?.call();
+      sessions.select(null);
       return;
     case 'settings':
       await navigator.push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));

@@ -85,7 +85,7 @@ App                                   dsh-go-bridge（宿主）                 
 | surface | 原生位置 | 条目字段 | 每插件上限 | 文字上限 |
 |---|---|---|---|---|
 | `composer.actions` | 输入框上方胶囊行（与 ui.json `quickActions` 合并；ui.json 的排序、隐藏优先；总计显示 ≤ 8 个由 App 管） | `id`、`label`（必填）、`icon`、`effect` | 2 | `label` ≤ 10 |
-| `message.actions` | 助手消息长按菜单，按插件分组，组名 = 插件 `title` | `id`、`label`（必填）、`icon`、`effect` | 2 | `label` ≤ 12 |
+| `message.actions` | 助手/用户消息菜单与消息选词工具栏，按插件分组，组名 = 插件 `title` | `id`、`label`（必填）、`icon`、`effect` | 2 | `label` ≤ 12 |
 | `composer.strip` | 输入框上方一行（与活动条互斥，生成中让位；多插件轮流，同时 1 条，App 管） | `id`、`icon`、`text`（静态兜底）、`panel` | 1 | `text` ≤ 24 |
 | `panels` | 对话详情页「插件」页签、全部功能、聊天页面板 | `id`、`title`（必填）、`icon`、`placement`、`view` | 4 | `title` ≤ 16 |
 
@@ -106,7 +106,7 @@ v1 内新增，稳定性与插槽规则见 [../plugins/stability.md](../plugins/
 | surface | 原生位置 | 条目字段 | 每插件上限 | 文字上限 |
 |---|---|---|---|---|
 | `composer.tools` | 加号面板 | `id`、`label`（必填）、`icon`、`effect`、`panel`、`requires`。`panel` 是打开本插件面板的简写，和 `effect` 互斥 | 2 | `label` 8 |
-| `session.actions` | 右侧栏「信息」 | `id`、`label`（必填）、`icon`、`effect`、`requires` | 2 | `label` 12 |
+| `session.actions` | 右侧栏「信息」与会话列表（抽屉/侧栏）长按/右键菜单（含非当前活跃会话） | `id`、`label`（必填）、`icon`、`effect`、`requires` | 2 | `label` 12 |
 | `turn.note` | 回合脚注 | `id` | 1 | 每段 16 |
 
 面板另有 `placement: "plugin"`（协商：App 的 `surfaces` 没有列出时，只放这里的面板退回 `session.tab`）和 `presentation: "page" | "sheet"`。
@@ -130,7 +130,7 @@ v1 内新增，稳定性与插槽规则见 [../plugins/stability.md](../plugins/
 |---|---|---|---|
 | `draft` | `context.draft`：输入框当前文字 | `composer.actions`、`composer.tools` | 16 KiB（UTF-8） |
 | `clipboard` | `context.clipboard`：剪贴板文字 | `composer.actions`、`composer.tools` | 16 KiB |
-| `message` | `context.message`：被长按的那条助手消息的正文 | `message.actions` | 16 KiB |
+| `message` | `context.message`：触发的消息正文（助手/用户消息），或在消息选词工具栏触发时为所选文本 | `message.actions` | 16 KiB |
 
 - App 在插件首次被点按前提示一次，用户拒绝就不附带。
 - 桥接再兜一层：没声明、或 surface 不对的 `context` 字段，桥接直接丢掉，插件收不到。

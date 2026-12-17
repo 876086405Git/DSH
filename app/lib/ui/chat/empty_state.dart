@@ -9,6 +9,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petTakesWhaleProvider;
 import '../../state/slim_mode_state.dart' show SlimFeature;
+import '../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../common/expand_reveal.dart';
 import '../common/fade_in.dart';
 import '../common/pressable.dart';
@@ -365,28 +366,46 @@ class ChatEmptyState extends StatelessWidget {
               else if (emptySpec.heroStyle != ThemeHeroStyle.hidden)
                 enter(
                   Consumer(
-                    builder: (context, ref, child) => AnimatedOpacity(
-                      opacity: ref.watch(petTakesWhaleProvider) ? 0 : 1,
-                      duration: AppMotion.of(context, AppMotion.standard),
-                      curve: AppMotion.std,
-                      child: child,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        bottom: compact
-                            ? 8
-                            : switch (emptySpec.heroStyle) {
-                                ThemeHeroStyle.badge || ThemeHeroStyle.seal => 18,
-                                _ => 12,
-                              },
-                      ),
-                      child: onLine(
-                        Align(
-                          alignment: blockAlign,
-                          child: _buildHero(context, theme, themeStyle, emptySpec, compact: compact),
+                    builder: (context, ref, _) {
+                      final hideWhaleTail = ref.watch(uiHiddenProvider(UiHideItem.whaleTail));
+                      final rendersWhaleTail = switch (emptySpec.heroStyle) {
+                        ThemeHeroStyle.whale || ThemeHeroStyle.badge => true,
+                        ThemeHeroStyle.glyph || ThemeHeroStyle.seal => emptySpec.heroGlyph == null,
+                        ThemeHeroStyle.customImage => themeStyle.folderPath == null || emptySpec.heroImage == null,
+                        ThemeHeroStyle.hidden => true,
+                      };
+                      if (hideWhaleTail && rendersWhaleTail) {
+                        return const SizedBox.shrink();
+                      }
+                      return AnimatedOpacity(
+                        opacity: ref.watch(petTakesWhaleProvider) ? 0 : 1,
+                        duration: AppMotion.of(context, AppMotion.standard),
+                        curve: AppMotion.std,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: compact
+                                ? 8
+                                : switch (emptySpec.heroStyle) {
+                                    ThemeHeroStyle.badge || ThemeHeroStyle.seal => 18,
+                                    _ => 12,
+                                  },
+                          ),
+                          child: onLine(
+                            Align(
+                              alignment: blockAlign,
+                              child: _buildHero(
+                                context,
+                                theme,
+                                themeStyle,
+                                emptySpec,
+                                compact: compact,
+                                hideWhaleTail: hideWhaleTail,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               enter(
@@ -468,19 +487,22 @@ class ChatEmptyState extends StatelessWidget {
     DshThemeStyle themeStyle,
     ThemeEmptyStateSpec emptySpec, {
     bool compact = false,
+    bool hideWhaleTail = false,
   }) {
     final scheme = theme.colorScheme;
     final scale = emptySpec.heroScale;
-    Widget badge() => DecoratedBox(
-      decoration: ShapeDecoration(
-        color: scheme.primaryContainer,
-        shape: themeStyle.pack == null ? AppShape.card : themeStyle.cardShape(),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all((compact ? 8 : 10) * scale),
-        child: WhaleTail(still: true, height: (compact ? 20 : 26) * scale, color: scheme.primary),
-      ),
-    );
+    Widget badge() => hideWhaleTail
+        ? const SizedBox.shrink()
+        : DecoratedBox(
+            decoration: ShapeDecoration(
+              color: scheme.primaryContainer,
+              shape: themeStyle.pack == null ? AppShape.card : themeStyle.cardShape(),
+            ),
+            child: Padding(
+              padding: EdgeInsets.all((compact ? 8 : 10) * scale),
+              child: WhaleTail(still: true, height: (compact ? 20 : 26) * scale, color: scheme.primary),
+            ),
+          );
     final glyph = emptySpec.heroGlyph;
     // Display type carries the pack's heading font, weight and tracking.
     TextStyle glyphStyle(double size, Color color) =>

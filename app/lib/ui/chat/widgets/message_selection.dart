@@ -38,6 +38,7 @@ class MessageSelection extends StatefulWidget {
     this.onMore,
     this.onTap,
     this.live = false,
+    this.extraActions,
   });
 
   /// The whole message: 朗读 finds its credentials here, where a selected
@@ -60,6 +61,10 @@ class MessageSelection extends StatefulWidget {
   /// text is handed to the selection only once a finger comes down on it or
   /// the writing stops ([_HeldSelectables]), not with every delta.
   final bool live;
+
+  /// Extra toolbar items for a non-empty selection, evaluated lazily when the
+  /// selection toolbar opens.
+  final List<ContextMenuButtonItem> Function(String selected, VoidCallback clearSelection)? extraActions;
 
   @override
   State<MessageSelection> createState() => _MessageSelectionState();
@@ -174,6 +179,7 @@ class _MessageSelectionState extends State<MessageSelection> with AutomaticKeepA
           },
         ),
       if (onEdit == null) ?more,
+      if (some) ...?widget.extraActions?.call(selected, region.clearSelection),
       ?item(ContextMenuButtonType.selectAll),
       ...system.where((i) => !ours.contains(i.type)),
     ]);

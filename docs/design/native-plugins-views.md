@@ -8,7 +8,7 @@
 
 | 项 | 规定 |
 |---|---|
-| 是什么 | 一棵 JSON 组件树。`dsh-ui` 一期 10 种组件的超集，另加 `list`、`keyValue`、`progress`、`table`、`actions`、`image`，共 16 种 |
+| 是什么 | 一棵 JSON 组件树。v1 为 `dsh-ui` 一期 10 种组件的超集（另加 `list`、`keyValue`、`progress`、`table`、`actions`、`image`，共 16 种）；v2 新增输入、表单、容器与展示类 26 种组件（§5.1），合计 42 种 |
 | 谁来画 | App 的 `dsh_ui` 渲染器。模型输出的 ```` ```dsh-ui ```` 卡和插件视图走同一个解析器，只是「档案」不同（§6） |
 | 用在哪 | 工具卡 `tool.card`（第 0 期）、面板 `panel`、状态条 `composer.strip`（第一期） |
 | 数据 | 视图和数据分开。任何值的位置都可以写绑定 `{ "$": "data.a.b" }`，取不到就显示「—」 |
@@ -22,7 +22,7 @@
 {
   "type": "stack",                // 根节点：任意组件，通常是 stack
   "title": "东京 · 未来 3 天",      // 可选，只认根节点上的；工具卡折叠行的摘要就是它
-  "v": 1,                         // 可选；现在只有 1
+  "v": 1,                         // 可选，缺省或 1 走 v1；写 2 启用 v2 样式、输入与结构组件（§5.1、§7）
   "children": [
     { "type": "row", "children": [
       { "type": "metric", "label": "最高", "value": "21°" },
@@ -70,7 +70,7 @@
 | `actions` | `items: [{label, icon?, style?: primary \| plain, action}]` | 按钮组。1–2 个并排等宽，3–4 个竖排。一张视图里至多一个 `primary`，多的按 `plain` 画 |
 | `image` | `src`；`alt?`；`aspect?`（宽 / 高，0.25–4）；`caption?` | 图片。`src` 只收两种：插件自己的资源 `asset:<路径>`（`dshGo.assets` 目录里的 png / jpg / webp / gif，App 拼成 NA 协议 §4.6 的 `/dsh-go/v1/assets/<包名>/<路径>` 并带凭据去取），和 ≤ 64 KiB 的 `data:image/{png,jpeg,webp,gif};base64,…`。写了 `aspect` 就先按比例占位，不跳动 |
 
-`icon` 只收 ui.json 的图标名（与 `app/assets/skills/dsh-go-ui/schema.json` 的 `icon` 枚举相同，共 43 个）。不认识的名字画默认图标。
+`icon` 收插件图标白名单（`app/assets/skills/dsh-go-ui/schema.json` 的 `icon` 枚举加上 `app/lib/plugins/native/native_icons.dart` 的原生插件图标，共 162 个，与 `view.schema.json`、`docs/plugins/slots.md` 一致）。不认识的名字画默认图标。
 
 ### 2.3 色调白名单
 
@@ -98,7 +98,7 @@
 | 求值 | 先求值再校验：绑出来的值和直接写的值受同样的类型检查和上限 |
 | 取不到 | 文字显示「—」；图表里的点留空；需要数组的组件（list、table、chart 等）拿到空数组或取不到时，原位显示一行「暂无数据」，不算错误；按钮组（`actions`）没有按钮时什么都不画。直接写字面量 `[]` 也一样（schema 不要求至少一项；只有 `table.columns` 不能为空） |
 | 工具卡 | 没有数据模型，所有绑定都取不到。工具卡请直接写值 |
-| 第二期 | 公式 `{ "=": "…" }`，与输入控件一起做（与 DS Bot `formula.js` 行为兼容，来源见 THIRD_PARTY_NOTICES.md） |
+| 公式（v2） | `{ "=": "…" }` 已在 v2 开放（§5.1），与输入控件配套（与 DS Bot `formula.js` 行为兼容，来源见 `THIRD_PARTY_NOTICES.md`） |
 
 数据由插件推送，补丁合并规则见 NA 协议；App 每次拿到新数据就整棵重新求值（视图有上限，代价很小）。
 
@@ -199,7 +199,7 @@ App 附上插件包名和作用域后发出，对应 NA 协议 §4.4：`surface:
 
 | | 模型卡（```` ```dsh-ui ````） | 插件视图 |
 |---|---|---|
-| 组件 | 一期 10 种 | 16 种 |
+| 组件 | 一期 10 种（`v: 2` 交互卡另见 `dsh-ui-live-cards.md`） | v1 16 种 / v2 共 42 种 |
 | 绑定 | 不认 | 认 |
 | `text` | 完整 Markdown | 受限文字（§7） |
 | `options` / `confirm` | 发 `[dsh-ui reply]` 消息 | invoke |

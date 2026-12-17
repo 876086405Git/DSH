@@ -5,7 +5,7 @@
 | 插槽（surface） | 原生位置 | 条目字段 | 每插件 | 文字上限 | 点按 |
 |---|---|---|---|---|---|
 | `composer.actions` | 输入框上方的胶囊行，和用户在 ui.json 里写的胶囊同一行 | `id`、`label`、`icon?`、`effect?` | 2 | `label` 10 字 | 有 `effect` → App 直接执行；没有 → invoke `on(id)` |
-| `message.actions` | 助手消息长按菜单，按插件分组，组名是插件 `title` | 同上 | 2 | `label` 12 字 | 同上 |
+| `message.actions` | 助手/用户消息菜单与消息选词工具栏，按插件分组，组名是插件 `title` | 同上 | 2 | `label` 12 字 | 同上 |
 | `composer.strip` | 输入框上方一行；生成回复时让位；多个插件轮流 | `id`、`icon?`、`text?`、`panel?` | 1 | `text` 24 字 | 有 `panel` → 打开它；否则 invoke `on(id)` |
 | `panels` | 对话详情页「插件」页签、全部功能、聊天页面板 | `id`、`title`、`icon?`、`placement?`、`view?` | 4 | `title` 16 字 | 视图里的按钮、行、选项 → invoke |
 
@@ -39,7 +39,7 @@
 | `minApp` | 否 | `"x.y.z"`。App 低于它时原生部分不显示 |
 | `title` | 否 | 插件显示名，≤ 24 字；缺省用包名 |
 | `icon` | 否 | 图标名（见下）；不认识的画通用图标 |
-| `wants` | 否 | 点按时要附带的内容：`draft`（输入框文字）、`clipboard`（剪贴板）——只在 `composer.actions` 和 `composer.tools`；`message`（被长按的回复正文）——只在 `message.actions`。App 在第一次点按前问用户一次 |
+| `wants` | 否 | 点按时要附带的内容：`draft`（输入框文字）、`clipboard`（剪贴板）——只在 `composer.actions` 和 `composer.tools`；`message`（触发的助手/用户消息正文，或在消息选词工具栏触发时为所选文本）——只在 `message.actions`。App 在第一次点按前问用户一次 |
 | `assets` | 否 | 图片目录（相对包目录），给 `image` 组件用 |
 | `contributes` | 是 | 键是插槽名，值是数组 |
 
@@ -93,7 +93,7 @@ export function apply(ctx) {
 |---|---|
 | 一句固定的话放进输入框 | `composer.actions` + 静态 `effect`，不用写宿主代码 |
 | 读剪贴板 / 输入框再加工 | `composer.actions` + `wants` + `on(id)` |
-| 对某条回复做事：复制、存档、转发到别处 | `message.actions` + `wants: ["message"]` |
+| 对某条消息或选中文字做事：复制、存档、转发到别处 | `message.actions` + `wants: ["message"]` |
 | 一眼能看到的数字：用量、余额、上下文 | `composer.strip` + `strip(id)`，点开接 `panel` |
 | 一页信息：图表、明细、列表、按钮 | `panels` + `panel(id)` |
 | 工具结果画成卡片 | 工具卡，不占插槽 |
@@ -119,7 +119,7 @@ export function apply(ctx) {
 | 插槽 | 原生位置 | 条目字段 | 每插件 | 文字上限 | 点按 |
 |---|---|---|---|---|---|
 | `composer.tools` | 输入框加号面板，和附件磁贴同一网格 | `id`、`label`、`icon?`、`effect?`、`panel?`、`requires?` | 2（整个面板最多 8 个） | `label` 8 字 | `panel` 或 `effect` 由 App 直接执行；都没有就 invoke `on(id)`。`panel` 和 `effect` 只能写一个 |
-| `session.actions` | 右侧栏「信息」的操作行，右侧显示插件名 | `id`、`label`、`icon?`、`effect?`、`requires?` | 2 | `label` 12 字 | 同胶囊，`scope` 带 `sessionId` |
+| `session.actions` | 右侧栏「信息」的操作行（右侧显示插件名），以及会话列表（抽屉/侧栏）长按/右键菜单（含非当前活跃会话） | `id`、`label`、`icon?`、`effect?`、`requires?` | 2 | `label` 12 字 | 同胶囊，`scope` 带目标会话的 `sessionId` |
 | `turn.note` | 每轮回合脚注的末尾 | `id` | 1（每轮最多显示 2 个插件） | 每段 16 字 | 不能点；点脚注仍是打开轨迹 |
 
 ```jsonc

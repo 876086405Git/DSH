@@ -11,12 +11,12 @@
 | 原生插件宿主与视图 | `app/lib/plugins/native/`、`app/lib/ui/plugins/native/`、`app/lib/ui/chat/dsh_ui/` |
 | 声明式自定义 `ui.json` | `app/lib/ui_config/` |
 | 插件市场客户端与 Worker | `app/lib/state/plugins/plugin_market.dart`、`app/lib/ui/plugins/market_tab.dart`、`services/share-worker/src/market.ts` |
-| Bridge 与路由守卫 | `runtime/bridge/dsh-go-bridge/lib/client.js`、`packages/dsh_client/lib/src/client_inventory_api.dart`、`runtime/patches/route-guard.diff` |
+| Bridge 与路由守卫 | `runtime/bridge/dsh-go-bridge/lib/client.js`、`packages/dsh_client/lib/src/client_inventory_api.dart`、WebServer 原生准入（`runtime/patches/dsh-host-webserver.diff`）与桥接守卫兜底（`runtime/bridge/dsh-go-bridge/lib/index.js`） |
 
 ## 1. 三条集成路径与座位规划
 
 1. **零 App 代码原生**：命令、技能、Config schema、工具、`dsh-ui` 围栏（含 `@changfenhuang/dsh-genui` 方言识别）与 `presentationMeta` 自动渲染在斜杠菜单、设置表单与工具卡中。
-2. **原生插件协议（`dshGo`）**：插件在 `package.json` 声明贡献，App 用声明式原生组件渲染（胶囊、消息菜单、状态条、对话详情/全部功能面板、声音/字幕/文件能力）。本机随运行时提供桥；SSH 需远端安装兼容桥且桥的 HTTP 路由经隧道可达，实时流另需 WebSocket 路由可达。Relay 当前没有这些桥通道，桥的 JSON 请求、实时流和 asset 图片不可达；工具卡仍随对话记录显示。
+2. **原生插件协议（`dshGo`）**：插件在 `package.json` 声明贡献，App 用声明式原生组件渲染（输入框胶囊 `composer.actions`、加号面板工具 `composer.tools`、消息菜单 `message.actions`、对话操作 `session.actions`、状态条 `composer.strip`、回合尾注 `turn.note`、对话详情/全部功能/聊天页及插件详情页 `placement: "plugin"` 面板、声音/字幕/文件能力）。本机随运行时提供桥；SSH 需远端安装兼容桥且桥的 HTTP 路由经隧道可达，实时流另需 WebSocket 路由可达。Relay 当前没有这些桥通道，桥的 JSON 请求、实时流和 asset 图片不可达；工具卡仍随对话记录显示。
 3. **网页 slot 接缝**：`seat_planner.dart` 按序回落——**原生适配器 → 网页岛（WebView 加载官方网页版，经 `<div data-slot="KEY">` 仅露出目标 slot）→ 「在网页版打开」→ 隐藏**。
    - **岛预算不变量**：单岛即一套完整官方 Web 客户端（~百 MB 级），严禁“每条消息一个岛”；仅支持整页、面板、浮层三种形态，同屏最多 1–2 个。
    - **网页占用归属**：优先读取宿主公开的 slot entry `module` 包名，晚加载的桥也能区分导出名称相同的插件。旧宿主没有该字段时保留注册时归属记录与唯一名称回退；无法区分的条目仍上报未知归属。

@@ -11,6 +11,7 @@ import 'package:dsh_app/state/phone_state.dart' show phoneChannelProvider;
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/common/side_insets.dart';
+import 'package:dsh_app/ui/features/all_features_page.dart';
 import 'package:dsh_app/ui/hive/hive_page.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
@@ -100,6 +101,61 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await _settle(tester);
     expect(find.byType(SettingsScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('all features button pushes AllFeaturesPage beside the sidebar; deduplicates and works folded', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final featuresButton = find.byKey(const ValueKey('desktop-sidebar-features'));
+    expect(_onScreen(tester, featuresButton), isTrue);
+
+    await tester.tap(featuresButton);
+    await _settle(tester);
+    expect(_onScreen(tester, find.byType(AllFeaturesPage)), isTrue);
+    expect(_onScreen(tester, find.byType(DesktopSidebar)), isTrue);
+    expect(tester.getTopLeft(find.byType(AllFeaturesPage)).dx, greaterThanOrEqualTo(_sidebarWidth(tester)));
+
+    // Tapping again while open does not push a duplicate route.
+    await tester.tap(featuresButton);
+    await _settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.byType(AllFeaturesPage), findsNothing);
+
+    // Folded to 68px: button remains accessible without overflow and pushes beside the folded sidebar.
+    await _command(tester, LogicalKeyboardKey.keyB);
+    expect(_sidebarWidth(tester), DesktopLayout.foldedWidth);
+    expect(_onScreen(tester, featuresButton), isTrue);
+    await tester.tap(featuresButton);
+    await _settle(tester);
+    expect(_onScreen(tester, find.byType(AllFeaturesPage)), isTrue);
+    expect(tester.getTopLeft(find.byType(AllFeaturesPage)).dx, greaterThanOrEqualTo(DesktopLayout.foldedWidth));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.byType(AllFeaturesPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening all features from Devices switches to Chat so conversation shortcuts return to chat', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    await _command(tester, LogicalKeyboardKey.digit3);
+    expect(container.read(desktopSectionProvider), DesktopSection.devices);
+
+    await tester.tap(find.byKey(const ValueKey('desktop-sidebar-features')));
+    await _settle(tester);
+    expect(container.read(desktopSectionProvider), DesktopSection.chat);
+    expect(_onScreen(tester, find.byType(AllFeaturesPage)), isTrue);
+
+    // Tapping the current-conversation card pops back into the active Chat section, not Devices.
+    await tester.tap(find.descendant(of: find.byType(AllFeaturesPage), matching: find.text('修复登录重复提交')));
+    await _settle(tester);
+    expect(find.byType(AllFeaturesPage), findsNothing);
+    expect(container.read(desktopSectionProvider), DesktopSection.chat);
     expect(tester.takeException(), isNull);
   });
 

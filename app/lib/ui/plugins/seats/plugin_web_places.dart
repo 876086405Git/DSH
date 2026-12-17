@@ -81,7 +81,11 @@ enum WebPlace {
 /// without a browser half, on a host without DSH Web, or when every place it
 /// uses has a seat. Without the bridge's occupancy table (remote hosts) the
 /// app can't tell where it is: one [WebPlace.unknown].
-List<WebPlace> pluginWebPlaces(SeatInventory inventory, String package) {
+List<WebPlace> pluginWebPlaces(
+  SeatInventory inventory,
+  String package, {
+  bool overlaySeated = false,
+}) {
   if (!inventory.webReachable) return const [];
   final info = inventory.infoOf(package);
   if (!info.hasClient || info.official || !info.enabled) return const [];
@@ -89,7 +93,10 @@ List<WebPlace> pluginWebPlaces(SeatInventory inventory, String package) {
   if (occupancy == null || inventory.occupancyStale) return const [WebPlace.unknown];
   final places = <WebPlace>{
     for (final MapEntry(key: slot, value: occupants) in occupancy.entries)
-      if (!Slots.seated.contains(slot) && occupants.any((o) => o.package == package && !o.official)) WebPlace.of(slot),
+      if (!Slots.seated.contains(slot) &&
+          !(overlaySeated && slot == Slots.shellOverlay) &&
+          occupants.any((o) => o.package == package && !o.official))
+        WebPlace.of(slot),
   };
   return [
     for (final place in WebPlace.values)
@@ -110,7 +117,14 @@ class PluginWebPlacesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final inventory = ref.watch(seatInventoryProvider);
     if (inventory == null) return const SizedBox.shrink();
-    final places = pluginWebPlaces(inventory, package);
+    const overlayRequest = SeatRequest(slot: Slots.shellOverlay, placement: SeatPlacement.overlay);
+    final overlaySeated =
+        ref.watch(seatRenderersProvider).island != null &&
+        ref
+            .watch(seatPlanProvider(overlayRequest))
+            .items
+            .any((i) => i.mode == SeatMode.island && i.occupant.package == package);
+    final places = pluginWebPlaces(inventory, package, overlaySeated: overlaySeated);
     if (places.isEmpty) return const SizedBox.shrink();
     final l10n = context.l10n;
     return Padding(

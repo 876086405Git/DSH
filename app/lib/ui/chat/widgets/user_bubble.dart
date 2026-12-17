@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
+import '../../../state/chat_state.dart';
 import '../../../state/composer_quote.dart' show splitQuote;
 import '../../common/expand_reveal.dart';
+import '../../plugins/native/message_plugin_menu.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../media/generate_header.dart';
@@ -35,6 +38,7 @@ class UserBubble extends StatelessWidget {
   const UserBubble({
     super.key,
     required this.text,
+    this.item,
     this.attachments,
     this.pendingLabel,
     this.pendingIcon = AppIcons.queued,
@@ -46,6 +50,9 @@ class UserBubble extends StatelessWidget {
   });
 
   final String text;
+
+  /// Durable transcript item; null for optimistic pending bubbles or standalone previews.
+  final UserChatItem? item;
 
   /// Images and file cards, shown right-aligned above the bubble (附件不塞进
   /// 气泡里)。
@@ -82,6 +89,7 @@ class UserBubble extends StatelessWidget {
       // 菜单顶部的预览也是显示,同样遮挡;预览会把 `**` 当粗体删掉,
       // 所以这里用 •。
       text: maskSecrets(_shown, mark: '•'),
+      extra: item == null ? const [] : nativeUserMessageMenuGroups(context, item!, text: _shown),
       actions: [
         MessageAction.copy,
         MessageAction.selectText,
@@ -201,6 +209,15 @@ class UserBubble extends StatelessWidget {
               onEdit: onEdit,
               onMore: () => _menu(context),
               onTap: onTap,
+              extraActions: item == null
+                  ? null
+                  : (selected, clearSelection) => nativeSelectionToolbarItems(
+                      context,
+                      resolveMessageId: (ref, sessionId) =>
+                          ref.read(chatProvider(sessionId).notifier).userMessageId(item!),
+                      selected: selected,
+                      clearSelection: clearSelection,
+                    ),
               child: content,
             ),
           ),

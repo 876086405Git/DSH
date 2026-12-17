@@ -204,6 +204,7 @@ abstract final class Slots {
     main,
     panelList,
     rightPaneTab,
+    // SeatPolicy.never; kept here to suppress duplicate WebPlace.rightbar rows since sidebar.right.pane.tab is seated.
     rightPaneTabTitle,
     cordisView,
     dshGoPanel,

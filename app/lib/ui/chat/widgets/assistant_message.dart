@@ -12,6 +12,8 @@ import '../../../desktop/platform.dart';
 import '../../../l10n/l10n.dart';
 import '../../../performance/refresh_rate.dart';
 import '../../../speech/read_aloud.dart';
+import '../../../state/chat_state.dart';
+import '../../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../../speech/speech_ui.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/typing_indicator.dart';
@@ -201,14 +203,23 @@ class _AssistantMessageState extends State<AssistantMessage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_hasProviderScope(context)) return _buildContent(context, hideReasoning: false);
+    return Consumer(
+      builder: (context, ref, _) =>
+          _buildContent(context, hideReasoning: ref.watch(uiHiddenProvider(UiHideItem.reasoningDetails))),
+    );
+  }
+
+  Widget _buildContent(BuildContext context, {required bool hideReasoning}) {
     final l10n = context.l10n;
     final item = widget.item;
     final text = item.text.trimRight();
-    final reasoning = item.reasoning.trim();
+    final reasoning = hideReasoning ? '' : item.reasoning.trim();
     final streaming = item.streaming;
 
     if (text.isEmpty && reasoning.isEmpty) {
       if (streaming) {
+        _waited = true;
         return _HandOff(
           waiting: true,
           child: Align(
@@ -222,13 +233,14 @@ class _AssistantMessageState extends State<AssistantMessage> {
       if (!item.interrupted) return const SizedBox.shrink();
     }
 
+    final textAfterThinking = _textAfterThinking && reasoning.isNotEmpty;
     final actions = widget.showActions && !streaming && text.isNotEmpty;
     final reply = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (reasoning.isNotEmpty) ...[
           _thinkingPill(reasoning, streaming && text.isEmpty, streaming),
-          if (text.isNotEmpty && !_textAfterThinking) const SizedBox(height: 8),
+          if (text.isNotEmpty && !textAfterThinking) const SizedBox(height: 8),
         ],
         // Always wrapped, streaming too: the Markdown subtree keeps its place
         // when the turn ends.
@@ -241,7 +253,14 @@ class _AssistantMessageState extends State<AssistantMessage> {
               onMore: () => _menu(text),
               onTap: widget.onTap,
               live: streaming,
-              child: _textAfterThinking ? _FirstTextIn(child: _markdown(text, streaming)) : _markdown(text, streaming),
+              extraActions: (selected, clearSelection) => nativeSelectionToolbarItems(
+                context,
+                resolveMessageId: (ref, sessionId) =>
+                    ref.read(chatProvider(sessionId).notifier).replyMessageId(widget.item),
+                selected: selected,
+                clearSelection: clearSelection,
+              ),
+              child: textAfterThinking ? _FirstTextIn(child: _markdown(text, streaming)) : _markdown(text, streaming),
             ),
           ),
         if (item.interrupted) const _InterruptedMark(),
@@ -408,6 +427,15 @@ class _AssistantMessageState extends State<AssistantMessage> {
       case MessageAction.edit:
         break;
     }
+  }
+}
+
+bool _hasProviderScope(BuildContext context) {
+  try {
+    ProviderScope.containerOf(context, listen: false);
+    return true;
+  } on StateError {
+    return false;
   }
 }
 

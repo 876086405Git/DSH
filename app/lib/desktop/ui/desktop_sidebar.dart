@@ -58,6 +58,7 @@ class DesktopSidebar extends ConsumerWidget {
     required this.onSection,
     required this.onNewChat,
     required this.onChatShown,
+    required this.onFeatures,
     required this.onSettings,
     required this.onManageWorkspaces,
     this.onAgentSignIn,
@@ -77,6 +78,7 @@ class DesktopSidebar extends ConsumerWidget {
 
   /// A conversation was picked in the list, or an agent engine pill was clicked.
   final VoidCallback onChatShown;
+  final VoidCallback onFeatures;
   final VoidCallback onSettings;
   final VoidCallback onManageWorkspaces;
 
@@ -156,7 +158,12 @@ class DesktopSidebar extends ConsumerWidget {
           ),
         ),
         const _SidebarDivider(key: ValueKey('desktop-sidebar-footer-divider')),
-        _Foot(fold: foldAnim, onDevices: () => onSection(DesktopSection.devices), onSettings: onSettings),
+        _Foot(
+          fold: foldAnim,
+          onDevices: () => onSection(DesktopSection.devices),
+          onFeatures: onFeatures,
+          onSettings: onSettings,
+        ),
       ],
     );
   }
@@ -590,10 +597,11 @@ class _DesktopAgentPill extends StatelessWidget {
 
 /// This computer: whether its host runs and who is connected; opens 设备.
 class _Foot extends ConsumerWidget {
-  const _Foot({required this.fold, required this.onDevices, required this.onSettings});
+  const _Foot({required this.fold, required this.onDevices, required this.onFeatures, required this.onSettings});
 
   final Animation<double> fold;
   final VoidCallback onDevices;
+  final VoidCallback onFeatures;
   final VoidCallback onSettings;
 
   @override
@@ -635,11 +643,18 @@ class _Foot extends ConsumerWidget {
         ),
       ],
     );
+    final featuresKey = DesktopKey(
+      key: const ValueKey('desktop-sidebar-features'),
+      icon: AppIcons.allFeatures,
+      tooltip: l10n.hubSettingsAllFeatures,
+      onPressed: onFeatures,
+    );
     final settingsKey = DesktopKey(
       icon: AppIcons.settings,
       tooltip: '${l10n.commonSettings}  ${commandKeys(',')}',
       onPressed: onSettings,
     );
+    final foldedKeyLeft = DesktopSidebar.iconCentre - DesktopSidebar.edge - DesktopKey.defaultSize / 2;
     return Padding(
       padding: const EdgeInsets.fromLTRB(DesktopSidebar.edge, 8, DesktopSidebar.edge, 10),
       child: AnimatedBuilder(
@@ -648,12 +663,12 @@ class _Foot extends ConsumerWidget {
           final words = (1 - fold.value * 1.8).clamp(0.0, 1.0);
           final open = words > 0;
           return SizedBox(
-            height: lerpDouble(44, 44 + 4 + DesktopKey.defaultSize, 1 - words)!,
+            height: lerpDouble(44, 44 + 2 * (4 + DesktopKey.defaultSize), 1 - words)!,
             child: Stack(
               children: [
                 Positioned(
                   left: 0,
-                  right: open ? DesktopKey.defaultSize + 4 : 0,
+                  right: open ? DesktopKey.defaultSize * 2 + 8 : 0,
                   top: 0,
                   height: 44,
                   child: Tooltip(
@@ -679,11 +694,17 @@ class _Foot extends ConsumerWidget {
                     ),
                   ),
                 ),
-                // Beside the name unfolded, under the dot folded.
+                // Beside the name unfolded, stacked under the dot folded.
                 Positioned(
-                  left: open ? null : DesktopSidebar.iconCentre - DesktopSidebar.edge - DesktopKey.defaultSize / 2,
-                  right: open ? 0 : null,
+                  left: open ? null : foldedKeyLeft,
+                  right: open ? DesktopKey.defaultSize + 4 : null,
                   top: open ? (44 - DesktopKey.defaultSize) / 2 : 44 + 4,
+                  child: featuresKey,
+                ),
+                Positioned(
+                  left: open ? null : foldedKeyLeft,
+                  right: open ? 0 : null,
+                  top: open ? (44 - DesktopKey.defaultSize) / 2 : 44 + 4 + DesktopKey.defaultSize + 4,
                   child: settingsKey,
                 ),
               ],
