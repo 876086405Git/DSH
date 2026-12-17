@@ -295,9 +295,9 @@ Claude Code 和 Codex 可以不登录账号，改用 API Key（官方，或兼�
 
 参数叫 `keyId` 不叫 `id`：`id` 是 channel 请求自己的。Claude/Codex 的 Key 是 dsh-TUI 的中转渠道：该后端数据目录下 `channels.json` 的一行（`id` 由 `name` 派生，同名覆盖），Key 本身写进 DSH 凭据库 `~/.dsh/.credentials.yaml`（0600，引用名 `CHANNEL_DSH_GO_<后端>_<ID>_TOKEN`，不与 dsh-TUI 自己的渠道共用）。后端每次起进程都读当前渠道，所以只影响之后新开的会话，已开会话保持原样；没有当前渠道时 CLI 用自己的账号登录。切换时清掉记住的模型：Claude Code 的模型写进渠道 env（`ANTHROPIC_MODEL` 与各档位、`CLAUDE_CODE_SUBAGENT_MODEL`），Codex 的写进记住的模型并列进模型表。
 
-`acp:agy` 只用 `name/key`，忽略 `baseUrl/model`。它的 `backends/acp-agy/api-keys.json`（新文件 0600）仅存 `active` 与 `{id,name,tokenRef}`，不使用中转渠道或模型配置；Key 同样存 DSH 凭据库，引用前缀为 `CHANNEL_DSH_GO_ACP_AGY_`。新 ACP 会话和目录查询进程在启动时读取所选 Key，按 [agy 官方 ACP 文档](https://antigravity.google/docs/ide/extensions/acp/) 注入 `GEMINI_API_KEY`；已有进程保持启动环境。无 active 时保留父进程的 `GEMINI_API_KEY`，所以解除覆盖不等于强制账号登录；已选凭据不可用时拒绝启动。这里提供认证材料，不自动调用 `authenticate`，也不代表已经核实真实 agy 的认证持久性或账单路由。
+`acp:agy` 在旧 `api-keys` op 下只用 `name/key`，忽略 `baseUrl/model`。它的 `backends/acp-agy/api-keys.json`（新文件 0600）仅存 `active` 与 `{id,name,tokenRef}`，不使用中转渠道或模型配置；Key 同样存 DSH 凭据库，引用前缀为 `CHANNEL_DSH_GO_ACP_AGY_`。新 ACP 会话和目录查询进程在启动时通过动态 `spec.env` Proxy 读取所选 Key，注入 `GEMINI_API_KEY`（模型渠道自定义地址或网关模式下同时注入 `GOOGLE_GEMINI_BASE_URL`）；已有进程保持启动环境。无 active 时保留父进程的 `GEMINI_API_KEY`，所以解除覆盖不等于强制账号登录；已选凭据不可用时拒绝启动；解除覆盖或删掉当前 Key 时同步清理 `backends/acp-agy/agy-auth.json` 中 `methodId === 'gemini-api-key'` 的残态，避免回退官方 OAuth 触发 `agy-key-missing`。
 
-Key 只上行一次：回执、后端列表和日志都只有末四位 `keyTail`。后端列表的 `claude` / `codex` / `acp:agy` 行在有当前 Key 时带 `apiKey:{id,name}`，列表不读凭据库。Claude/Codex 的地址按适配器规则校验（https，仅 localhost 可 http；不带账号、查询、片段或像 Key 的路径段），不合格报 `api-key-url-invalid`；Key 须为可打印 ASCII，否则 `api-key-invalid`；写不进去报 `api-key-store-failed`；没有该 Key 报 `unknown-api-key`；其他后端报 `unsupported`。
+Key 只上行一次：回执、后端列表和日志都只有末四位 `keyTail`。后端列表的 `claude` / `codex` / `acp:agy` 行在有当前 Key 时带 `apiKey:{id,name}`，所有后端行同时带 `activeChannel:{id,name,transport,protocol,host}|null` 与独立探测的本地 `oauth:'ok'|'missing'|'unknown'`，列表不读凭据库。Claude/Codex 直连地址按适配器规则校验（https，仅 localhost 可 http；不带账号、查询、片段或像 Key 的路径段），不合格报 `api-key-url-invalid`；Key 须为可打印 ASCII，否则 `api-key-invalid`；写不进去报 `api-key-store-failed`；没有该 Key 报 `unknown-api-key`；其他后端报 `unsupported`。
 
 ## pi 主机登录与兼容端点
 
@@ -376,43 +376,47 @@ models.json 里写成：
 
 ## 外部 Agent 模型渠道
 
-一个 API Key 只填一次，交给能用它的各个 Agent。主机上有一份渠道登记（`<数据根>/model-channels.json`，0600，临时文件改名写入）：每个渠道有 `id`、`name`、按协议分的地址 `endpoints`、模型 id 列表 `models`，可选的 pi 内置提供方 `piProvider`，可选的 `dsh`（App 也把它给了 DSH 引擎的哪条路由，只记不管；引擎的路由由 App 经引擎自己管）。Key 存 DSH 凭据库，引用 `CHANNEL_DSH_GO_CHANNEL_<ID>_TOKEN`，回执只有末四位 `keyTail`。
+一个 API Key 只填一次，交给能用它的各个 Agent（覆盖 `claude`、`codex`、`acp:agy`、`acp:pi`、`acp:gemini`、`acp:opencode`、`acp:qwen` 以及全部自定义 `acp:custom-*`）。主机上有一份渠道登记（`<数据根>/model-channels.json`，0600，临时文件改名写入）：每个渠道有 `id`、`name`、按协议分的地址 `endpoints`、模型 id 列表 `models`，可选 `note`、`modelSlots`（`default`/`opus`/`sonnet`/`haiku`/`fast`/`subagent`）、`authHeader`（`auto|bearer|x-api-key|x-goog-api-key`）、`headers`、`extraEnv`、`transport`（`gateway|direct`，缺省 `direct`）、`fallbackIds`、`piProvider` 与 `dsh`（App 同步给 DSH 引擎的路由标记），以及非原生存储 ACP 后端的 `bindings`。渠道 Key 存 DSH 凭据库，按 `dataRoot` 哈希前缀隔离（`CHANNEL_DSH_GO_CH_<HASH8>_<ID>_TOKEN`，读取时向后兼容旧 `CHANNEL_DSH_GO_CHANNEL_<ID>_TOKEN`），避免 Bridge 与独立 `agent-host` 互踩；回执只有末四位 `keyTail`。
 
-协议：`anthropic`（Anthropic Messages）、`openai`（OpenAI Chat Completions）、`responses`（OpenAI Responses）、`gemini`（Gemini API；空地址 `''` 表示 Google 官方）。
+协议：`anthropic`（Anthropic Messages）、`openai`（OpenAI Chat Completions）、`responses`（OpenAI Responses）、`gemini`（Gemini API）。空地址 `''` 在直连模式下允许用于 `gemini`（Google 官方），在 `transport:'gateway'` 下允许用于全部四种协议（分别默认对应各官方基址），且网关模式额外放行私有局域网 HTTP（`10.*`/`192.168.*`/`172.16-31.*`/`[::1]`/`*.local`），公网 HTTP 仍报 `api-key-url-invalid`。
 
 | op | 输入 | result |
 |---|---|---|
-| `channels` | | `{channels:[C],targets:[T]}` |
-| `channel-save` | `channelId?,name,endpoints,models?,key?,piProvider?` | `{channel:C}`；无 `channelId` 新建（必须带 `key`），有则编辑：`name/endpoints/models/piProvider` 整体替换，不带 `key` 保留原 Key |
-| `channel-use` | `channelId,backend,on:boolean` | `{channel:C}` |
+| `channels` | | `{channels:[C],targets:[T],gateway:G}` |
+| `channel-save` | `channelId?,name,endpoints,models?,key?,piProvider?,note?,modelSlots?,authHeader?,headers?,extraEnv?,transport?,fallbackIds?` | `{channel:C}`；无 `channelId` 新建（必须带 `key`），有则编辑：字段整体替换，不带 `key` 保留原 Key |
+| `channel-use` | `channelId:id\|null,backend,on?:boolean,restartLive?:boolean` | `{channel?:C,channels:[C],targets:[T],gateway:G,hotSwitched:boolean,restartRequired:boolean,closedLive:number}`；`channelId:null` 表示切回官方 OAuth |
 | `channel-remove` | `channelId` | `{}` |
 | `channel-dsh` | `channelId,route:string\|null` | `{channel:C}` |
-| `channel-models` | `endpoints,key?,channelId?` | `{models:[id]}`：主机拿地址和 Key 去问服务有哪些模型（OpenAI/Responses 问 `<地址>/models`，Anthropic 问 `<地址>/v1/models`，Gemini 问 `<地址>/models`），按协议顺序第一个给出列表的作数，id 去重排序；不带 `key` 时用 `channelId` 那条渠道存着的 Key；不跟随重定向；不改任何存储 |
+| `channel-models` | `endpoints?,key?,channelId?,authHeader?,headers?` | `{models:[id]}`：主机拿地址与 Key 查询上游模型列表；省略 `endpoints` 或 `key` 时从 `channelId` 读取；尊重 `authHeader` 与 `headers`；不跟随重定向、不改存储 |
+| `channel-test` | `channelId?,protocol?,baseUrl?,key?,model?,authHeader?,headers?,probe?:'auto'\|'models'\|'chat'` | `{ok,status,latencyMs,method,protocol,modelCount,models,error,hint}`；不泄露 Key |
+| `gateway-status` | | `G = {running,host,port,routes:[{backend,channelId,channelName,upstreamProtocol,translated,requests,failovers,lastError,lastLatencyMs}]}` |
 
 渠道 id 字段叫 `channelId`，不叫 `id`：`id` 是 Agent channel 请求自己的。
 
-- `C = {id,name,endpoints:{anthropic?,openai?,responses?,gemini?},models:[string],keyTail,piProvider?,dsh?,fits:[backend],uses:[backend]}`
-- `T = {backend,label,installed,mode:'one'|'many',account}`，依次 `claude`、`codex`、`acp:agy`、`acp:pi`。`installed`、`account`（`ok|missing|unknown`）取后端列表上次检测的结果；没检测过时 `installed` 只在 PATH 里找可执行文件，`account` 为 `unknown`。列出渠道不启动任何 Agent。
+- `C = {id,name,endpoints:{anthropic?,openai?,responses?,gemini?},models:[string],keyTail,piProvider?,dsh?,note?,modelSlots?,authHeader?,headers?,extraEnv?,transport?,fallbackIds?,hasKey?,fits:[backend],uses:[backend]}`（空/默认可选字段在视图中省略以兼容旧客户端；缺 Key 时显式带 `hasKey:false`）。
+- `T = {backend,label,installed,mode:'one'|'many',active:id|null,account,oauth:'ok'|'missing'|'unknown',oauthDetail?,nativeProtocol,gatewayActive,liveCount}`，覆盖当前已注册的全部内置后端与自定义 `acp:custom-*`。`oauth` 独立只读探测各 CLI 本地凭据文件（`claude`/`codex`/`acp:pi`/`acp:gemini`/`acp:qwen`/`acp:opencode`；`acp:agy` 缺缓存态时为 `unknown`），不因第三方渠道激活而被屏蔽。列出渠道不启动任何 Agent 或网关。
 
-`fits`（哪些 Agent 能用）由协议决定：`claude` 要 `anthropic`，`codex` 要 `responses`，`acp:agy` 要 `gemini:''`（agy 不能指到别处）；`acp:pi`：渠道带 `piProvider` 且 pi 说这个提供方可以只填 Key 登录时，走 pi 自己的 api_key 登录；否则有任一地址且至少一个模型时作为自定义端点（协议优先 `openai`，其次 `anthropic`、`responses`、`gemini`；`gemini:''` 用 `https://generativelanguage.googleapis.com/v1beta`）。要判断 `piProvider` 时主机运行一次 pi 登录助手的 `list`（结果缓存到下次 pi 登录/登出）；pi 没装或助手读不出时先算能用，开启时再报错。
+`fits`（哪些 Agent 能用）由 `transport` 与协议决定：
+- `transport:'gateway'`：只要渠道含至少一个端点，全部单路由后端及自定义 ACP 均可跨协议接入本地回环网关（`http://127.0.0.1:<port>/gw/<slug>` + 回环令牌）；`acp:pi` 还需至少一个模型 id（`models` 或 `modelSlots.default`）。
+- `transport:'direct'`（缺省）：`claude` 要 `anthropic`，`codex` 要 `responses`，`acp:agy` 与 `acp:gemini` 要 `gemini`（空串表官方，非空表自定义基址），`acp:qwen` 要 `openai`，`acp:opencode` 与 `acp:custom-*` 有任一端点即可；`acp:pi` 优先保留 `auth.json` 中已有 OAuth（有 OAuth 且带端点与模型时改写 `models.json`，纯 `piProvider` 写入前备份至 DSH 凭据库并在解绑时恢复与清除）。
 
-`channel-use` 开启即写进该 Agent 自己的存储，会话怎么启动不变：
-- `claude`、`codex`、`acp:agy`（`mode:'one'`，一次一条路由）：成为它的当前 Key（同 `api-key-save`，模型取渠道第一个模型）；关闭时删掉这一行，回到账号登录。当前 Key 就是这个渠道时它才算「在用」。
-- `acp:pi`（`mode:'many'`）：内置提供方走 pi 的 api_key 登录（主机代答 Key 提示，Key 写进 pi 的 `auth.json`，`$`/`!` 按 pi 的写法转义）；提供方还要问别的（如账号 ID、认证方式）时不存任何东西，报 `channel-unfit`，此后该渠道不再算适合 pi。自定义端点写 `models.json` 的 `dsh-go-<id>`。关闭即登出该提供方 / 删除端点。
-- 「在用」每次都从各 Agent 的存储读出（按登记推出的原生 id 匹配；pi 内置提供方还要 Key 一致），不另存状态。
+`channel-use` 生效与热切语义：
+- `claude` / `codex` / `acp:agy`：切换渠道时清理同一后端下其他托管渠道的残留行与孤儿 tokenRef。Claude 将 6 槽 `modelSlots` 分别映射至 `ANTHROPIC_MODEL`、`ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,FABLE}_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL`，直连模式同时将 `headers` 写入 `ANTHROPIC_CUSTOM_HEADERS`；网关模式下原生存储只写入回环地址与回环令牌，且每次开新会话前自动同步主机重启后的新回环端口与令牌。
+- `acp:pi`（`mode:'many'`）：网关模式下只往 `models.json` 写入回环地址（独立路由 `acp:pi:<channelId>`）与回环令牌，绝不把真 Key 落盘，也不碰 `auth.json`。
+- `acp:gemini` / `acp:opencode` / `acp:qwen` / `acp:custom-*`：通过动态 `spec.env` Proxy（与 `acp:qwen` 动态 `spec.args` `--auth-type openai`）及 `<数据根>/channel-homes/<slug>/`（0700）隔离配置注入，不改写用户本机 OAuth 凭据；`acp:gemini` 同时 unset 冲突父变量 `GOOGLE_API_KEY` / `GOOGLE_GENAI_USE_VERTEXAI`；`acp:opencode` 使用自定义 provider ID `dsh-go-<id>` 与 `{env:DSH_GO_OPENCODE_API_KEY}` 引用避免明文落盘与内置 OAuth 劫持；`acp:custom-*` 以不可枚举 `env` getter 保持 `Object.keys(spec)` 契约不变。
+- 热切与重启：当 `backend` 已有 live 会话时，若这些会话均经由网关启动且切后仍走网关（非 `acp:pi`），直接刷新网关路由并回报 `hotSwitched:true, restartRequired:false, closedLive:0`；否则当 `restartLive:true` 时关闭该后端全部 live 会话并回报 `closedLive:n`，未设 `restartLive` 时回报 `restartRequired:true`。
 
-改 Key、地址或模型会重新写进所有在用的 Agent（不再适合的就撤掉）；删除渠道先从所有 Agent 撤掉。`api-keys` 系列旧 op 照常工作；列出渠道时，各 Agent 存储里登记不认识的行（Claude/Codex 渠道、agy Key、pi 的 `dsh-go-*` 端点）收编成渠道，服务（主机名）和 Key 都相同的几行合成一个渠道，原生 id 不同的记在登记里；pi 内置提供方的凭据（可能是账号登录）不收编。
+改 Key、地址、模型或传输模式会重新应用至所有在用 Agent（不再适合的撤掉）并通知网关清冷却；删除渠道先从所有 Agent 撤掉并清理其他渠道对它的 `fallbackIds` 引用。`api-keys` 系列旧 op 照常工作，列出渠道时自动收编未登记的旧行（忽略指向 `127.0.0.1/gw/` 的网关行）。
 
-错误码：`unknown-channel`；`models-unavailable`（`channel-models` 没问到列表，`message` 是 `HTTP <状态>`、`timeout`、`unreachable` 或 `no model list`）；`channel-unfit`（该 Agent 用不了）；`not-installed`（走 pi 登录但 pi 没装）；地址、Key 的校验和其余错误码同 `api-key-save`（`bad-request`、`api-key-invalid`、`api-key-url-invalid`、`api-key-store-failed`）；重名报 `bad-request`。
+错误码：`unknown-channel`；`models-unavailable`（`channel-models` 没问到列表）；`channel-unfit`（该 Agent 用不了）；`gateway-unavailable`；`not-installed`（走 pi 登录但 pi 没装）；地址、Key 校验及其余错误码同 `api-key-save`（`bad-request`、`api-key-invalid`、`api-key-url-invalid`、`api-key-store-failed`）；重名报 `bad-request`。
 
 ```json
-{"op":"channel-save","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"piProvider":"deepseek","key":"sk-…"}
-→ {"channel":{"id":"deepseek","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"keyTail":"wxyz","piProvider":"deepseek","fits":["claude","acp:pi"],"uses":[]}}
-{"op":"channel-use","channelId":"deepseek","backend":"acp:pi","on":true}
-→ {"channel":{…,"uses":["acp:pi"]}}
-{"op":"channels"}
-→ {"channels":[{"id":"deepseek",…,"uses":["acp:pi"]},{"id":"gemini","name":"Gemini","endpoints":{"gemini":""},"models":[],"keyTail":"oooo","fits":["acp:agy"],"uses":[]}],
-   "targets":[{"backend":"claude","label":"Claude Agent","installed":true,"mode":"one","account":"ok"},{"backend":"codex","label":"Codex","installed":true,"mode":"one","account":"missing"},{"backend":"acp:agy","label":"Antigravity","installed":false,"mode":"one","account":"unknown"},{"backend":"acp:pi","label":"Pi","installed":true,"mode":"many","account":"unknown"}]}
+{"op":"channel-save","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"transport":"gateway","key":"sk-…"}
+→ {"channel":{"id":"deepseek","name":"DeepSeek","endpoints":{"anthropic":"https://api.deepseek.com/anthropic","openai":"https://api.deepseek.com"},"models":["deepseek-chat"],"keyTail":"wxyz","transport":"gateway","fits":["claude","codex","acp:agy","acp:pi","acp:gemini","acp:opencode","acp:qwen"],"uses":[]}}
+{"op":"channel-use","channelId":"deepseek","backend":"claude","on":true}
+→ {"channel":{…,"uses":["claude"]},"channels":[…],"targets":[…],"gateway":{"running":true,"host":"127.0.0.1","port":43210,"routes":[]},"hotSwitched":false,"restartRequired":false,"closedLive":0}
+{"op":"channel-use","channelId":null,"backend":"claude","restartLive":true}
+→ {"channels":[…],"targets":[…],"gateway":{…},"hotSwitched":false,"restartRequired":false,"closedLive":1}
 ```
 
 ## 外部 Agent 文件附件

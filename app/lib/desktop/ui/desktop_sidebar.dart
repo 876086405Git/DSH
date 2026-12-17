@@ -35,6 +35,8 @@ import '../../state/workspaces_state.dart';
 import '../../ui/chat/agent/agent_mark.dart';
 import '../../ui/common/scroll_edge_fade.dart';
 import '../../ui/common/status_dot.dart';
+import '../../ui/remote/channels/agent_route_chip.dart';
+import '../../ui/remote/channels/channel_bits.dart' show agentHasChannels;
 import '../../ui/shell/drawer/drawer_actions.dart' show openDrawerViewOptions;
 import '../../ui/shell/drawer/drawer_filter_bar.dart';
 import '../../ui/shell/sessions_drawer.dart';
@@ -423,6 +425,7 @@ class DesktopAgentSwitcher extends ConsumerWidget {
     if (options.isEmpty) return const SizedBox.shrink();
 
     final choice = ref.watch(agentBackendChoiceProvider);
+    final chosen = backends?.where((b) => b.id == choice).firstOrNull;
     final live = TickerMode.valuesOf(context).enabled
         ? ref.watch(agentLiveProvider).value ?? const <AgentLiveSession>[]
         : const <AgentLiveSession>[];
@@ -464,6 +467,15 @@ class DesktopAgentSwitcher extends ConsumerWidget {
             ],
           ),
         ),
+        // What the chosen agent runs on; a click switches it.
+        if (choice != null && agentHasChannels(chosen))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(DesktopSidebar.edge, 0, DesktopSidebar.edge, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AgentRouteChip(backendId: choice),
+            ),
+          ),
         const _SidebarDivider(key: ValueKey('desktop-sidebar-switcher-divider')),
         const SizedBox(height: 8),
       ],

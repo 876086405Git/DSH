@@ -2266,6 +2266,330 @@ class L10nZh extends L10n {
   String get agentLoginFailed => '这次没能登录';
 
   @override
+  String get channelOfficial => '官方登录';
+
+  @override
+  String get channelOfficialTitle => '官方登录（OAuth）';
+
+  @override
+  String get channelOfficialHint => '用 Agent 自家的账号或订阅';
+
+  @override
+  String get channelOfficialGroup => '官方登录';
+
+  @override
+  String get channelCustomGroup => '自定义与第三方渠道';
+
+  @override
+  String get channelOauthSignedIn => '已登录';
+
+  @override
+  String get channelOauthMissing => '未登录';
+
+  @override
+  String get channelOauthUnknown => '状态未知';
+
+  @override
+  String get channelInUse => '使用中';
+
+  @override
+  String get channelTransportGateway => '网关';
+
+  @override
+  String get channelTransportGatewayLong => '本地网关（推荐）';
+
+  @override
+  String get channelTransportDirect => '直连';
+
+  @override
+  String get channelTransportGatewayHint => '经主机本地网关转发：能跨协议互转、切换不用重启、可设故障转移';
+
+  @override
+  String get channelTransportDirectHint => '把地址和 Key 直接写进 Agent 配置；只给协议对得上的 Agent 用，切换要重启会话';
+
+  @override
+  String get channelTranslated => '协议转译';
+
+  @override
+  String get channelTranslatedNote => '经本地网关转译';
+
+  @override
+  String get channelActions => '更多操作';
+
+  @override
+  String get channelEdit => '编辑';
+
+  @override
+  String get channelProbe => '测速';
+
+  @override
+  String get channelProbeHint => '看看现在能不能连上、要多久';
+
+  @override
+  String get channelProbeTitle => '测试连接';
+
+  @override
+  String get channelProbeRun => '测试';
+
+  @override
+  String get channelProbeIdle => '保存前先试一下能不能连上';
+
+  @override
+  String get channelProbing => '正在连接…';
+
+  @override
+  String get channelProbeOk => '连接正常';
+
+  @override
+  String get channelProbeChat => '对话探活';
+
+  @override
+  String channelProbeModels(int count) {
+    return '/models 返回 $count 个模型';
+  }
+
+  @override
+  String get channelProbeFailed => '连不上';
+
+  @override
+  String channelAddForAgent(String agent) {
+    return '填一个服务商或中转站的 Key，给 $agent 换条路';
+  }
+
+  @override
+  String get channelAgentNote => '走网关的渠道切换后下条消息就生效；直连或从官方登录切过来，正在进行的会话要重启才换。';
+
+  @override
+  String get channelAgentSubtitle => '官方登录和下面的渠道，点一下就切换';
+
+  @override
+  String get channelAllView => '全部渠道';
+
+  @override
+  String get channelAccountsNote => '官方登录是各家自己的，不能共用；点一下 Agent 看它的全部选择。';
+
+  @override
+  String channelProtocolCount(int count) {
+    return '$count 种协议';
+  }
+
+  @override
+  String get channelGateway => '本地网关';
+
+  @override
+  String get channelGatewayOff => '没在运行 · 有 Agent 走网关渠道时自动启动';
+
+  @override
+  String channelGatewayRoutes(int count) {
+    return '$count 条路由';
+  }
+
+  @override
+  String channelGatewayTranslated(int count) {
+    return '跨协议 $count';
+  }
+
+  @override
+  String channelGatewayFailovers(int count) {
+    return '故障转移 $count 次';
+  }
+
+  @override
+  String channelGatewayRequests(int count) {
+    return '$count 次请求';
+  }
+
+  @override
+  String get channelGatewayIdle => '还没有 Agent 经过网关';
+
+  @override
+  String channelSwitchedHot(String name) {
+    return '已切到 $name，下条消息生效';
+  }
+
+  @override
+  String channelSwitchedNewChats(String name) {
+    return '已切到 $name，新对话生效';
+  }
+
+  @override
+  String get channelRestartTitle => '正在进行的会话还走旧的路';
+
+  @override
+  String channelRestartBody(String agent, String name) {
+    return '$agent 有会话正在运行。现在重启，它们会改走「$name」，对话记录和工作目录都保留；也可以只让新对话生效。';
+  }
+
+  @override
+  String get channelRestartLater => '仅新对话生效';
+
+  @override
+  String get channelRestartNow => '立即重启当前会话';
+
+  @override
+  String channelRestarted(String name) {
+    return '会话已重启，改走 $name';
+  }
+
+  @override
+  String get channelSavedRestartHint => '渠道已保存；正在进行的会话重启后改走它';
+
+  @override
+  String get channelSheetTitle => '切换渠道';
+
+  @override
+  String channelSheetTitleOf(String agent) {
+    return '$agent 走哪条路';
+  }
+
+  @override
+  String get channelManage => '管理与新增渠道';
+
+  @override
+  String get channelCurrent => '当前渠道';
+
+  @override
+  String channelCurrentLabel(String label) {
+    return '当前渠道：$label，点按切换';
+  }
+
+  @override
+  String get channelSlashLabel => '切换渠道';
+
+  @override
+  String get channelSlashHint => '在官方登录和自定义渠道之间切换';
+
+  @override
+  String get channelSignInRow => '自定义渠道 / API Key';
+
+  @override
+  String get channelSignInRowHint => '第三方中转、聚合站或自己的 Key，和官方登录随时切换';
+
+  @override
+  String get channelPreset => '快捷预设';
+
+  @override
+  String get channelPresetHint => '点一下填好地址和模型，所有内容都还能改';
+
+  @override
+  String get channelNote => '备注（可选）';
+
+  @override
+  String get channelNoteHint => '比如：公司账号、按量计费';
+
+  @override
+  String get channelEndpoints => '接口地址';
+
+  @override
+  String channelEndpointOf(String protocol) {
+    return '$protocol 地址';
+  }
+
+  @override
+  String get channelEndpointAdd => '添加其他协议地址';
+
+  @override
+  String get channelEndpointAddHint => '聚合中转站可以同时填几种协议，同一把 Key 给多个 Agent 复用';
+
+  @override
+  String get channelModelsHint => '点「拉取模型」从服务商获取，或在下面手动添加';
+
+  @override
+  String get channelModelsFetch => '拉取模型';
+
+  @override
+  String get channelModelsEmpty => '还没有模型';
+
+  @override
+  String get channelModelTypeHint => '手动添加模型名，回车添加';
+
+  @override
+  String get channelModelAdd => '添加模型';
+
+  @override
+  String get channelModelsMissing => '至少要一个模型：拉取或手动添加';
+
+  @override
+  String get channelNeedsAddressAndKey => '先填好地址和 Key';
+
+  @override
+  String get channelAdvanced => '高级配置';
+
+  @override
+  String get channelAdvancedHint => '接入方式、分档模型、鉴权头、故障转移、请求头';
+
+  @override
+  String get channelTransport => '接入方式';
+
+  @override
+  String get channelSlots => '分档模型（Claude Code）';
+
+  @override
+  String get channelSlotsHint => 'Claude Code 按档位要模型时各用哪个；留空用默认模型';
+
+  @override
+  String get channelSlotSubagent => '子代理';
+
+  @override
+  String get channelSlotFast => '快速';
+
+  @override
+  String get channelOauthFromFile => '登录凭据在本机配置文件里';
+
+  @override
+  String get channelOauthFromEnv => '登录令牌来自环境变量';
+
+  @override
+  String get channelOauthFromKeychain => '登录凭据在系统钥匙串里';
+
+  @override
+  String get channelOauthFromCli => '登录状态由 CLI 报告';
+
+  @override
+  String get channelKeyLost => '主机上找不到这条渠道的 Key，请重新填写';
+
+  @override
+  String get channelKeyLostShort => '缺少 API Key';
+
+  @override
+  String get channelAuthHeader => '鉴权头';
+
+  @override
+  String get channelAuthAuto => '自动';
+
+  @override
+  String get channelFallback => '故障转移备选';
+
+  @override
+  String channelFallbackHint(int count) {
+    return '这条连不上时网关依次改用它们，最多 $count 条';
+  }
+
+  @override
+  String get channelHeaders => '自定义请求头';
+
+  @override
+  String get channelHeadersHint => '随每个请求发给服务商';
+
+  @override
+  String get channelExtraEnv => '附加环境变量';
+
+  @override
+  String get channelExtraEnvHint => '启动自定义 ACP 或 CLI Agent 时额外带上';
+
+  @override
+  String get channelPairAdd => '添加';
+
+  @override
+  String get channelPairValue => '值';
+
+  @override
+  String get channelUsers => '启用到哪些 Agent';
+
+  @override
+  String get channelUsersNote => '开着的 Agent 新对话走这条渠道；走网关时协议不同的 Agent 也能用。';
+
+  @override
   String get agentSendSteer => '插话中';
 
   @override
@@ -25419,6 +25743,9 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwAgents => 'Agent,Claude,Codex,Antigravity,agy,外部 Agent,登录 Agent,权限模式,跳过权限';
+
+  @override
+  String get searchKwAgentChannels => '自定义渠道,第三方渠道,第三方中转,中转站,聚合站,API Key,官方登录,OAuth,本地网关,切换渠道';
 
   @override
   String get selfUpdateTransport => '安装路线';

@@ -2348,6 +2348,339 @@ class L10nEn extends L10n {
   String get agentLoginFailed => 'Sign-in didn\'t go through';
 
   @override
+  String get channelOfficial => 'Official sign-in';
+
+  @override
+  String get channelOfficialTitle => 'Official sign-in (OAuth)';
+
+  @override
+  String get channelOfficialHint => 'The agent\'s own account or subscription';
+
+  @override
+  String get channelOfficialGroup => 'Official sign-in';
+
+  @override
+  String get channelCustomGroup => 'Custom and third-party channels';
+
+  @override
+  String get channelOauthSignedIn => 'Signed in';
+
+  @override
+  String get channelOauthMissing => 'Not signed in';
+
+  @override
+  String get channelOauthUnknown => 'Unknown';
+
+  @override
+  String get channelInUse => 'In use';
+
+  @override
+  String get channelTransportGateway => 'Gateway';
+
+  @override
+  String get channelTransportGatewayLong => 'Local gateway (recommended)';
+
+  @override
+  String get channelTransportDirect => 'Direct';
+
+  @override
+  String get channelTransportGatewayHint =>
+      'Goes through the host\'s local gateway: translates between protocols, switches without a restart, can fail over';
+
+  @override
+  String get channelTransportDirectHint =>
+      'Writes the address and key into the agent\'s own config; only agents that speak its protocol, and a switch needs a restart';
+
+  @override
+  String get channelTranslated => 'Translated';
+
+  @override
+  String get channelTranslatedNote => 'Translated by the local gateway';
+
+  @override
+  String get channelActions => 'More actions';
+
+  @override
+  String get channelEdit => 'Edit';
+
+  @override
+  String get channelProbe => 'Test speed';
+
+  @override
+  String get channelProbeHint => 'Whether it answers now, and how fast';
+
+  @override
+  String get channelProbeTitle => 'Test connection';
+
+  @override
+  String get channelProbeRun => 'Test';
+
+  @override
+  String get channelProbeIdle => 'Try it before saving';
+
+  @override
+  String get channelProbing => 'Connecting…';
+
+  @override
+  String get channelProbeOk => 'Connected';
+
+  @override
+  String get channelProbeChat => 'chat probe';
+
+  @override
+  String channelProbeModels(int count) {
+    return '/models lists $count models';
+  }
+
+  @override
+  String get channelProbeFailed => 'Couldn\'t connect';
+
+  @override
+  String channelAddForAgent(String agent) {
+    return 'A provider\'s or relay\'s key gives $agent another route';
+  }
+
+  @override
+  String get channelAgentNote =>
+      'A gateway channel takes over from the next message; a direct one, or a switch from the official sign-in, needs running sessions restarted.';
+
+  @override
+  String get channelAgentSubtitle => 'The official sign-in or a channel below, one tap to switch';
+
+  @override
+  String get channelAllView => 'All channels';
+
+  @override
+  String get channelAccountsNote =>
+      'Official sign-ins belong to each agent and can\'t be shared; tap an agent to see all its options.';
+
+  @override
+  String channelProtocolCount(int count) {
+    return '$count protocols';
+  }
+
+  @override
+  String get channelGateway => 'Local gateway';
+
+  @override
+  String get channelGatewayOff => 'Not running · starts when an agent uses a gateway channel';
+
+  @override
+  String channelGatewayRoutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count routes', one: '1 route');
+    return '$_temp0';
+  }
+
+  @override
+  String channelGatewayTranslated(int count) {
+    return '$count translated';
+  }
+
+  @override
+  String channelGatewayFailovers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count failovers', one: '1 failover');
+    return '$_temp0';
+  }
+
+  @override
+  String channelGatewayRequests(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count requests', one: '1 request');
+    return '$_temp0';
+  }
+
+  @override
+  String get channelGatewayIdle => 'No agent has gone through the gateway yet';
+
+  @override
+  String channelSwitchedHot(String name) {
+    return 'Switched to $name; takes effect from the next message';
+  }
+
+  @override
+  String channelSwitchedNewChats(String name) {
+    return 'Switched to $name for new chats';
+  }
+
+  @override
+  String get channelRestartTitle => 'Running sessions are still on the old route';
+
+  @override
+  String channelRestartBody(String agent, String name) {
+    return '$agent has sessions running. Restart them now to move them to “$name”, keeping their history and folder, or leave the switch to new chats.';
+  }
+
+  @override
+  String get channelRestartLater => 'New chats only';
+
+  @override
+  String get channelRestartNow => 'Restart sessions now';
+
+  @override
+  String channelRestarted(String name) {
+    return 'Sessions restarted on $name';
+  }
+
+  @override
+  String get channelSavedRestartHint => 'Channel saved; running sessions use it once restarted';
+
+  @override
+  String get channelSheetTitle => 'Switch channel';
+
+  @override
+  String channelSheetTitleOf(String agent) {
+    return 'What $agent runs on';
+  }
+
+  @override
+  String get channelManage => 'Manage and add channels';
+
+  @override
+  String get channelCurrent => 'Channel';
+
+  @override
+  String channelCurrentLabel(String label) {
+    return 'Channel: $label, tap to switch';
+  }
+
+  @override
+  String get channelSlashLabel => 'Switch channel';
+
+  @override
+  String get channelSlashHint => 'Switch between the official sign-in and custom channels';
+
+  @override
+  String get channelSignInRow => 'Custom channel / API key';
+
+  @override
+  String get channelSignInRowHint =>
+      'A relay, an aggregator or your own key, switchable with the official sign-in any time';
+
+  @override
+  String get channelPreset => 'Presets';
+
+  @override
+  String get channelPresetHint => 'One tap fills the address and models; everything stays editable';
+
+  @override
+  String get channelNote => 'Note (optional)';
+
+  @override
+  String get channelNoteHint => 'e.g. work account, pay as you go';
+
+  @override
+  String get channelEndpoints => 'Endpoints';
+
+  @override
+  String channelEndpointOf(String protocol) {
+    return '$protocol endpoint';
+  }
+
+  @override
+  String get channelEndpointAdd => 'Add another protocol';
+
+  @override
+  String get channelEndpointAddHint => 'An aggregator can answer on several protocols; one key serves every agent';
+
+  @override
+  String get channelModelsHint => 'Fetch them from the provider, or add them by hand below';
+
+  @override
+  String get channelModelsFetch => 'Fetch models';
+
+  @override
+  String get channelModelsEmpty => 'No models yet';
+
+  @override
+  String get channelModelTypeHint => 'Type a model name and press Enter';
+
+  @override
+  String get channelModelAdd => 'Add model';
+
+  @override
+  String get channelModelsMissing => 'At least one model: fetch or add one';
+
+  @override
+  String get channelNeedsAddressAndKey => 'Fill in the endpoint and key first';
+
+  @override
+  String get channelAdvanced => 'Advanced';
+
+  @override
+  String get channelAdvancedHint => 'Connection, model tiers, auth header, failover, headers';
+
+  @override
+  String get channelTransport => 'Connection';
+
+  @override
+  String get channelSlots => 'Model tiers (Claude Code)';
+
+  @override
+  String get channelSlotsHint => 'The model Claude Code gets per tier; empty uses the default';
+
+  @override
+  String get channelSlotSubagent => 'Subagent';
+
+  @override
+  String get channelSlotFast => 'Fast';
+
+  @override
+  String get channelOauthFromFile => 'Signed in through a local credentials file';
+
+  @override
+  String get channelOauthFromEnv => 'Token from an environment variable';
+
+  @override
+  String get channelOauthFromKeychain => 'Credentials in the system keychain';
+
+  @override
+  String get channelOauthFromCli => 'As the CLI reports it';
+
+  @override
+  String get channelKeyLost => 'The host no longer has this channel\'s key; enter it again';
+
+  @override
+  String get channelKeyLostShort => 'API key missing';
+
+  @override
+  String get channelAuthHeader => 'Auth header';
+
+  @override
+  String get channelAuthAuto => 'Auto';
+
+  @override
+  String get channelFallback => 'Failover';
+
+  @override
+  String channelFallbackHint(int count) {
+    return 'When this one fails the gateway tries these in turn, up to $count';
+  }
+
+  @override
+  String get channelHeaders => 'Custom headers';
+
+  @override
+  String get channelHeadersHint => 'Sent to the provider with every request';
+
+  @override
+  String get channelExtraEnv => 'Extra environment';
+
+  @override
+  String get channelExtraEnvHint => 'Added when a custom ACP or CLI agent starts';
+
+  @override
+  String get channelPairAdd => 'Add';
+
+  @override
+  String get channelPairValue => 'value';
+
+  @override
+  String get channelUsers => 'Use for these agents';
+
+  @override
+  String get channelUsersNote =>
+      'New chats of the agents switched on run on this channel; through the gateway, agents of another protocol can use it too.';
+
+  @override
   String get agentSendSteer => 'Steering';
 
   @override
@@ -26645,6 +26978,10 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwAgents => 'agents,Claude,Codex,Antigravity,agy,external agent,agent sign-in,permission mode';
+
+  @override
+  String get searchKwAgentChannels =>
+      'custom channel,third-party channel,relay,aggregator,API key,official sign-in,OAuth,local gateway,switch channel';
 
   @override
   String get selfUpdateTransport => 'Installation route';

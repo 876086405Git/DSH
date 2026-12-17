@@ -69,6 +69,8 @@ import '../common/status_dot.dart' show StatusTone;
 import '../common/think_glyph.dart';
 import '../remote/agent_live_card.dart' show endAgentSessionsWithNotice;
 import '../remote/agent_settings_page.dart';
+import '../remote/channels/agent_channel_sheet.dart';
+import '../remote/channels/channel_bits.dart' show agentHasChannels, agentRouteLabel;
 import '../shell/adaptive/adaptive_layout.dart';
 import '../shell/adaptive/adaptive_scaffold.dart';
 import '../shell/adaptive/detail_sheet.dart';
@@ -656,6 +658,9 @@ class _Basics extends ConsumerWidget {
       if (window.utilization > (limit?.utilization ?? -1)) limit = window;
     }
     final cost = transcript.cost;
+    final backendInfo = ref.watch(
+      agentBackendsProvider.select((s) => s.value?.backends.where((b) => b.id == view.backendId).firstOrNull),
+    );
     VoidCallback sheet(Future<void> Function(BuildContext context) show) =>
         () => unawaited(show(context));
     return LayoutBuilder(
@@ -691,6 +696,15 @@ class _Basics extends ConsumerWidget {
               title: l10n.shellPanelHost,
               value: connection?.label ?? l10n.commonThisPhone,
             ),
+            // Its official sign-in or a channel: a tap switches.
+            if (agentHasChannels(backendInfo))
+              setting(
+                key: const ValueKey('agent-overview-channel'),
+                icon: AppIcons.apiKey,
+                title: l10n.channelCurrent,
+                value: agentRouteLabel(l10n, backendInfo!.activeChannel),
+                onTap: () => unawaited(showAgentChannelSheet(context, ref, view.backendId)),
+              ),
             if (modelName != null)
               setting(
                 key: const ValueKey('agent-overview-model'),

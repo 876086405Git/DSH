@@ -28,6 +28,8 @@ import '../theme/theme.dart';
 import 'agent_backend_section.dart';
 import 'agent_sign_in_page.dart';
 import 'agents_page.dart';
+import 'channels/agent_route_chip.dart';
+import 'channels/channel_bits.dart' show agentHasChannels;
 
 /// The engines of the active Host over the session list, from what the phone
 /// last saw there (asking the Host would start its agents to look at them).
@@ -69,38 +71,54 @@ class AgentEngineBar extends ConsumerWidget {
       onLeave();
     }
 
+    // The chosen agent's chat is on screen and has its detection already.
+    final chosen = choice == null
+        ? null
+        : ref.watch(agentBackendsProvider.select((s) => s.value?.backends.where((b) => b.id == choice).firstOrNull));
+
     return Padding(
       padding: padding,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 6,
-                children: [
-                  for (final option in options)
-                    _EngineCapsule(
-                      id: option.iconId,
-                      label: option.label,
-                      selected: choice == option.backendId,
-                      tone: option.backendId == null ? null : toneOf(option.backendId!),
-                      // Signing in first; that page chooses it once it can run.
-                      onTap: () => option.signInMissing && option.backendId != null
-                          ? push(AgentSignInPage.route(option.backendId!, choose: true))
-                          : unawaited(ref.read(agentBackendChoiceProvider.notifier).select(option.backendId)),
-                    ),
-                ],
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 6,
+                    children: [
+                      for (final option in options)
+                        _EngineCapsule(
+                          id: option.iconId,
+                          label: option.label,
+                          selected: choice == option.backendId,
+                          tone: option.backendId == null ? null : toneOf(option.backendId!),
+                          // Signing in first; that page chooses it once it can run.
+                          onTap: () => option.signInMissing && option.backendId != null
+                              ? push(AgentSignInPage.route(option.backendId!, choose: true))
+                              : unawaited(ref.read(agentBackendChoiceProvider.notifier).select(option.backendId)),
+                        ),
+                    ],
+                  ),
+                ),
               ),
+              IconButton(
+                tooltip: l10n.agentsManage,
+                visualDensity: VisualDensity.compact,
+                color: DshColors.of(context).textTertiary,
+                icon: const Icon(AppIcons.configure, size: 18),
+                onPressed: () => push(AgentsPage.route()),
+              ),
+            ],
+          ),
+          if (choice != null && agentHasChannels(chosen))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: AgentRouteChip(backendId: choice),
             ),
-          ),
-          IconButton(
-            tooltip: l10n.agentsManage,
-            visualDensity: VisualDensity.compact,
-            color: DshColors.of(context).textTertiary,
-            icon: const Icon(AppIcons.configure, size: 18),
-            onPressed: () => push(AgentsPage.route()),
-          ),
         ],
       ),
     );

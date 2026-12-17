@@ -40,6 +40,8 @@ import '../pets/pet_stage.dart';
 import '../remote/agent_inventory_pages.dart';
 import '../remote/agent_settings_page.dart';
 import '../remote/agent_sign_in_page.dart';
+import '../remote/channels/agent_channel_sheet.dart';
+import '../remote/channels/channel_bits.dart' show agentHasChannels;
 import '../session/agent_conversation_panel.dart' show AgentConversationPanel, openAgentDetail;
 import '../terminal/terminal_open.dart';
 import '../theme/theme.dart';
@@ -594,8 +596,16 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final shown = caps.commands.isNotEmpty
         ? view
         : view.withCapabilities(caps.copyWith(commands: ref.read(agentChatDefaultsProvider(view.backendId)).commands));
-    return agentSlashCommands(context.l10n, shown, agent: _label(view.backendId));
+    return agentSlashCommands(
+      context.l10n,
+      shown,
+      agent: _label(view.backendId),
+      channels: agentHasChannels(_backendInfo(view.backendId)),
+    );
   }
+
+  AgentBackendInfo? _backendInfo(String backendId) =>
+      ref.read(agentBackendsProvider).value?.backends.where((b) => b.id == backendId).firstOrNull;
 
   /// Whether `/login` runs the agent's own sign-in in the session; else it
   /// opens the sign-in page. Before a session opens, the Host's list says.
@@ -621,6 +631,8 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         unawaited(_controller.send('/login'));
       case AgentSlashAction.login:
         push(AgentSignInPage.route(backend));
+      case AgentSlashAction.channel:
+        unawaited(showAgentChannelSheet(context, ref, backend));
       case AgentSlashAction.model:
         unawaited(showAgentModelSheet(context));
       case AgentSlashAction.mode:
@@ -791,8 +803,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     // As DSH's: the Host's name off this phone, live background work, and on
     // a phone the folder the conversation runs in.
     final liveTasks = view.transcript.tasks.where((t) => t.background && t.live).length;
+    // A channel in place of the official sign-in is worth knowing at a glance.
+    final channel = ref.watch(
+      agentBackendsProvider.select(
+        (s) => s.value?.backends.where((b) => b.id == view.backendId).firstOrNull?.activeChannel?.name,
+      ),
+    );
     final headerDetails = [
       if (!host.isLocal) hostLabel(host.kind, ref.watch(hostNameProvider(host))),
+      ?channel,
       if (liveTasks > 0) l10n.chatHeaderJobs(liveTasks),
       if (narrow && started) ?folderLabel(view.cwd),
     ];

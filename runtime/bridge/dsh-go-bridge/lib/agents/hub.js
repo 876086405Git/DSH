@@ -27,14 +27,17 @@
 // prompt at a time, so the hub keeps that queue for it (#hold, #drain) and
 // announces it with the same `pending.changed` events the native queues emit.
 import { createHash, randomUUID } from 'node:crypto';
+import { accessSync, constants, statSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { bundledClaude, useInstalledClaudeSdk } from './claude-sdk.js';
 import { installationOf, installAgent } from './agent-install.js';
 import { CustomAcpAgents, customAgentRow } from './custom-acp.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 import { activeApiKey, agyApiKeyEnv, API_KEY_BACKENDS, listApiKeys, removeApiKey, saveApiKey, useApiKey } from './api-keys.js';
+import { attachCustomAcpEnv, attachPresetAcpChannel, channelHomeSlug, cleanChannelHome, resolveAcpChannelEnv, resolveQwenArgs } from './acp-env.js';
+import { detectOAuth, nativeProtocolOf } from './oauth-detect.js';
 import { Asks, permissionOf } from './asks.js';
 import { AgentError } from './errors.js';
 import { createHandoff } from './handoff.js';
@@ -45,7 +48,7 @@ import { PeerServer } from './peer-server.js';
 import { PeerDefaults } from './peer-defaults.js';
 import { Peers } from './peers.js';
 import { Rooms } from './rooms.js';
-import { CHANNEL_TARGETS, ModelChannels, listChannelModels } from './channels.js';
+import { activeChannelSummary, listChannelModels, ModelChannels, targetIdsOf } from './channels.js';
 import { SessionCost } from './session-cost.js';
 import { DEFAULT_MODE_OPTION, isAutoApprovablePermission, isBypassMode, SessionModes, SYNTHETIC_BYPASS_OPTION } from './session-modes.js';
 import { SessionSettings } from './session-settings.js';
@@ -116,6 +119,29 @@ const commandsOf = async capabilities => (capabilities.commands === undefined ? 
 /** DSH as its own command offers it (`dsh --profile acp`), for a host DSH does not run in. */
 const DSH_AGENT = { key: 'dsh', label: 'DSH', command: 'dsh', args: ['--profile', 'acp'], versionArgs: ['--version'], hint: 'Install DSH: npm i -g @deepseek-ai/dsh' };
 
+/** Synchronous PATH/file existence check without spawning the CLI. */
+function commandExistsOnPath(command) {
+  const candidates = [];
+  if (isAbsolute(command) || command.includes('/') || command.includes('\\')) {
+    candidates.push(command);
+  } else {
+    const names = process.platform === 'win32'
+      ? (/\.(?:exe|cmd|bat)$/i.test(command) ? [command] : [`${command}.exe`, `${command}.cmd`, `${command}.bat`, command])
+      : [command];
+    for (const dir of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+      for (const name of names) candidates.push(join(dir, name));
+    }
+  }
+  for (const file of candidates) {
+    try {
+      if (!statSync(file).isFile()) continue;
+      accessSync(file, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
+      return true;
+    } catch { /* check next */ }
+  }
+  return false;
+}
+
 export class AgentHub {
   #dataRoot;
   #logger;
@@ -145,11 +171,19 @@ export class AgentHub {
   #installing = new Map();
   #stopInstall = new AbortController();
   #login = new AgentLogin({ onComplete: id => {
+    if (id === 'acp:agy') this.#agyOauthStatus = undefined;
     this.#invalidateDetection(id);
     this.#catalogs.delete(id);
   }, bundledClaude: () => bundledClaude(this.#dataRoot) });
   #reaper;
   #load;
+  #gatewayFactory;
+  #gatewayModule;
+  #gateway;
+  #pinnedGatewayRoutes = new Map(); // backendId -> pre-switch gateway route snapshot kept alive for running gateway sessions
+  #backendMap;
+  #specs = new Map();
+  #agyOauthStatus;
   #mcpServers;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
   #channels;
@@ -176,7 +210,7 @@ export class AgentHub {
    * `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub.
    * `peers`: its sessions may talk to each other, and to those of these further drivers (peers.js).
    */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, mcpServers, peers } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, gatewayFactory, mcpServers, peers } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     // Phone launchers run inside the OS app sandbox, even when parent Node has a non-root UID
@@ -192,6 +226,7 @@ export class AgentHub {
     this.#settings = new SessionSettings(dataRoot, { idleMinutes: this.#idleMs / 60_000, maxLive: this.#maxLive });
     this.#sessionModes = new SessionModes(dataRoot);
     this.#load = load ?? (() => import(VENDOR.href));
+    this.#gatewayFactory = gatewayFactory ?? (() => import('./gateway.js'));
     this.#mcpServers = mcpServers;
     if (peers) {
       this.#peers = new Peers([this.#driver(), ...peers], { logger });
@@ -206,21 +241,100 @@ export class AgentHub {
     this.#reaper.unref?.();
   }
 
+  #getChannels(module) {
+    return this.#channels ??= new ModelChannels({
+      module,
+      file: join(this.#dataRoot, 'model-channels.json'),
+      dataRoot: this.#dataRoot,
+      dirOf: id => this.#dataDir(id),
+      debug: this.#debug,
+      login: this.#login,
+    });
+  }
+
+  #resolveAgyEnv(module) {
+    if (typeof module.fileChannelTokens !== 'function') return {};
+    const base = agyApiKeyEnv(module, this.#dataDir('acp:agy'), this.#debug);
+    if (!Object.hasOwn(base, 'GEMINI_API_KEY')) return {};
+    const resolved = this.#getChannels(module).resolveForBackend('acp:agy');
+    if (!resolved) return base;
+    const isGateway = resolved.channel.transport === 'gateway';
+    const gw = isGateway ? this.#gateway?.endpointFor('acp:agy') : undefined;
+    // Never fall back to direct mode or leak a stale loopback token before the gateway starts.
+    if (isGateway && !gw) return {};
+    return resolveAcpChannelEnv({
+      dataRoot: this.#dataRoot,
+      backendId: 'acp:agy',
+      channel: resolved.channel,
+      key: base.GEMINI_API_KEY,
+      gatewayEndpoint: gw,
+    });
+  }
+
+  #resolveAcpEnv(module, backendId) {
+    if (typeof module.fileChannelTokens !== 'function') return {};
+    const resolved = this.#getChannels(module).resolveForBackend(backendId);
+    if (!resolved) return {};
+    const isGateway = resolved.channel.transport === 'gateway';
+    const gw = isGateway ? this.#gateway?.endpointFor(backendId) : undefined;
+    // Never fall back to direct mode or inject the real upstream API key before the gateway starts.
+    if (isGateway && !gw) return {};
+    return resolveAcpChannelEnv({
+      dataRoot: this.#dataRoot,
+      backendId,
+      channel: resolved.channel,
+      key: resolved.token,
+      gatewayEndpoint: gw,
+    });
+  }
+
+  #wrapPresetSpec(module, spec) {
+    const backendId = `acp:${spec.key}`;
+    this.#specs.set(backendId, spec);
+    if (spec.key === 'agy') {
+      return attachPresetAcpChannel(spec, {
+        resolveEnv: () => this.#resolveAgyEnv(module),
+      });
+    }
+    if (spec.key === 'gemini' || spec.key === 'opencode') {
+      return attachPresetAcpChannel(spec, {
+        resolveEnv: () => this.#resolveAcpEnv(module, backendId),
+      });
+    }
+    if (spec.key === 'qwen') {
+      return attachPresetAcpChannel(spec, {
+        resolveEnv: () => this.#resolveAcpEnv(module, backendId),
+        resolveArgs: baseArgs => {
+          if (typeof module.fileChannelTokens !== 'function') return [...baseArgs];
+          const ch = this.#getChannels(module).resolveForBackend(backendId)?.channel;
+          if (ch?.transport === 'gateway' && !this.#gateway?.endpointFor(backendId)) return [...baseArgs];
+          return resolveQwenArgs(baseArgs, ch);
+        },
+      });
+    }
+    return spec;
+  }
+
+  #wrapCustomSpec(module, spec) {
+    const backendId = `acp:${spec.key}`;
+    this.#specs.set(backendId, spec);
+    return attachCustomAcpEnv(spec, () => this.#resolveAcpEnv(module, backendId));
+  }
+
   async #backends() {
     this.#module ??= this.#load().then(async module => {
       this.#vendor = module;
       useInstalledClaudeSdk(module, this.#dataRoot);
-      const agyEnv = () => agyApiKeyEnv(module, this.#dataDir('acp:agy'), this.#debug);
-      const specs = [...module.ACP_PRESETS.map(spec => spec.key !== 'agy' ? spec : {
-        ...spec,
-        env: {
-          ...spec.env,
-          // ACP catalogs retain this object; read the selected key when spawn copies it.
-          get GEMINI_API_KEY() { return agyEnv().GEMINI_API_KEY ?? spec.env?.GEMINI_API_KEY ?? process.env.GEMINI_API_KEY; },
-        },
-      }), ...this.#dshAgent ? [DSH_AGENT] : [], ...await this.#custom.list()];
+      const customSpecs = await this.#custom.list();
+      const specs = [
+        ...module.ACP_PRESETS.map(spec => this.#wrapPresetSpec(module, spec)),
+        ...this.#dshAgent ? [DSH_AGENT] : [],
+        ...customSpecs.map(spec => this.#wrapCustomSpec(module, spec)),
+      ];
       const backends = [module.claudeBackend, module.codexBackend, ...specs.map(spec => module.createAcpBackend(spec))];
-      return { module, backends: new Map(backends.map(backend => [backend.id, backend])) };
+      const map = new Map(backends.map(backend => [backend.id, backend]));
+      this.#backendMap = map;
+      return { module, backends: map };
     }).catch(error => {
       this.#module = undefined;
       throw error;
@@ -271,6 +385,11 @@ export class AgentHub {
       }
       const install = detection?.installed === false && installationOf(backend.id, module);
       const apiKey = API_KEY_BACKENDS.has(backend.id) ? activeApiKey(this.#dataDir(backend.id), backend.id) : undefined;
+      const activeChannel = activeChannelSummary(join(this.#dataRoot, 'model-channels.json'), id => this.#dataDir(id), backend.id);
+      const oauth = detectOAuth(backend.id, {
+        dataDir: this.#dataDir(backend.id),
+        cachedStatus: backend.id === 'acp:agy' ? this.#agyOauthStatus : undefined,
+      }).status;
       return {
         id: backend.id,
         label: backend.descriptor.label,
@@ -283,6 +402,8 @@ export class AgentHub {
         ...(install ? { install: { kind: install.kind, version: install.version } } : {}),
         // What new sessions run on instead of the account sign-in.
         ...(apiKey ? { apiKey } : {}),
+        activeChannel,
+        oauth,
         // ACP detection may clear its catalog while another list uses the previous result.
         resumable: kindOf(backend.id) === 'acp' ? detection?.installed === true : backend.catalog !== undefined,
       };
@@ -337,7 +458,8 @@ export class AgentHub {
   async addCustomAgent(raw) {
     const { module, backends } = await this.#backends();
     const spec = await this.#custom.add(raw);
-    const backend = module.createAcpBackend(spec);
+    const wrapped = this.#wrapCustomSpec(module, spec);
+    const backend = module.createAcpBackend(wrapped);
     backends.set(backend.id, backend);
     return customAgentRow(spec);
   }
@@ -346,6 +468,8 @@ export class AgentHub {
     const { backends } = await this.#backends();
     await this.#custom.remove(id);
     backends.delete(id);
+    this.#specs.delete(id);
+    cleanChannelHome(this.#dataRoot, id);
     this.#invalidateDetection(id);
     this.#catalogs.delete(id);
   }
@@ -376,40 +500,245 @@ export class AgentHub {
     return result;
   }
 
-  /** Model channels (channels.js) and the agents they can go to, as detection last saw them; nothing is started. */
-  async channels() {
-    return this.#channelOp(async (channels, backends) => ({
-      channels: await channels.list(),
-      targets: CHANNEL_TARGETS.map(id => {
-        const detection = this.#detected.get(id)?.detection;
-        return {
-          backend: id, label: backends.get(id).descriptor.label, installed: detection?.installed ?? this.#login.installed(id),
-          mode: id === 'acp:pi' ? 'many' : 'one', account: detection?.auth ?? 'unknown',
-        };
-      }),
-    }));
+  #liveCount(backendId) {
+    let count = 0;
+    for (const live of this.#live.values()) if (live.backendId === backendId) count += 1;
+    return count;
   }
 
-  saveChannel(raw) { return this.#changeChannels(channels => channels.save(raw)); }
+  #hasLiveGateway(backendId) {
+    for (const live of this.#live.values()) {
+      if (live.backendId === backendId && live.viaGateway === true) return true;
+    }
+    return false;
+  }
 
-  useChannel(id, backendId, on) { return this.#changeChannels(channels => channels.use(id, backendId, on)); }
+  #prunePinnedGatewayRoute(backendId) {
+    if (!this.#pinnedGatewayRoutes.has(backendId) || this.#hasLiveGateway(backendId)) return;
+    this.#pinnedGatewayRoutes.delete(backendId);
+    this.#gateway?.notifyRouteChange(backendId);
+  }
 
-  removeChannel(id) { return this.#changeChannels(channels => channels.remove(id)); }
+  #installedOnDisk(id) {
+    if (id === 'claude' || id === 'codex' || id === 'acp:agy' || id === 'acp:pi') return this.#login.installed(id);
+    const command = this.#specs.get(id)?.command;
+    return command ? commandExistsOnPath(command) : false;
+  }
 
-  channelDsh(id, route) { return this.#channelOp(channels => channels.dsh(id, route)); }
+  #targetView(id, backend, active, gatewayActive) {
+    const detection = this.#detected.get(id)?.detection;
+    const oauth = detectOAuth(id, {
+      dataDir: this.#dataDir(id),
+      cachedStatus: id === 'acp:agy' ? this.#agyOauthStatus : undefined,
+    });
+    return {
+      backend: id,
+      label: backend.descriptor.label,
+      installed: detection?.installed ?? this.#installedOnDisk(id),
+      mode: id === 'acp:pi' ? 'many' : 'one',
+      active,
+      account: detection?.auth ?? 'unknown',
+      oauth: oauth.status,
+      ...(oauth.detail ? { oauthDetail: oauth.detail } : {}),
+      nativeProtocol: nativeProtocolOf(id),
+      gatewayActive,
+      liveCount: this.#liveCount(id),
+    };
+  }
+
+  async #loadGatewayModule() {
+    this.#gatewayModule ??= Promise.resolve().then(() => this.#gatewayFactory()).catch(error => {
+      this.#gatewayModule = undefined;
+      throw error;
+    });
+    return this.#gatewayModule;
+  }
+
+  async #ensureGateway(endpointBackendId) {
+    const gwModule = await this.#loadGatewayModule();
+    if (!this.#gateway) {
+      const slugOf = gwModule.backendSlugFor ?? channelHomeSlug;
+      this.#gateway = gwModule.createChannelGateway({
+        resolveRoute: slug => this.#resolveGatewayRoute(slug, slugOf),
+        log: this.#debug,
+      });
+    }
+    await this.#gateway.ensureStarted();
+    return endpointBackendId ? this.#gateway.endpointFor(endpointBackendId) : this.#gateway;
+  }
+
+  #resolveGatewayRoute(slug, slugOf) {
+    if (!this.#vendor || typeof this.#vendor.fileChannelTokens !== 'function') return null;
+    const channels = this.#getChannels(this.#vendor);
+    for (const backendId of targetIdsOf(this.#backendMap)) {
+      if (slugOf(backendId) !== slug) continue;
+      const resolved = channels.resolveForBackend(backendId);
+      if (resolved?.channel.transport === 'gateway') {
+        return {
+          backendId,
+          channel: resolved.channel,
+          token: resolved.token,
+          fallbacks: resolved.fallbacks,
+          nativeProtocol: nativeProtocolOf(backendId),
+        };
+      }
+      const pinned = this.#pinnedGatewayRoutes.get(backendId);
+      if (pinned && this.#hasLiveGateway(backendId)) return pinned;
+      this.#pinnedGatewayRoutes.delete(backendId);
+      return null;
+    }
+    const pi = channels.resolvePiBySlug(slug, slugOf);
+    if (pi) {
+      return {
+        backendId: 'acp:pi',
+        channel: pi.channel,
+        token: pi.token,
+        fallbacks: pi.fallbacks,
+        nativeProtocol: 'multi',
+      };
+    }
+    return null;
+  }
+
+  gatewayStatus() {
+    if (!this.#gateway) return { running: false, host: '127.0.0.1', port: 0, routes: [] };
+    return this.#gateway.status();
+  }
+
+  /** Model channels (channels.js) and the agents they can go to, as detection last saw them; nothing is started. */
+  async channels() {
+    return this.#channelOp(async (channels, backends) => {
+      const targetIds = targetIdsOf(backends);
+      const { channels: rows, activeByBackend, gatewayByBackend } = await channels.snapshot(targetIds);
+      return {
+        channels: rows,
+        targets: targetIds.map(id => this.#targetView(id, backends.get(id), activeByBackend[id] ?? null, gatewayByBackend[id] === true)),
+        gateway: this.gatewayStatus(),
+      };
+    });
+  }
+
+  saveChannel(raw) {
+    return this.#changeChannels(async (channels, backends) => {
+      const result = await channels.save(raw, {
+        targetIds: targetIdsOf(backends),
+        ensureGateway: target => this.#ensureGateway(target),
+      });
+      for (const backendId of result.channel?.uses ?? []) {
+        this.#gateway?.notifyRouteChange(backendId);
+        if (backendId === 'acp:pi') this.#gateway?.notifyRouteChange(`acp:pi:${result.channel.id}`);
+      }
+      return result;
+    });
+  }
+
+  async useChannel(id, backendId, on, { restartLive = false } = {}) {
+    const livesBefore = [...this.#live.values()].filter(live => live.backendId === backendId);
+    const outcome = await this.#changeChannels(async (channels, backends) => {
+      const targetIds = targetIdsOf(backends);
+      const prevResolved = backendId !== 'acp:pi' ? channels.resolveForBackend(backendId) : null;
+      const prevGatewayRoute = prevResolved?.channel.transport === 'gateway'
+        ? {
+            backendId,
+            channel: prevResolved.channel,
+            token: prevResolved.token,
+            fallbacks: prevResolved.fallbacks,
+            nativeProtocol: nativeProtocolOf(backendId),
+          }
+        : null;
+      const used = await channels.use(id, backendId, on, {
+        targetIds,
+        ensureGateway: target => this.#ensureGateway(target),
+      });
+      const { channels: rows, activeByBackend, gatewayByBackend } = await channels.snapshot(targetIds);
+      const nowGateway = gatewayByBackend[backendId] === true;
+      let keptPinnedRoute = false;
+      if (backendId !== 'acp:pi') {
+        if (nowGateway || restartLive) {
+          this.#pinnedGatewayRoutes.delete(backendId);
+        } else if (this.#hasLiveGateway(backendId)) {
+          if (prevGatewayRoute) this.#pinnedGatewayRoutes.set(backendId, prevGatewayRoute);
+          keptPinnedRoute = this.#pinnedGatewayRoutes.has(backendId);
+        } else {
+          this.#pinnedGatewayRoutes.delete(backendId);
+        }
+      }
+      if (!keptPinnedRoute) this.#gateway?.notifyRouteChange(backendId);
+      if (backendId === 'acp:pi' && id) this.#gateway?.notifyRouteChange(`acp:pi:${id}`);
+      return {
+        channel: used.channel,
+        channels: rows,
+        targets: targetIds.map(tid => this.#targetView(tid, backends.get(tid), activeByBackend[tid] ?? null, gatewayByBackend[tid] === true)),
+        nowGateway,
+      };
+    });
+    const canHotSwitch = livesBefore.length > 0
+      && backendId !== 'acp:pi'
+      && outcome.nowGateway
+      && livesBefore.every(live => live.viaGateway === true);
+    let hotSwitched = false;
+    let restartRequired = false;
+    let closedLive = 0;
+    if (canHotSwitch) {
+      hotSwitched = true;
+    } else if (livesBefore.length > 0) {
+      if (restartLive) {
+        this.#pinnedGatewayRoutes.delete(backendId);
+        closedLive = (await this.closeAll(backendId)).closed;
+      } else {
+        restartRequired = true;
+      }
+    }
+    const targets = closedLive > 0
+      ? outcome.targets.map(target => (target.backend === backendId ? { ...target, liveCount: this.#liveCount(backendId) } : target))
+      : outcome.targets;
+    return {
+      ...(outcome.channel ? { channel: outcome.channel } : {}),
+      channels: outcome.channels,
+      targets,
+      gateway: this.gatewayStatus(),
+      hotSwitched,
+      restartRequired,
+      closedLive,
+    };
+  }
+
+  removeChannel(id) {
+    return this.#changeChannels(async (channels, backends) => {
+      const result = await channels.remove(id, { targetIds: targetIdsOf(backends) });
+      for (const [backendId, pinned] of this.#pinnedGatewayRoutes) {
+        if (pinned.channel.id === id) {
+          this.#pinnedGatewayRoutes.delete(backendId);
+        } else if (pinned.fallbacks?.some(fb => fb.channel.id === id)) {
+          pinned.fallbacks = pinned.fallbacks.filter(fb => fb.channel.id !== id);
+        }
+      }
+      for (const backendId of targetIdsOf(backends)) this.#gateway?.notifyRouteChange(backendId);
+      this.#gateway?.notifyRouteChange(`acp:pi:${id}`);
+      return result;
+    });
+  }
+
+  channelDsh(id, route) {
+    return this.#channelOp((channels, backends) => channels.dsh(id, route, { targetIds: targetIdsOf(backends) }));
+  }
 
   /** The models a service lists for an address and key; the request is not queued behind channel changes. */
   async channelModels(raw) {
     return { models: await listChannelModels(await this.#channelOp(channels => channels.modelSource(raw))) };
   }
 
+  /** Live connectivity/latency probe for a saved or unsaved channel; never queued behind channel changes. */
+  async testChannel(raw) {
+    const source = await this.#channelOp(channels => channels.testSource(raw));
+    const gwModule = await this.#loadGatewayModule();
+    return gwModule.probeChannel(source);
+  }
+
   #channelOp(run) {
     const op = this.#channelOps.then(async () => {
       const { module, backends } = await this.#backends();
-      this.#channels ??= new ModelChannels({
-        module, file: join(this.#dataRoot, 'model-channels.json'), dirOf: id => this.#dataDir(id), debug: this.#debug, login: this.#login,
-      });
-      return run(this.#channels, backends);
+      return run(this.#getChannels(module), backends);
     });
     this.#channelOps = op.catch(() => {});
     return op;
@@ -419,7 +748,7 @@ export class AgentHub {
   async #changeChannels(run) {
     try { return await this.#channelOp(run); }
     finally {
-      for (const id of CHANNEL_TARGETS) {
+      for (const id of targetIdsOf(this.#backendMap)) {
         this.#invalidateDetection(id);
         this.#catalogs.delete(id);
       }
@@ -494,6 +823,10 @@ export class AgentHub {
     const current = () => this.#catalogs.get(backendId) === scopes;
     const query = async () => {
       const sequence = ++entry.sequence;
+      if (kindOf(backendId) === 'acp' && typeof this.#vendor?.fileChannelTokens === 'function') {
+        await this.#channelOp(channels =>
+          channels.syncGatewayForBackend(backendId, target => this.#ensureGateway(target)));
+      }
       const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });
       const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
       this.#querying.add(querying);
@@ -596,6 +929,11 @@ export class AgentHub {
       await this.close(victim.key, { park: !this.#idle(victim) });
     }
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    let viaGateway = false;
+    if (typeof this.#vendor?.fileChannelTokens === 'function') {
+      viaGateway = await this.#channelOp(channels =>
+        channels.syncGatewayForBackend(backendId, target => this.#ensureGateway(target)));
+    }
     const cwd = target.kind === 'create' ? target.cwd : target.cwd ?? process.cwd();
     const mcpKey = this.#mcpKeys.get(requestedKey) ?? randomUUID();
     const own = await this.#mcpServers?.(cwd, mcpKey), lent = await this.#peerServer?.lend();
@@ -614,7 +952,7 @@ export class AgentHub {
     }
     const startedAt = Date.now();
     const live = {
-      key, backendId, label: backend.descriptor?.label ?? backendId, session, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
+      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(), asks: new Asks(() => this.#peers?.asking()),
       instructionPaths: new Set(),
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
@@ -1153,15 +1491,21 @@ export class AgentHub {
   }
 
   /** Signs a backend's CLI in on this host, before any session (login.js). */
-  authBackend(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
+  async authBackend(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
-    return this.#login.auth(backend, action, loginId, force, code, provider, type);
+    const result = await this.#login.auth(backend, action, loginId, force, code, provider, type);
+    if (backend === 'acp:agy' && action === 'status' && loginId === undefined
+      && (result?.auth === 'ok' || result?.auth === 'missing')) {
+      this.#agyOauthStatus = result.auth;
+    }
+    return result;
   }
 
   async close(key, { park = false } = {}) {
     const live = this.#live.get(key);
     if (live === undefined) return;
     this.#live.delete(key);
+    this.#prunePinnedGatewayRoute(live.backendId);
     live.unsubscribe?.();
     const closing = this.#retire(live, true);
     this.#end(live, 'closed', { park });
@@ -1182,6 +1526,7 @@ export class AgentHub {
 
   async dispose() {
     this.#disposed = true;
+    this.#pinnedGatewayRoutes.clear();
     this.#notifySlot();
     this.#detectPending.clear();
     this.#catalogs.clear();
@@ -1190,6 +1535,7 @@ export class AgentHub {
     this.#stopInstall.abort();
     await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
+    await this.#gateway?.close().catch(() => {});
     await this.#peerServer?.close();
     await this.#peers?.rooms.dispose();
     await Promise.all([...this.#uncleaned].map(staged => staged.dispose()));
@@ -1243,6 +1589,7 @@ export class AgentHub {
     this.#drain(live);
     if (live.session.status === 'disposed' && this.#live.get(live.key) === live) {
       this.#live.delete(live.key);
+      this.#prunePinnedGatewayRoute(live.backendId);
       void this.#retire(live, false);
       live.unsubscribe?.();
       this.#end(live, 'ended');

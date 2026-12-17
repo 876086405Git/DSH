@@ -203,21 +203,25 @@ class AgentsPage extends ConsumerWidget {
           live: ref.watch(agentLiveProvider).value ?? snapshot.value?.live ?? const [],
           labelOf: (id) => backends.where((b) => b.id == id).firstOrNull?.label ?? id,
         ),
-        if (ref.watch(modelChannelsProvider).value case final channels?) ...[
-          ListPageCard(
-            children: [
-              ListPageRow(
-                leading: const AgentMark.icon(AppIcons.apiKey),
-                title: l10n.modelChannelsTitle,
-                subtitle: channels.channels.isEmpty
-                    ? l10n.modelChannelsSubtitle
-                    : channels.channels.map((channel) => channel.name).join('、'),
-                onTap: () => push(ModelChannelsPage.route()),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-        ],
+        // Always here: where any agent's route is changed, even while it loads.
+        ListPageCard(
+          children: [
+            ListPageRow(
+              key: const ValueKey('agents-channels'),
+              leading: const AgentMark.icon(AppIcons.apiKey),
+              title: l10n.modelChannelsTitle,
+              subtitle: switch (ref.watch(modelChannelsProvider)) {
+                AsyncData(value: final all?) when all.channels.isNotEmpty =>
+                  all.channels.map((channel) => channel.name).join('、'),
+                AsyncData(value: null) => l10n.modelChannelsUnsupported,
+                AsyncError() => l10n.modelChannelsLoadFailed,
+                _ => l10n.modelChannelsSubtitle,
+              },
+              onTap: () => push(ModelChannelsPage.route()),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
         ListPageCard(
           children: [
             if (showNativeDsh)

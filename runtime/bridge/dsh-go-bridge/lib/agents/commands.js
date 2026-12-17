@@ -199,19 +199,51 @@ export function createAgentCommands(hub, {
       return hub.channels();
     },
     async 'channel-save'(message) {
-      const { name, endpoints, models, key, piProvider } = message;
-      return hub.saveChannel({ channelId: channelIdOf(message, true), name, endpoints, models, key, piProvider });
+      const {
+        name, endpoints, models, key, piProvider,
+        note, modelSlots, authHeader, headers, extraEnv, transport, fallbackIds,
+      } = message;
+      return hub.saveChannel({
+        channelId: channelIdOf(message, true),
+        name, endpoints, models, key, piProvider,
+        note, modelSlots, authHeader, headers, extraEnv, transport, fallbackIds,
+      });
     },
     async 'channel-use'(message) {
-      if (typeof message.on !== 'boolean') throw bad('on must be true or false');
-      return hub.useChannel(channelIdOf(message), str(message.backend, 128) ?? '', message.on);
+      let channelId;
+      let on;
+      if (message.channelId === null) {
+        if (message.on === true) throw bad('channelId is required when on is true');
+        if (message.on !== undefined && message.on !== false) throw bad('on must be true or false');
+        channelId = null;
+        on = false;
+      } else {
+        channelId = channelIdOf(message);
+        if (message.on !== undefined && typeof message.on !== 'boolean') throw bad('on must be true or false');
+        on = message.on ?? true;
+      }
+      if (message.restartLive !== undefined && typeof message.restartLive !== 'boolean') {
+        throw bad('restartLive must be a boolean');
+      }
+      return hub.useChannel(channelId, str(message.backend, 128) ?? '', on, { restartLive: message.restartLive === true });
     },
     async 'channel-remove'(message) {
       return hub.removeChannel(channelIdOf(message));
     },
     async 'channel-models'(message) {
-      const { endpoints, key } = message;
-      return hub.channelModels({ channelId: channelIdOf(message, true), endpoints, key });
+      const { endpoints, key, authHeader, headers } = message;
+      return hub.channelModels({ channelId: channelIdOf(message, true), endpoints, key, authHeader, headers });
+    },
+    async 'channel-test'(message) {
+      const { protocol, baseUrl, key, model, authHeader, headers, probe } = message;
+      return hub.testChannel({
+        channelId: channelIdOf(message, true),
+        protocol: protocol === undefined ? undefined : str(protocol, 64),
+        baseUrl, key, model, authHeader, headers, probe,
+      });
+    },
+    'gateway-status'() {
+      return hub.gatewayStatus();
     },
     async 'channel-dsh'(message) {
       const route = message.route === null ? null : str(message.route, 256);

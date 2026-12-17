@@ -32,6 +32,7 @@ import 'peer_message.dart';
 import 'hive/room.dart';
 import 'session_api.dart';
 
+part 'agent_backends_channels_api.dart';
 part 'agent_backends_feeds.dart';
 part 'agent_backends_remote.dart';
 part 'agent_host_ops.dart';
@@ -58,12 +59,15 @@ class AgentBackendInfo {
     this.installVersion,
     this.resumable = false,
     this.apiKey,
+    this.activeChannel,
+    this.oauth,
   });
 
   factory AgentBackendInfo.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
     final id = asString(map['id']);
     if (id == null || id.isEmpty) throw const FormatException('agent-backends: backend without id');
+    final activeChannelMap = asMap(map['activeChannel']);
     return AgentBackendInfo(
       id: id,
       label: asString(map['label']) ?? id,
@@ -77,6 +81,8 @@ class AgentBackendInfo {
       installVersion: asString(asMapOrEmpty(map['install'])['version']),
       resumable: asBool(map['resumable']) ?? false,
       apiKey: map['apiKey'] == null ? null : AgentApiKey.fromJson(map['apiKey']),
+      activeChannel: activeChannelMap == null ? null : AgentActiveChannelSummary.fromJson(activeChannelMap),
+      oauth: asString(map['oauth']),
     );
   }
 
@@ -108,7 +114,13 @@ class AgentBackendInfo {
   /// The API key new sessions run on instead of the account sign-in (no tail here).
   final AgentApiKey? apiKey;
 
-  bool get signInMissing => auth == 'missing' && apiKey == null;
+  /// The model channel new sessions run on instead of the account sign-in.
+  final AgentActiveChannelSummary? activeChannel;
+
+  /// Independent local official OAuth state (`ok`, `missing` or `unknown`), null on older Hosts.
+  final String? oauth;
+
+  bool get signInMissing => auth == 'missing' && apiKey == null && activeChannel == null;
 }
 
 /// A session running on the Host.
@@ -1021,65 +1033,6 @@ class AgentChannel {
 
   Future<AgentApiKeys> apiKeys(String backend) async =>
       AgentApiKeys.fromJson(await request('api-keys', {'backend': backend}));
-
-  /// The Host's model channels and the agents they can be handed to.
-  Future<ModelChannels> modelChannels() async => ModelChannels.fromJson(await request('channels', {}));
-
-  /// Creates a channel (no [id]; [key] required) or replaces one whole: name, addresses, models and
-  /// [piProvider] as given, the stored key kept when [key] is null. A change reaches every agent that uses it.
-  Future<ModelChannel> saveModelChannel({
-    String? id,
-    required String name,
-    required Map<String, String> endpoints,
-    List<String> models = const [],
-    String? key,
-    String? piProvider,
-  }) async => ModelChannel.fromJson(
-    asMapOrEmpty(
-      await request('channel-save', {
-        'channelId': ?id,
-        'name': name,
-        'endpoints': endpoints,
-        'models': models,
-        'key': ?key,
-        'piProvider': ?piProvider,
-      }, timeout: const Duration(minutes: 2)),
-    )['channel'],
-  );
-
-  /// Hands the channel to [backend], or takes it back. An agent that runs on one route switches to it; taken
-  /// back, it returns to its account sign-in.
-  Future<ModelChannel> useModelChannel(String id, String backend, {required bool on}) async => ModelChannel.fromJson(
-    asMapOrEmpty(
-      await request('channel-use', {
-        'channelId': id,
-        'backend': backend,
-        'on': on,
-      }, timeout: const Duration(minutes: 2)),
-    )['channel'],
-  );
-
-  /// Forgets the channel, taking it back from every agent first.
-  Future<void> removeModelChannel(String id) =>
-      request('channel-remove', {'channelId': id}, timeout: const Duration(minutes: 2));
-
-  /// The models the service at [endpoints] lists, asked by the Host with [key], or with the key of the saved
-  /// channel [id] when none is typed. Throws `agent-backends/models-unavailable` when the service lists none.
-  Future<List<String>> listChannelModels(Map<String, String> endpoints, {String? key, String? id}) async => [
-    ...?asList(
-      asMapOrEmpty(
-        await request('channel-models', {
-          'channelId': ?id,
-          'endpoints': endpoints,
-          'key': ?key,
-        }, timeout: const Duration(seconds: 40)),
-      )['models'],
-    )?.whereType<String>(),
-  ];
-
-  /// Records the DSH engine route the App also gave the channel to (null: none any more).
-  Future<ModelChannel> noteModelChannelDsh(String id, String? route) async =>
-      ModelChannel.fromJson(asMapOrEmpty(await request('channel-dsh', {'channelId': id, 'route': route}))['channel']);
 
   /// Saves [key] (one already saved under [name] is replaced) and runs new sessions on it.
   /// An agy (Gemini) key has no [baseUrl] or [model].

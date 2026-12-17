@@ -151,6 +151,7 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
     await _check(quiet: true);
     if (connected != true || !mounted) return;
     ref.read(agentBackendsRefreshProvider.notifier).refresh();
+    ref.invalidate(modelChannelsProvider);
     if (widget.choose) _choose();
   }
 
@@ -175,6 +176,7 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
       Feel.thud();
       setState(() => _view = view);
       ref.read(agentBackendsRefreshProvider.notifier).refresh();
+      ref.invalidate(modelChannelsProvider);
     } on DshException catch (error) {
       if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(error.message)));
     } finally {

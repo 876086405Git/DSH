@@ -54,6 +54,7 @@ import 'agent_custom_page.dart';
 import 'agent_inventory_pages.dart';
 import 'agent_providers_page.dart' show agentSignsInPerService;
 import 'agent_sign_in_page.dart';
+import 'channels/channel_bits.dart' show agentRouteLabel;
 import 'model_channels_page.dart';
 
 /// The host sheet's dot and word for [backend].
@@ -221,17 +222,21 @@ class AgentSettingsPage extends ConsumerWidget {
                     onTap: () => push(AgentSignInPage.route(_id)),
                   ),
                   // The Host's shared channels, where it has them; else the agent's own keys.
-                  if (channels?.targets.any((target) => target.backend == _id) ?? false)
+                  if (channels?.targets.where((target) => target.backend == _id).firstOrNull case final target?)
                     ListPageRow(
+                      key: const ValueKey('agent-settings-channels'),
                       icon: AppIcons.apiKey,
                       title: l10n.agentSettingsChannels,
-                      subtitle: switch ([
-                        for (final channel in channels!.channels)
-                          if (channel.uses.contains(_id)) channel.name,
-                      ]) {
-                        [] => keyHint,
-                        final used => used.join('、'),
-                      },
+                      // What new chats run on now: the official sign-in or a channel.
+                      subtitle: !target.many
+                          ? agentRouteLabel(l10n, backend.activeChannel)
+                          : switch ([
+                              for (final channel in channels!.channels)
+                                if (channel.uses.contains(_id)) channel.name,
+                            ]) {
+                              [] => keyHint,
+                              final used => used.join('、'),
+                            },
                       onTap: () => push(ModelChannelsPage.route(_id)),
                     )
                   else if (agentTakesKeys(_id))
