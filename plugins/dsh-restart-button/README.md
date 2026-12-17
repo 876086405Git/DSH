@@ -27,7 +27,7 @@
 ## 安装
 
 ```bash
-dsh plugin --profile desktop add ./dsh-restart-button-1.0.0.tgz
+dsh plugin --profile desktop add ./dsh-restart-button-1.0.1.tgz
 ```
 
 或者在 DSH 的 **插件** 页面用「添加插件」选择本地目录 / 压缩包。
@@ -132,6 +132,7 @@ dsh-restart-button/
 | 验证项 | 状态 |
 | --- | --- |
 | 按钮位置 / 透明背景 / 与账号行对齐 | ✅ 已实测（截图确认）|
+| 与账号行右端的 ds-harness-remote 电脑图标并排不重叠 | ✅ 已实测（2026-12-17，DSH 桌面端真机：按钮右缘自动让到图标左侧 8px CSS 间距，标注截图确认）|
 | 设置面板打开时按钮隐藏 | ✅ 已实测 |
 | 确认框弹出与文案 | ✅ 已实测 |
 | 确认框主按钮对比度 | ✅ 已修复并实测（原白底白字）|

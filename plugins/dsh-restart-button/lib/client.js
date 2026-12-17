@@ -371,12 +371,28 @@ window.__ModuleLoader__.load({
       let sidebarAnchor = null;
       const sidebarListeners = new Set();
 
+      // 账号行右侧的邻居：ds-harness-remote 的电脑入口在「简洁」形态下会 portal 进账号行，
+      // 占住侧栏右下角。两个选择器分别对应当地模式（电脑图标）和远程模式（带标签的入口）。
+      function findAccountRowPeer() {
+        const peers = document.querySelectorAll('.dshRemoteAccountEntry, .dshRemoteSidebarEntry.isAccountRow');
+        for (const peer of peers) {
+          if (!(peer instanceof HTMLElement)) continue;
+          const rect = peer.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return rect;
+        }
+        return null;
+      }
+
+      // 重启按钮与右侧邻居之间的最小视觉间距（CSS px）。
+      const ACCOUNT_PEER_GAP = 8;
+
       function publishSidebarAnchor(next) {
         const prev = sidebarAnchor;
         const same = prev === null && next === null
           || prev !== null && next !== null
           && prev.left === next.left && prev.width === next.width
-          && prev.bottomInset === next.bottomInset;
+          && prev.bottomInset === next.bottomInset
+          && prev.rightInset === next.rightInset;
         if (same) return;
         sidebarAnchor = next;
         for (const listener of sidebarListeners) listener();
@@ -431,10 +447,19 @@ window.__ModuleLoader__.load({
         }
         // 侧栏底线距视口底部的距离（通常就是那点内边距/圆角留白）
         const inset = Math.max(0, Math.round(window.innerHeight - rect.bottom));
+        // 右缘默认贴侧栏右侧内 12px；若账号行右侧被电脑入口占用，
+        // 就把重启按钮的右缘收到该入口左侧 8px，移动量按实时几何算，不写死像素。
+        let rightInset = 12;
+        const peer = findAccountRowPeer();
+        if (peer !== null) {
+          const peerInset = Math.round(rect.left + rect.width - peer.left + ACCOUNT_PEER_GAP);
+          if (peerInset > rightInset) rightInset = peerInset;
+        }
         publishSidebarAnchor({
           left: rect.left,
           width: rect.width,
           bottomInset: inset,
+          rightInset,
         });
       };
 
@@ -560,7 +585,7 @@ window.__ModuleLoader__.load({
         // （实测 +12 偏下、+20 偏上一点，+16 为最终采用值）。
         const style = pinned ? {
           position: 'fixed',
-          left: `${Math.round(anchor.left + anchor.width - 12)}px`,
+          left: `${Math.round(anchor.left + anchor.width - anchor.rightInset)}px`,
           bottom: `${anchor.bottomInset + 16}px`,
           transform: 'translateX(-100%)',
           zIndex: 2147481000,
