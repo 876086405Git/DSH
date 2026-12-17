@@ -1,0 +1,22 @@
+{
+  "mediaConfigKeySaved": "保存済み・未検証",
+  "mediaConfigKeyUnknown": "状態不明",
+  "mediaConfigKeyNote": "キーの状態はホスト側の情報を基準とします。保存しても認証情報やモデルの利用権限が検証されたわけではありません。",
+  "mediaConfigConsumers": "このキーを共有するサービス：{services}。変更または削除するとこれらすべてに影響し、ホスト上のほかの連携機能でも使われている場合があります。",
+  "mediaConfigCheck": "保存済みの設定をチェック",
+  "mediaConfigCheckNote": "ローカル設定のみをチェックします。通信や課金は発生しません。\n\nキーの有効性・接続性・残高・モデル権限・地域は検証されません。最終的な動作はホスト側の判定に従います。",
+  "mediaConfigCheckReady": "ローカル設定に問題は見つかりませんでした",
+  "mediaConfigCheckMissingKey": "ホストから保存済みキーが報告されていません。",
+  "mediaConfigCheckModels": "モデルが未選択か、選択したモデルの一部がカタログにないかプロトコルが一致しません。",
+  "mediaConfigCheckDisabled": "このサービスはオフになっています。",
+  "mediaConfigUrlInvalid": "ホスト名を含むHTTPSのAPIルートURLを入力してください。認証情報・クエリパラメータ・#フラグメント・空白は含められません。",
+  "mediaConfigUrlEndpoint": "完全なエンドポイントパスのようです。APIのルートURLのみを入力してください。残りのパスはホストが補完します。",
+  "mediaConfigUrlRoot": "このプロトコルではドメインのルートURL（https://ホスト名）のみが必要で、APIパスは不要です。",
+  "mediaConfigUrlHint": "完全な生成エンドポイントではなくAPIのルートURLを入力してください。OpenAI互換サービスではプレフィックス（例：/v1）を残してください。",
+  "mediaConfigPreview": "生成リクエストのプレビュー",
+  "mediaConfigPreviewNote": "作成／生成リクエストのみをプレビューします（編集や状態確認では別パスが使われる場合があります）。接続成功やホストの受理を保証するものではありません。",
+  "mediaConfigPreviewUnavailable": "このホストのカタログではリクエストパスが提供されていません。",
+  "mediaConfigTargetTitle": "別の接続先でこのキーを使いますか？",
+  "mediaConfigTargetBody": "接続先が{before}から{after}へ変更され、以降のリクエストで選択中のキーが新しいURLへ送信されます。\n\nこの接続先を信頼できる場合のみ続行してください。最終的な検証はホスト側で行われます。",
+  "mediaConfigTargetConfirm": "接続先を信頼して続行"
+}

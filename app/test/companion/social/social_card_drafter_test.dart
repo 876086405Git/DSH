@@ -334,4 +334,21 @@ void main() {
     );
     expect(calls, 1);
   });
+
+  test('asks for the active non-Chinese language and falls back cleanly without Chinese default name', () async {
+    for (final (code, expectedName) in const [
+      ('ja', 'Japanese'),
+      ('ru', 'Russian'),
+      ('es', 'Spanish'),
+      ('ko', 'Korean'),
+    ]) {
+      final systems = <String>[];
+      final draft = await ModelSocialCardDrafter(({required system, required input, required maxTokens, cancelled}) async {
+        systems.add(system);
+        return jsonEncode(_reply);
+      }, () => code).draft(base: const SocialCard(fishId: 'fish-1', fishName: '', ownerAlias: 'Fern'), persona: '', variant: 0);
+      expect(systems.single, contains('Write in $expectedName,'), reason: code);
+      expect(draft.fishName, isNotEmpty, reason: code);
+    }
+  });
 }

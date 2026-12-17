@@ -1,0 +1,9 @@
+{
+  "viewTimerAlarmText": "{length} 타이머가 끝났어요",
+  "viewTimerAlarmHours": "{count}시간",
+  "viewTimerAlarmMinutes": "{count}분",
+  "viewTimerAlarmSeconds": "{count}초",
+  "viewTimerAlarmChannel": "타이머",
+  "viewTimerAlarmOff": "알림이 꺼져 있어 DSH Go가 백그라운드에 있을 때 타이머 종료 알림을 받을 수 없어요",
+  "viewTimerAlarmSettings": "알림 켜기"
+}

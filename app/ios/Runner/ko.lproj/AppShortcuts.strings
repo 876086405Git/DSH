@@ -1,0 +1,5 @@
+"Ask ${applicationName}" = "${applicationName}에 물어보기";
+"Ask ${applicationName} something" = "${applicationName}에 질문하기";
+"Talk to ${applicationName}" = "${applicationName}와 대화하기";
+"Voice input in ${applicationName}" = "${applicationName}에서 음성 입력";
+"New conversation in ${applicationName}" = "${applicationName}에서 새 대화";

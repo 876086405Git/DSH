@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_prompt_approval_title">DSH Go · Подтверждение</string>
+    <string name="phone_prompt_review_title">DSH Go · Требуется проверка</string>
+    <string name="phone_prompt_native_title">DSH Go · Управление телефоном</string>
+    <string name="phone_confirm_plan_apps">Разрешить DSH управлять этими приложениями в рамках этой задачи?\n%1$s</string>
+    <string name="phone_prompt_handoff_title">DSH Go · Ваша очередь</string>
+    <string name="phone_prompt_allow_once">Разрешить раз</string>
+    <string name="phone_prompt_allow_app">На этот ход</string>
+    <string name="phone_prompt_reject">Отмена</string>
+    <string name="phone_prompt_open">Открыть в приложении</string>
+    <string name="phone_prompt_later">Позже</string>
+    <string name="phone_prompt_stop">Остановить задачу</string>
+    <string name="phone_prompt_continue">Продолжить</string>
+    <string name="phone_prompt_remaining">Осталось %1$d с · без ответа действие не разрешается</string>
+    <string name="phone_prompt_result_channel">Результаты управления телефоном</string>
+    <string name="phone_prompt_result_title">DSH Go · Задача завершена</string>
+    <string name="phone_prompt_result_text">Посмотреть результаты</string>
+    <string name="phone_skill_draft_title">DSH освоил новый сценарий: %1$s</string>
+    <string name="phone_skill_draft_open">Нажмите, чтобы просмотреть черновик в этом чате.</string>
+</resources>

@@ -1,0 +1,7 @@
+{
+  "schemaDocumentationTitle": "필드 설명",
+  "schemaDocumentationOverview": "개요",
+  "schemaDocumentationEach": "각 항목",
+  "schemaDocumentationPosition": "{position}번째 항목",
+  "schemaDocumentationOption": "옵션 {option}"
+}

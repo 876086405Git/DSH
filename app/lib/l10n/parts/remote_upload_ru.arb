@@ -1,0 +1,9 @@
+{
+  "stateWorkspaceFilesHint": "Файлы, загруженные в текущую рабочую область:",
+  "stateRemoteUploadNameInvalid": "Хост отклонил имя файла. Уберите спецсимволы или сократите его и попробуйте снова.",
+  "stateRemoteUploadWorkspaceUnavailable": "У этого чата нет рабочей папки с правами на запись",
+  "stateRemoteUploadWorkspaceChanged": "Рабочая папка изменилась. Проверьте её перед повторной загрузкой.",
+  "stateRemoteUploadLimit": "Хост отклонил загрузку. Проверьте размер файла или попробуйте позже.",
+  "stateRemoteUploadUnsupported": "Этот хост не поддерживает загрузку файлов. Обновите плагин Remote на хосте и переподключитесь.",
+  "stateRemoteUploadTooLarge": "Файл превышает лимит размера протокола удалённой загрузки"
+}

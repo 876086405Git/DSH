@@ -10,11 +10,11 @@ import java.util.Locale
  * Native text in the language the app shows (设置 → 语言), not the system's.
  *
  * The Flutter side stores the choice in SharedPreferences as `app_language`
- * (`system` / `zh` / `en`, lib/state/locale_state.dart); here it is
- * `flutter.app_language` in `FlutterSharedPreferences`. `values/` holds
- * English, `values-zh/` Chinese, so "follow the system" is plain resource
- * resolution: any Chinese system language gets Chinese, everything else
- * English, the same rule as AppLocale.resolve in Dart.
+ * (`system` / `zh` / `en` / `ja` / `ru` / `es` / `ko`, lib/state/locale_state.dart);
+ * here it is `flutter.app_language` in `FlutterSharedPreferences`. `values/` holds
+ * English, and `values-{zh,ja,ru,es,ko}/` hold the localized catalogs, so "follow the
+ * system" is plain Android resource resolution with English fallback for unsupported
+ * system languages, matching AppLocale.resolve in Dart.
  */
 object AppStrings {
     /** The app's name as the phone shows it (`android:label` in AndroidManifest.xml), in every
@@ -24,16 +24,32 @@ object AppStrings {
     private const val PREFS = "FlutterSharedPreferences"
     private const val KEY = "flutter.app_language"
 
+    private val LOCALES: Map<String, Locale> = mapOf(
+        "zh" to Locale.SIMPLIFIED_CHINESE,
+        "en" to Locale.ENGLISH,
+        "ja" to Locale.JAPANESE,
+        "ru" to Locale("ru"),
+        "es" to Locale("es"),
+        "ko" to Locale.KOREAN,
+    )
+
     @Volatile private var cache: Pair<String, Context>? = null
 
-    /** `zh`, `en`, or null to follow the system. */
-    fun language(ctx: Context): String? =
-        (ctx.applicationContext ?: ctx)
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, null)
-            ?.takeIf { it == "zh" || it == "en" }
+    /** Normalizes a raw locale tag to one of the 6 supported app language codes, or null. */
+    fun supportedLanguage(raw: String?): String? {
+        val code = raw?.trim()?.lowercase(Locale.ROOT)?.substringBefore('-')?.substringBefore('_') ?: return null
+        return code.takeIf { it in LOCALES }
+    }
 
-    /** True when native text comes out in English. */
+    /** `zh`, `en`, `ja`, `ru`, `es`, `ko`, or null to follow the system. */
+    fun language(ctx: Context): String? =
+        supportedLanguage(
+            (ctx.applicationContext ?: ctx)
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY, null),
+        )
+
+    /** True for non-Chinese locales where bilingual-only assets fall back to English. */
     fun isEnglish(ctx: Context): Boolean =
         context(ctx).resources.configuration.locales[0].language != "zh"
 
@@ -42,7 +58,7 @@ object AppStrings {
         val app = ctx.applicationContext ?: ctx
         val lang = language(app) ?: return app
         cache?.let { (l, c) -> if (l == lang) return c }
-        val locale = if (lang == "zh") Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
+        val locale = LOCALES[lang] ?: return app
         val config = Configuration(app.resources.configuration).apply { setLocale(locale) }
         return app.createConfigurationContext(config).also { cache = lang to it }
     }
@@ -51,11 +67,11 @@ object AppStrings {
 
     fun get(ctx: Context, @StringRes id: Int, vararg args: Any): String = context(ctx).getString(id, *args)
 
-    /** Resolves [id] using an explicit [localeOverride] ("zh" | "en") when given, else [get]. */
+    /** Resolves [id] using an explicit [localeOverride] when supported, else [get]. */
     fun getForLocale(ctx: Context, localeOverride: String?, @StringRes id: Int): String {
-        val lang = localeOverride?.takeIf { it == "zh" || it == "en" } ?: return get(ctx, id)
+        val lang = supportedLanguage(localeOverride) ?: return get(ctx, id)
         val app = ctx.applicationContext ?: ctx
-        val locale = if (lang == "zh") Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
+        val locale = LOCALES[lang] ?: return get(ctx, id)
         val config = Configuration(app.resources.configuration).apply { setLocale(locale) }
         return app.createConfigurationContext(config).getString(id)
     }

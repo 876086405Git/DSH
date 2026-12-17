@@ -1,0 +1,16 @@
+{
+  "feelSection": "소리 및 햅틱",
+  "feelHaptics": "햅틱 피드백",
+  "feelHapticsHint": "누르거나 전환할 때 가볍게 진동해요. 완료, 확인 대기, 질문, 오류마다 각기 다른 리듬으로 알려줘요",
+  "feelStreamHaptics": "응답 출력 시 미세 진동",
+  "feelStreamHapticsHint": "응답이 나올 때 흐름에 맞춰 진동해요. 글자는 가볍게, 새 문단은 조금 더 선명하게, 코드는 또렷하게, 도구 시작과 반환마다 한 번씩 울려요",
+  "feelStreamHapticsCoarse": "이 기기의 진동 모터는 연속된 미세 진동이 뭉개질 수 있어 누르기, 전환, 완료 진동만 유지해요",
+  "feelSounds": "인터페이스 효과음",
+  "feelSoundsHint": "전송, 응답 완료/중지, 확인 대기, 질문, 오류, 스위치 전환, 길게 누르기, 음성 전환, 모드 전환 시 짧은 효과음을 재생해요. 미디어 음량을 따르며 앱에서 음량 버튼으로 조절할 수 있고, 무음/진동 모드에서는 울리지 않아요",
+  "feelSoundsHintIos": "전송, 응답 완료/중지, 확인 대기, 질문, 오류, 스위치 전환, 길게 누르기, 음성 전환, 모드 전환 시 짧은 효과음을 재생해요. 벨소리 음량을 따르며 무음 모드에서는 울리지 않아요",
+  "feelLaunchSound": "시작음",
+  "feelLaunchSoundHint": "앱을 열 때 시작 화면과 함께 짧은 효과음을 재생해요",
+  "searchKwFeelHaptics": "진동,햅틱,촉각,모터,피드백,haptic,vibration",
+  "searchKwFeelSounds": "소리,효과음,알림음,완료음,무음,음량,미디어 음량,벨소리,sound,audio",
+  "searchKwFeelLaunchSound": "시작음,실행음,시작 효과음,스플래시,launch sound"
+}

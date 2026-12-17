@@ -1,0 +1,18 @@
+{
+  "voiceScribeReadFailed": "음성 설정을 불러오지 못했어요. 다시 시도해 주세요.",
+  "voiceScribeSavedReadFailed": "저장했어요. 새로고침하면 최신 설정을 볼 수 있어요.",
+  "voiceScribeSaveUnconfirmed": "저장 여부를 확인하지 못했어요. 새로고침하거나 다시 시도해 주세요.",
+  "voiceScribeTitle": "음성 설정",
+  "voiceScribePolishPrompt": "다듬기 프롬프트",
+  "voiceScribeLanguage": "인식 언어",
+  "voiceScribeRefresh": "새로고침",
+  "voiceScribeHostChanged": "연결이 변경되었어요. 다시 열어주세요.",
+  "voiceScribeUnsupported": "현재 연결에서는 음성 설정을 지원하지 않아요.",
+  "voiceScribePluginDefault": "기본값",
+  "voiceScribeBuiltInPrompt": "기본 내장 프롬프트",
+  "voiceScribeProviders": "인식 서비스",
+  "voiceScribeKeySet": "키 설정됨",
+  "voiceScribeNoKey": "키 미설정",
+  "voiceScribeHotwords": "핫워드",
+  "voiceScribeHotwordRules": "규칙 {count}개"
+}

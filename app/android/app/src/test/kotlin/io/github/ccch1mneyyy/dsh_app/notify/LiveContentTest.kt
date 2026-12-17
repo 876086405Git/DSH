@@ -114,6 +114,16 @@ class LiveContentTest {
         assertNotEquals(base, base.copy(locale = "en"))
     }
 
+    @Test fun acceptsAllSixSupportedLocalesAndRejectsUnknown() {
+        for (lang in listOf("zh", "en", "ja", "ru", "es", "ko")) {
+            val c = LiveContent.fromMap(running, mapOf("locale" to lang))!!
+            assertEquals(lang, c.locale)
+        }
+        assertEquals("zh", LiveContent.fromMap(running, mapOf("locale" to "zh-Hans"))!!.locale)
+        assertNull(LiveContent.fromMap(running, mapOf("locale" to "system"))!!.locale)
+        assertNull(LiveContent.fromMap(running, mapOf("locale" to "fr"))!!.locale)
+    }
+
     @Test fun derivesNotifyGroupMatchingDartFormat() {
         val local = LiveContent.fromMap(running)!!
         assertEquals("local:local|s1", local.notifyGroup())

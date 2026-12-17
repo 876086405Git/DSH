@@ -1,0 +1,9 @@
+{
+  "modeSheetTitle": "모드",
+  "modeKeyTooltip": "모드 전환",
+  "modeWork": "작업",
+  "modeWorkSubtitle": "DSH와 함께 작업하기",
+  "modeCompanionShort": "컴패니언",
+  "modeTavernSubtitle": "캐릭터 카드를 불러와 이야기를 시작해요",
+  "modeStartup": "시작 시 열기"
+}

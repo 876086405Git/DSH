@@ -293,13 +293,14 @@ Map<String, String> parseSha256Sums(String text) {
   return out;
 }
 
-/// The release notes in [language] (`zh`, `en`): the source's own split
-/// first, else that language's section of notes written as
-/// `### 中文 … ### English …` (the changelog's form); Chinese when there is
-/// nothing in [language]; the notes as they are when they have no sections.
+/// The release notes in [language]: exact `notesByLocale` entry first, then
+/// `zh` for Chinese or `en` for all other locales (from `notesByLocale` or
+/// `### 中文 … ### English …` changelog sections), falling back to Chinese
+/// or the raw notes when no matching section exists.
 String releaseNotesFor(ReleaseInfo release, String language) {
-  final lang = language == 'en' ? 'en' : 'zh';
+  final lang = language.startsWith('zh') ? 'zh' : 'en';
   final split = release.notesByLocale;
+  if (split[language]?.trim() case final text? when text.isNotEmpty) return text;
   if (split[lang]?.trim() case final text? when text.isNotEmpty) return text;
   if (split['zh']?.trim() case final text? when text.isNotEmpty) return text;
   final sections = _notesSections(release.notes);

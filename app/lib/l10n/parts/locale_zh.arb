@@ -2,5 +2,9 @@
   "localeTitle": "语言",
   "localeSystem": "跟随系统",
   "localeZh": "简体中文",
-  "localeEn": "English"
+  "localeEn": "English",
+  "localeJa": "日本語",
+  "localeRu": "Русский",
+  "localeEs": "Español",
+  "localeKo": "한국어"
 }

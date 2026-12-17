@@ -1,0 +1,9 @@
+{
+  "stateWorkspaceFilesHint": "Archivos subidos al espacio de trabajo actual:",
+  "stateRemoteUploadNameInvalid": "El host rechazó el nombre de archivo. Acórtalo o quita caracteres especiales e inténtalo de nuevo.",
+  "stateRemoteUploadWorkspaceUnavailable": "Este chat no tiene un directorio de trabajo editable",
+  "stateRemoteUploadWorkspaceChanged": "El directorio de trabajo cambió. Confírmalo antes de volver a subir.",
+  "stateRemoteUploadLimit": "El host rechazó la subida. Revisa el tamaño del archivo o inténtalo más tarde.",
+  "stateRemoteUploadUnsupported": "Este host no admite la subida de archivos. Actualiza su plugin Remote y vuelve a conectar.",
+  "stateRemoteUploadTooLarge": "El archivo supera el límite de tamaño del protocolo de subida remota"
+}

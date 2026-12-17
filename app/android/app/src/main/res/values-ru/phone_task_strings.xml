@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_background_cleanup_busy">Фоновый экран завершает работу. Повторите попытку чуть позже.</string>
+</resources>

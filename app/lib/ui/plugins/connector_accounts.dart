@@ -31,7 +31,7 @@ final connectorAccountsProvider = StreamProvider.autoDispose<List<ConnectorAccou
 /// The account DSH keeps an MCP server's OAuth grant under.
 String mcpAccountKey(String server) => 'mcp:$server';
 
-String _text(Object? json) => LocalizedText.fromJson(json)?.resolve(AppLocale.isEnglish ? 'en' : 'zh') ?? '';
+String _text(Object? json) => LocalizedText.fromJson(json)?.resolve(AppLocale.current.languageCode) ?? '';
 
 /// Operations this App started, by account key. Each one's sign-in page opens
 /// once, whichever page started it, and the watch outlives that page until
@@ -241,7 +241,7 @@ class ConnectorAccountTile extends ConsumerWidget {
     final line = hint ? _text(account.copy['hint']) : '';
     final detail = _text(display['detail']);
     final failure = display['failure'] is Map ? _text((display['failure'] as Map)['text']) : '';
-    final notice = account.resultNotice?.resolve(AppLocale.isEnglish ? 'en' : 'zh');
+    final notice = account.resultNotice?.resolve(AppLocale.current.languageCode);
     bool usable(Map<String, Object?> button) =>
         onOpen != null || (button['command'] is Map && (button['command'] as Map)['kind'] != 'open');
     final buttons = [

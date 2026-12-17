@@ -1,0 +1,19 @@
+{
+  "companionHiveLineDecide": "'{room}' 방에서 결정을 기다리고 있어요: {question}",
+  "companionHiveLineChoose": "'{room}' 방에서 결정을 기다리고 있어요: {question} ({options})",
+  "companionHiveLineAllow": "'{room}' 방에서 {agent} 에이전트가 승인을 기다리며 멈춰 있어요. 확인해 볼까요?",
+  "companionHiveLineTrouble": "'{room}' 방에서 {agent} 에이전트가 작업을 계속할 수 없어요: {reason}",
+  "companionHiveLineStuck": "'{room}' 방이 '{task}' 단계에서 멈춰 있어요. 제가 한번 재촉해 볼까요?",
+  "companionHiveLinePaused": "'{room}' 방에서 대화가 여러 번 오가다 잠시 멈췄어요. 계속 진행할까요?",
+  "companionHiveLineDone": "'{room}' 방 작업이 끝났어요: {result}",
+  "companionHiveLineDonePlain": "'{room}' 방 작업이 끝났어요. 확인해 볼까요?",
+  "companionHiveAway": "{device} 연결되지 않음",
+  "companionHiveCard": "'{room}' 방, {status}",
+  "companionHiveHelpers": "기본으로 도움 요청할 에이전트",
+  "companionHiveHelpersAbout": "대상을 따로 지정하지 않고 에이전트에게 일을 맡길 때 이 에이전트들에게 도움을 요청해요.",
+  "companionHiveHelpersAll": "로그인된 모든 에이전트",
+  "companionHiveHelpersAllAbout": "현재 사용 중인 기기 기준",
+  "companionHiveHelpersCount": "{count}명",
+  "companionHiveHelpersNotHere": "이 기기에 없음",
+  "companionHiveHelpersNobody": "에이전트가 있는 기기를 연결하면 여기서 선택할 수 있어요."
+}

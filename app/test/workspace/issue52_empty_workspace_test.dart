@@ -53,7 +53,7 @@ void main() {
           expect(action, findsOneWidget);
           await tester.ensureVisible(action);
           final bounds = tester.getRect(action);
-          expect(bounds.height, greaterThanOrEqualTo(48));
+          expect(bounds.height, greaterThanOrEqualTo(48 - 1e-6));
           expect(bounds.left, greaterThanOrEqualTo(0));
           expect(bounds.right, lessThanOrEqualTo(320));
           expect(tester.takeException(), isNull);

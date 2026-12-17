@@ -1,0 +1,9 @@
+{
+  "viewTimerAlarmText": "{length}が経過しました",
+  "viewTimerAlarmHours": "{count}時間",
+  "viewTimerAlarmMinutes": "{count}分",
+  "viewTimerAlarmSeconds": "{count}秒",
+  "viewTimerAlarmChannel": "タイマー",
+  "viewTimerAlarmOff": "通知がオフのため、アプリがバックグラウンドにあるときは時間になってもお知らせできません",
+  "viewTimerAlarmSettings": "オンにする"
+}

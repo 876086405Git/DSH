@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_scope_busy">백그라운드 리소스가 사용 중이거나 정리 중입니다. 이전 작업이 끝날 때까지 기다려 주세요.</string>
+    <string name="phone_scope_history_full">이 서비스에 완료 기록 256개가 누적되었습니다. 모든 작업을 정리하고 채널을 끈 뒤 다시 선택해 주세요. 자동으로 재시작되지 않습니다.</string>
+    <string name="phone_scope_mode_mismatch">이 서비스가 호환 모드로 실행 중입니다. 정리 후 채널을 끄고 다시 연결해 주세요.</string>
+</resources>

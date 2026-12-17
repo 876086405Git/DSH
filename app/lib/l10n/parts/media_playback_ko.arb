@@ -1,0 +1,8 @@
+{
+  "mediaVideoLoading": "동영상을 불러오는 중…",
+  "mediaVideoCannotPlay": "앱 내에서 이 동영상을 재생할 수 없어요. 다시 시도하거나 다른 앱에서 열어주세요.",
+  "mediaVideoUnsupported": "이 버전에서는 앱 내 동영상 재생을 지원하지 않아요. 앨범에 저장하거나 다른 앱에서 열어주세요.",
+  "mediaVideoPlay": "재생",
+  "mediaVideoPause": "일시 중지",
+  "mediaVideoSaveFailed": "동영상을 저장하지 못했어요. 다시 시도해 주세요."
+}

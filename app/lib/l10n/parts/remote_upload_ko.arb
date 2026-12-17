@@ -1,0 +1,9 @@
+{
+  "stateWorkspaceFilesHint": "현재 워크스페이스에 업로드된 파일:",
+  "stateRemoteUploadNameInvalid": "호스트에서 지원하지 않는 파일 이름이에요. 특수 문자를 빼거나 이름을 줄인 뒤 다시 시도하세요.",
+  "stateRemoteUploadWorkspaceUnavailable": "현재 채팅에 쓰기 가능한 작업 디렉터리가 없어요",
+  "stateRemoteUploadWorkspaceChanged": "작업 디렉터리가 변경되었어요. 확인한 뒤 다시 업로드하세요.",
+  "stateRemoteUploadLimit": "호스트가 업로드를 거부했어요. 파일 크기를 확인하거나 잠시 후 다시 시도하세요.",
+  "stateRemoteUploadUnsupported": "이 호스트는 파일 업로드를 지원하지 않아요. 호스트의 Remote 플러그인을 업데이트한 뒤 다시 연결하세요.",
+  "stateRemoteUploadTooLarge": "파일이 원격 업로드 프로토콜의 크기 제한을 초과해요"
+}

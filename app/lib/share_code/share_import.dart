@@ -697,9 +697,13 @@ Future<ImportPlan> planImport(
 }
 
 String _workshopEntryTitle(WorkshopEntry entry, {required String fallback}) {
-  final lang = AppLocale.isEnglish ? 'en' : 'zh';
+  final lang = AppLocale.current.languageCode;
   final own = entry.metadata.title[lang]?.trim();
   if (own != null && own.isNotEmpty) return own;
+  if (lang != 'zh') {
+    final en = entry.metadata.title['en']?.trim();
+    if (en != null && en.isNotEmpty) return en;
+  }
   for (final other in entry.metadata.title.values) {
     if (other.trim().isNotEmpty) return other.trim();
   }

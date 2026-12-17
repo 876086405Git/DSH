@@ -274,6 +274,7 @@ final _searchIndexProvider = Provider.autoDispose.family<SettingsSearchIndex, _I
   (ref, key) => SettingsSearchIndex(
     spots: [...SettingsIndex.spots, ...ref.watch(_pluginSpotsProvider)],
     features: ref.watch(featureSectionsProvider),
+    active: AppLocale.lookup(Locale(key.locale.split(RegExp(r'[-_]')).first)),
     zh: lookupL10n(AppLocale.zhCN),
     en: lookupL10n(AppLocale.en),
     androidFeatures: key.androidFeatures,

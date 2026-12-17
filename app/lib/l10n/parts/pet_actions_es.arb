@@ -1,0 +1,11 @@
+{
+  "petActionSending": "Enviando…",
+  "petActionTargetChanged": "El host cambió. Vuelve a abrir «Pregunta rápida»; tu texto se conserva.",
+  "petActionSendFailed": "No se pudo enviar. Tu texto se conserva; inténtalo de nuevo.",
+  "petActionBusy": "Este chat está ocupado. Elige «Nuevo chat».",
+  "petActionVoiceMissing": "Descarga primero el modelo de voz sin conexión en la app.",
+  "petActionVoiceTitle": "Voz para pregunta rápida",
+  "petActionVoiceReturn": "Volver a la mascota",
+  "petActionVoiceStop": "Finalizar grabación",
+  "petActionVoiceStart": "Grabar"
+}

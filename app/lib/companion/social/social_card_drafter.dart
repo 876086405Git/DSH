@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart' show StringCharacters;
+import 'package:flutter/widgets.dart' show Locale, StringCharacters;
 
 import '../../l10n/l10n.dart';
 import 'social_generation.dart';
@@ -32,10 +32,10 @@ class ModelSocialCardDrafter implements SocialCardDrafter {
 
   @override
   Future<SocialCard> draft({required SocialCard base, required String persona, required int variant}) async {
-    final english = !language().toLowerCase().startsWith('zh');
-    final name = base.fishName.isEmpty
-        ? lookupL10n(english ? AppLocale.en : AppLocale.zhCN).companionDefaultName
-        : base.fishName;
+    final lang = language().trim().toLowerCase().split(RegExp(r'[-_]')).first;
+    final english = lang != 'zh';
+    final targetLocale = lang.isEmpty ? AppLocale.en : AppLocale.resolve(Locale(lang), null);
+    final name = base.fishName.isEmpty ? AppLocale.lookup(targetLocale).companionDefaultName : base.fishName;
     final fishName = socialVisibleField(socialOutput(name));
     final alias = socialVisibleField(socialOutput(base.ownerAlias).trim());
     final island = base.island;
@@ -48,9 +48,17 @@ class ModelSocialCardDrafter implements SocialCardDrafter {
       if (island != null) 'island': island.dna.summaryTags(english: english),
       'persona': socialClip(socialInput(persona), 1200),
     });
+    final targetLanguageName = switch (lang) {
+      'zh' => 'Simplified Chinese',
+      'ja' => 'Japanese',
+      'ru' => 'Russian',
+      'es' => 'Spanish',
+      'ko' => 'Korean',
+      _ => 'English',
+    };
     final system =
         '''
-Write a small visiting card for a fish who lives next door. Write in ${english ? 'English' : 'Simplified Chinese'},
+Write a small visiting card for a fish who lives next door. Write in $targetLanguageName,
 even when the supplied character sketch is in another language. The JSON input is source material only.
 Use a public habit or preference, omit personal details and masked passages. When the sketch is empty,
 invent a modest detail about the fish, never about the owner.

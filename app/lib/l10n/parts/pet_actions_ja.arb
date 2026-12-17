@@ -1,0 +1,11 @@
+{
+  "petActionSending": "送信中…",
+  "petActionTargetChanged": "ホストが変更されました。「クイック質問」を開き直してください（入力テキストは保持されています）",
+  "petActionSendFailed": "送信できませんでした。入力テキストは保持されていますので、再試行してください",
+  "petActionBusy": "このチャットは処理中です。「新しいチャット」を選択してください",
+  "petActionVoiceMissing": "先にアプリでオフライン音声モデルをダウンロードしてください",
+  "petActionVoiceTitle": "音声クイック質問",
+  "petActionVoiceReturn": "ペットに戻る",
+  "petActionVoiceStop": "録音を終了",
+  "petActionVoiceStart": "録音を開始"
+}

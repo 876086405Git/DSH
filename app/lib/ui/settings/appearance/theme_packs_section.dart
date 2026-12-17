@@ -71,7 +71,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
 
   Future<void> _importZip() async {
     if (_busy) return;
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     File? zip;
     setState(() => _busy = true);
     try {
@@ -108,7 +108,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
 
   Future<void> _exportZip(ThemePack pack) async {
     if (_busy) return;
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     setState(() => _busy = true);
     Directory? tempDir;
     try {
@@ -139,7 +139,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
   }
 
   Future<void> _removePack(ThemePack pack) async {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final activeId = ref.read(appearanceProvider).themePackId;
     await ref.read(themeLibraryProvider).remove(pack.id);
     ref.invalidate(userThemesProvider);
@@ -168,13 +168,13 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
     if (!mounted) return;
     showBriefNotice(
       context,
-      AppLocale.isEnglish ? 'Saved and applied "${saved.displayName('en')}".' : '已保存并启用「${saved.displayName('zh')}」。',
+      AppLocale.usesEnglishFallback ? 'Saved and applied "${saved.displayName('en')}".' : '已保存并启用「${saved.displayName('zh')}」。',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final lang = english ? 'en' : 'zh';
     final activeId = ref.watch(appearanceProvider.select((s) => s.themePackId));
     final userThemes = ref.watch(userThemesProvider).value ?? const <ThemePack>[];
@@ -324,7 +324,7 @@ class _ThemePackRow extends StatelessWidget {
             if (pack.typography.readingFont != 'system') pack.typography.readingFont,
             ...pack.tags,
           ].join(' · ');
-    final english = languageCode == 'en';
+    final english = !languageCode.startsWith('zh');
 
     return ListPageRow(
       leading: SizedBox(

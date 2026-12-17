@@ -1,0 +1,14 @@
+"NSLocalNetworkUsageDescription" = "Conecta con los hosts de DSH que elijas y, si está activado, con el servicio local de desarrollador de este iPhone para el control del teléfono.";
+"NSRemindersFullAccessUsageDescription" = "Lee o modifica recordatorios cuando apruebas una solicitud del motor local.";
+"NSRemindersUsageDescription" = "Lee o modifica recordatorios cuando apruebas una solicitud del motor local.";
+"NSContactsUsageDescription" = "Busca o añade contactos cuando apruebas una solicitud del motor local.";
+"NSLocationWhenInUseUsageDescription" = "Lee tu ubicación para las solicitudes que apruebes. Si activas la protección de ubicación en segundo plano, las actualizaciones ayudan a mantener activas las tareas locales; no se guardan ni envían coordenadas.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Solo cuando activas la protección de ubicación en segundo plano, usa actualizaciones de ubicación mientras una tarea local se ejecuta en segundo plano. No se guardan ni envían coordenadas; puede aumentar el consumo de batería.";
+"NSCameraUsageDescription" = "Toma fotos para enviarlas a DSH como archivos adjuntos.";
+"NSCalendarsUsageDescription" = "Abre el editor del calendario cuando apruebas añadir un evento.";
+"NSMicrophoneUsageDescription" = "Se usa para la entrada de voz.";
+"NSSpeechRecognitionUsageDescription" = "Convierte la entrada de voz en texto. Cuando el teléfono no puede procesarlo localmente, el audio se envía al servicio de voz de Apple.";
+"NSPhotoLibraryUsageDescription" = "Selecciona imágenes para enviarlas a DSH como archivos adjuntos.";
+"NSPhotoLibraryAddUsageDescription" = "Guarda las imágenes generadas en tu fototeca.";
+"New chat" = "Nuevo chat";
+"Voice input" = "Entrada de voz";

@@ -1,0 +1,22 @@
+{
+  "viewAppUntitled": "Miniaplicación",
+  "viewAppStreaming": "Escribiendo miniaplicación",
+  "viewAppWriting": "Escribiendo",
+  "viewAppLines": "{count, plural, one{1 línea} other{{count} líneas}}",
+  "viewAppIncomplete": "La miniaplicación quedó incompleta",
+  "viewAppTooLarge": "Esta miniaplicación ocupa {size} KB y supera el límite de {limit} KB, así que no se ejecutó",
+  "viewAppUnsupported": "Este dispositivo no puede ejecutar miniaplicaciones. Aquí tienes su código fuente.",
+  "viewAppStarting": "Iniciando miniaplicación",
+  "viewAppTapToRun": "Toca para ejecutar",
+  "viewAppInFullscreen": "En pantalla completa",
+  "viewAppFullscreen": "Pantalla completa",
+  "viewAppReload": "Volver a ejecutar",
+  "viewAppSource": "Código fuente",
+  "viewAppClosed": "Miniaplicación detenida",
+  "viewAppErrors": "{count, plural, one{1 error} other{{count} errores}}",
+  "viewAppFix": "Corregir con IA",
+  "viewAppFixMessage": "La miniaplicación \"{title}\" tuvo errores al ejecutarse:\n{errors}\nCorrígelos y vuelve a enviar el bloque dsh-app completo.",
+  "viewAppOpenLink": "¿Abrir {host} en el navegador?",
+  "viewAppOk": "Aceptar",
+  "viewAppLeft": "La miniaplicación intentó salir de su página y se volvió a cargar"
+}

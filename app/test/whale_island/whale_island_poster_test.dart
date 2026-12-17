@@ -79,7 +79,8 @@ void main() {
 
     for (final locale in AppLocale.supported) {
       AppLocale.use(locale);
-      final english = locale == AppLocale.en;
+      final l10n = lookupL10n(locale);
+      final english = locale.languageCode != 'zh';
       await tester.pumpWidget(
         MaterialApp(
           theme: withTestFonts(buildDarkTheme()),
@@ -101,14 +102,14 @@ void main() {
       expect(find.byKey(const ValueKey('whale-island-collector-poster')), findsOneWidget);
       expect(find.byKey(const ValueKey('whale-island-poster-snapshot')), findsOneWidget);
       expect(find.byKey(const ValueKey('whale-island-poster-cover')), findsNothing);
-      expect(find.text(english ? 'Whale Island #42' : '第 42 号鲸屿'), findsOneWidget);
+      expect(find.text(l10n.whaleIslandNumberedTitle(42)), findsOneWidget);
       // The room's name in one script as the title, in the other beside the number.
       expect(find.text(english ? 'Tea in Blossom Haze' : '樱雾茶寮'), findsOneWidget);
       expect(find.text(english ? '樱雾茶寮' : 'Tea in Blossom Haze'), findsOneWidget);
-      expect(find.text(english ? 'The tea half cold,\nthe blossoms still falling.' : '茶凉了一半，\n花还在落。'), findsOneWidget);
+      expect(find.text(l10n.whaleIslandCardVerseSakuraLoft), findsOneWidget);
       expect(find.text('@flyingfish_dev'), findsOneWidget);
       expect(find.text('2026.08.22'), findsOneWidget);
-      expect(find.text(english ? '19 days together' : '同行 19 天'), findsOneWidget);
+      expect(find.text(l10n.whaleIslandDaysTogether(19)), findsOneWidget);
       // The stamp carries the repo link as a code.
       final stamp = find.byKey(const ValueKey('whale-island-card-stamp'));
       expect(stamp, findsOneWidget);

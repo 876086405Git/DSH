@@ -235,7 +235,12 @@ void main() {
         expect(find.text(l10n.pluginsReloadExplanation), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
+    }
+  }
 
+  for (final locale in const [AppLocale.zhCN, AppLocale.en]) {
+    for (final brightness in Brightness.values) {
+      final suffix = '${locale.languageCode}_${brightness.name}';
       testWidgets('golden local reload confirmation ($suffix)', (tester) async {
         await _pump(tester, locale: locale, brightness: brightness);
         await tester.tap(find.text(lookupL10n(locale).pluginsReloadLocal));

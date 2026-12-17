@@ -1,0 +1,21 @@
+{
+  "agentWelcomeStarting": "起動中…",
+  "agentIntroClaude": "Claude 搭載のコーディングエージェント",
+  "agentIntroCodex": "OpenAI のコーディングエージェント",
+  "agentIntroAgy": "Google のコーディングエージェント",
+  "agentIntroPi": "軽量のオープンソース・コーディングエージェント",
+  "agentTipDetails": "上部のタイトルをタップすると、進捗・サブエージェント・変更点を確認できます",
+  "agentTipHistory": "過去のセッションはサイドバーにあります。タップすると続きから再開できます",
+  "agentSuggestExplain": "このプロジェクトを解説",
+  "agentSuggestExplainHint": "構成・入口・動かし方",
+  "agentSuggestExplainPrompt": "現在のフォルダにあるプロジェクトを読み込み、何をするものか、コードがどう構成されているか、エントリーポイントはどこか、ローカルでどう実行するかを説明してください。",
+  "agentSuggestFix": "バグを見つけて修正",
+  "agentSuggestFixHint": "再現・修正・検証",
+  "agentSuggestFixPrompt": "このプロジェクトにある実際のバグを1つ見つけてください。再現手順を示してから修正し、関連するテストやチェックを実行して修正できたことを確認してください。",
+  "agentSuggestTests": "テストを追加",
+  "agentSuggestTestsHint": "テストが不足している箇所",
+  "agentSuggestTestsPrompt": "このプロジェクトで最も重要かつテストが不足しているロジックを見つけ、テストを追加してすべて通るようにしてください。",
+  "agentSuggestChanges": "最近の変更を確認",
+  "agentSuggestChangesHint": "コミットとローカル編集",
+  "agentSuggestChangesPrompt": "このリポジトリの最近のコミットと未コミットの変更を確認し、何を進めているかを要約して、明らかな問題点があれば指摘してください。"
+}

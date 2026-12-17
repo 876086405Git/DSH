@@ -1,0 +1,4 @@
+{
+  "hostDetailsConnectionType": "연결 방식",
+  "hostDetailsSshNetworkHint": "SSH 터널을 통해 연결해요. 이 연결에서는 LAN / P2P 경로 검사나 지연 시간 측정을 지원하지 않아요."
+}

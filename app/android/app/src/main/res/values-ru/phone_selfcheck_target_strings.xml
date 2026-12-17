@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_selfcheck_target_title">Локальная самопроверка управления</string>
+    <string name="phone_selfcheck_target_tap">Увеличить тестовый счётчик</string>
+    <string name="phone_selfcheck_target_input">Тест замены фиксированного текста</string>
+    <string name="phone_selfcheck_target_pattern">Локальный тестовый пиксельный узор</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat">Новый чат</string>
+    <string name="shortcut_voice_input">Голосовой ввод</string>
+    <string name="tile_new_chat">Новый чат</string>
+</resources>

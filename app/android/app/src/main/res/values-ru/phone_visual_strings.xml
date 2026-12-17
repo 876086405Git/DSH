@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_log_coordinate">Жест по координатам %1$s · %2$s</string>
+    <string name="phone_confirm_coordinate_long">Долгое нажатие (%2$s, %3$s) на скриншоте в «%1$s»</string>
+    <string name="phone_confirm_coordinate_swipe">Свайп из (%2$d,%3$d) в (%4$d,%5$d) в «%1$s», %6$d мс</string>
+    <string name="phone_status_coordinate">Выполнение жеста по скриншоту</string>
+</resources>

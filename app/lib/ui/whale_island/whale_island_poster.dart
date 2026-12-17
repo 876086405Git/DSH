@@ -186,16 +186,32 @@ String _verse(L10n l10n, WhaleIslandTheme theme) => switch (theme) {
   WhaleIslandTheme.sakuraLoft => l10n.whaleIslandCardVerseSakuraLoft,
 };
 
-/// The card's serif (Noto Serif SC subset); missing glyphs come from the system serif.
+/// The card's serif (Noto Serif SC subset for zh/en; system serif for locales
+/// whose scripts fall outside the 209-glyph subset).
+const _localizedSerifFallback = <String>[
+  'Noto Serif CJK JP',
+  'Noto Serif CJK KR',
+  'Yu Mincho',
+  'Hiragino Mincho ProN',
+  'Batang',
+  'AppleMyungjo',
+  'Malgun Gothic',
+  'Georgia',
+  'serif',
+  'Roboto',
+  'Noto Sans CJK SC',
+];
+
 TextStyle whaleIslandSerif({
   required double size,
   required Color color,
   FontWeight weight = FontWeight.w400,
   double spacing = 0,
   double height = 1.3,
+  bool useSubset = true,
 }) => TextStyle(
-  fontFamily: 'WhaleIslandSerif',
-  fontFamilyFallback: const ['serif'],
+  fontFamily: useSubset ? 'WhaleIslandSerif' : 'serif',
+  fontFamilyFallback: useSubset ? const ['serif'] : _localizedSerifFallback,
   fontSize: size,
   fontWeight: weight,
   color: color,
@@ -203,18 +219,24 @@ TextStyle whaleIslandSerif({
   height: height,
 );
 
-/// The card's Latin italic (Cormorant Garamond subset).
-TextStyle whaleIslandItalic({required double size, required Color color, double spacing = 0, double height = 1.3}) =>
-    TextStyle(
-      fontFamily: 'WhaleIslandItalic',
-      fontFamilyFallback: const ['WhaleIslandSerif', 'serif'],
-      fontStyle: FontStyle.italic,
-      fontWeight: FontWeight.w500,
-      fontSize: size,
-      color: color,
-      letterSpacing: spacing,
-      height: height,
-    );
+/// The card's Latin italic (Cormorant Garamond subset for ASCII/en; system
+/// serif italic for locales with accents or Cyrillic outside the subset).
+TextStyle whaleIslandItalic({
+  required double size,
+  required Color color,
+  double spacing = 0,
+  double height = 1.3,
+  bool useSubset = true,
+}) => TextStyle(
+  fontFamily: useSubset ? 'WhaleIslandItalic' : 'serif',
+  fontFamilyFallback: useSubset ? const ['WhaleIslandSerif', 'serif'] : _localizedSerifFallback,
+  fontStyle: FontStyle.italic,
+  fontWeight: FontWeight.w500,
+  fontSize: size,
+  color: color,
+  letterSpacing: spacing,
+  height: height,
+);
 
 /// Captures the [RepaintBoundary] identified by [boundaryKey] at [pixelRatio] (default 3.0 -> 1080x1440).
 Future<Uint8List> captureWhaleIslandPosterPng(GlobalKey boundaryKey, {double pixelRatio = 3.0}) async {
@@ -826,7 +848,9 @@ class _CardCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final english = Localizations.localeOf(context).languageCode != 'zh';
+    final lang = Localizations.localeOf(context).languageCode;
+    final english = lang != 'zh';
+    final useSubset = lang == 'zh' || lang == 'en';
     final theme = data.dna.theme;
     final ink = palette.ink;
     final soft = palette.inkSoft;
@@ -858,7 +882,7 @@ class _CardCanvas extends StatelessWidget {
     // Its own text style, so the card looks the same wherever it is mounted
     // (inside a Scaffold or not) and every export is the same picture.
     return DefaultTextStyle(
-      style: whaleIslandSerif(size: 11, color: ink),
+      style: whaleIslandSerif(size: 11, color: ink, useSubset: useSubset),
       child: DecoratedBox(
         key: const ValueKey('whale-island-collector-poster'),
         decoration: BoxDecoration(color: palette.paper),
@@ -873,10 +897,25 @@ class _CardCanvas extends StatelessWidget {
               height: 16,
               child: Row(
                 children: [
-                  Text(
-                    data.isNumbered ? l10n.whaleIslandNumberedTitle(data.serialNo!) : l10n.whaleIslandCardUnnumbered,
-                    key: const ValueKey('whale-island-card-number'),
-                    style: whaleIslandSerif(size: 10.5, color: ink, weight: FontWeight.w600, spacing: 1.2),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: english ? 128 : 120),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        data.isNumbered
+                            ? l10n.whaleIslandNumberedTitle(data.serialNo!)
+                            : l10n.whaleIslandCardUnnumbered,
+                        key: const ValueKey('whale-island-card-number'),
+                        style: whaleIslandSerif(
+                          size: 10.5,
+                          color: ink,
+                          weight: FontWeight.w600,
+                          spacing: useSubset ? 1.2 : 0.4,
+                          useSubset: useSubset,
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -932,9 +971,18 @@ class _CardCanvas extends StatelessWidget {
                 key: const ValueKey('whale-island-card-verse'),
                 textAlign: TextAlign.center,
                 maxLines: 3,
-                style: english
-                    ? whaleIslandItalic(size: 13, color: ink.withValues(alpha: 0.86), height: 1.45)
-                    : whaleIslandSerif(size: 11.5, color: ink.withValues(alpha: 0.86), spacing: 2.2, height: 1.85),
+                style: switch (lang) {
+                  'zh' => whaleIslandSerif(size: 11.5, color: ink.withValues(alpha: 0.86), spacing: 2.2, height: 1.85),
+                  'en' => whaleIslandItalic(size: 13, color: ink.withValues(alpha: 0.86), height: 1.45),
+                  'ja' || 'ko' => whaleIslandSerif(
+                    size: 11.5,
+                    color: ink.withValues(alpha: 0.86),
+                    spacing: 1.2,
+                    height: 1.75,
+                    useSubset: false,
+                  ),
+                  _ => whaleIslandItalic(size: 12.5, color: ink.withValues(alpha: 0.86), height: 1.45, useSubset: false),
+                },
               ),
             ),
             Positioned(
@@ -968,14 +1016,29 @@ class _CardCanvas extends StatelessWidget {
                   for (final (i, item) in footer.indexed) ...[
                     if (i > 0)
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        padding: EdgeInsets.symmetric(horizontal: useSubset ? 12 : 8),
                         child: SizedBox(width: 0.6, height: 9, child: ColoredBox(color: soft.withValues(alpha: 0.7))),
                       ),
-                    // Only the handle gives way: a long one ellipsises, the date and days stay whole.
+                    // Only the handle gives way when multiple items share the row; a solo hint scales down to fit.
                     if (i == 0 && footer.length > 1)
-                      Flexible(child: _footerText(item, ink))
+                      Flexible(child: _footerText(item, ink, useSubset: useSubset))
+                    else if (footer.length == 1)
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _footerText(item, ink, useSubset: useSubset),
+                        ),
+                      )
+                    else if (!useSubset)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: i == footer.length - 1 ? 130 : 100),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _footerText(item, ink, useSubset: useSubset),
+                        ),
+                      )
                     else
-                      _footerText(item, ink),
+                      _footerText(item, ink, useSubset: useSubset),
                   ],
                 ],
               ),
@@ -987,11 +1050,11 @@ class _CardCanvas extends StatelessWidget {
   }
 }
 
-Text _footerText(String text, Color ink) => Text(
+Text _footerText(String text, Color ink, {bool useSubset = true}) => Text(
   text,
   maxLines: 1,
   overflow: TextOverflow.ellipsis,
-  style: whaleIslandSerif(size: 10.5, color: ink.withValues(alpha: 0.82), spacing: 0.9),
+  style: whaleIslandSerif(size: 10.5, color: ink.withValues(alpha: 0.82), spacing: 0.9, useSubset: useSubset),
 );
 
 class _CardArtwork extends StatelessWidget {

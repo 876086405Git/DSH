@@ -1,0 +1,22 @@
+{
+  "mediaConfigKeySaved": "저장됨 · 미검증",
+  "mediaConfigKeyUnknown": "상태 알 수 없음",
+  "mediaConfigKeyNote": "키 상태는 호스트 기준이에요. 저장했다고 해서 자격 증명이나 모델 권한이 검증된 것은 아니에요.",
+  "mediaConfigConsumers": "이 키를 공유하는 서비스: {services}. 키를 수정하거나 삭제하면 모두 영향을 받으며, 호스트의 다른 연동에서도 사용 중일 수 있어요.",
+  "mediaConfigCheck": "저장된 구성 확인",
+  "mediaConfigCheckNote": "로컬 구성만 검사하며 네트워크 요청이나 비용이 발생하지 않아요.\n\n키, 연결 상태, 잔액, 모델 권한, 지역은 검증하지 않으며 최종 적용 여부는 호스트 기준이에요.",
+  "mediaConfigCheckReady": "로컬 구성에 문제가 없어요",
+  "mediaConfigCheckMissingKey": "호스트에서 저장된 키가 아직 보고되지 않았어요.",
+  "mediaConfigCheckModels": "모델이 선택되지 않았거나 일부 모델이 카탈로그에 없거나 프로토콜이 일치하지 않아요.",
+  "mediaConfigCheckDisabled": "이 서비스가 꺼져 있어요.",
+  "mediaConfigUrlInvalid": "호스트 이름이 포함된 HTTPS API 기본 URL을 입력해 주세요(자격 증명, 쿼리 매개변수, # 프래그먼트, 공백 제외).",
+  "mediaConfigUrlEndpoint": "전체 요청 경로로 보여요. API 기본 URL만 입력하면 호스트가 나머지 경로를 자동으로 붙여줘요.",
+  "mediaConfigUrlRoot": "이 프로토콜은 API 경로 없이 도메인 루트 주소(https://호스트명)만 필요해요.",
+  "mediaConfigUrlHint": "전체 생성 경로가 아닌 API 기본 URL을 입력해 주세요. OpenAI 호환 서비스는 접두사(예: /v1)를 유지하세요.",
+  "mediaConfigPreview": "생성 요청 미리보기",
+  "mediaConfigPreviewNote": "생성 요청만 미리 보며(편집 및 상태 조회는 다른 경로를 사용할 수 있어요), 연결 여부나 호스트 승인을 보장하지 않아요.",
+  "mediaConfigPreviewUnavailable": "이 호스트 카탈로그에서 요청 경로를 제공하지 않아요.",
+  "mediaConfigTargetTitle": "다른 대상에 이 키를 사용할까요?",
+  "mediaConfigTargetBody": "대상이 {before}에서 {after}(으)로 바뀌며, 이후 요청에서 선택한 키가 새 주소로 전송될 수 있어요.\n\n신뢰하는 대상인 경우에만 계속하세요. 최종 검증은 호스트에서 수행해요.",
+  "mediaConfigTargetConfirm": "대상 신뢰 후 계속"
+}

@@ -1,0 +1,9 @@
+{
+  "modeSheetTitle": "Режим",
+  "modeKeyTooltip": "Сменить режим",
+  "modeWork": "Работа",
+  "modeWorkSubtitle": "Решайте задачи вместе с DSH",
+  "modeCompanionShort": "Компаньон",
+  "modeTavernSubtitle": "Импортируйте карточку персонажа и начните историю",
+  "modeStartup": "Открывать при запуске"
+}

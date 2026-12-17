@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_background_channel">リモート接続</string>
+    <string name="remote_background_notification">バックグラウンドでリモート接続を維持します。</string>
+</resources>

@@ -500,13 +500,12 @@ internal object PetOverlay {
 
     private fun companionWords(original: PetBubble?): PetBubble? {
         if (!companionResident || original == null || original.ask != null) return original
-        val chinese = app.resources.configuration.locales[0].language == "zh"
-        val words = when (original.kind) {
-            "done" -> if (chinese) "那边做完了，要看看吗？" else "That task is done. Want to take a look?"
-            "error" -> if (chinese) "那边遇到点问题，一起看看吧。" else "That task hit a problem. Shall we look?"
+        val id = when (original.kind) {
+            "done" -> R.string.pet_companion_task_done
+            "error" -> R.string.pet_companion_task_error
             else -> return original
         }
-        return original.copy(text = words)
+        return original.copy(text = AppStrings.get(app, id))
     }
 
     private fun openCompanion() = openIntent(Intent(app, MainActivity::class.java)

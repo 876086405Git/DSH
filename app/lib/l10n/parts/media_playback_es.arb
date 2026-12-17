@@ -1,0 +1,8 @@
+{
+  "mediaVideoLoading": "Cargando video…",
+  "mediaVideoCannotPlay": "No se pudo reproducir este video aquí. Inténtalo de nuevo o ábrelo en otra app.",
+  "mediaVideoUnsupported": "La reproducción de video integrada no está disponible en esta versión. Guárdalo o ábrelo en otra app.",
+  "mediaVideoPlay": "Reproducir",
+  "mediaVideoPause": "Pausar",
+  "mediaVideoSaveFailed": "No se pudo guardar el video. Inténtalo de nuevo."
+}

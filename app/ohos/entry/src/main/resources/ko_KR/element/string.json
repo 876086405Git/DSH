@@ -1,0 +1,80 @@
+{
+  "string": [
+    {
+      "name": "phone_reminder_close",
+      "value": "닫기"
+    },
+    {
+      "name": "module_desc",
+      "value": "모듈 설명"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "설명"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "DSH Go"
+    },
+    {
+      "name": "mic_reason",
+      "value": "직접 시작한 음성 입력 및 녹음에 사용됩니다."
+    },
+    {
+      "name": "shortcut_new_chat",
+      "value": "새 대화"
+    },
+    {
+      "name": "shortcut_voice_input",
+      "value": "음성 입력"
+    },
+    {
+      "name": "dsh_pasteboard_reason",
+      "value": "붙여넣기를 선택했을 때 클립보드 내용을 읽습니다."
+    },
+    {
+      "name": "dsh_paste_prompt",
+      "value": "시스템 붙여넣기 버튼을 탭하여 이번 클립보드 읽기를 허용하세요."
+    },
+    {
+      "name": "dsh_paste_cancel",
+      "value": "취소"
+    },
+    {
+      "name": "dsh_voice_stop",
+      "value": "플러그인이 듣고 있습니다. 탭하여 중지"
+    },
+    {
+      "name": "dsh_paste_denied",
+      "value": "붙여넣기 권한이 허용되지 않았습니다. 붙여넣기 버튼을 다시 탭하세요."
+    },
+    {
+      "name": "dsh_paste_empty",
+      "value": "클립보드에 붙여넣을 텍스트가 없습니다."
+    },
+    {
+      "name": "dsh_paste_failed",
+      "value": "클립보드를 읽을 수 없습니다. 다시 시도하거나 직접 입력하세요."
+    },
+    {
+      "name": "companion_widget_label",
+      "value": "컴패니언 방"
+    },
+    {
+      "name": "companion_widget_description",
+      "value": "홈 화면에 있어요. 탭해서 만나러 가세요"
+    },
+    {
+      "name": "companion_widget_name",
+      "value": "고래 소녀"
+    },
+    {
+      "name": "companion_widget_waiting",
+      "value": "방에서 기다리고 있어요"
+    },
+    {
+      "name": "companion_widget_asleep",
+      "value": "잠들었어요"
+    }
+  ]
+}

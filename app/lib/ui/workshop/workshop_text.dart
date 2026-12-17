@@ -67,10 +67,15 @@ final _packCode = RegExp(r'^workshop_(?:companion|pet|theme|png|sheet|pack|zip|a
 String workshopExceptionText(L10n l10n, WorkshopException error) =>
     error.resultUnknown ? l10n.workshopErrorUnknownResult : workshopErrorLine(l10n, error.code);
 
-/// The release's title in [languageCode], else the other language's, else its id.
+/// The release's title in [languageCode], else English for non-Chinese locales,
+/// else the first non-empty title, else its id.
 String workshopTitleOf(WorkshopMetadata metadata, String languageCode) {
   final own = metadata.title[languageCode]?.trim();
   if (own != null && own.isNotEmpty) return own;
+  if (!languageCode.startsWith('zh')) {
+    final en = metadata.title['en']?.trim();
+    if (en != null && en.isNotEmpty) return en;
+  }
   for (final other in metadata.title.values) {
     if (other.trim().isNotEmpty) return other.trim();
   }

@@ -1,0 +1,20 @@
+{
+  "slimTitle": "シンプルモード",
+  "slimFooter": "オンにした機能のみ表示され、オフにした機能はサイドバー、設定、ヒントから非表示になります。データは保持され、再びオンにすると元に戻ります。コンパニオンルームを非表示にすると、「ずっとそばに」もオフになります。",
+  "slimInterfaceValue": "{mode} · シンプル",
+  "slimPets": "デスクトップペット",
+  "slimWhaleIsland": "クジラ島カード",
+  "slimCompanionDetail": "あなたを覚えて寄り添う話し相手",
+  "slimTavernDetail": "キャラクターカードを取り込んで物語を始める",
+  "slimPetsDetail": "チャット画面で一緒に作業する小さなペット",
+  "slimWhaleIslandDetail": "あなただけの特別な3Dの小さな島",
+  "slimCommunityDetail": "フォーラムとコミュニティグループ",
+  "slimStepTitle": "表示をシンプルにしますか？",
+  "slimStepMessage": "DSH Goには多くの機能があります。使わない機能は先に隠しておけます。設定 › インターフェース からいつでも変更できます。",
+  "slimStepFull": "フル機能",
+  "slimStepFullDetail": "すべての機能を表示",
+  "slimStepSlimDetail": "使わない機能を選んで非表示",
+  "slimPickTitle": "どの機能を使いませんか？",
+  "slimPickMessage": "チェックした機能は非表示になりますが、データはそのまま残ります。設定 › インターフェース からいつでも戻せます。",
+  "slimPickConfirm": "選択した機能を非表示"
+}

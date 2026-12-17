@@ -1,0 +1,8 @@
+{
+  "seamsTitle": "Interfaz en la app",
+  "seamsOverlay": "Capa sobre el chat",
+  "seamsOverlayNote": "Permanece sobre el chat y cede espacio si falta memoria",
+  "seamsSidebarPage": "Entrada en barra lateral",
+  "seamsSettingsPage": "Página de ajustes del plugin",
+  "seamsDetailPage": "Extensión de detalles del plugin"
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_prompt_allow_visual">Permitir toques por captura en este ámbito para esta tarea</string>
+    <string name="phone_confirm_visual_main">¿Permitir que esta tarea use toques por captura en elementos comunes claramente identificados dentro de la ventana actual de “%1$s”? Los elementos desconocidos o sensibles seguirán pidiendo confirmación individual.</string>
+    <string name="phone_confirm_visual_background">¿Permitir que esta tarea use toques por captura en elementos comunes claramente identificados dentro del ámbito en segundo plano actual de “%1$s”? Los elementos desconocidos o sensibles seguirán pidiendo confirmación individual. Esta tarjeta no incluye la captura original.</string>
+</resources>

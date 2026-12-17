@@ -1,0 +1,20 @@
+{
+  "starPromptTitle": "{hours, plural, =0{작은 고래가 DSH Go에서 함께한 지 벌써 30분이 되었어요⁠~} =1{작은 고래가 DSH Go에서 함께한 지 벌써 1시간이 되었어요⁠~} other{작은 고래가 DSH Go에서 함께한 지 벌써 {hours}시간이 되었어요⁠~}}",
+  "starPromptBody": "DSH Go는 무료 오픈소스 프로젝트예요. 모바일 경험이 조금이라도 편해졌다면 GitHub Star로 응원해 주세요. 작은 고래에게 정말 큰 힘이 돼요!",
+  "starPromptPlea": "부탁드려요~ 정말 큰 힘이 된답니다!!",
+  "starPromptBody2": "여기가 꽤 마음에 드셨나 봐요! Star를 누르는 데는 몇 초밖에 안 걸리지만, 더 많은 분이 DSH Go를 발견하는 데 도움이 되고 작은 고래도 힘이 나요!",
+  "starPromptPlea2": "딱 한 분, 바로 당신의 별 하나가 기다리고 있어요~",
+  "starPromptBody3": "DSH Go는 광고도 없고 무료예요. 여러분의 Star 덕분에 더 많은 사람에게 닿을 수 있어요. 도움이 되었다면 작은 고래에게 별 하나 선물해 주실래요?",
+  "starPromptPlea3": "작은 고래가 반짝이는 눈으로 기다리고 있어요~",
+  "starPromptBody4": "그동안 작은 고래는 늘 여기 있었어요. DSH Go가 매일 여는 앱이 되었다면, Star는 개발자에게 줄 수 있는 최고의 보답이에요.",
+  "starPromptPlea4": "딱 한 번만 눌러 주세요~",
+  "starPromptBody5": "이번이 마지막 부탁이에요. 눌러 주시든 아니든 작은 고래는 앞으로도 계속 곁에 있을게요. 혹시 마음이 내킨다면 Star로 작은 고래를 웃게 해 주세요!",
+  "starPromptPlea5": "마지막으로 부탁드릴게요!",
+  "starPromptStar": "GitHub에서 Star 누르기",
+  "starPromptDone": "이미 눌렀어요",
+  "starPromptLater": "다음에 할게요",
+  "starSettingsTitle": "DSH Go에 Star 보내기",
+  "starMonthTitle": "DSH Go가 한 달이 되었어요⁠~",
+  "starMonthBody": "공개 베타 한 달 동안 20번 넘게 업데이트하며 수많은 기능을 더했고, 여전히 무료 오픈소스예요. Star가 많을수록 더 많은 사람이 알게 돼요. 한 달 생일을 맞아 별 하나 보내 주실래요?",
+  "starMonthPlea": "벌써 3.5만 명 넘는 분들이 별을 밝혀 주셨어요. 이제 당신의 별 하나만 남았어요⁠~ 모두를 위한 AI를 함께 만들어요!"
+}

@@ -88,13 +88,13 @@ List<SlashCommand> agentSlashCommands(L10n l10n, AgentChatView view, {required S
     'settings',
   ];
   final group = l10n.agentSlashGroupApp;
-  final zh = l10n.localeName.startsWith('zh');
+  final preferLocalized = !l10n.localeName.startsWith('en');
   return [
     for (final name in own)
       if (_faceOf(l10n, name) case final face?)
         SlashCommand(name: name, label: face.label, description: face.hint, kind: SlashCommandKind.app, group: group),
     for (final command in caps.commands)
-      if (!own.contains(command.name)) _agentRow(l10n, command, caps, group: agent, zh: zh),
+      if (!own.contains(command.name)) _agentRow(l10n, command, caps, group: agent, preferLocalized: preferLocalized),
   ];
 }
 
@@ -104,7 +104,7 @@ SlashCommand _agentRow(
   AgentCommand command,
   AgentSessionCapabilities caps, {
   required String group,
-  required bool zh,
+  required bool preferLocalized,
 }) {
   final face = _faceOf(l10n, command.name);
   final native = command.description?.trim() ?? '';
@@ -118,7 +118,7 @@ SlashCommand _agentRow(
   return SlashCommand(
     name: command.name,
     label: face?.label ?? command.name,
-    description: face != null && (native.isEmpty || (zh && !_cjk.hasMatch(native))) ? face.hint : native,
+    description: face != null && (native.isEmpty || (preferLocalized && !_cjk.hasMatch(native))) ? face.hint : native,
     hint: opens || hint == null || hint.isEmpty ? null : hint,
     kind: opens ? SlashCommandKind.app : SlashCommandKind.host,
     group: group,

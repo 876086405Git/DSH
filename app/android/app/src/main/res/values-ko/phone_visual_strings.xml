@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_log_coordinate">좌표 제스처 %1$s · %2$s</string>
+    <string name="phone_confirm_coordinate_long">“%1$s” 스크린샷의 (%2$s, %3$s) 길게 누르기</string>
+    <string name="phone_confirm_coordinate_swipe">“%1$s”에서 (%2$d,%3$d)→(%4$d,%5$d) 스와이프(%6$d ms)</string>
+    <string name="phone_status_coordinate">스크린샷에서 제스처 수행</string>
+</resources>

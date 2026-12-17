@@ -1,0 +1,13 @@
+{
+  "setupAppearanceTitle": "화면 스타일 선택",
+  "setupAppearanceMessage": "설정에서 언제든 바꿀 수 있어요",
+  "setupLightMode": "라이트 모드",
+  "setupCapsulePreparing": "런타임 준비 중",
+  "setupCapsuleProgress": "런타임 {percent}%",
+  "setupCapsuleProgressSemantics": "런타임 준비 중, {percent}% 완료",
+  "setupCapsuleReady": "런타임 준비 완료",
+  "setupCapsuleFailed": "설치 실패",
+  "setupWaitingBody": "준비가 끝나면 자동으로 이동해요",
+  "setupNotifyWhenDone": "완료되면 알려드릴게요",
+  "setupAwaitSignIn": "준비되면 DeepSeek 로그인 화면이 자동으로 열려요"
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_system_start_attempted">%1$s を試行しました。実際の画面を確認してください。システム呼び出しの応答は完了を保証しません。</string>
+    <string name="phone_system_start_rejected">%1$s を試行しましたが、システム呼び出しに失敗しました。再試行前に実際の状態を確認してください。</string>
+    <string name="phone_system_review_notice">元の操作が完了したか確認してください。未完了の場合はご自身で完了してから「続行」をタップしてください。DSH は元のリクエストを再送しません。</string>
+    <string name="phone_system_review_unavailable">手動確認を開けません。元のリクエストは試行済みで再送されません。対象の画面を直接確認してください。</string>
+    <string name="phone_system_review_timeout">手動確認がタイムアウトしました。元の操作の実際の結果は不明です。次の依頼の前にご自身で確認してください。</string>
+    <string name="phone_system_review_continued">「続行」がタップされました。現在の画面から状態を確認します。元のリクエストは再送されていません。</string>
+    <string name="phone_system_handler_unconfirmed">その後の画面読み取りで対象アプリが前面にあることを確認できませんでした。操作は繰り返されません。</string>
+    <string name="phone_system_attempt_stopped">%1$s（試行済み・その後停止）</string>
+    <string name="phone_system_choose_handler">アプリを選択</string>
+    <string name="phone_system_unknown_app">不明なアプリ</string>
+    <string name="phone_system_confirm_unknown">処理するアプリが不明です。この操作（%1$s）を許可しますか？</string>
+    <string name="phone_system_intent_unavailable">このシステム操作を準備できませんでした。リクエストは送信されていません。</string>
+</resources>

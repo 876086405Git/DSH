@@ -54,7 +54,7 @@ final livePushProvider = Provider<LivePush>((ref) {
       ? ref.watch(petStateProvider.select((s) => s.canStop && target != null && s.target == target))
       : null;
   final accentArgb = os == 'android' ? ref.watch(accentProvider).seed.toARGB32() : null;
-  final locale = AppLocale.isEnglish ? 'en' : 'zh';
+  final locale = AppLocale.current.languageCode;
   return LivePush(
     enabled: enabled,
     packId: ref.watch(petStateProvider.select((s) => s.packId == noPetId ? null : s.packId)),
@@ -87,7 +87,7 @@ final iosLiveProvider = Provider<IosLive>((ref) {
     tint: accent.seed.toARGB32(),
     tintDark: accent.seedDark.toARGB32(),
     canStop: canStop,
-    locale: AppLocale.isEnglish ? 'en' : 'zh',
+    locale: AppLocale.current.languageCode,
   );
 });
 

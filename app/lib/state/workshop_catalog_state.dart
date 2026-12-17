@@ -139,6 +139,7 @@ class WorkshopCatalogState {
     if (metadata.tags.any((t) => t.toLowerCase().contains(search))) return true;
     if (metadata.category case final cat?) {
       if (cat.toLowerCase().contains(search)) return true;
+      if (workshopCategoryLabelForL10n(appL10n, cat).toLowerCase().contains(search)) return true;
       if (workshopCategoryLabelForL10n(_zhCategoryL10n, cat).toLowerCase().contains(search)) return true;
       if (workshopCategoryLabelForL10n(_enCategoryL10n, cat).toLowerCase().contains(search)) return true;
     }

@@ -1,0 +1,9 @@
+{
+  "viewTimerAlarmText": "{length}: tiempo cumplido",
+  "viewTimerAlarmHours": "{count, plural, one{1 hora} other{{count} horas}}",
+  "viewTimerAlarmMinutes": "{count, plural, one{1 minuto} other{{count} minutos}}",
+  "viewTimerAlarmSeconds": "{count, plural, one{1 segundo} other{{count} segundos}}",
+  "viewTimerAlarmChannel": "Temporizadores",
+  "viewTimerAlarmOff": "Las notificaciones están desactivadas, así que los temporizadores no pueden avisarte cuando DSH Go está en segundo plano",
+  "viewTimerAlarmSettings": "Activar"
+}

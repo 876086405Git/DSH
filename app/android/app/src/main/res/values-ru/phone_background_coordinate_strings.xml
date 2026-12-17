@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_confirm_background_coordinate">. Это точка на последнем фоновом скриншоте. Проверьте цель. Эта карточка подтверждения не содержит исходное изображение.</string>
+</resources>

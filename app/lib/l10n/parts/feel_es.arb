@@ -1,0 +1,16 @@
+{
+  "feelSection": "Sonido y respuesta háptica",
+  "feelHaptics": "Respuesta háptica",
+  "feelHapticsHint": "Toque suave al pulsar o cambiar; al terminar, pedir confirmación, preguntar o fallar tiene su propio ritmo",
+  "feelStreamHaptics": "Vibración al responder",
+  "feelStreamHapticsHint": "Se siente mientras llega la respuesta: suave en texto, más firme en párrafos, más nítido en código y un toque al iniciar o finalizar cada herramienta",
+  "feelStreamHapticsCoarse": "El motor de vibración de este teléfono no distingue pulsos suaves seguidos sin fundirlos en un zumbido, así que solo se usan en toques, cambios y avisos",
+  "feelSounds": "Sonidos de interfaz",
+  "feelSoundsHint": "Sonidos breves al enviar, completar o detener respuestas, pedir confirmación, preguntar, fallar, alternar interruptores, mantener pulsado, usar voz o cambiar de modo. Siguen el volumen multimedia (ajustable con las teclas de volumen) y se silencian en modo silencio o vibración",
+  "feelSoundsHintIos": "Sonidos breves al enviar, completar o detener respuestas, pedir confirmación, preguntar, fallar, alternar interruptores, mantener pulsado, usar voz o cambiar de modo. Siguen el volumen del timbre y se silencian en modo silencio",
+  "feelLaunchSound": "Sonido de inicio",
+  "feelLaunchSoundHint": "Reproduce un sonido breve en la pantalla inicial al abrir la app",
+  "searchKwFeelHaptics": "vibración,vibrar,háptica,respuesta táctil,motor háptico",
+  "searchKwFeelSounds": "sonido,sonidos,efectos de sonido,tono,audio,silencio,volumen,multimedia,timbre",
+  "searchKwFeelLaunchSound": "sonido de inicio,sonido de arranque,pantalla de inicio,tono inicial"
+}

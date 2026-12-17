@@ -322,7 +322,7 @@ class _ThemeStudioColorsSheetState extends State<ThemeStudioColorsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final theme = Theme.of(context);
     final known = {
       for (final (_, _, tokens) in _colorGroups)
@@ -444,7 +444,7 @@ class _ColorRow extends StatelessWidget {
         children: [
           Semantics(
             button: true,
-            label: AppLocale.isEnglish ? 'Pick $name' : '选择$name',
+            label: AppLocale.usesEnglishFallback ? 'Pick $name' : '选择$name',
             child: InkResponse(
               key: ValueKey('theme-color-swatch-$id'),
               radius: 22,
@@ -499,7 +499,7 @@ class _ColorRow extends StatelessWidget {
                 ? null
                 : IconButton(
                     key: ValueKey('theme-color-clear-$id'),
-                    tooltip: AppLocale.isEnglish ? 'Follow the default' : '恢复默认',
+                    tooltip: AppLocale.usesEnglishFallback ? 'Follow the default' : '恢复默认',
                     icon: Icon(AppIcons.clear, size: 18, color: scheme.onSurfaceVariant),
                     onPressed: () => onChanged(null),
                   ),
@@ -535,7 +535,7 @@ class _ColorPickerState extends State<_ColorPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final theme = Theme.of(context);
     final color = _color.toColor(alpha: _alpha);
     final ink = ThemeData.estimateBrightnessForColor(color) == Brightness.dark && _alpha > 0.5

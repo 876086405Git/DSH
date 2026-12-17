@@ -1,0 +1,14 @@
+"NSLocalNetworkUsageDescription" = "선택한 DSH 호스트에 연결하며, 휴대폰 제어가 켜져 있으면 이 iPhone의 로컬 개발자 서비스에 연결하는 데 사용합니다.";
+"NSRemindersFullAccessUsageDescription" = "기기 내 엔진의 요청을 승인하면 미리 알림을 읽거나 수정합니다.";
+"NSRemindersUsageDescription" = "기기 내 엔진의 요청을 승인하면 미리 알림을 읽거나 수정합니다.";
+"NSContactsUsageDescription" = "기기 내 엔진의 요청을 승인하면 연락처를 검색하거나 추가합니다.";
+"NSLocationWhenInUseUsageDescription" = "승인한 요청에 위치 정보를 제공합니다. 백그라운드 위치 보호를 켜면 백그라운드 기기 내 작업을 유지하는 데도 사용되며, 좌표는 저장되거나 전송되지 않습니다.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "백그라운드 위치 보호를 켠 경우에만 기기 내 작업이 백그라운드에서 실행되는 동안 위치 업데이트를 사용합니다. 좌표는 저장되거나 전송되지 않으며 배터리 소모가 늘 수 있습니다.";
+"NSCameraUsageDescription" = "사진을 촬영해 DSH에 첨부 파일로 보냅니다.";
+"NSCalendarsUsageDescription" = "일정 추가를 승인하면 캘린더 편집기를 엽니다.";
+"NSMicrophoneUsageDescription" = "음성 입력에 사용합니다.";
+"NSSpeechRecognitionUsageDescription" = "음성 입력을 텍스트로 변환합니다. 기기에서 직접 인식할 수 없는 경우 오디오가 Apple 음성 서비스로 전송됩니다.";
+"NSPhotoLibraryUsageDescription" = "이미지를 선택해 DSH에 첨부 파일로 보냅니다.";
+"NSPhotoLibraryAddUsageDescription" = "생성된 이미지를 사진 보관함에 저장합니다.";
+"New chat" = "새 대화";
+"Voice input" = "음성 입력";

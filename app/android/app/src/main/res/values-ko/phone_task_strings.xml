@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_background_cleanup_busy">백그라운드 화면을 정리 중입니다. 잠시 후 다시 시도하세요.</string>
+</resources>

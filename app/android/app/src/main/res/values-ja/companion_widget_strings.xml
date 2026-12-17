@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="companion_widget_label">コンパニオンの部屋</string>
+    <string name="companion_widget_description">ホーム画面にいます。タップして会いに行きましょう</string>
+    <string name="companion_widget_name">クジラちゃん</string>
+    <string name="companion_widget_waiting">部屋で待ってるよ</string>
+    <string name="companion_widget_asleep">おやすみ中</string>
+</resources>

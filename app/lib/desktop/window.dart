@@ -279,7 +279,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   Future<void> refreshTrayMenu({Locale? locale}) async {
     if (!_trayReady) return;
-    final l10n = locale == null ? appL10n : lookupL10n(locale.languageCode == 'en' ? AppLocale.en : AppLocale.zhCN);
+    final l10n = locale == null ? appL10n : AppLocale.lookup(locale);
     try {
       if (_nativeWindowsTray) {
         await _windowsChannel.invokeMethod<void>('trayUpdate', {

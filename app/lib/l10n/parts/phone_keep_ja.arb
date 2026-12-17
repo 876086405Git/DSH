@@ -1,0 +1,13 @@
+{
+  "phoneKeepTitle": "{mode, select, shizuku{Shizuku チャンネルを維持} sui{Sui チャンネルを維持} root{root チャンネルを維持} adb{ダイレクトADB チャンネルを維持} other{このチャンネルを維持}}",
+  "phoneKeepRootDescription": "切断、アプリの再起動、または端末の再起動後に、DSH Go が自動で root マネージャーへ再申請します。許可するかはマネージャー側の設定に従います。",
+  "phoneKeepSharedDescription": "切断、アプリの再起動、または端末の再起動後に、既存の許可を使って自動で再接続します。新たに権限を申請することはありません。",
+  "phoneKeepAdbDescription": "切断、アプリの再起動、または端末の再起動後に、Wi‑Fi 接続下で既存のペアリングを使って自動で再接続します。「ユーザー補助を自動復元」の権限がある場合は、ワイヤレスデバッグの有効化も一度試みます。",
+  "phoneKeepRestoring": "再接続中",
+  "phoneKeepWaiting": "チャンネルが利用可能になるまで待機中",
+  "phoneKeepWaitingService": "選択したサービスが起動するまで待機中",
+  "phoneKeepWaitingPermission": "未許可です。許可すると自動で接続します",
+  "phoneKeepWaitingNetwork": "Wi‑Fi 接続を待機中",
+  "phoneKeepNotPaired": "未ペアリングです。先にワイヤレスデバッグのペアリングを完了してください",
+  "phoneKeepFailed": "再接続できませんでした。次にアプリを開くか操作を開始する際に再試行します"
+}

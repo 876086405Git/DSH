@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat">新しいチャット</string>
+    <string name="shortcut_voice_input">音声入力</string>
+    <string name="tile_new_chat">新しいチャット</string>
+</resources>

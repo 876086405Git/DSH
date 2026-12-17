@@ -1,0 +1,22 @@
+{
+  "viewAppUntitled": "미니 앱",
+  "viewAppStreaming": "미니 앱 작성 중",
+  "viewAppWriting": "작성 중",
+  "viewAppLines": "{count}줄",
+  "viewAppIncomplete": "미니 앱 작성이 끝나지 않았어요",
+  "viewAppTooLarge": "미니 앱 크기가 {size} KB로 제한({limit} KB)을 초과해 실행하지 않았어요",
+  "viewAppUnsupported": "이 기기에서는 미니 앱을 실행할 수 없어요. 아래에서 소스를 확인하세요.",
+  "viewAppStarting": "미니 앱 시작 중",
+  "viewAppTapToRun": "탭하여 실행",
+  "viewAppInFullscreen": "전체 화면으로 실행 중",
+  "viewAppFullscreen": "전체 화면",
+  "viewAppReload": "다시 실행",
+  "viewAppSource": "소스",
+  "viewAppClosed": "미니 앱이 중지되었어요",
+  "viewAppErrors": "오류 {count}개",
+  "viewAppFix": "AI에게 수정 요청",
+  "viewAppFixMessage": "미니 앱 '{title}' 실행 중 오류가 발생했어요:\n{errors}\n수정 후 전체 dsh-app을 다시 보내 주세요.",
+  "viewAppOpenLink": "브라우저에서 {host} 페이지를 열까요?",
+  "viewAppOk": "확인",
+  "viewAppLeft": "미니 앱이 현재 페이지를 벗어나려 해 다시 불러왔어요"
+}

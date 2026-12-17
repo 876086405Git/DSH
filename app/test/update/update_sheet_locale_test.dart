@@ -53,10 +53,15 @@ class _Offer extends AppUpdateController {
 
 void main() {
   group('releaseNotesFor', () {
-    test('the source\'s own split wins; English falls back to Chinese', () {
+    test('the source\'s own split wins; non-zh locales fall back to English before Chinese', () {
       final split = _release(byLocale: {'zh': '- 内测', 'en': '- Beta'});
       expect(releaseNotesFor(split, 'zh'), '- 内测');
       expect(releaseNotesFor(split, 'en'), '- Beta');
+      for (final lang in const ['ja', 'ru', 'es', 'ko']) {
+        expect(releaseNotesFor(split, lang), '- Beta', reason: lang);
+      }
+      final withJa = _release(byLocale: {'zh': '- 内测', 'en': '- Beta', 'ja': '- ベータ'});
+      expect(releaseNotesFor(withJa, 'ja'), '- ベータ');
       expect(releaseNotesFor(_release(byLocale: {'zh': '- 内测'}), 'en'), '- 内测');
     });
 
@@ -64,6 +69,9 @@ void main() {
       final release = _release();
       expect(releaseNotesFor(release, 'zh'), '- 插件可以直接显示在原生界面里');
       expect(releaseNotesFor(release, 'en'), '- Plugins can show up natively');
+      for (final lang in const ['ja', 'ru', 'es', 'ko']) {
+        expect(releaseNotesFor(release, lang), '- Plugins can show up natively', reason: lang);
+      }
       expect(releaseNotesFor(_release(notes: '### 中文\n\n- 只有中文'), 'en'), '- 只有中文');
     });
 

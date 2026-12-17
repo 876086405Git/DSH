@@ -1,0 +1,17 @@
+{
+  "agentCustomTitle": "사용자 지정 에이전트",
+  "agentCustomIntro": "ACP를 지원하는 CLI 에이전트라면 무엇이든 추가할 수 있어요. 이 호스트에서 실행돼요.",
+  "agentCustomEmpty": "아직 사용자 지정 에이전트가 없어요",
+  "agentCustomAdd": "에이전트 추가",
+  "agentCustomAdding": "추가하는 중…",
+  "agentCustomLoadFailed": "사용자 지정 에이전트를 불러오지 못했어요",
+  "agentCustomPresets": "자주 쓰는 항목",
+  "agentCustomCommand": "명령어",
+  "agentCustomCommandHelper": "호스트에서 실행되므로 먼저 호스트에 설치해 두세요.",
+  "agentCustomRuns": "실행할 명령",
+  "agentCustomCopyCommand": "명령어 복사",
+  "agentCustomRemoveTitle": "'{name}' 항목을 삭제할까요?",
+  "agentCustomRemoveBody": "이 호스트의 에이전트 목록에서만 제외되며 프로그램은 제거되지 않아요.",
+  "agentCustomRemoveFailed": "삭제하지 못했어요: {detail}",
+  "agentCustomEntryHint": "ACP를 지원하는 CLI 에이전트 추가"
+}

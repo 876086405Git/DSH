@@ -56,20 +56,41 @@ abstract final class AppType {
   ];
 
   /// A computer's own sans for the whole app, null where the system's default is right
-  /// (phones). Windows 11 carries Noto Sans SC as a variable font: every weight the type
-  /// ladder asks for is a real one, and Latin and Chinese come from one design. Older
-  /// Windows falls to YaHei, which has no medium or semibold of its own.
-  static String? desktopFamily(String operatingSystem) => switch (operatingSystem) {
-    'windows' => 'Noto Sans SC',
-    _ => null,
-  };
+  /// (phones). Windows 11 carries Noto Sans SC as a variable font for Chinese/English,
+  /// Yu Gothic UI for Japanese, Malgun Gothic for Korean, and Segoe UI for Latin/Cyrillic.
+  static String? desktopFamily(String operatingSystem, {Locale? locale}) {
+    if (operatingSystem != 'windows') return null;
+    return switch (locale?.languageCode) {
+      'ja' => 'Yu Gothic UI',
+      'ko' => 'Malgun Gothic',
+      'ru' || 'es' => 'Segoe UI',
+      _ => 'Noto Sans SC',
+    };
+  }
 
-  static List<String>? desktopFallback(String operatingSystem) => switch (operatingSystem) {
-    'windows' => const ['Microsoft YaHei UI', 'Segoe UI', 'Segoe UI Emoji'],
-    'macos' => const ['PingFang SC'],
-    'linux' => const ['Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei'],
-    _ => null,
-  };
+  static List<String>? desktopFallback(String operatingSystem, {Locale? locale}) {
+    final lang = locale?.languageCode;
+    return switch (operatingSystem) {
+      'windows' => switch (lang) {
+        'ja' => const ['Meiryo UI', 'Noto Sans JP', 'Segoe UI', 'Segoe UI Emoji'],
+        'ko' => const ['Noto Sans KR', 'Segoe UI', 'Segoe UI Emoji'],
+        'ru' || 'es' => const ['Segoe UI Emoji', 'Microsoft YaHei UI'],
+        _ => const ['Microsoft YaHei UI', 'Segoe UI', 'Segoe UI Emoji'],
+      },
+      'macos' => switch (lang) {
+        'ja' => const ['Hiragino Sans', 'Hiragino Kaku Gothic ProN'],
+        'ko' => const ['Apple SD Gothic Neo'],
+        _ => const ['PingFang SC'],
+      },
+      'linux' => switch (lang) {
+        'ja' => const ['Noto Sans CJK JP', 'Noto Sans JP', 'IPAPGothic'],
+        'ko' => const ['Noto Sans CJK KR', 'Noto Sans KR', 'UnDotum'],
+        'ru' || 'es' => const ['Noto Sans', 'Noto Sans CJK SC'],
+        _ => const ['Noto Sans CJK SC', 'Noto Sans SC', 'WenQuanYi Micro Hei'],
+      },
+      _ => null,
+    };
+  }
 
   /// [t] with every style's glyph locale set to [locale] (null: unchanged).
   /// The English UI passes zh_CN so Chinese content keeps Chinese shapes.

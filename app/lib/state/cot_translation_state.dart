@@ -59,19 +59,33 @@ final reasoningTranslatorProvider = Provider<ReasoningTranslator?>((ref) {
 });
 
 /// Whether [text] is worth translating into [target]: reasoning already in
-/// the target script (Chinese into `zh`, Latin into the other interface
-/// languages) is not.
+/// the target script is not.
 bool reasoningNeedsTranslation(String text, String target) {
-  // Kana, Hangul, Cyrillic and other scripts belong to neither interface
-  // language. Keep an explicit translation choice for such text.
-  if (_reasoningOtherLetters.hasMatch(text)) return true;
+  final lang = target.toLowerCase().split(RegExp(r'[-_]')).first;
   // A Han character carries about as much as a Latin word: identifiers in
   // Chinese reasoning don't make it foreign, nor a quoted Chinese word in
   // English. This is only an offer heuristic: Han-only Japanese cannot be
   // distinguished from Chinese by script alone.
   final cjk = _reasoningHan.allMatches(text).length;
   final words = _reasoningLatinWords.allMatches(text).length;
-  if (!target.toLowerCase().startsWith('zh')) return cjk > words;
+  if (lang == 'ja' || lang == 'ko' || lang == 'ru') {
+    final own = switch (lang) {
+      'ja' => _reasoningKana,
+      'ko' => _reasoningHangul,
+      _ => _reasoningCyrillic,
+    };
+    if (_reasoningOtherLetters.allMatches(text).any((m) => !own.hasMatch(m.group(0)!))) return true;
+    final native = own.allMatches(text).length;
+    if (native == 0) return cjk > 0 || words > 0;
+    return switch (lang) {
+      'ja' => words > native + cjk,
+      'ko' => cjk + words > native,
+      _ => cjk > 0 || words > native,
+    };
+  }
+  // Kana, Hangul, Cyrillic and other scripts belong to neither zh nor Latin UI.
+  if (_reasoningOtherLetters.hasMatch(text)) return true;
+  if (lang != 'zh') return cjk > words;
   if (words > cjk) return true;
   if (words < 2) return false;
 
@@ -108,6 +122,9 @@ Iterable<String> _reasoningProseLines(String text) sync* {
 }
 
 final _reasoningHan = RegExp(r'\p{Script=Han}', unicode: true);
+final _reasoningKana = RegExp(r'\p{Script=Hiragana}|\p{Script=Katakana}', unicode: true);
+final _reasoningHangul = RegExp(r'\p{Script=Hangul}', unicode: true);
+final _reasoningCyrillic = RegExp(r'\p{Script=Cyrillic}', unicode: true);
 final _reasoningLatinWords = RegExp(r'\p{Script=Latin}+', unicode: true);
 // A short word can start a phrase ('I see'); a row of one-letter variables cannot.
 final _reasoningLatinPhrase = RegExp(r'\p{Script=Latin}[ \t]+\p{Script=Latin}{2}', unicode: true);

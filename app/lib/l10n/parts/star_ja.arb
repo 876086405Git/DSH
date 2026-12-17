@@ -1,0 +1,20 @@
+{
+  "starPromptTitle": "{hours, plural, =0{このクジラはもう30分、DSH Goでいっしょに過ごしてるよ⁠〜} =1{このクジラはもう1時間、DSH Goでいっしょに過ごしてるよ⁠〜} other{このクジラはもう{hours}時間、DSH Goでいっしょに過ごしてるよ⁠〜}}",
+  "starPromptBody": "これは無料のオープンソースプロジェクトです。モバイル体験が少しでも良くなっていたら、ぜひStarで応援してください！このクジラにとって大きな励みになります！",
+  "starPromptPlea": "お願いします〜 本当にすごく大事なんです！！",
+  "starPromptBody2": "ここを気に入ってくれたみたいですね！Starは数秒で終わりますが、もっと多くの人にDSH Goを知ってもらえて、このクジラもさらに張り切れます！",
+  "starPromptPlea2": "あとはあなたのStarひとつだけ〜",
+  "starPromptBody3": "DSH Goは無料・広告なしで、みなさんのStarのおかげで多くの人に届いています。少しでもお役に立てていたら、このクジラにStarを贈ってもらえませんか？",
+  "starPromptPlea3": "このクジラ、目をキラキラさせて待ってます〜",
+  "starPromptBody4": "ずっとそばにいましたよ。DSH Goが毎日開くアプリになっていたなら、Starは作者へのいちばんのお返しになります。",
+  "starPromptPlea4": "どうかお願いします、ほんのワンタップだけ〜",
+  "starPromptBody5": "これが最後のお願いです。押しても押さなくても、このクジラはこれからもずっとそばにいます。もしよければ、Starでこのクジラを喜ばせてあげてくださいね！",
+  "starPromptPlea5": "これが最後のお願いです！",
+  "starPromptStar": "GitHubでStarをつける",
+  "starPromptDone": "もうStar済み",
+  "starPromptLater": "また今度",
+  "starSettingsTitle": "DSH GoにStarをつける",
+  "starMonthTitle": "DSH Goが1か月を迎えました⁠〜",
+  "starMonthBody": "パブリックベータ開始から1か月、DSH Goは20以上のバージョンを公開し、たくさんの新機能を追加しながら、ずっと無料・オープンソースで続けてきました。Starが増えるほど多くの人に見つけてもらえます——1か月の記念日に、ひとつ応援していただけませんか？",
+  "starMonthPlea": "すでに3.5万人以上の方が星を灯してくれました。あとはあなたのひとつだけ⁠〜 AIをみんなのものにする夢をいっしょに応援しましょう！"
+}

@@ -330,4 +330,22 @@ void main() {
     expect(visit.reportForGuestOwner, 'I came to Mrs. Reed with empty fins. It was raining.');
     expect(visit.reportForHostOwner, postcard);
   });
+
+  test('non-Chinese locales ask the model for the active language and avoid Chinese empty-handed label', () async {
+    for (final (code, expectedName) in const [
+      ('ja', 'Japanese'),
+      ('ru', 'Russian'),
+      ('es', 'Spanish'),
+      ('ko', 'Korean'),
+    ]) {
+      final systems = <String>[];
+      final runner = DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+        systems.add(system);
+        return jsonEncode(systems.length == 1 ? _first : _last);
+      }, () => code);
+      final visit = await runner.run(guest: _guest, host: _host, gift: VisitGift.none);
+      expect(systems.first, contains('Write all dialogue, reports and gift names in $expectedName.'), reason: code);
+      expect(visit.guestGift, 'Empty-handed', reason: code);
+    }
+  });
 }

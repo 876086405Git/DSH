@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_gate_checking">バックグラウンド画面チャネルに接続中…</string>
+    <string name="background_setup_old_service">アプリ更新前の古いバックグラウンドサービスが動作中のため置き換えできませんでした。Shizuku で DSH Go サービスを停止してから再接続してください。</string>
+    <string name="background_setup_bind_timeout">Shizuku への接続がタイムアウトしました。起動しているか確認して再接続してください。</string>
+    <string name="background_setup_unbind_wait">古い接続を終了しています。しばらくしてから再接続してください。</string>
+    <string name="background_setup_unbind_failed">古い接続を解放できませんでした。Shizuku で DSH Go サービスを再起動してください。</string>
+    <string name="background_setup_bind_failed">Shizuku バックグラウンドサービスに接続できませんでした。再接続してください。</string>
+</resources>

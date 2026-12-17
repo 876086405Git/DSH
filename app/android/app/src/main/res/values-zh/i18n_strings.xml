@@ -153,6 +153,8 @@
     <string name="pet_wheel_hide">隐藏一会</string>
     <string name="pet_companion_unwatched">她不看屏幕了，想让她再看，长按她选「再陪我看屏幕」</string>
     <string name="pet_companion_hidden">一小时后她再出来</string>
+    <string name="pet_companion_task_done">那边做完了，要看看吗？</string>
+    <string name="pet_companion_task_error">那边遇到点问题，一起看看吧。</string>
     <string name="pet_screenshot_unsupported">截图需要 Android 11 或更新版本。</string>
     <string name="pet_screenshot_accessibility">请先在 App 的手机操控设置中开启 DSH-Go 无障碍服务。</string>
     <string name="pet_screenshot_secure">当前页面禁止截图，DSH-Go 不会绕过它的保护。</string>

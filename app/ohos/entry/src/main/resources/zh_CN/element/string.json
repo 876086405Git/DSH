@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "phone_reminder_close",
+      "value": "关闭"
+    },
+    {
       "name": "module_desc",
       "value": "模块描述"
     },
@@ -11,6 +15,10 @@
     {
       "name": "EntryAbility_label",
       "value": "DSH Go"
+    },
+    {
+      "name": "mic_reason",
+      "value": "用于您主动开始的语音输入和录音。"
     },
     {
       "name": "shortcut_new_chat",

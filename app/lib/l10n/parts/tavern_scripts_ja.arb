@@ -1,0 +1,23 @@
+{
+  "tavernScripts": "スクリプトライブラリ",
+  "tavernScriptsEmpty": "グローバルスクリプトはまだありません",
+  "tavernScriptsEmptyMessage": "Tavern HelperからエクスポートしたスクリプトJSONをインポートできます。有効なスクリプトはフルページキャンバスで動作します。",
+  "tavernScriptsImport": "スクリプトをインポート",
+  "tavernScriptsImported": "{count}件のスクリプトをライブラリに追加しました",
+  "tavernScriptsExportAll": "すべてエクスポート",
+  "tavernScriptsOrder": "順序を変更",
+  "tavernScriptsOrderNote": "上から順に実行されます。右側のハンドルをドラッグして並べ替えてください。",
+  "tavernScriptCount": "{count}件",
+  "tavernScriptUnnamed": "無題のスクリプト",
+  "tavernScriptOpenFolder": "フォルダを開く",
+  "tavernScriptExport": "エクスポート",
+  "tavernScriptDelete": "削除",
+  "tavernScriptDeleteTitle": "「{name}」を削除しますか？",
+  "tavernScriptDeleteMessage": "関連する変数とボタンも一緒に削除され、元に戻せません。",
+  "tavernChatScripts": "スクリプト",
+  "tavernChatScriptsNote": "実行順",
+  "tavernScriptSourceGlobal": "グローバル",
+  "tavernScriptSourcePreset": "プリセット",
+  "tavernScriptSourceCard": "カード",
+  "tavernChatScriptsSkipped": "{count}件のスクリプトが実行されませんでした"
+}

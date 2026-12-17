@@ -5,6 +5,46 @@ import QuickLook
 import UIKit
 import UserNotifications
 
+/// Resolves localized strings from Runner's `.lproj` bundles following an explicit locale
+/// override, `flutter.app_language` (`lib/state/locale_state.dart`), or system languages,
+/// falling back to English when unsupported.
+enum AppLocalizer {
+  private static func lprojName(for code: String) -> String? {
+    let lower = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if lower.hasPrefix("zh") { return "zh-Hans" }
+    if lower.hasPrefix("ja") { return "ja" }
+    if lower.hasPrefix("ru") { return "ru" }
+    if lower.hasPrefix("es") { return "es" }
+    if lower.hasPrefix("ko") { return "ko" }
+    if lower.hasPrefix("en") { return "en" }
+    return nil
+  }
+
+  private static func loadBundle(_ lproj: String) -> Bundle? {
+    guard let path = Bundle.main.path(forResource: lproj, ofType: "lproj") else { return nil }
+    return Bundle(path: path)
+  }
+
+  private static func bundle(for explicitLocale: String?, followSystem: Bool) -> Bundle? {
+    let candidate: String? = explicitLocale
+      ?? (followSystem ? nil : UserDefaults.standard.string(forKey: "flutter.app_language"))
+    if let candidate, !candidate.isEmpty, candidate != "system" {
+      return loadBundle(lprojName(for: candidate) ?? "en")
+    }
+    for preferred in Locale.preferredLanguages {
+      if let lproj = lprojName(for: preferred) {
+        return loadBundle(lproj)
+      }
+    }
+    return loadBundle("en")
+  }
+
+  static func string(_ key: String, locale: String? = nil, followSystem: Bool = false) -> String {
+    guard let bundle = bundle(for: locale, followSystem: followSystem) else { return key }
+    return bundle.localizedString(forKey: key, value: key, table: nil)
+  }
+}
+
 // The app's own platform channels on iOS. The Android side of each is under
 // android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/. A channel nobody
 // registers reaches Dart as MissingPluginException, which already means "not on
@@ -865,14 +905,14 @@ final class NotifyChannel {
     if let chatPlaceholder, !chatPlaceholder.isEmpty { lastChatPlaceholder = chatPlaceholder }
 
     let activeLocale = locale ?? lastCategoryLocale
-    let chinese = (activeLocale?.hasPrefix("zh")) ?? (Locale.preferredLanguages.first?.hasPrefix("zh") == true)
-    let allowTitle = lastApproveLabel ?? (chinese ? "允许本次" : "Allow")
-    let rejectTitle = lastDeclineLabel ?? (chinese ? "拒绝" : "Deny")
-    let approvalHidden = lastApprovalPlaceholder ?? (chinese ? "有一条待确认请求" : "Approval needed")
-    let doneHidden = lastDonePlaceholder ?? (chinese ? "有一轮对话已完成" : "Turn finished")
-    let failedHidden = lastFailedPlaceholder ?? (chinese ? "有一轮对话出错" : "Turn failed")
-    let attentionHidden = lastAttentionPlaceholder ?? (chinese ? "有一条需要处理的提醒" : "Needs your attention")
-    let chatHidden = lastChatPlaceholder ?? (chinese ? "收到新消息" : "New message")
+    let followSystem = resetLocale && activeLocale == nil
+    let allowTitle = lastApproveLabel ?? AppLocalizer.string("Allow", locale: activeLocale, followSystem: followSystem)
+    let rejectTitle = lastDeclineLabel ?? AppLocalizer.string("Deny", locale: activeLocale, followSystem: followSystem)
+    let approvalHidden = lastApprovalPlaceholder ?? AppLocalizer.string("Approval needed", locale: activeLocale, followSystem: followSystem)
+    let doneHidden = lastDonePlaceholder ?? AppLocalizer.string("Turn finished", locale: activeLocale, followSystem: followSystem)
+    let failedHidden = lastFailedPlaceholder ?? AppLocalizer.string("Turn failed", locale: activeLocale, followSystem: followSystem)
+    let attentionHidden = lastAttentionPlaceholder ?? AppLocalizer.string("Needs your attention", locale: activeLocale, followSystem: followSystem)
+    let chatHidden = lastChatPlaceholder ?? AppLocalizer.string("New message", locale: activeLocale, followSystem: followSystem)
     let key = "\(allowTitle)|\(rejectTitle)|\(approvalHidden)|\(doneHidden)|\(failedHidden)|\(attentionHidden)|\(chatHidden)"
     guard registeredCategoryKey != key else { return }
     registeredCategoryKey = key

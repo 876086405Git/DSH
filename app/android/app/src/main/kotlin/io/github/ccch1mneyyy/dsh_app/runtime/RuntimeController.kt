@@ -1106,7 +1106,9 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         worker.execute {
             val hazards = try {
                 SafeMode.preflight(installer.rootfs, AppStrings.get(app, R.string.safe_patch_hazard)) { names ->
-                    AppStrings.get(app, R.string.safe_env_hazard, names.joinToString(if (AppStrings.isEnglish(app)) ", " else "、"))
+                    val lang = AppStrings.context(app).resources.configuration.locales[0].language
+                    val sep = if (lang == "zh" || lang == "ja") "、" else ", "
+                    AppStrings.get(app, R.string.safe_env_hazard, names.joinToString(sep))
                 }.map { it.toMap() }
             } catch (_: Exception) {
                 emptyList()

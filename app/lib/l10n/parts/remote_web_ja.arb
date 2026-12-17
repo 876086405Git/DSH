@@ -1,0 +1,16 @@
+{
+  "remoteWebTitle": "DSH Web",
+  "remoteWebOpening": "DSH Web を開いています…",
+  "remoteWebFailed": "DSH Web を開けませんでした",
+  "remoteWebRefresh": "ホームを更新",
+  "remoteWebBusy": "アクセスが集中しています。しばらくしてからお試しください",
+  "remoteWebPairingRequired": "接続認可の期限が切れました。ホストへ再接続または再ペアリングしてください。",
+  "remoteWebHostNotReady": "ホストの Web 版が準備できていません。DSH Web を起動し、Remote プラグインを 0.6.6 以降に更新してください。",
+  "remoteWebReconnect": "接続が切れています。ホストに再接続してから開き直してください。",
+  "remoteWebUnsafeUrl": "Web アドレスを検証できなかったため表示を中止しました。ホスト設定を確認してください。",
+  "remoteWebExchangeRejected": "アクセス検証に失敗しました。もう一度お試しください。",
+  "remoteWebSessionExpired": "Web 接続の期限が切れました。もう一度お試しください。",
+  "remoteWebPlatformUnavailable": "現在のプラットフォームはこの Web 入口にまだ対応していません。ネイティブのリモート画面をご利用ください。",
+  "remoteWebTryAgain": "一時的にページを開けません。ホスト接続を確認してから再試行してください。",
+  "remoteWebUnavailable": "一時的に開けません。しばらくしてからお試しください"
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_gate_checking">Подключение канала фонового экрана…</string>
+    <string name="background_setup_old_service">Старая фоновая служба, запущенная до обновления приложения, всё ещё работает и не была заменена. Остановите службу DSH Go в Shizuku и подключитесь заново.</string>
+    <string name="background_setup_bind_timeout">Время подключения к Shizuku истекло. Проверьте, что Shizuku запущен, и переподключитесь.</string>
+    <string name="background_setup_unbind_wait">Старое соединение ещё закрывается. Переподключитесь через пару секунд.</string>
+    <string name="background_setup_unbind_failed">Не удалось освободить старое соединение. Перезапустите службу DSH Go в Shizuku.</string>
+    <string name="background_setup_bind_failed">Не удалось подключиться к фоновой службе Shizuku. Переподключитесь.</string>
+</resources>
