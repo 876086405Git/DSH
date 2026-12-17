@@ -623,7 +623,17 @@ def check_design_registry(repo_root: Path) -> list[Violation]:
 
 def _iter_residue_scan_markdown(repo_root: Path) -> Iterator[Path]:
     seen: set[Path] = set()
-    for rel in ("AGENTS.md", "CONTRIBUTING.md", "CONTRIBUTING.en.md", "README.md", "README.en.md"):
+    for rel in (
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "CONTRIBUTING.en.md",
+        "README.md",
+        "README.zh.md",
+        "README.ja.md",
+        "README.ru.md",
+        "README.ko.md",
+        "README.es.md",
+    ):
         p = repo_root / rel
         if p.is_file():
             seen.add(p)
