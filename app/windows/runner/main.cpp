@@ -7,6 +7,7 @@
 
 #include "firewall_elevation.h"
 #include "flutter_window.h"
+#include "render_config.h"
 #include "utils.h"
 
 namespace {
@@ -28,8 +29,7 @@ std::wstring ReadEnvVar(const wchar_t* name) {
 // One window per user profile: a second start brings the first one forward (from the
 // tray too) instead of opening another. The profile is part of the name so a copy run
 // on a throwaway APPDATA, as the tests do, is its own app.
-HANDLE AcquireSingleInstance() {
-  std::wstring appdata = ReadEnvVar(L"APPDATA");
+HANDLE AcquireSingleInstance(const std::wstring& appdata) {
   std::wstring name =
       L"Local\\DshGoDesktop-" + std::to_wstring(std::hash<std::wstring>{}(appdata));
   HANDLE mutex = ::CreateMutexW(nullptr, TRUE, name.c_str());
@@ -58,11 +58,31 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return *exit_code;
   }
 
-  HANDLE instance_mutex = AcquireSingleInstance();
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
+  std::wstring appdata = ReadEnvVar(L"APPDATA");
+  std::wstring config_path = render_config::ConfigFilePath(appdata);
+  std::wstring diag_path = render_config::DiagLogPath(appdata);
+  std::wstring env_angle = ReadEnvVar(render_config::kAnglePlatformEnv);
+  render_config::SavedMode saved_mode = render_config::ReadSavedMode(config_path);
+  render_config::Resolution render_resolution =
+      render_config::Resolve(command_line_arguments, env_angle, saved_mode);
+
+  // During a controlled render-mode switch or fallback restart, wait for the
+  // exiting instance to release its single-instance mutex before acquiring it.
+  if (render_resolution.wait_pid != 0) {
+    render_config::WaitForProcessExit(render_resolution.wait_pid);
+  }
+
+  HANDLE instance_mutex = AcquireSingleInstance(appdata);
   if (instance_mutex == nullptr) {
     BringFirstWindowForward();
     return EXIT_SUCCESS;
   }
+
+  // Must run before FlutterViewController initializes ANGLE so software
+  // fallback (ANGLE_DEFAULT_PLATFORM=swiftshader) takes effect on EGL init.
+  render_config::ApplyEnvironment(render_resolution);
+  render_config::WriteStartupDiag(diag_path, render_resolution);
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
@@ -76,20 +96,30 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
-
-  project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
+  project.set_dart_entrypoint_arguments(
+      render_config::FilterDartArguments(command_line_arguments));
 
   // Disable Impeller on Windows: Flutter's OpenGL ES backend over ANGLE leaks
   // gigabytes of host RAM and stalls rasterization on Intel iGPUs; Skia matches
   // the UI look at a fraction of the memory and frame time.
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, render_resolution, config_path, diag_path);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"DSH Go", origin, size)) {
+    render_config::AppendDiagEvent(diag_path, "window_create=failed");
+    // Hard EGL/ANGLE init failure on default hardware rendering: retry once
+    // with SwiftShader without altering healthy GPUs or persisting blindly.
+    if (render_resolution.source == render_config::Source::kDefault &&
+        !render_resolution.is_fallback_retry) {
+      std::wstring exe_path = GetExecutablePath();
+      if (render_config::RelaunchSelf(exe_path, ::GetCurrentProcessId(),
+                                      /*clear_angle_env=*/true,
+                                      /*software_fallback_retry=*/true)) {
+        render_config::AppendDiagEvent(diag_path, "fallback_relaunch=started");
+      }
+    }
     ::CoUninitialize();
     ::CloseHandle(instance_mutex);
     return EXIT_FAILURE;

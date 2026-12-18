@@ -376,11 +376,24 @@ class ActiveHostController extends Notifier<HostRef> {
   /// preference or an earlier explicit selection.
   Future<void> get ready => _loaded;
 
+  HostRef _normalize(HostRef host) {
+    final fallback = ref.read(defaultHostProvider);
+    // Desktop has no mobile `dsh/runtime` channel; normalize any persisted or
+    // requested `local:local` back to `computer:this`.
+    return host.isLocal && fallback.isThisComputer ? fallback : host;
+  }
+
   Future<void> _restore() async {
     final owner = ref;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final restored = HostRef.decode(prefs.getString(prefsKey), ref.read(defaultHostProvider));
+      final fallback = ref.read(defaultHostProvider);
+      final raw = prefs.getString(prefsKey);
+      final decoded = HostRef.decode(raw, fallback);
+      final restored = _normalize(decoded);
+      if (restored != decoded && raw != null) {
+        unawaited(prefs.setString(prefsKey, restored.encode()).catchError((_) => false));
+      }
       final autoConnect = prefs.getBool(RemoteAutoConnectController.prefsKey) ?? true;
       if (!_touched && owner.mounted && autoConnect) state = restored;
     } catch (_) {
@@ -391,14 +404,15 @@ class ActiveHostController extends Notifier<HostRef> {
   /// Switches hosts. The open conversation belongs to the old host, so the
   /// chat goes back to "新对话".
   void select(HostRef host) {
+    final normalized = _normalize(host);
     _touched = true;
-    if (host == state && host.name == state.name) return;
-    final changed = host != state;
-    state = host;
+    if (normalized == state && normalized.name == state.name) return;
+    final changed = normalized != state;
+    state = normalized;
     if (changed) ref.read(currentSessionProvider.notifier).select(null);
     unawaited(
       SharedPreferences.getInstance()
-          .then((prefs) => prefs.setString(prefsKey, host.encode()))
+          .then((prefs) => prefs.setString(prefsKey, normalized.encode()))
           .catchError((_) => false),
     );
   }
@@ -414,7 +428,9 @@ class ActiveHostController extends Notifier<HostRef> {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (gone(HostRef.decode(prefs.getString(prefsKey), fallback))) await prefs.setString(prefsKey, fallback.encode());
+      if (gone(_normalize(HostRef.decode(prefs.getString(prefsKey), fallback)))) {
+        await prefs.setString(prefsKey, fallback.encode());
+      }
     } catch (_) {}
   }
 }

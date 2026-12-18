@@ -11153,6 +11153,9 @@ class L10nKo extends L10n {
   String get desktopSoundsSection => '소리';
 
   @override
+  String get desktopWindowTrayHardwareRender => '하드웨어 렌더링으로 복원 후 다시 시작';
+
+  @override
   String get desktopWindowTrayOpen => '열기';
 
   @override
@@ -11160,6 +11163,9 @@ class L10nKo extends L10n {
 
   @override
   String get desktopWindowTrayQuit => '종료';
+
+  @override
+  String get desktopWindowTraySoftwareRender => '소프트웨어 렌더링으로 다시 시작';
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';

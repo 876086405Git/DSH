@@ -1,6 +1,8 @@
 {
+  "desktopWindowTrayHardwareRender": "ハードウェア描画に戻して再起動",
   "desktopWindowTrayOpen": "開く",
   "desktopWindowTrayPair": "スマホをペアリング",
   "desktopWindowTrayQuit": "終了",
+  "desktopWindowTraySoftwareRender": "ソフトウェア描画で再起動",
   "desktopWindowTrayTip": "DSH Go"
 }

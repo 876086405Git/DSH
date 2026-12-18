@@ -20477,6 +20477,12 @@ abstract class L10n {
   /// **'声音'**
   String get desktopSoundsSection;
 
+  /// No description provided for @desktopWindowTrayHardwareRender.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复硬件渲染并重启'**
+  String get desktopWindowTrayHardwareRender;
+
   /// No description provided for @desktopWindowTrayOpen.
   ///
   /// In zh, this message translates to:
@@ -20494,6 +20500,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'退出'**
   String get desktopWindowTrayQuit;
+
+  /// No description provided for @desktopWindowTraySoftwareRender.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用软件渲染重启'**
+  String get desktopWindowTraySoftwareRender;
 
   /// No description provided for @desktopWindowTrayTip.
   ///

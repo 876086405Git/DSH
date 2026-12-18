@@ -11127,6 +11127,9 @@ class L10nJa extends L10n {
   String get desktopSoundsSection => 'サウンド';
 
   @override
+  String get desktopWindowTrayHardwareRender => 'ハードウェア描画に戻して再起動';
+
+  @override
   String get desktopWindowTrayOpen => '開く';
 
   @override
@@ -11134,6 +11137,9 @@ class L10nJa extends L10n {
 
   @override
   String get desktopWindowTrayQuit => '終了';
+
+  @override
+  String get desktopWindowTraySoftwareRender => 'ソフトウェア描画で再起動';
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';

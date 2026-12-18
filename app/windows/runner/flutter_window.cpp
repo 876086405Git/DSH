@@ -77,8 +77,14 @@ bool ParseTrayItems(const flutter::EncodableValue* raw_items,
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             render_config::Resolution render_resolution,
+                             std::wstring render_config_path,
+                             std::wstring render_diag_path)
+    : project_(project),
+      render_resolution_(std::move(render_resolution)),
+      render_config_path_(std::move(render_config_path)),
+      render_diag_path_(std::move(render_diag_path)) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -95,8 +101,10 @@ bool FlutterWindow::OnCreate() {
       frame.right - frame.left, frame.bottom - frame.top, project_);
   // Ensure that basic setup of the controller was successful.
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    render_config::AppendDiagEvent(render_diag_path_, "on_create=failed_controller");
     return false;
   }
+  render_config::AppendDiagEvent(render_diag_path_, "on_create=ok");
   alive_->store(true, std::memory_order_release);
   RegisterPlugins(flutter_controller_->engine());
   RegisterWindowsChannel();
@@ -107,11 +115,15 @@ bool FlutterWindow::OnCreate() {
   // timer below does, so a start-up failure leaves a window with the error, not nothing.
   auto alive = alive_;
   HWND hwnd = GetHandle();
-  flutter_controller_->engine()->SetNextFrameCallback([alive, hwnd, this]() {
-    if (alive->load(std::memory_order_acquire) && !shown_ && hwnd != nullptr) {
-      ::SetTimer(hwnd, kShowFallbackTimer, 6000, nullptr);
-    }
-  });
+  std::wstring diag_path = render_diag_path_;
+  flutter_controller_->engine()->SetNextFrameCallback(
+      [alive, hwnd, diag_path = std::move(diag_path), this]() {
+        render_config::AppendDiagEvent(diag_path, "first_frame=ok");
+        if (alive->load(std::memory_order_acquire) && !shown_ &&
+            hwnd != nullptr) {
+          ::SetTimer(hwnd, kShowFallbackTimer, 6000, nullptr);
+        }
+      });
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -173,6 +185,10 @@ void FlutterWindow::HandleWindowsCall(
   } else if (method == "trayDestroy") {
     tray_.Destroy();
     result->Success(flutter::EncodableValue(true));
+  } else if (method == "getRenderMode") {
+    HandleGetRenderMode(std::move(result));
+  } else if (method == "setRenderMode") {
+    HandleSetRenderMode(args, std::move(result));
   } else {
     result->NotImplemented();
   }
@@ -297,6 +313,61 @@ void FlutterWindow::HandleTrayUpdate(
       return;
     }
     tray_.SetMenu(items);
+  }
+  result->Success(flutter::EncodableValue(true));
+}
+
+void FlutterWindow::HandleGetRenderMode(
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  flutter::EncodableMap map;
+  map[flutter::EncodableValue("mode")] = flutter::EncodableValue(
+      std::string(render_config::SavedModeName(render_resolution_.saved)));
+  map[flutter::EncodableValue("effective")] = flutter::EncodableValue(
+      std::string(render_config::EffectiveModeName(render_resolution_.effective)));
+  map[flutter::EncodableValue("source")] = flutter::EncodableValue(
+      std::string(render_config::SourceName(render_resolution_.source)));
+  map[flutter::EncodableValue("anglePlatform")] = flutter::EncodableValue(
+      Utf8FromUtf16(render_resolution_.angle_platform.c_str()));
+  result->Success(flutter::EncodableValue(map));
+}
+
+void FlutterWindow::HandleSetRenderMode(
+    const flutter::EncodableMap* args,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* raw_mode = FindString(args, "mode");
+  render_config::SavedMode next_mode = render_config::SavedMode::kAuto;
+  if (raw_mode == nullptr ||
+      !render_config::TryParseSavedModeStrict(*raw_mode, &next_mode)) {
+    result->Error("invalid_args", "mode must be 'software' or 'auto'");
+    return;
+  }
+  bool restart = false;
+  if (const auto* raw_restart = FindValue(args, "restart")) {
+    if (const auto* b = std::get_if<bool>(raw_restart)) {
+      restart = *b;
+    } else {
+      result->Error("invalid_args", "restart must be a boolean");
+      return;
+    }
+  }
+  if (!render_config::WriteSavedMode(render_config_path_, next_mode)) {
+    result->Error("write_failed", "could not persist render mode");
+    return;
+  }
+  render_resolution_.saved = next_mode;
+  render_config::AppendDiagEvent(
+      render_diag_path_,
+      std::string("set_render_mode=") + render_config::SavedModeName(next_mode));
+
+  if (restart) {
+    std::wstring exe_path = GetExecutablePath();
+    if (!render_config::RelaunchSelf(exe_path, ::GetCurrentProcessId(),
+                                     /*clear_angle_env=*/true,
+                                     /*software_fallback_retry=*/false)) {
+      result->Error("restart_failed", "could not launch restarted process");
+      return;
+    }
+    render_config::AppendDiagEvent(render_diag_path_, "relaunch=started");
   }
   result->Success(flutter::EncodableValue(true));
 }

@@ -12146,6 +12146,9 @@ class L10nRu extends L10n {
   String get desktopSoundsSection => 'Звуки';
 
   @override
+  String get desktopWindowTrayHardwareRender => 'Вернуть аппаратный рендеринг и перезапустить';
+
+  @override
   String get desktopWindowTrayOpen => 'Открыть';
 
   @override
@@ -12153,6 +12156,9 @@ class L10nRu extends L10n {
 
   @override
   String get desktopWindowTrayQuit => 'Выйти';
+
+  @override
+  String get desktopWindowTraySoftwareRender => 'Перезапустить с программным рендерингом';
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';

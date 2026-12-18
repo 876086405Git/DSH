@@ -8,16 +8,21 @@
 
 #include <atomic>
 #include <memory>
+#include <string>
 
+#include "render_config.h"
 #include "win32_window.h"
 #include "windows_tray.h"
 
 // A window that hosts a Flutter view plus Windows-native desktop channels
-// (firewall elevation and system tray).
+// (firewall elevation, system tray, and ANGLE render-mode controls).
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  FlutterWindow(const flutter::DartProject& project,
+                render_config::Resolution render_resolution,
+                std::wstring render_config_path,
+                std::wstring render_diag_path);
   virtual ~FlutterWindow();
 
  protected:
@@ -41,9 +46,17 @@ class FlutterWindow : public Win32Window {
   void HandleTrayUpdate(
       const flutter::EncodableMap* args,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleGetRenderMode(
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleSetRenderMode(
+      const flutter::EncodableMap* args,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   // The project to run.
   flutter::DartProject project_;
+  render_config::Resolution render_resolution_;
+  std::wstring render_config_path_;
+  std::wstring render_diag_path_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

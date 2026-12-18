@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "firewall_elevation.cpp"
   "flutter_window.cpp"
   "main.cpp"
+  "render_config.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "windows_tray.cpp"

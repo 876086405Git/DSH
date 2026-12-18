@@ -234,7 +234,13 @@ void main() {
 
       messenger.setMockMethodCallHandler(windowsChannel, (call) async {
         winCalls.add(call);
-        if (call.method == 'trayInit' || call.method == 'trayUpdate' || call.method == 'trayDestroy') {
+        if (call.method == 'getRenderMode') {
+          return {'mode': 'auto', 'effective': 'hardware', 'source': 'default', 'anglePlatform': ''};
+        }
+        if (call.method == 'trayInit' ||
+            call.method == 'trayUpdate' ||
+            call.method == 'trayDestroy' ||
+            call.method == 'setRenderMode') {
           return true;
         }
         return null;
@@ -258,11 +264,12 @@ void main() {
       await DesktopWindow.instance.debugInitTray();
       expect(DesktopWindow.instance.isTrayReady, isTrue);
 
-      final initArgs = winCalls.single.arguments! as Map;
+      final initCall = winCalls.firstWhere((c) => c.method == 'trayInit');
+      final initArgs = initCall.arguments! as Map;
       expect(initArgs['toolTip'], 'DSH Go');
       expect((initArgs['iconPath'] as String).endsWith(r'data\flutter_assets\desktop\app_icon.ico'), isTrue);
       final zhItems = (initArgs['items'] as List).cast<Map>();
-      expect(zhItems.map((e) => e['label']).whereType<String>().toList(), ['打开', '配对手机', '退出']);
+      expect(zhItems.map((e) => e['label']).whereType<String>().toList(), ['打开', '配对手机', '使用软件渲染重启', '退出']);
 
       // DesktopChannels handles `dsh/notify` `updateChannels` by refreshing the tray menu,
       // while leaving `status` unimplemented so NotifyChannel reports unavailable on desktop.
@@ -273,7 +280,10 @@ void main() {
       final updateCall = winCalls.last;
       expect(updateCall.method, 'trayUpdate');
       final enItems = ((updateCall.arguments! as Map)['items'] as List).cast<Map>();
-      expect(enItems.map((e) => e['label']).whereType<String>().toList(), ['Open', 'Pair a phone', 'Quit']);
+      expect(
+        enItems.map((e) => e['label']).whereType<String>().toList(),
+        ['Open', 'Pair a phone', 'Restart with software rendering', 'Quit'],
+      );
 
       // Switching back to AppLanguage.system sends `locale: null` before MaterialApp updates AppLocale.current;
       // channels.dart must resolve the system locale directly instead of keeping the previous `en` labels.
@@ -284,7 +294,78 @@ void main() {
 
       await DesktopChannels.handlers['dsh/notify']!('updateChannels', const <String, Object?>{});
       final sysItems = ((winCalls.last.arguments! as Map)['items'] as List).cast<Map>();
-      expect(sysItems.map((e) => e['label']).whereType<String>().toList(), ['打开', '配对手机', '退出']);
+      expect(sysItems.map((e) => e['label']).whereType<String>().toList(), ['打开', '配对手机', '使用软件渲染重启', '退出']);
+    });
+
+    test('native tray render-mode toggle persists mode and restarts cleanly (#3893)', () async {
+      await DesktopWindow.instance.debugInitTray();
+      expect(DesktopWindow.instance.isSoftwareRender, isFalse);
+
+      const codec = StandardMethodCodec();
+      await messenger.handlePlatformMessage(
+        'dsh/windows',
+        codec.encodeMethodCall(const MethodCall('onTrayAction', 'toggle_render_mode')),
+        (_) {},
+      );
+      await pumpEventQueue();
+
+      final setCall = winCalls.singleWhere((c) => c.method == 'setRenderMode');
+      expect(setCall.arguments, {'mode': 'software', 'restart': true});
+      expect(exitCodes, [0]);
+
+      // In software mode, the tray offers restoring hardware rendering and toggles back to `auto`.
+      DesktopWindow.instance.debugReset();
+      DesktopWindow.instance.debugUseNativeWindowsTray = true;
+      DesktopWindow.instance.debugQuitGrace = Duration.zero;
+      winCalls.clear();
+      exitCodes.clear();
+      DesktopWindow.instance.debugExit = exitCodes.add;
+      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+        winCalls.add(call);
+        if (call.method == 'getRenderMode') {
+          return {'mode': 'software', 'effective': 'software', 'source': 'config', 'anglePlatform': 'swiftshader'};
+        }
+        return true;
+      });
+
+      await DesktopWindow.instance.debugInitTray();
+      expect(DesktopWindow.instance.isSoftwareRender, isTrue);
+      final swItems = ((winCalls.firstWhere((c) => c.method == 'trayInit').arguments! as Map)['items'] as List)
+          .cast<Map>();
+      expect(swItems.map((e) => e['label']).whereType<String>().toList(), ['打开', '配对手机', '恢复硬件渲染并重启', '退出']);
+
+      await messenger.handlePlatformMessage(
+        'dsh/windows',
+        codec.encodeMethodCall(const MethodCall('onTrayAction', 'toggle_render_mode')),
+        (_) {},
+      );
+      await pumpEventQueue();
+      expect(winCalls.singleWhere((c) => c.method == 'setRenderMode').arguments, {'mode': 'auto', 'restart': true});
+      expect(exitCodes, [0]);
+    });
+
+    test('failed setRenderMode keeps the app running instead of quitting (#3893)', () async {
+      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+        winCalls.add(call);
+        if (call.method == 'getRenderMode') {
+          return {'mode': 'auto', 'effective': 'hardware', 'source': 'default', 'anglePlatform': ''};
+        }
+        if (call.method == 'setRenderMode') {
+          throw PlatformException(code: 'restart_failed', message: 'cannot relaunch');
+        }
+        return true;
+      });
+      await DesktopWindow.instance.debugInitTray();
+
+      const codec = StandardMethodCodec();
+      await messenger.handlePlatformMessage(
+        'dsh/windows',
+        codec.encodeMethodCall(const MethodCall('onTrayAction', 'toggle_render_mode')),
+        (_) {},
+      );
+      await pumpEventQueue();
+      expect(exitCodes, isEmpty);
+      expect(DesktopWindow.instance.isSoftwareRender, isFalse);
     });
 
     test('tray actions open, pair, and quit drive window lifecycle and clean up tray once', () async {
@@ -342,7 +423,10 @@ void main() {
       final restoredUpdates = winCalls.where((c) => c.method == 'trayUpdate').toList();
       expect(restoredUpdates, hasLength(1));
       final restoredItems = ((restoredUpdates.single.arguments! as Map)['items'] as List).cast<Map>();
-      expect(restoredItems.map((e) => e['label']).whereType<String>().toList(), ['Open', 'Pair a phone', 'Quit']);
+      expect(
+        restoredItems.map((e) => e['label']).whereType<String>().toList(),
+        ['Open', 'Pair a phone', 'Restart with software rendering', 'Quit'],
+      );
 
       await notify('unavailable');
       expect(DesktopWindow.instance.isTrayReady, isFalse);

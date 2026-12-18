@@ -11803,6 +11803,9 @@ class L10nEs extends L10n {
   String get desktopSoundsSection => 'Sonidos';
 
   @override
+  String get desktopWindowTrayHardwareRender => 'Restaurar renderizado por hardware y reiniciar';
+
+  @override
   String get desktopWindowTrayOpen => 'Abrir';
 
   @override
@@ -11810,6 +11813,9 @@ class L10nEs extends L10n {
 
   @override
   String get desktopWindowTrayQuit => 'Salir';
+
+  @override
+  String get desktopWindowTraySoftwareRender => 'Reiniciar con renderizado por software';
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';

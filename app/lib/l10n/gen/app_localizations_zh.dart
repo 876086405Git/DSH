@@ -11106,6 +11106,9 @@ class L10nZh extends L10n {
   String get desktopSoundsSection => '声音';
 
   @override
+  String get desktopWindowTrayHardwareRender => '恢复硬件渲染并重启';
+
+  @override
   String get desktopWindowTrayOpen => '打开';
 
   @override
@@ -11113,6 +11116,9 @@ class L10nZh extends L10n {
 
   @override
   String get desktopWindowTrayQuit => '退出';
+
+  @override
+  String get desktopWindowTraySoftwareRender => '使用软件渲染重启';
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';

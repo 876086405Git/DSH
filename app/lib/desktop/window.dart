@@ -60,6 +60,8 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   bool _pairPending = false;
   bool _trayReady = false;
   bool _nativeWindowsTray = false;
+  bool _softwareRender = false;
+  bool _switchingRenderMode = false;
   Locale? _trayLocale;
   bool _quitting = false;
   Timer? _saveBounds;
@@ -67,6 +69,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   @visibleForTesting
   bool get isTrayReady => _trayReady;
+
+  @visibleForTesting
+  bool get isSoftwareRender => _softwareRender;
 
   @visibleForTesting
   void Function(int code) debugExit = exit;
@@ -207,12 +212,45 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   bool get _useNativeWindowsTray => debugUseNativeWindowsTray ?? Platform.isWindows;
 
-  static List<Map<String, Object?>> _nativeMenuItems(L10n l10n) => [
+  List<Map<String, Object?>> _nativeMenuItems(L10n l10n) => [
     {'key': 'open', 'label': l10n.desktopWindowTrayOpen},
     {'key': 'pair', 'label': l10n.desktopWindowTrayPair},
     {'separator': true},
+    {
+      'key': 'toggle_render_mode',
+      'label': _softwareRender ? l10n.desktopWindowTrayHardwareRender : l10n.desktopWindowTraySoftwareRender,
+    },
+    {'separator': true},
     {'key': 'quit', 'label': l10n.desktopWindowTrayQuit},
   ];
+
+  Future<void> _syncRenderMode() async {
+    try {
+      final raw = await _windowsChannel.invokeMethod<Object?>('getRenderMode');
+      if (raw is Map) {
+        _softwareRender = raw['effective'] == 'software';
+      }
+    } on Object {
+      // Older runners or tests without getRenderMode keep the default hardware label.
+    }
+  }
+
+  Future<void> _toggleRenderModeAndRestart() async {
+    if (_quitting || _switchingRenderMode || !_nativeWindowsTray) return;
+    _switchingRenderMode = true;
+    final nextMode = _softwareRender ? 'auto' : 'software';
+    try {
+      final ok = await _windowsChannel.invokeMethod<bool>('setRenderMode', {'mode': nextMode, 'restart': true});
+      if (ok == true) {
+        _softwareRender = nextMode == 'software';
+        await quit();
+      }
+    } on Object catch (e, s) {
+      debugPrint('Render mode switch failed: $e\n$s');
+    } finally {
+      _switchingRenderMode = false;
+    }
+  }
 
   static String _windowsTrayIconPath() {
     final exeDir = File(Platform.resolvedExecutable).parent.path;
@@ -222,6 +260,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   Future<void> _initTray() async {
     if (_useNativeWindowsTray) {
       try {
+        await _syncRenderMode();
         _windowsChannel.setMethodCallHandler(_onWindowsCall);
         final ok = await _windowsChannel.invokeMethod<bool>('trayInit', {
           'iconPath': _windowsTrayIconPath(),
@@ -323,6 +362,8 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
         _pairPending = !_pairRequests.hasListener;
         unawaited(bringForward());
         _pairRequests.add(null);
+      case 'toggle_render_mode':
+        unawaited(_toggleRenderModeAndRestart());
       case 'quit':
         unawaited(quit());
     }
@@ -339,6 +380,8 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _pairPending = false;
     _trayReady = false;
     _nativeWindowsTray = false;
+    _softwareRender = false;
+    _switchingRenderMode = false;
     _trayLocale = null;
     _quitting = false;
     closeToTray.value = true;
