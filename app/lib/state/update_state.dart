@@ -15,6 +15,7 @@ import '../update/release.dart';
 import '../update/update_config.dart';
 import '../update/update_http.dart';
 import '../update/version.dart';
+import '../update/windows_installer.dart';
 import '../usage/usage_net.dart' show UsageDeviceChannel;
 import 'android_features.dart' show operatingSystemProvider;
 import 'app_info.dart';
@@ -27,7 +28,9 @@ import 'artifacts.dart';
 // ── Seams (tests override these) ─────────────────────────────────────────────
 
 final updateHttpProvider = Provider<UpdateHttp>((ref) => IoUpdateHttp());
-final updateInstallerProvider = Provider<UpdateInstaller>((ref) => const ChannelUpdateInstaller());
+final updateInstallerProvider = Provider<UpdateInstaller>(
+  (ref) => ref.watch(operatingSystemProvider) == 'windows' ? WindowsUpdateInstaller() : const ChannelUpdateInstaller(),
+);
 final privilegedInstallerProvider = Provider<PrivilegedInstaller>((ref) => const ChannelPrivilegedInstaller());
 final updateSourcesProvider = Provider<UpdateSources>((ref) => defaultUpdateSources());
 final updateClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
@@ -88,6 +91,7 @@ class AppUpdateState {
     required this.current,
     this.loaded = false,
     this.installable = true,
+    this.desktopInstaller = false,
     this.noticeOnly = false,
     this.autoCheck = true,
     this.flavor,
@@ -114,8 +118,11 @@ class AppUpdateState {
   /// Preferences were read; nothing automatic runs before that.
   final bool loaded;
 
-  /// Whether this build has the APK download and installation path.
+  /// Whether this build has an in-app download and installation path.
   final bool installable;
+
+  /// Windows desktop updater (downloads `windows-x64` setup.exe/zip, no APK routes).
+  final bool desktopInstaller;
 
   /// HarmonyOS checks the feed and offers a release page, never an APK.
   final bool noticeOnly;
@@ -176,13 +183,16 @@ class AppUpdateState {
   /// The same release from another source counts: the API's `1.2.0` is the manifest's
   /// `1.2.0+N` ([AppVersion.compareTo] reads builds only when both have one).
   bool get isSkipped => latest != null && AppVersion.tryParse(skippedVersion)?.compareTo(latest!.version) == 0;
-  ReleaseAsset? get asset => noticeOnly ? null : latest?.apkFor(flavor);
+  ReleaseAsset? get asset =>
+      noticeOnly ? null : (desktopInstaller ? latest?.desktopAsset : latest?.apkFor(flavor));
 
   /// What a download fetches in place of [asset]: the patch from the installed
   /// APK, unless one already failed for this release.
   ReleasePatch? get patch {
     final latest = this.latest;
-    if (latest == null || asset == null || latest.version.toString() == patchFailedVersion) return null;
+    if (desktopInstaller || latest == null || asset == null || latest.version.toString() == patchFailedVersion) {
+      return null;
+    }
     return latest.patchFor(flavor, installedSha256);
   }
 
@@ -199,6 +209,7 @@ class AppUpdateState {
   AppUpdateState copyWith({
     bool? loaded,
     bool? installable,
+    bool? desktopInstaller,
     bool? noticeOnly,
     bool? autoCheck,
     AppVersion? current,
@@ -224,6 +235,7 @@ class AppUpdateState {
   }) => AppUpdateState(
     loaded: loaded ?? this.loaded,
     installable: installable ?? this.installable,
+    desktopInstaller: desktopInstaller ?? this.desktopInstaller,
     noticeOnly: noticeOnly ?? this.noticeOnly,
     autoCheck: autoCheck ?? this.autoCheck,
     current: current ?? this.current,
@@ -389,10 +401,14 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     if (!ref.mounted) return;
     _prefs = prefs;
     if (app?.versionName case final name?) {
-      _userAgent = updaterUserAgent(version: name, build: app?.versionCode, abi: app?.androidAbi);
+      _userAgent = updaterUserAgent(version: name, build: app?.versionCode, abi: app?.androidAbi ?? app?.abi);
     }
-    final current = AppVersion.tryParse(app?.versionName)?.withBuild(app?.versionCode) ?? state.current;
-    final flavor = ApkFlavor.fromName(ref.read(updateFlavorNameProvider)) ?? ApkFlavor.fromAbi(app?.abi);
+    final isDesktopUpdater = app?.abi == desktopAssetKey;
+    final current = AppVersion.tryParse(app?.versionName)?.withBuild(isDesktopUpdater ? null : app?.versionCode) ??
+        (isDesktopUpdater ? state.current.withBuild(null) : state.current);
+    final flavor = isDesktopUpdater
+        ? null
+        : (ApkFlavor.fromName(ref.read(updateFlavorNameProvider)) ?? ApkFlavor.fromAbi(app?.abi));
     ReleaseInfo? cached;
     try {
       final raw = prefs.getString(_latestKey);
@@ -410,6 +426,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     state = state.copyWith(
       loaded: true,
       installable: installable,
+      desktopInstaller: isDesktopUpdater,
       autoCheck: prefs.getBool(_autoKey) ?? true,
       current: current,
       flavor: flavor,
@@ -419,9 +436,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       check: latest != null ? UpdateCheckPhase.available : UpdateCheckPhase.idle,
       patchFailedVersion: () => prefs.getString(_patchFailedKey),
     );
-    // No APK installer on this build: there is no self-update journal to read.
-    if (installable) await reconcileSelfUpdate();
-    if (ref.mounted) unawaited(_hashIfPatched());
+    // No Android APK installer on this build: there is no privileged self-update journal to read.
+    if (installable && !isDesktopUpdater) await reconcileSelfUpdate();
+    if (ref.mounted && !isDesktopUpdater) unawaited(_hashIfPatched());
   }
 
   void selectInstallRoute(UpdateInstallRoute route) {
@@ -702,25 +719,30 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     return state.check;
   }
 
+  ReleaseAsset? _assetOf(ReleaseInfo? release) =>
+      release == null ? null : (state.desktopInstaller ? release.desktopAsset : release.apkFor(state.flavor));
+
   /// [b] (a check's answer) against [a] (the offer on screen), for this
-  /// device's APK. The digest on screen includes one a download pinned there.
+  /// device's installer asset. The digest on screen includes one a download pinned there.
   _Answer _compare(ReleaseInfo? a, ReleaseInfo? b) {
     if (a == null || b == null) return a == null && b == null ? _Answer.same : _Answer.changed;
     if (a.version.toString() != b.version.toString()) return _Answer.changed;
-    final x = a.apkFor(state.flavor);
-    final y = b.apkFor(state.flavor);
+    final x = _assetOf(a);
+    final y = _assetOf(b);
     if (x == null || y == null) return x == null && y == null ? _Answer.same : _Answer.changed;
     if (x.name != y.name) return _Answer.changed;
     if (x.sha256 != null && y.sha256 != null && x.sha256 != y.sha256) return _Answer.conflict;
     return _Answer.same;
   }
 
-  /// [offer] (the same APK as on screen) with the digest on screen when it
+  /// [offer] (the same asset as on screen) with the digest on screen when it
   /// names none itself.
   ReleaseInfo? _keepDigest(ReleaseInfo? offer) {
-    final flavor = state.flavor;
     final known = state.asset?.sha256;
-    if (offer == null || flavor == null || known == null || offer.apkFor(flavor)?.sha256 != null) return offer;
+    if (offer == null || known == null || _assetOf(offer)?.sha256 != null) return offer;
+    if (state.desktopInstaller) return offer.withDesktopSha256(known);
+    final flavor = state.flavor;
+    if (flavor == null) return offer;
     return offer.withApkSha256(flavor, known);
   }
 
@@ -756,11 +778,17 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   /// names another digest for this file, or is no longer this file.
   bool _pin(AppVersion version, String asset, String sha256) {
     final latest = state.latest;
-    final flavor = state.flavor;
-    if (latest == null || flavor == null || !_offers(state, version, asset)) return false;
+    if (latest == null || !_offers(state, version, asset)) return false;
     final named = state.asset!.sha256;
     if (named != null) return named == sha256;
-    final pinned = latest.withApkSha256(flavor, sha256);
+    final ReleaseInfo pinned;
+    if (state.desktopInstaller) {
+      pinned = latest.withDesktopSha256(sha256);
+    } else {
+      final flavor = state.flavor;
+      if (flavor == null) return false;
+      pinned = latest.withApkSha256(flavor, sha256);
+    }
     state = state.copyWith(latest: () => pinned);
     unawaited(_prefs?.setString(_latestKey, jsonEncode(pinned.toManifestJson())));
     return true;
@@ -1003,6 +1031,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
 
   Future<void> install({UpdateInstallRoute route = UpdateInstallRoute.system, int? port}) async {
     if (_noticeOnly) return;
+    final effectiveRoute = state.desktopInstaller ? UpdateInstallRoute.system : route;
     final apk = _apk;
     if (!ref.mounted || apk == null || state.busy) return;
     if (!apk.isFile(state)) {
@@ -1018,7 +1047,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     // check that was still running all belong to the attempt that replaced it.
     final run = ++_run;
     state = state.copyWith(
-      task: UpdateTaskPhase.installing, problem: () => null, installRoute: route,
+      task: UpdateTaskPhase.installing, problem: () => null, installRoute: effectiveRoute,
       selfUpdate: const SelfUpdatePending(), privilegedErrorCode: () => null,
     );
     bool owns() => ref.mounted && run == _run;
@@ -1050,7 +1079,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
 
     try {
       if (!bound()) return await conflict();
-      final allowed = route != UpdateInstallRoute.system || await _installer.canRequestInstalls();
+      final allowed = effectiveRoute != UpdateInstallRoute.system || await _installer.canRequestInstalls();
       if (!owns()) return;
       if (!bound()) return await conflict();
       if (!allowed) {
@@ -1066,14 +1095,14 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       if (!inspection.valid) return await fail(UpdateProblem.invalid, discard: true);
       if (!inspection.samePackage) return await fail(UpdateProblem.notDsh, discard: true);
       if (inspection.signatureMatches == false ||
-          route != UpdateInstallRoute.system && inspection.signatureMatches != true) {
+          effectiveRoute != UpdateInstallRoute.system && inspection.signatureMatches != true) {
         return await fail(UpdateProblem.signature);
       }
       if (!apk.isVersion(inspection)) return await fail(UpdateProblem.checksum, discard: true);
       // Last look before the handoff: the digest the bytes were checked
       // against is still the one the offer on screen names.
       if (!bound()) return await conflict();
-      if (route != UpdateInstallRoute.system) {
+      if (effectiveRoute != UpdateInstallRoute.system) {
         final versionCode = inspection.versionCode;
         if (versionCode == null || versionCode <= 0 || (state.current.build != null && versionCode <= state.current.build!)) {
           return await fail(UpdateProblem.downgrade);
@@ -1082,12 +1111,12 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         final PrivilegedInstallResult result;
         try {
           result = await _privileged.install(
-            path: apk.file.path, sha256: apk.sha256, versionCode: versionCode, backend: route, port: port,
+            path: apk.file.path, sha256: apk.sha256, versionCode: versionCode, backend: effectiveRoute, port: port,
           );
         } catch (_) {
           if (owns()) {
             state = state.copyWith(selfUpdate: SelfUpdatePending(
-              state: SelfUpdatePendingState.unknown, backend: route, versionCode: versionCode, errorCode: 'outcomeUnknown',
+              state: SelfUpdatePendingState.unknown, backend: effectiveRoute, versionCode: versionCode, errorCode: 'outcomeUnknown',
             ));
           }
           _privilegedDispatching = false;
@@ -1101,7 +1130,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         if (result.outcomeUnknown || result.status == PrivilegedInstallOutcome.unknown ||
             result.status == PrivilegedInstallOutcome.success) {
           state = state.copyWith(selfUpdate: SelfUpdatePending(
-            state: SelfUpdatePendingState.unknown, backend: route, versionCode: versionCode, errorCode: result.errorCode,
+            state: SelfUpdatePendingState.unknown, backend: effectiveRoute, versionCode: versionCode, errorCode: result.errorCode,
           ));
           await reconcileSelfUpdate();
           return;

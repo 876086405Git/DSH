@@ -36,7 +36,10 @@ import '../../ui/shell/adaptive/adaptive_layout.dart';
 import '../../ui/shell/adaptive/adaptive_scaffold.dart';
 import '../../ui/shell/session_search_page.dart' show showSessionSearch;
 import '../../ui/theme/theme.dart';
+import '../../ui/update/update_sheet.dart' show checkForUpdates, showUpdateSheet;
 import '../../ui/workspace/workspaces_page.dart';
+import '../platform.dart';
+import '../window.dart';
 import 'desktop_bits.dart';
 import 'desktop_layout_state.dart';
 import 'desktop_shortcuts.dart';
@@ -69,6 +72,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   /// Built once first shown, then kept: each part stays as it was left.
   final _shown = <DesktopSection>{};
   late final AppLifecycleListener _lifecycle;
+  StreamSubscription<void>? _updateCheckRequests;
   bool _searching = false;
   bool _featuresOn = false;
   final _settingsOn = <DesktopSection>{};
@@ -81,6 +85,16 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
         if (mounted) unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
       },
     );
+    if (isDesktop) {
+      void runCheck() {
+        if (!mounted) return;
+        unawaited(checkForUpdates(context, ref));
+      }
+      _updateCheckRequests = DesktopWindow.instance.onUpdateCheckRequested.listen((_) => runCheck());
+      if (DesktopWindow.instance.consumeUpdateCheckRequest()) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => runCheck());
+      }
+    }
   }
 
   // Memoize derived desktop themes: desktopScrollbars() allocates fresh
@@ -103,6 +117,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   @override
   void dispose() {
+    unawaited(_updateCheckRequests?.cancel());
     _lifecycle.dispose();
     _fold.dispose();
     super.dispose();
@@ -315,6 +330,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
           onSettings: _openSettings,
           onManageWorkspaces: () => push(const WorkspacesPage()),
           onAgentSignIn: _signInAgent,
+          onUpdate: () => unawaited(showUpdateSheet(context)),
         ),
       ),
     );

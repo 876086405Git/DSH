@@ -416,6 +416,8 @@ void main() {
       await tester.scrollUntilVisible(closeToTray, 250, scrollable: scrollable);
       await tester.ensureVisible(closeToTray);
       await _settle(tester, 5);
+      await tester.drag(scrollable, const Offset(0, 180));
+      await _settle(tester, 5);
       expect(find.text('关闭窗口时收进托盘'), findsOneWidget);
       expect(DesktopWindow.instance.closeToTray.value, isTrue);
       await tester.tap(closeToTray);

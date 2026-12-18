@@ -12,6 +12,7 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "utils.h"
 #include "windows_clipboard.h"
+#include "windows_installer.h"
 
 namespace {
 
@@ -81,11 +82,13 @@ bool ParseTrayItems(const flutter::EncodableValue* raw_items,
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              render_config::Resolution render_resolution,
                              std::wstring render_config_path,
-                             std::wstring render_diag_path)
+                             std::wstring render_diag_path,
+                             bool start_minimized)
     : project_(project),
       render_resolution_(std::move(render_resolution)),
       render_config_path_(std::move(render_config_path)),
-      render_diag_path_(std::move(render_diag_path)) {}
+      render_diag_path_(std::move(render_diag_path)),
+      start_minimized_(start_minimized) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -122,7 +125,7 @@ bool FlutterWindow::OnCreate() {
       [alive, hwnd, diag_path = std::move(diag_path), this]() {
         render_config::AppendDiagEvent(diag_path, "first_frame=ok");
         if (alive->load(std::memory_order_acquire) && !shown_ &&
-            hwnd != nullptr) {
+            !start_minimized_ && hwnd != nullptr) {
           ::SetTimer(hwnd, kShowFallbackTimer, 6000, nullptr);
         }
       });
@@ -245,6 +248,16 @@ void FlutterWindow::HandleWindowsCall(
     HandleReadClipboardAttachment(args, std::move(result));
   } else if (method == "setDropEnabled") {
     HandleSetDropEnabled(call.arguments(), std::move(result));
+  } else if (method == "getAutoStart") {
+    result->Success(flutter::EncodableValue(windows_installer::GetAutoStart()));
+  } else if (method == "setAutoStart") {
+    HandleSetAutoStart(args, std::move(result));
+  } else if (method == "getDesktopInstallInfo") {
+    HandleGetDesktopInstallInfo(std::move(result));
+  } else if (method == "launchDesktopInstaller") {
+    HandleLaunchDesktopInstaller(args, std::move(result));
+  } else if (method == "revealInExplorer") {
+    HandleRevealInExplorer(args, std::move(result));
   } else {
     result->NotImplemented();
   }
@@ -492,6 +505,94 @@ void FlutterWindow::HandleSetDropEnabled(
     drop_target_->SetEnabled(enabled);
   }
   result->Success(flutter::EncodableValue(drop_target_ != nullptr));
+}
+
+void FlutterWindow::HandleSetAutoStart(
+    const flutter::EncodableMap* args,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* raw_enabled = FindValue(args, "enabled");
+  const auto* enabled = raw_enabled ? std::get_if<bool>(raw_enabled) : nullptr;
+  if (enabled == nullptr) {
+    result->Error("invalid_args", "enabled must be a boolean");
+    return;
+  }
+  bool ok = windows_installer::SetAutoStart(*enabled, GetExecutablePath());
+  if (!ok) {
+    result->Error("registry_failed", "could not update Windows auto-start entry");
+    return;
+  }
+  result->Success(flutter::EncodableValue(true));
+}
+
+void FlutterWindow::HandleGetDesktopInstallInfo(
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  auto info = windows_installer::GetInstallInfo(GetExecutablePath());
+  flutter::EncodableMap map;
+  map[flutter::EncodableValue("installed")] =
+      flutter::EncodableValue(info.installed);
+  map[flutter::EncodableValue("exePath")] =
+      flutter::EncodableValue(Utf8FromUtf16(info.exe_path.c_str()));
+  map[flutter::EncodableValue("installDir")] =
+      flutter::EncodableValue(Utf8FromUtf16(info.install_dir.c_str()));
+  map[flutter::EncodableValue("freeBytes")] =
+      flutter::EncodableValue(info.free_bytes);
+  result->Success(flutter::EncodableValue(std::move(map)));
+}
+
+void FlutterWindow::HandleLaunchDesktopInstaller(
+    const flutter::EncodableMap* args,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* raw_path = FindString(args, "path");
+  if (raw_path == nullptr || raw_path->empty()) {
+    result->Error("invalid_args", "path is required");
+    return;
+  }
+  std::wstring installer_path;
+  if (!Utf16FromUtf8(*raw_path, &installer_path)) {
+    result->Error("invalid_args", "path is not valid UTF-8");
+    return;
+  }
+  bool silent = false;
+  if (const auto* raw_silent = FindValue(args, "silent")) {
+    if (const auto* flag = std::get_if<bool>(raw_silent)) {
+      silent = *flag;
+    }
+  }
+  std::wstring install_dir;
+  if (const auto* raw_dir = FindString(args, "installDir")) {
+    if (!raw_dir->empty() && !Utf16FromUtf8(*raw_dir, &install_dir)) {
+      result->Error("invalid_args", "installDir is not valid UTF-8");
+      return;
+    }
+  }
+  auto outcome =
+      windows_installer::LaunchInstaller(installer_path, silent, install_dir);
+  if (!outcome.ok) {
+    result->Error(outcome.error_code, outcome.error_message);
+    return;
+  }
+  result->Success(flutter::EncodableValue(true));
+}
+
+void FlutterWindow::HandleRevealInExplorer(
+    const flutter::EncodableMap* args,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const auto* raw_path = FindString(args, "path");
+  if (raw_path == nullptr || raw_path->empty()) {
+    result->Error("invalid_args", "path is required");
+    return;
+  }
+  std::wstring target_path;
+  if (!Utf16FromUtf8(*raw_path, &target_path)) {
+    result->Error("invalid_args", "path is not valid UTF-8");
+    return;
+  }
+  auto outcome = windows_installer::RevealInExplorer(target_path);
+  if (!outcome.ok) {
+    result->Error(outcome.error_code, outcome.error_message);
+    return;
+  }
+  result->Success(flutter::EncodableValue(true));
 }
 
 LRESULT

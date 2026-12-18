@@ -11835,6 +11835,93 @@ class L10nEs extends L10n {
   String get desktopFoldersNotSupported => 'No se pueden adjuntar carpetas directamente';
 
   @override
+  String get desktopStepPrefs => 'Preferencias';
+
+  @override
+  String get desktopBack => 'Atrás';
+
+  @override
+  String get desktopAutoStart => 'Iniciar al encender';
+
+  @override
+  String get desktopAutoStartHint =>
+      'Abrir minimizado en la bandeja al iniciar sesión en Windows para mantener el host listo';
+
+  @override
+  String get desktopReopenWizard => 'Volver a abrir el asistente';
+
+  @override
+  String get desktopReopenWizardHint => 'Revisar de nuevo agentes locales, preferencias, vinculación móvil y firewall';
+
+  @override
+  String get desktopPrefsTitle => 'Adapta el escritorio a tu ritmo';
+
+  @override
+  String get desktopPrefsText =>
+      'Previsualiza el aspecto y el comportamiento en segundo plano; podrás cambiarlo en Ajustes.';
+
+  @override
+  String get desktopPrefsAutoUpdate => 'Buscar actualizaciones automáticamente';
+
+  @override
+  String get desktopPrefsAutoUpdateHint => 'Comprueba versiones cada día y permite actualizar en un clic desde la app';
+
+  @override
+  String desktopScanSummaryReady(int count) {
+    return '$count listos';
+  }
+
+  @override
+  String desktopScanSummaryInstallable(int count) {
+    return '$count instalables';
+  }
+
+  @override
+  String desktopScanSummarySignIn(int count) {
+    return '$count requieren inicio de sesión';
+  }
+
+  @override
+  String get desktopPhoneStepsTitle => 'Vincula en tres pasos';
+
+  @override
+  String get desktopPhoneStep1 => 'Abre DSH Go en tu teléfono y ve a Dispositivos';
+
+  @override
+  String get desktopPhoneStep2 => 'Pulsa Escanear y apunta al código QR de la izquierda';
+
+  @override
+  String get desktopPhoneStep3 => 'Conexión directa en red local y relevo cifrado automático fuera de casa';
+
+  @override
+  String get desktopFirewallAllowed => 'Regla de entrada LAN permitida';
+
+  @override
+  String get desktopReadyCardAgents => 'Agentes locales';
+
+  @override
+  String get desktopReadyCardAgentsNone => 'Instálalos cuando quieras en Agentes';
+
+  @override
+  String get desktopReadyCardDesktop => 'Preferencias';
+
+  @override
+  String get desktopReadyCardPhone => 'Teléfono';
+
+  @override
+  String get desktopReadyCardPhoneLater => 'Escanea cuando quieras en Dispositivos';
+
+  @override
+  String desktopUpdateAvailablePill(String version) {
+    return 'Actualización $version disponible';
+  }
+
+  @override
+  String desktopUpdateReadyPill(String version) {
+    return 'Actualización $version lista';
+  }
+
+  @override
   String get desktopWindowTrayHardwareRender => 'Restaurar renderizado por hardware y reiniciar';
 
   @override
@@ -11851,6 +11938,9 @@ class L10nEs extends L10n {
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';
+
+  @override
+  String get desktopWindowTrayCheckUpdate => 'Buscar actualizaciones';
 
   @override
   String get automaticDiagnosticsRecover => 'Recuperar registros locales';
@@ -36072,6 +36162,16 @@ class L10nEs extends L10n {
   String updateDownloadingPercent(int percent) {
     return 'Descargando $percent%';
   }
+
+  @override
+  String get updateDesktopInstallRestart => 'Instalar y reiniciar';
+
+  @override
+  String get updateDesktopInstallingNote =>
+      'Iniciando el instalador. La aplicación se cerrará y volverá a abrirse al terminar.';
+
+  @override
+  String get updateDesktopOpenInstaller => 'Abrir instalador manualmente';
 
   @override
   String get usageStatsTitle => 'Enviar estadísticas anónimas de uso';

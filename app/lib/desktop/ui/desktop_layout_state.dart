@@ -115,6 +115,14 @@ class DesktopFirstRunController extends Notifier<bool?> {
       await (await SharedPreferences.getInstance()).setBool(key, true);
     } catch (_) {}
   }
+
+  /// Shows the desktop setup wizard again (设置 → 重新打开安装向导).
+  Future<void> reopen() async {
+    state = false;
+    try {
+      await (await SharedPreferences.getInstance()).setBool(key, false);
+    } catch (_) {}
+  }
 }
 
 /// Null until read.

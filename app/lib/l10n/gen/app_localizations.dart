@@ -20525,6 +20525,156 @@ abstract class L10n {
   /// **'暂不支持直接附加文件夹'**
   String get desktopFoldersNotSupported;
 
+  /// No description provided for @desktopStepPrefs.
+  ///
+  /// In zh, this message translates to:
+  /// **'偏好'**
+  String get desktopStepPrefs;
+
+  /// No description provided for @desktopBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一步'**
+  String get desktopBack;
+
+  /// No description provided for @desktopAutoStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'开机自动启动'**
+  String get desktopAutoStart;
+
+  /// No description provided for @desktopAutoStartHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录 Windows 时自动启动并最小化到系统托盘，保持本机主机随时在线'**
+  String get desktopAutoStartHint;
+
+  /// No description provided for @desktopReopenWizard.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新打开安装向导'**
+  String get desktopReopenWizard;
+
+  /// No description provided for @desktopReopenWizardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'再次检查本机 Agent、桌面偏好、手机配对与防火墙设置'**
+  String get desktopReopenWizardHint;
+
+  /// No description provided for @desktopPrefsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'按你的习惯配置桌面端'**
+  String get desktopPrefsTitle;
+
+  /// No description provided for @desktopPrefsText.
+  ///
+  /// In zh, this message translates to:
+  /// **'现在就能即时预览外观与后台习惯，之后随时可在设置里调整。'**
+  String get desktopPrefsText;
+
+  /// No description provided for @desktopPrefsAutoUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动检查桌面端更新'**
+  String get desktopPrefsAutoUpdate;
+
+  /// No description provided for @desktopPrefsAutoUpdateHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'每天静默检查新版本，支持应用内一键下载并无感覆盖升级'**
+  String get desktopPrefsAutoUpdateHint;
+
+  /// No description provided for @desktopScanSummaryReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个已就绪'**
+  String desktopScanSummaryReady(int count);
+
+  /// No description provided for @desktopScanSummaryInstallable.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个可一键安装'**
+  String desktopScanSummaryInstallable(int count);
+
+  /// No description provided for @desktopScanSummarySignIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个待登录'**
+  String desktopScanSummarySignIn(int count);
+
+  /// No description provided for @desktopPhoneStepsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'三步完成配对'**
+  String get desktopPhoneStepsTitle;
+
+  /// No description provided for @desktopPhoneStep1.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开手机端 DSH Go，进入「设备」页'**
+  String get desktopPhoneStep1;
+
+  /// No description provided for @desktopPhoneStep2.
+  ///
+  /// In zh, this message translates to:
+  /// **'点右上角扫码，对准左侧二维码'**
+  String get desktopPhoneStep2;
+
+  /// No description provided for @desktopPhoneStep3.
+  ///
+  /// In zh, this message translates to:
+  /// **'同一局域网直连，外出自动切换加密中继'**
+  String get desktopPhoneStep3;
+
+  /// No description provided for @desktopFirewallAllowed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已放行局域网入站连接'**
+  String get desktopFirewallAllowed;
+
+  /// No description provided for @desktopReadyCardAgents.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机 Agent'**
+  String get desktopReadyCardAgents;
+
+  /// No description provided for @desktopReadyCardAgentsNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'随时可在 Agent 页一键安装'**
+  String get desktopReadyCardAgentsNone;
+
+  /// No description provided for @desktopReadyCardDesktop.
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面偏好'**
+  String get desktopReadyCardDesktop;
+
+  /// No description provided for @desktopReadyCardPhone.
+  ///
+  /// In zh, this message translates to:
+  /// **'手机配对'**
+  String get desktopReadyCardPhone;
+
+  /// No description provided for @desktopReadyCardPhoneLater.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后可在设备页扫码'**
+  String get desktopReadyCardPhoneLater;
+
+  /// No description provided for @desktopUpdateAvailablePill.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新版本 {version}'**
+  String desktopUpdateAvailablePill(String version);
+
+  /// No description provided for @desktopUpdateReadyPill.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版本 {version} 已就绪'**
+  String desktopUpdateReadyPill(String version);
+
   /// No description provided for @desktopWindowTrayHardwareRender.
   ///
   /// In zh, this message translates to:
@@ -20560,6 +20710,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'DSH Go'**
   String get desktopWindowTrayTip;
+
+  /// No description provided for @desktopWindowTrayCheckUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新'**
+  String get desktopWindowTrayCheckUpdate;
 
   /// No description provided for @automaticDiagnosticsRecover.
   ///
@@ -61858,6 +62014,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'正在下载 {percent}%'**
   String updateDownloadingPercent(int percent);
+
+  /// No description provided for @updateDesktopInstallRestart.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装并重启'**
+  String get updateDesktopInstallRestart;
+
+  /// No description provided for @updateDesktopInstallingNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在启动安装程序，应用将自动关闭并在更新完成后重新打开。'**
+  String get updateDesktopInstallingNote;
+
+  /// No description provided for @updateDesktopOpenInstaller.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动打开安装程序'**
+  String get updateDesktopOpenInstaller;
 
   /// No description provided for @usageStatsTitle.
   ///

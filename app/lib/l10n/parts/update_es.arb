@@ -82,5 +82,8 @@
   "updateOpenPermissionSettings": "Activar",
   "updateNoAbiPackage": "Todavía no hay un paquete {abi} para esta versión. Revisa la página de lanzamientos.",
   "updateNoPackage": "Todavía no hay paquete para esta versión. Revisa la página de lanzamientos.",
-  "updateDownloadingPercent": "Descargando {percent}%"
+  "updateDownloadingPercent": "Descargando {percent}%",
+  "updateDesktopInstallRestart": "Instalar y reiniciar",
+  "updateDesktopInstallingNote": "Iniciando el instalador. La aplicación se cerrará y volverá a abrirse al terminar.",
+  "updateDesktopOpenInstaller": "Abrir instalador manualmente"
 }

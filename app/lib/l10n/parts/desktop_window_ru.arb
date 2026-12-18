@@ -4,5 +4,6 @@
   "desktopWindowTrayPair": "Сопрячь телефон",
   "desktopWindowTrayQuit": "Выйти",
   "desktopWindowTraySoftwareRender": "Перезапустить с программным рендерингом",
-  "desktopWindowTrayTip": "DSH Go"
+  "desktopWindowTrayTip": "DSH Go",
+  "desktopWindowTrayCheckUpdate": "Проверить обновления"
 }

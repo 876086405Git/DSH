@@ -56,8 +56,13 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   /// Closing the window hides it to the tray (设置). Off, closing quits.
   final closeToTray = ValueNotifier(true);
 
+  /// Launch minimized to the system tray on Windows sign-in (HKCU Run).
+  final autoStart = ValueNotifier(false);
+
   final _pairRequests = StreamController<void>.broadcast();
+  final _updateCheckRequests = StreamController<void>.broadcast();
   bool _pairPending = false;
+  bool _updateCheckPending = false;
   bool _trayReady = false;
   bool _nativeWindowsTray = false;
   bool _softwareRender = false;
@@ -93,11 +98,22 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     return pending;
   }
 
+  /// The tray menu's 检查更新: the app brings itself forward and runs an interactive update check.
+  Stream<void> get onUpdateCheckRequested => _updateCheckRequests.stream;
+
+  /// True once if an update check was asked for before anyone listened.
+  bool consumeUpdateCheckRequest() {
+    final pending = _updateCheckPending;
+    _updateCheckPending = false;
+    return pending;
+  }
+
   /// Sets the window up and shows it where it was. Call once, before `runApp`.
-  Future<void> init() async {
+  Future<void> init({bool startMinimized = false}) async {
     if (!isDesktop) return;
     final prefs = _prefs = await SharedPreferences.getInstance();
     closeToTray.value = prefs.getBool(_closeToTrayKey) ?? true;
+    await _syncAutoStart();
     // Resolve startup language before creating the tray menu so English systems never start with Chinese labels.
     AppLocale.use(
       AppLocale.resolve(
@@ -120,18 +136,52 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       ),
       () async {
         if (bounds != null) await windowManager.setBounds(bounds);
-        if (maximized) await windowManager.maximize();
-        await windowManager.show();
-        await windowManager.focus();
+        if (!startMinimized) {
+          if (maximized) await windowManager.maximize();
+          await windowManager.show();
+          await windowManager.focus();
+        }
       },
     );
-    isMaximized.value = maximized;
+    isMaximized.value = !startMinimized && maximized;
     await _initTray();
+    if (startMinimized && !_trayReady) {
+      await bringForward();
+    }
   }
 
   Future<void> setCloseToTray(bool value) async {
     closeToTray.value = value;
     await _prefs?.setBool(_closeToTrayKey, value);
+  }
+
+  Future<bool> setAutoStart(bool value) async {
+    if (!Platform.isWindows) {
+      autoStart.value = value;
+      return true;
+    }
+    try {
+      final ok = await _windowsChannel.invokeMethod<bool>('setAutoStart', {'enabled': value});
+      if (ok == true) {
+        autoStart.value = value;
+        return true;
+      }
+    } on Object catch (e, s) {
+      debugPrint('Auto-start update failed: $e\n$s');
+    }
+    return false;
+  }
+
+  Future<void> _syncAutoStart() async {
+    if (!Platform.isWindows) return;
+    try {
+      final enabled = await _windowsChannel.invokeMethod<bool>('getAutoStart');
+      if (enabled != null) {
+        autoStart.value = enabled;
+      }
+    } on Object {
+      // Older runners or tests without getAutoStart leave the default false.
+    }
   }
 
   Widget dragArea({required Widget child}) => isDesktop ? DragToMoveArea(child: child) : child;
@@ -215,6 +265,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   List<Map<String, Object?>> _nativeMenuItems(L10n l10n) => [
     {'key': 'open', 'label': l10n.desktopWindowTrayOpen},
     {'key': 'pair', 'label': l10n.desktopWindowTrayPair},
+    {'key': 'check_update', 'label': l10n.desktopWindowTrayCheckUpdate},
     {'separator': true},
     {
       'key': 'toggle_render_mode',
@@ -316,6 +367,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       items: [
         MenuItem(key: 'open', label: l10n.desktopWindowTrayOpen),
         MenuItem(key: 'pair', label: l10n.desktopWindowTrayPair),
+        MenuItem(key: 'check_update', label: l10n.desktopWindowTrayCheckUpdate),
         MenuItem.separator(),
         MenuItem(key: 'quit', label: l10n.desktopWindowTrayQuit),
       ],
@@ -362,6 +414,10 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
         _pairPending = !_pairRequests.hasListener;
         unawaited(bringForward());
         _pairRequests.add(null);
+      case 'check_update':
+        _updateCheckPending = !_updateCheckRequests.hasListener;
+        unawaited(bringForward());
+        _updateCheckRequests.add(null);
       case 'toggle_render_mode':
         unawaited(_toggleRenderModeAndRestart());
       case 'quit':
@@ -378,6 +434,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _saveBounds = null;
     _prefs = null;
     _pairPending = false;
+    _updateCheckPending = false;
     _trayReady = false;
     _nativeWindowsTray = false;
     _softwareRender = false;
@@ -385,6 +442,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     _trayLocale = null;
     _quitting = false;
     closeToTray.value = true;
+    autoStart.value = false;
     isMaximized.value = false;
     debugUseNativeWindowsTray = null;
     debugExit = exit;

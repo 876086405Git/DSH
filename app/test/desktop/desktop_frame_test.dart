@@ -325,7 +325,7 @@ void main() {
     expect(find.text('已连上'), findsNothing);
   });
 
-  testWidgets('the first run goes through its three steps, the phone skippable', (tester) async {
+  testWidgets('the first run goes through its four steps, the phone skippable', (tester) async {
     final container = await _pump(tester, firstRunDone: false);
     expect(find.byType(DesktopFirstRun), findsOneWidget);
     expect(find.byType(DesktopSidebar), findsNothing);
@@ -336,6 +336,9 @@ void main() {
     expect(find.text('登录'), findsOneWidget);
     expect(find.text('安装'), findsOneWidget);
 
+    await tester.tap(find.text('下一步'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('wizard-theme-dark')), findsOneWidget);
     await tester.tap(find.text('下一步'));
     await _settle(tester);
     await tester.tap(find.text('跳过'));
@@ -388,7 +391,7 @@ void main() {
     expect(firstRun, findsOneWidget);
     final card = find.descendant(of: firstRun, matching: find.byType(GlassSurface)).first;
     final cardRect = tester.getRect(card);
-    expect(cardRect.width, lessThanOrEqualTo(660));
+    expect(cardRect.width, lessThanOrEqualTo(700));
     expect(cardRect.left, moreOrLessEquals(1180 - cardRect.right, epsilon: 0.5));
 
     // Notice stays suppressed throughout desktop first run.
@@ -399,6 +402,8 @@ void main() {
     expect(container.read(usageStatsProvider).noticed, isFalse);
 
     // Finish first run: the compact frosted usage notice appears on the main desktop frame.
+    await tester.tap(find.text('下一步'));
+    await _settle(tester);
     await tester.tap(find.text('下一步'));
     await _settle(tester);
     await tester.tap(find.text('跳过'));

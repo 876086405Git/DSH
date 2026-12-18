@@ -23,7 +23,8 @@ class FlutterWindow : public Win32Window {
   FlutterWindow(const flutter::DartProject& project,
                 render_config::Resolution render_resolution,
                 std::wstring render_config_path,
-                std::wstring render_diag_path);
+                std::wstring render_diag_path,
+                bool start_minimized = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -59,6 +60,17 @@ class FlutterWindow : public Win32Window {
   void HandleSetDropEnabled(
       const flutter::EncodableValue* args,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleSetAutoStart(
+      const flutter::EncodableMap* args,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleGetDesktopInstallInfo(
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleLaunchDesktopInstaller(
+      const flutter::EncodableMap* args,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleRevealInExplorer(
+      const flutter::EncodableMap* args,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   // The project to run.
   flutter::DartProject project_;
@@ -81,6 +93,7 @@ class FlutterWindow : public Win32Window {
 
   // Whether the window has been shown yet (see the fallback in OnCreate).
   bool shown_ = false;
+  bool start_minimized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

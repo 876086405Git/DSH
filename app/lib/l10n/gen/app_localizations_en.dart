@@ -11686,6 +11686,93 @@ class L10nEn extends L10n {
   String get desktopFoldersNotSupported => 'Folders can\'t be attached directly';
 
   @override
+  String get desktopStepPrefs => 'Preferences';
+
+  @override
+  String get desktopBack => 'Back';
+
+  @override
+  String get desktopAutoStart => 'Start on sign-in';
+
+  @override
+  String get desktopAutoStartHint => 'Launch minimized to the system tray at Windows sign-in so this host stays ready';
+
+  @override
+  String get desktopReopenWizard => 'Reopen setup wizard';
+
+  @override
+  String get desktopReopenWizardHint =>
+      'Walk through local agents, preferences, phone pairing, and firewall setup again';
+
+  @override
+  String get desktopPrefsTitle => 'Tailor the desktop to your workflow';
+
+  @override
+  String get desktopPrefsText =>
+      'Preview the look and background habits live—you can adjust everything later in Settings.';
+
+  @override
+  String get desktopPrefsAutoUpdate => 'Check for desktop updates automatically';
+
+  @override
+  String get desktopPrefsAutoUpdateHint => 'Silently checks daily and supports one-click in-app updates';
+
+  @override
+  String desktopScanSummaryReady(int count) {
+    return '$count ready';
+  }
+
+  @override
+  String desktopScanSummaryInstallable(int count) {
+    return '$count installable';
+  }
+
+  @override
+  String desktopScanSummarySignIn(int count) {
+    return '$count need sign-in';
+  }
+
+  @override
+  String get desktopPhoneStepsTitle => 'Pair in three steps';
+
+  @override
+  String get desktopPhoneStep1 => 'Open DSH Go on your phone and go to Devices';
+
+  @override
+  String get desktopPhoneStep2 => 'Tap Scan and point the camera at the QR code';
+
+  @override
+  String get desktopPhoneStep3 => 'Connects directly on LAN and falls back to encrypted relay away from home';
+
+  @override
+  String get desktopFirewallAllowed => 'LAN inbound rule is allowed';
+
+  @override
+  String get desktopReadyCardAgents => 'Local agents';
+
+  @override
+  String get desktopReadyCardAgentsNone => 'Install anytime from Agents';
+
+  @override
+  String get desktopReadyCardDesktop => 'Desktop habits';
+
+  @override
+  String get desktopReadyCardPhone => 'Phone pairing';
+
+  @override
+  String get desktopReadyCardPhoneLater => 'Scan anytime from Devices';
+
+  @override
+  String desktopUpdateAvailablePill(String version) {
+    return 'Update $version available';
+  }
+
+  @override
+  String desktopUpdateReadyPill(String version) {
+    return 'Update $version ready';
+  }
+
+  @override
   String get desktopWindowTrayHardwareRender => 'Restore hardware rendering & restart';
 
   @override
@@ -11702,6 +11789,9 @@ class L10nEn extends L10n {
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';
+
+  @override
+  String get desktopWindowTrayCheckUpdate => 'Check for updates';
 
   @override
   String get automaticDiagnosticsRecover => 'Recover local records';
@@ -35515,6 +35605,16 @@ class L10nEn extends L10n {
   String updateDownloadingPercent(int percent) {
     return 'Downloading $percent%';
   }
+
+  @override
+  String get updateDesktopInstallRestart => 'Install & restart';
+
+  @override
+  String get updateDesktopInstallingNote =>
+      'Launching the installer. The app will close and reopen automatically once updated.';
+
+  @override
+  String get updateDesktopOpenInstaller => 'Open installer manually';
 
   @override
   String get usageStatsTitle => 'Send anonymous usage stats';

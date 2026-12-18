@@ -210,7 +210,11 @@ while read -r hash name; do
   SHA[$name]=$(sha256sum "$DIST/$name" | cut -d' ' -f1)
   [[ "${SHA[$name]}" == "$hash" ]] || die "$name: SHA-256 differs from SHA256SUMS"
   SIZE[$name]=$(stat -c %s "$DIST/$name")
-  TYPE[$name]=$([[ "$name" == *.apk ]] && echo application/vnd.android.package-archive || echo application/octet-stream)
+  case "$name" in
+    *.apk) TYPE[$name]=application/vnd.android.package-archive ;;
+    *.zip) TYPE[$name]=application/zip ;;
+    *) TYPE[$name]=application/octet-stream ;;
+  esac
   CACHE[$name]=$IMMUTABLE
   FILES+=("$name")
 done <"$SUMS"
@@ -229,6 +233,7 @@ DL_LATEST=$([[ $DL_ON == 1 && $LATEST == 1 && "$VERSION" != *-* ]] && echo 1 || 
 # GitHub's release page offers arm64 only: two APKs side by side made most people
 # stop and pick. The x86_64 one is linked under "Other builds" in its notes.
 X64=$(jq -r '.assets.x64.name // empty' "$MANIFEST")
+DESKTOP_WIN=$(jq -r '.assets["windows-x64"].name // empty' "$MANIFEST")
 GH_FILES=()
 for name in "${FILES[@]}"; do [[ "$name" == "$X64" ]] || GH_FILES+=("$name"); done
 
@@ -443,11 +448,11 @@ else
   HELPERS_ZH='`update.json`、`SHA256SUMS` 和增量包 `*.dshdelta`' HELPERS_EN='`update.json`, `SHA256SUMS` and the `*.dshdelta` patches'
 fi
 cat >"$TMP/gh-notes.md" <<NOTES
-**手机安装：只需下载 [\`$ARM64\`]($GITHUB_DOWNLOAD_BASE/$TAG/$ARM64)。**
+**手机安装：只需下载 [\`$ARM64\`]($GITHUB_DOWNLOAD_BASE/$TAG/$ARM64)。**$([[ -n "$DESKTOP_WIN" ]] && printf '\n\n**Windows 桌面端一键安装包：下载 [`%s`](%s/%s/%s)。**' "$DESKTOP_WIN" "$GITHUB_DOWNLOAD_BASE" "$TAG" "$DESKTOP_WIN")
 
 $HELPERS_ZH 供自动更新与校验使用，无需手动下载。GitHub 自动生成的 Source code 是源码包，不是安装包。
 
-**Install on your phone: download [\`$ARM64\`]($GITHUB_DOWNLOAD_BASE/$TAG/$ARM64).**
+**Install on your phone: download [\`$ARM64\`]($GITHUB_DOWNLOAD_BASE/$TAG/$ARM64).**$([[ -n "$DESKTOP_WIN" ]] && printf '\n\n**Windows desktop one-click installer: download [`%s`](%s/%s/%s).**' "$DESKTOP_WIN" "$GITHUB_DOWNLOAD_BASE" "$TAG" "$DESKTOP_WIN")
 
 $HELPERS_EN support automatic updates and verification. You do not need to download them manually. GitHub's Source code archives are not installers.
 

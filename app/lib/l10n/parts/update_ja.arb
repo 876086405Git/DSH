@@ -82,5 +82,8 @@
   "updateOpenPermissionSettings": "設定を開く",
   "updateNoAbiPackage": "このバージョンにはまだ {abi} 用パッケージがありません。リリースページをご確認ください。",
   "updateNoPackage": "このバージョンにはまだパッケージがありません。リリースページをご確認ください。",
-  "updateDownloadingPercent": "ダウンロード中 {percent}%"
+  "updateDownloadingPercent": "ダウンロード中 {percent}%",
+  "updateDesktopInstallRestart": "インストールして再起動",
+  "updateDesktopInstallingNote": "インストーラーを起動しています。更新完了後にアプリは自動で再起動します。",
+  "updateDesktopOpenInstaller": "インストーラーを手動で開く"
 }

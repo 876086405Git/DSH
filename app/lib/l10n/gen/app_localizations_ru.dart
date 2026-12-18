@@ -12181,6 +12181,91 @@ class L10nRu extends L10n {
   String get desktopFoldersNotSupported => 'Папки нельзя прикрепить напрямую';
 
   @override
+  String get desktopStepPrefs => 'Настройки';
+
+  @override
+  String get desktopBack => 'Назад';
+
+  @override
+  String get desktopAutoStart => 'Запускать при входе';
+
+  @override
+  String get desktopAutoStartHint => 'Запускать свёрнутым в системный трей при входе в Windows';
+
+  @override
+  String get desktopReopenWizard => 'Открыть мастер настройки снова';
+
+  @override
+  String get desktopReopenWizardHint => 'Повторно проверить локальных агентов, параметры, телефон и брандмауэр';
+
+  @override
+  String get desktopPrefsTitle => 'Настройте приложение под себя';
+
+  @override
+  String get desktopPrefsText => 'Оцените тему и фоновое поведение сразу — всё можно изменить позже в настройках.';
+
+  @override
+  String get desktopPrefsAutoUpdate => 'Автоматически проверять обновления';
+
+  @override
+  String get desktopPrefsAutoUpdateHint => 'Ежедневная тихая проверка и обновление в один клик прямо из приложения';
+
+  @override
+  String desktopScanSummaryReady(int count) {
+    return 'Готово: $count';
+  }
+
+  @override
+  String desktopScanSummaryInstallable(int count) {
+    return 'Можно установить: $count';
+  }
+
+  @override
+  String desktopScanSummarySignIn(int count) {
+    return 'Нужен вход: $count';
+  }
+
+  @override
+  String get desktopPhoneStepsTitle => 'Подключение за 3 шага';
+
+  @override
+  String get desktopPhoneStep1 => 'Откройте DSH Go на телефоне и перейдите в «Устройства»';
+
+  @override
+  String get desktopPhoneStep2 => 'Нажмите «Сканировать» и наведите камеру на QR-код слева';
+
+  @override
+  String get desktopPhoneStep3 => 'Прямое соединение в локальной сети и зашифрованный ретранслятор вне дома';
+
+  @override
+  String get desktopFirewallAllowed => 'Входящее правило LAN разрешено';
+
+  @override
+  String get desktopReadyCardAgents => 'Локальные агенты';
+
+  @override
+  String get desktopReadyCardAgentsNone => 'Можно установить позже в разделе «Агенты»';
+
+  @override
+  String get desktopReadyCardDesktop => 'Параметры';
+
+  @override
+  String get desktopReadyCardPhone => 'Телефон';
+
+  @override
+  String get desktopReadyCardPhoneLater => 'Можно отсканировать позже в «Устройствах»';
+
+  @override
+  String desktopUpdateAvailablePill(String version) {
+    return 'Доступна версия $version';
+  }
+
+  @override
+  String desktopUpdateReadyPill(String version) {
+    return 'Версия $version готова';
+  }
+
+  @override
   String get desktopWindowTrayHardwareRender => 'Вернуть аппаратный рендеринг и перезапустить';
 
   @override
@@ -12197,6 +12282,9 @@ class L10nRu extends L10n {
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';
+
+  @override
+  String get desktopWindowTrayCheckUpdate => 'Проверить обновления';
 
   @override
   String get automaticDiagnosticsRecover => 'Восстановить локальные записи';
@@ -36941,6 +37029,16 @@ class L10nRu extends L10n {
   String updateDownloadingPercent(int percent) {
     return 'Загрузка $percent%';
   }
+
+  @override
+  String get updateDesktopInstallRestart => 'Установить и перезапустить';
+
+  @override
+  String get updateDesktopInstallingNote =>
+      'Запускается установщик. Приложение закроется и откроется снова после обновления.';
+
+  @override
+  String get updateDesktopOpenInstaller => 'Открыть установщик вручную';
 
   @override
   String get usageStatsTitle => 'Отправлять анонимную статистику';

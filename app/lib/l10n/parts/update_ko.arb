@@ -82,5 +82,8 @@
   "updateOpenPermissionSettings": "켜러 가기",
   "updateNoAbiPackage": "이 릴리스에는 아직 {abi} 설치 파일이 없어요. 릴리스 페이지를 확인해 주세요.",
   "updateNoPackage": "이 릴리스에는 아직 설치 파일이 없어요. 릴리스 페이지를 확인해 주세요.",
-  "updateDownloadingPercent": "다운로드 중 {percent}%"
+  "updateDownloadingPercent": "다운로드 중 {percent}%",
+  "updateDesktopInstallRestart": "설치 후 재시작",
+  "updateDesktopInstallingNote": "설치 프로그램을 시작하고 있습니다. 업데이트가 끝나면 앱이 자동으로 다시 열립니다.",
+  "updateDesktopOpenInstaller": "설치 프로그램 직접 열기"
 }

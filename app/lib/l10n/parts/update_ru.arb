@@ -82,5 +82,8 @@
   "updateOpenPermissionSettings": "Включить",
   "updateNoAbiPackage": "Для этого релиза пока нет пакета {abi}. Проверьте страницу релизов.",
   "updateNoPackage": "Для этого релиза пока нет установочного пакета. Проверьте страницу релизов.",
-  "updateDownloadingPercent": "Загрузка {percent}%"
+  "updateDownloadingPercent": "Загрузка {percent}%",
+  "updateDesktopInstallRestart": "Установить и перезапустить",
+  "updateDesktopInstallingNote": "Запускается установщик. Приложение закроется и откроется снова после обновления.",
+  "updateDesktopOpenInstaller": "Открыть установщик вручную"
 }

@@ -11179,6 +11179,91 @@ class L10nKo extends L10n {
   String get desktopFoldersNotSupported => '폴더는 직접 첨부할 수 없어요';
 
   @override
+  String get desktopStepPrefs => '환경 설정';
+
+  @override
+  String get desktopBack => '이전';
+
+  @override
+  String get desktopAutoStart => '로그인 시 자동 시작';
+
+  @override
+  String get desktopAutoStartHint => 'Windows 로그인 시 트레이로 최소화해 실행하여 호스트를 항상 준비합니다';
+
+  @override
+  String get desktopReopenWizard => '설치 마법사 다시 열기';
+
+  @override
+  String get desktopReopenWizardHint => '로컬 Agent, 데스크톱 설정, 휴대폰 페어링 및 방화벽을 다시 확인합니다';
+
+  @override
+  String get desktopPrefsTitle => '작업 방식에 맞게 데스크톱 설정';
+
+  @override
+  String get desktopPrefsText => '테마와 백그라운드 동작을 바로 미리 볼 수 있으며, 설정에서 언제든 바꿀 수 있습니다.';
+
+  @override
+  String get desktopPrefsAutoUpdate => '데스크톱 업데이트 자동 확인';
+
+  @override
+  String get desktopPrefsAutoUpdateHint => '매일 새 버전을 조용히 확인하고 앱 안에서 원클릭 업데이트를 지원합니다';
+
+  @override
+  String desktopScanSummaryReady(int count) {
+    return '$count개 준비됨';
+  }
+
+  @override
+  String desktopScanSummaryInstallable(int count) {
+    return '$count개 설치 가능';
+  }
+
+  @override
+  String desktopScanSummarySignIn(int count) {
+    return '$count개 로그인 필요';
+  }
+
+  @override
+  String get desktopPhoneStepsTitle => '3단계로 페어링';
+
+  @override
+  String get desktopPhoneStep1 => '휴대폰에서 DSH Go를 열고 \'기기\' 탭으로 이동하세요';
+
+  @override
+  String get desktopPhoneStep2 => '스캔을 눌러 왼쪽 QR 코드를 비추세요';
+
+  @override
+  String get desktopPhoneStep3 => '같은 LAN에서는 직접 연결되고 외출 시 암호화 릴레이로 자동 전환됩니다';
+
+  @override
+  String get desktopFirewallAllowed => 'LAN 인바운드 규칙이 허용되었습니다';
+
+  @override
+  String get desktopReadyCardAgents => '로컬 Agent';
+
+  @override
+  String get desktopReadyCardAgentsNone => 'Agent 화면에서 언제든 설치';
+
+  @override
+  String get desktopReadyCardDesktop => '데스크톱 설정';
+
+  @override
+  String get desktopReadyCardPhone => '휴대폰 페어링';
+
+  @override
+  String get desktopReadyCardPhoneLater => '기기 화면에서 나중에 스캔';
+
+  @override
+  String desktopUpdateAvailablePill(String version) {
+    return '새 버전 $version 사용 가능';
+  }
+
+  @override
+  String desktopUpdateReadyPill(String version) {
+    return '새 버전 $version 준비됨';
+  }
+
+  @override
   String get desktopWindowTrayHardwareRender => '하드웨어 렌더링으로 복원 후 다시 시작';
 
   @override
@@ -11195,6 +11280,9 @@ class L10nKo extends L10n {
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';
+
+  @override
+  String get desktopWindowTrayCheckUpdate => '업데이트 확인';
 
   @override
   String get automaticDiagnosticsRecover => '로컬 기록 복구';
@@ -34017,6 +34105,15 @@ class L10nKo extends L10n {
   String updateDownloadingPercent(int percent) {
     return '다운로드 중 $percent%';
   }
+
+  @override
+  String get updateDesktopInstallRestart => '설치 후 재시작';
+
+  @override
+  String get updateDesktopInstallingNote => '설치 프로그램을 시작하고 있습니다. 업데이트가 끝나면 앱이 자동으로 다시 열립니다.';
+
+  @override
+  String get updateDesktopOpenInstaller => '설치 프로그램 직접 열기';
 
   @override
   String get usageStatsTitle => '익명 사용 통계 보내기';

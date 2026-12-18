@@ -24,9 +24,9 @@ import 'ui/settings/font_licenses.dart';
 import 'ui/tavern/tavern_home_page.dart';
 import 'ui/theme/theme.dart';
 
-Future<void> main() => runWithFrameProbe(_startApp);
+Future<void> main([List<String> args = const []]) => runWithFrameProbe(() => _startApp(args));
 
-Future<void> _startApp() async {
+Future<void> _startApp([List<String> args = const []]) async {
   if (!frameProbeEnabled) SteadyFrameBinding();
   WidgetsFlutterBinding.ensureInitialized();
   appErrorCapture.install();
@@ -45,7 +45,7 @@ Future<void> _startApp() async {
   // through AnnotatedRegion(dshSystemOverlay(...)).
   if (isDesktop) {
     // No system bars to colour; the window is set up (frameless, remembered place, tray) first.
-    await DesktopWindow.instance.init();
+    await DesktopWindow.instance.init(startMinimized: args.contains('--minimized'));
   } else {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(dshSystemOverlay(PlatformDispatcher.instance.platformBrightness));

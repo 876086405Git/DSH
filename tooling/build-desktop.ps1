@@ -1,12 +1,16 @@
-# Builds the Windows desktop app and zips it: tooling/build-desktop.ps1 [-Out dist] [-Entry <dart file>]
+# Builds the Windows desktop app into a portable zip and (when Inno Setup 6 is available)
+# a one-click installer:
+#   tooling/build-desktop.ps1 [-Out dist] [-Entry <dart file>] [-NoInstaller] [-NoZip] [-Iscc <path>]
 # -Entry builds another entry point (app/integration_test/desktop_real.dart, for tooling/desktop/run-real.ps1 -Exe) and
-# names the zip with -entry; the shipped zip is the build without it.
-# The zip holds a clean staging of the release folder plus data/node/node.exe (Node 22 LTS, win-x64, the host's runtime).
-# An installer comes later.
+# names the zip with -entry; the shipped build is without -Entry.
+# Both outputs package the release folder plus data/node/node.exe (Node 22 LTS, win-x64, the host's runtime).
 param(
   [string]$Out = (Join-Path $PSScriptRoot '../dist'),
   [string]$Entry = '',
-  [string]$Flutter = $(if ($env:FLUTTER_BIN) { $env:FLUTTER_BIN } else { 'flutter' })
+  [string]$Flutter = $(if ($env:FLUTTER_BIN) { $env:FLUTTER_BIN } else { 'flutter' }),
+  [string]$Iscc = $(if ($env:ISCC_BIN) { $env:ISCC_BIN } else { '' }),
+  [switch]$NoInstaller,
+  [switch]$NoZip
 )
 $ErrorActionPreference = 'Stop'
 
@@ -45,8 +49,9 @@ if ($actual -ne $NodeZipSha256) {
 
 $tmp = Join-Path $cache 'extract'
 $stage = Join-Path $cache 'stage'
+$art = Join-Path $cache 'installer-art'
 try {
-  foreach ($dir in $tmp, $stage) {
+  foreach ($dir in $tmp, $stage, $art) {
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
   }
   New-Item -ItemType Directory -Force $stage | Out-Null
@@ -90,12 +95,55 @@ try {
 
   $version = (Select-String -Path (Join-Path $app 'pubspec.yaml') -Pattern '^version:\s*([\d.]+)').Matches[0].Groups[1].Value
   New-Item -ItemType Directory -Force $Out | Out-Null
-  $target = Join-Path (Resolve-Path $Out).Path "dsh-go-windows-x64-$version$(if ($Entry) { '-entry' }).zip"
-  if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
-  Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $target
-  "built $target"
+  $outAbs = (Resolve-Path $Out).Path
+
+  if (-not $NoZip) {
+    $target = Join-Path $outAbs "dsh-go-windows-x64-$version$(if ($Entry) { '-entry' }).zip"
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
+    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $target
+    "built $target"
+  }
+
+  if (-not $NoInstaller -and -not $Entry) {
+    $isccExe = $Iscc
+    if (-not $isccExe) {
+      $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+      if ($cmd) { $isccExe = $cmd.Source }
+    }
+    if (-not $isccExe) {
+      $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+        (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+      )
+      foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c)) { $isccExe = $c; break }
+      }
+    }
+    if ($isccExe) {
+      $python = Get-Command python3 -ErrorAction SilentlyContinue
+      if (-not $python) { $python = Get-Command python -ErrorAction SilentlyContinue }
+      if (-not $python) { throw 'python3/python is required to generate Inno Setup artwork' }
+      & $python.Source (Join-Path $PSScriptRoot 'desktop/make-installer-art.py') --out $art
+      if ($LASTEXITCODE -ne 0) { throw 'make-installer-art.py failed' }
+
+      $iss = Join-Path $PSScriptRoot 'desktop/installer.iss'
+      $setupBase = "dsh-go-windows-x64-$version-setup"
+      & $isccExe `
+        "/DAppVersion=$version" `
+        "/DStageDir=$stage" `
+        "/DArtDir=$art" `
+        "/DOutputDir=$outAbs" `
+        "/DOutputBaseFilename=$setupBase" `
+        $iss
+      if ($LASTEXITCODE -ne 0) { throw 'ISCC.exe failed to build installer' }
+      "built $(Join-Path $outAbs "$setupBase.exe")"
+    } else {
+      Write-Warning 'Inno Setup 6 (ISCC.exe) not found; skipped building -setup.exe (portable zip is ready).'
+    }
+  }
 } finally {
-  foreach ($dir in $tmp, $stage) {
+  foreach ($dir in $tmp, $stage, $art) {
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }

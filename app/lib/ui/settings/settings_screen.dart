@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_bits.dart';
+import '../../desktop/ui/desktop_layout_state.dart' show desktopFirstRunDoneProvider;
 import '../../desktop/window.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/local_footprint.dart';
@@ -282,7 +283,19 @@ class SettingsScreen extends ConsumerWidget {
             if (!desktop) const NotificationSettingsTile(tint: SettingsHues.general),
             if (!desktop) const VoiceSettingsTile(tint: SettingsHues.general),
             const PerformanceSettingsTile(tint: SettingsHues.general),
-            if (desktop)
+            if (desktop) ...[
+              ValueListenableBuilder<bool>(
+                valueListenable: DesktopWindow.instance.autoStart,
+                builder: (context, autoStart, _) => SettingsSwitchTile(
+                  key: const ValueKey('settings-auto-start'),
+                  icon: AppIcons.autostart,
+                  tint: SettingsHues.general,
+                  title: l10n.desktopAutoStart,
+                  subtitle: l10n.desktopAutoStartHint,
+                  value: autoStart,
+                  onChanged: (v) => unawaited(DesktopWindow.instance.setAutoStart(v)),
+                ),
+              ),
               ValueListenableBuilder<bool>(
                 valueListenable: DesktopWindow.instance.closeToTray,
                 builder: (context, closeToTray, _) => SettingsSwitchTile(
@@ -295,6 +308,18 @@ class SettingsScreen extends ConsumerWidget {
                   onChanged: (v) => unawaited(DesktopWindow.instance.setCloseToTray(v)),
                 ),
               ),
+              SettingsTile(
+                key: const ValueKey('settings-reopen-wizard'),
+                icon: AppIcons.featured,
+                tint: SettingsHues.general,
+                title: l10n.desktopReopenWizard,
+                subtitle: l10n.desktopReopenWizardHint,
+                onTap: () {
+                  unawaited(ref.read(desktopFirstRunDoneProvider.notifier).reopen());
+                  Navigator.of(context).maybePop();
+                },
+              ),
+            ],
             if (!desktop) ...[
               SettingsTile(
                 icon: AppIcons.keepAlive,

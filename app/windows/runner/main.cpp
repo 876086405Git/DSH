@@ -105,7 +105,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // the UI look at a fraction of the memory and frame time.
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
-  FlutterWindow window(project, render_resolution, config_path, diag_path);
+  bool start_minimized = false;
+  for (const auto& arg : command_line_arguments) {
+    if (arg == "--minimized") {
+      start_minimized = true;
+      break;
+    }
+  }
+
+  FlutterWindow window(project, render_resolution, config_path, diag_path,
+                       start_minimized);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"DSH Go", origin, size)) {
