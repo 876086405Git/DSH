@@ -2,6 +2,64 @@
 
 每个版本先中文、后英文。发版时把对应版本的正文（不含版本标题）作为 Release 正文，见 `docs/release.md`。
 
+## 2.1.1 · 2026-12-18
+
+### 中文
+
+这是 `2.1.0` 之后的一次功能增强与全端稳定性更新：把自定义模型渠道与本地协议互转网关带给全部 Agent 后端，新增日/俄/西/韩四语界面与六语 README，大幅升级 Windows 桌面端剪贴板粘贴、文件拖拽上传与本机/WSL Agent CLI 扫描体验，并集中修复蜂巢协作、托管主机、远程 SSH 及 Android / iOS / 鸿蒙三端的多项核心稳定性问题。
+
+如果 DSH Go 帮到了你，欢迎去 [GitHub 给仓库点一颗 Star](https://github.com/ccch1mneyyy/dsh-go) 支持一下！
+
+#### 新功能
+
+- **多 Agent 自定义模型渠道与本地协议互转网关。**
+  - 自定义模型渠道现已覆盖全部 Agent 后端（DSH、Claude Code、Codex 与各类 ACP 智能体），支持独立 OAuth 状态探测与对话中随时切换模型渠道。
+  - 内置本地回环多协议互转网关，自动在 OpenAI / Anthropic 等协议间桥接转换，降低不同 Agent 引擎接入同一模型渠道的配置门槛。
+- **内置日语、俄语、西班牙语与韩语多语言适配。**
+  - App 内置语言扩展至 6 种（中文、英文、日语、俄语、西班牙语、韩语），同步为非中英鲸屿卡片页脚补齐防溢出缩放保护；仓库文档新增六语 README（默认英文）并配齐多 Agent、蜂巢与 Live2D 伙伴小屋实机展示图。
+- **Windows 桌面端体验持续增强（`dsh-go-windows-x64-2.1.1.zip`）。**
+  - **剪贴板粘贴与文件拖拽上传**：聊天输入框支持直接粘贴剪贴板图片/附件以及直接拖入本地文件发送，同时完善截断 DIB 位图处理与拖拽回调稳定性。
+  - **本机与 WSL Agent CLI 扫描引擎升级**：支持实时 PATH 解析、冷启动安全的 WSL 扫描、渐进式后台刷新（SWR）与自定义 CLI 路径覆盖，检测更准、刷新更轻快。
+  - **原生插件插槽与桌面全功能入口对齐**：补齐原生插槽挂载点、`ui.json` 隐藏项控制与桌面端全功能入口。
+
+#### 修复
+
+- **蜂巢多 Agent 协作与跨设备节点完善。** 支持蜂巢房间席位移除与重新绑定、删除会话后死句柄自动自愈、离线同步的单调墓碑删群以及基于 SSH `agent-host` 的跨设备蜂巢节点接入；同步加固通道背压、中继 ACK、房间事务、安装锁与 ACP 生命周期处理。
+- **桌面端、托管主机与会话同步修复。** 修复托管 `dsh web` 启停生命周期与双实例探测，SSH 远程引导支持只读复用存活的 `agent-host` `dsh web` 实例；补齐外部桌面会话工作区同步与通知轮询并避免抢占活跃对话轮次；修复桌面端 DeepSeek 账号登录、本机地址规范化、Windows ANGLE 软件渲染回落与中断对话误报引擎重启文案。
+- **远程 SSH 凭据脱敏与手动回退。** 已保存的 SSH 私钥、口令、密码与附着令牌不再明文回填到编辑框，改以已保存状态展示并支持留空保留、替换或显式清除；自动检测 Agent 失败时直观展示具体原因并提供手动路径与自定义 ACP 回退入口。
+- **Android / iOS / 鸿蒙三端稳定性修复。**
+  - **Android**：区分主动停止与 LMK 外部误杀，即使包装器以退出码 0 退出也能按退避策略自动恢复；重构后台虚拟屏释放流程，先清理专属虚拟屏上的任务再销毁虚拟屏，修复主屏抢焦与销毁卡死问题。
+  - **iOS**：修复语音通话 TTS 与异常崩溃问题。
+  - **鸿蒙**：修复鸿蒙 small-icu 环境下 `Intl.Segmenter` 闪退问题，并同步更新 OHOS/iOS 引擎组合删除钩子校验。
+
+### English
+
+This release follows `2.1.0` with major workflow upgrades and cross-platform stability fixes: custom Model Channels with a local loopback protocol-translation gateway for all Agent backends, 4 new built-in UI languages (Japanese, Russian, Spanish, Korean) with six-language READMEs, clipboard paste & drag-and-drop uploads plus upgraded local/WSL CLI discovery on Windows Desktop, and targeted stability fixes across Agent Hive, managed hosts, SSH remotes, Android, iOS, and HarmonyOS.
+
+If DSH Go helps your workflow, please consider [giving the repository a Star on GitHub](https://github.com/ccch1mneyyy/dsh-go)!
+
+#### New Features
+
+- **Custom Model Channels & local protocol-translation gateway across all Agents.**
+  - Custom Model Channels now work across every Agent backend (DSH, Claude Code, Codex, and ACP agents), with independent OAuth probing and seamless mid-workflow channel switching.
+  - A built-in local loopback gateway translates between model protocols automatically so different Agent engines can share the same channel smoothly.
+- **Built-in Japanese, Russian, Spanish & Korean localization.**
+  - Expanded in-app UI localization to 6 languages with overflow-safe Whale Island footer scaling, alongside six-language repository READMEs (English default) featuring multi-Agent, Hive, and Live2D Companion screenshots.
+- **Windows Desktop upgrades (`dsh-go-windows-x64-2.1.1.zip`).**
+  - **Clipboard paste & drag-and-drop attachments:** Paste images/attachments directly from the clipboard or drag files into the Desktop composer, with safer DIB handling and drop callback preservation.
+  - **Upgraded local & WSL Agent CLI discovery:** Live PATH resolution, cold-start-safe WSL scanning, progressive SWR refresh, and per-host custom CLI path overrides.
+  - **Native plugin slots & desktop entry parity:** Aligned native plugin slot mount points, `ui.json` hidden-item controls, and full-feature Desktop entry points.
+
+#### Fixes
+
+- **Agent Hive & cross-device node reliability.** Added Hive seat removal/rebind, dead-handle self-healing after session deletion, monotonic tombstones for offline room deletion sync, and SSH `agent-host` cross-device Hive nodes; hardened tunnel backpressure, relay ACKs, room transactions, install locks, and ACP lifecycle handling.
+- **Desktop, managed host & session sync fixes.** Fixed managed `dsh web` start/stop lifecycle and dual-instance probing, reused live `agent-host` `dsh web` instances read-only during SSH bootstrap, completed external session workspace sync and notification polling without hijacking active turns, and fixed Desktop DeepSeek sign-in, local host normalization, Windows ANGLE software fallback, and interrupted-turn wording.
+- **SSH secret redaction & manual agent fallback.** Saved SSH private keys, passphrases, passwords, and attach tokens are no longer prefilled into text fields (keep-if-empty semantics with explicit replace/clear); failed agent auto-detection now surfaces actionable error reasons with direct manual CLI path and custom ACP fallback entries.
+- **Android, iOS & HarmonyOS stability fixes.**
+  - **Android:** Distinguishes intentional stops from unexpected external/LMK kills even when wrappers exit with code 0 so automatic backoff recovery works reliably; drains tasks scoped to the owned virtual display before tearing it down to prevent main-screen focus steal and teardown deadlocks.
+  - **iOS:** Fixed voice-call TTS and exception crashes.
+  - **HarmonyOS:** Fixed `Intl.Segmenter` crashes under HarmonyOS small-icu and synced OHOS/iOS session-deletion composition checks.
+
 ## 2.1.0 · 2026-12-17
 
 ### 中文
