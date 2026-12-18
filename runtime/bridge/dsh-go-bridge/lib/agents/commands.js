@@ -251,13 +251,36 @@ export function createAgentCommands(hub, {
       return hub.channelDsh(channelIdOf(message), route);
     },
     async list(message) {
-      return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true, only: message.only }), live: hub.liveSessions() };
+      const listOpts = {
+        locale: message.lang,
+        refresh: message.refresh === true,
+        only: message.only,
+        mode: message.mode,
+        wsl: message.wsl,
+      };
+      const snapshot = typeof hub.listSnapshot === 'function'
+        ? await hub.listSnapshot(listOpts)
+        : { backends: await hub.list(listOpts) };
+      return {
+        backends: snapshot.backends,
+        live: hub.liveSessions(),
+        ...(snapshot.wsl ? { wsl: snapshot.wsl } : {}),
+      };
+    },
+    async 'backend-path-set'(message) {
+      const backend = str(message.backend, 128);
+      if (!backend) throw bad('backend is required');
+      if (message.path !== undefined && message.path !== null && typeof message.path !== 'string') {
+        throw bad('path must be a string or null');
+      }
+      return hub.setBackendPath(backend, message.path ?? null, { locale: message.lang });
     },
     settings(message) {
-      const { idleMinutes, maxLive } = message;
+      const { idleMinutes, maxLive, scanWsl } = message;
       if (idleMinutes !== undefined && ![0, 5, 10, 30, 60].includes(idleMinutes)) throw bad('idleMinutes must be 0, 5, 10, 30 or 60');
       if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 8)) throw bad('maxLive must be an integer from 1 to 8');
-      return hub.settings({ idleMinutes, maxLive });
+      if (scanWsl !== undefined && typeof scanWsl !== 'boolean') throw bad('scanWsl must be a boolean');
+      return hub.settings({ idleMinutes, maxLive, scanWsl });
     },
     async sessions(message) {
       return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });

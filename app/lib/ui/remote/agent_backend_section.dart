@@ -162,7 +162,13 @@ class AgentBackendSection extends ConsumerWidget {
   }
 
   Future<void> _tap(BuildContext context, WidgetRef ref, AgentBackendInfo backend) async {
-    if (backend.installVersion != null) return installAgentWithNotice(context, ref, backend);
+    if (backend.isChecking) return _open(context, AgentSettingsPage.route(backend.id));
+    if (backend.stale) {
+      if (agentBackendCanInstall(backend)) return installAgentWithNotice(context, ref, backend);
+      return _open(context, AgentSettingsPage.route(backend.id));
+    }
+    if (backend.isBroken) return _open(context, AgentSettingsPage.route(backend.id));
+    if (!backend.installed && backend.installVersion != null) return installAgentWithNotice(context, ref, backend);
     // How to get it, on its own page.
     if (!backend.installed) return _open(context, AgentSettingsPage.route(backend.id));
     // Signing in first; the page chooses it once it can run, or on 「仍然使用」.

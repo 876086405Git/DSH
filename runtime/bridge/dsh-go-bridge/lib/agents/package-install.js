@@ -1,7 +1,9 @@
 // Package-manager processes shared by local SDK and global CLI installation.
 import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { dedupePathEntries, injectNodeDir, pathKeyOf, splitPathEnv } from './cli-env.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 
 const NPMJS = 'https://registry.npmjs.org/';
@@ -11,13 +13,32 @@ const DOWNLOAD_ERRORS = new Set([...NETWORK_ERRORS, 'E502', 'E503', 'E504', 'ERR
 const STOP_GRACE_MS = 1000;
 
 /** Prefer JS entry points so Windows paths never pass through cmd.exe. */
-export function managerCommand(name) {
+export function managerCommand(name, { env = process.env } = {}) {
   const entries = name === 'npm' ? ['npm-cli.js'] : ['pnpm.mjs', 'pnpm.cjs'];
   const bin = dirname(process.execPath);
   const entryAt = directory => entries.map(entry => join(directory, 'node_modules', name, 'bin', entry)).find(existsSync);
   const bundled = entryAt(join(bin, '..', 'lib')) ?? entryAt(bin);
   if (bundled) return { name, file: process.execPath, args: [bundled] };
-  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+  const rawPath = env[pathKeyOf(env)] ?? '';
+  const pathDirs = splitPathEnv(rawPath);
+  const home = homedir();
+  const fallbackDirs = rawPath === '' ? [] : (process.platform === 'win32'
+    ? [
+      env.APPDATA && join(env.APPDATA, 'npm'),
+      env.PNPM_HOME,
+      env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'pnpm'),
+      env.VOLTA_HOME && join(env.VOLTA_HOME, 'bin'),
+      join(home, '.volta', 'bin'),
+      'C:\\Program Files\\nodejs',
+    ]
+    : [
+      join(home, '.local', 'share', 'pnpm'),
+      join(home, 'Library', 'pnpm'),
+      join(home, '.volta', 'bin'),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+    ]).filter(Boolean);
+  for (const directory of dedupePathEntries([...pathDirs, ...fallbackDirs])) {
     for (const suffix of process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : ['']) {
       const file = join(directory, `${name}${suffix}`);
       try {
@@ -37,7 +58,7 @@ export function managerCommand(name) {
   return undefined;
 }
 
-export function runManager(manager, args, { cwd, signal, onLine } = {}) {
+export function runManager(manager, args, { cwd, signal, onLine, env = process.env } = {}) {
   return new Promise(resolve => {
     const tail = [];
     let stdout = '', failureCode, lifecycle = false, child, killTimer, closed;
@@ -59,7 +80,7 @@ export function runManager(manager, args, { cwd, signal, onLine } = {}) {
     if (signal?.aborted) { resolve({ code: null, tail }); return; }
     const grouped = process.platform !== 'win32';
     try {
-      child = spawn(manager.file, [...manager.args, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: grouped });
+      child = spawn(manager.file, [...manager.args, ...args], { cwd, env: injectNodeDir(env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: grouped });
     } catch (error) {
       keep(error.message);
       resolve({ code: null, tail });

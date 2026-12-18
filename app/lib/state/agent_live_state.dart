@@ -36,13 +36,13 @@ final agentHostSettingsProvider = FutureProvider.autoDispose<AgentHostSettings?>
   }
 });
 
-/// Sets one of the Host's limits. Null when set, else what went wrong.
-Future<String?> setAgentHostSettings(WidgetRef ref, {int? idleMinutes, int? maxLive}) async {
+/// Sets one of the Host's limits or scan toggles. Null when set, else what went wrong.
+Future<String?> setAgentHostSettings(WidgetRef ref, {int? idleMinutes, int? maxLive, bool? scanWsl}) async {
   final connection = ref.read(activeConnectionProvider).value;
   if (connection == null) return '';
   final channel = connection.client.openAgentChannel();
   try {
-    await channel.settings(idleMinutes: idleMinutes, maxLive: maxLive);
+    await channel.settings(idleMinutes: idleMinutes, maxLive: maxLive, scanWsl: scanWsl);
     ref.invalidate(agentHostSettingsProvider);
     return null;
   } on DshException catch (error) {

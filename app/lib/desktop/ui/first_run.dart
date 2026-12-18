@@ -24,9 +24,13 @@ import '../../state/agent_known_state.dart' show acpDshBackendId;
 import '../../ui/chat/agent/agent_mark.dart';
 import '../../ui/common/fluid_bits.dart' show DrawnCheck;
 import '../../ui/common/status_dot.dart' show StatusTone;
-import '../../ui/remote/agent_settings_page.dart' show AgentSettingsPage, agentBackendStatus, installAgentWithNotice;
+import '../../ui/providers/provider_widgets.dart' show ProviderDot;
+import '../../ui/remote/agent_scan_widgets.dart' show truncateCliPath;
+import '../../ui/remote/agent_settings_page.dart'
+    show AgentSettingsPage, agentBackendCanInstall, agentBackendStatus, installAgentWithNotice;
 import '../../ui/remote/agent_sign_in_page.dart' show AgentRowSpinner;
 import '../../ui/shell/brand_mark.dart';
+import '../../ui/theme/app_icons.dart';
 import '../../ui/theme/theme.dart';
 import '../dsh_presence.dart';
 import '../this_computer.dart';
@@ -236,66 +240,58 @@ class _Scan extends ConsumerStatefulWidget {
 }
 
 class _ScanState extends ConsumerState<_Scan> {
-  /// How many have lit up.
-  int _lit = 0;
-  Timer? _light;
-
-  /// One after another, so the person sees each one found.
-  void _lightUp(int count) {
-    if (_light != null || _lit >= count) return;
-    if (AppMotion.reduced(context)) {
-      setState(() => _lit = count);
-      return;
-    }
-    _light = Timer.periodic(const Duration(milliseconds: 320), (timer) {
-      if (!mounted || _lit >= count) {
-        timer.cancel();
-        _light = null;
-        return;
-      }
-      setState(() => _lit++);
-    });
-  }
-
   @override
-  void dispose() {
-    _light?.cancel();
-    super.dispose();
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final theme = Theme.of(context);
     final snapshot = ref.watch(agentBackendsProvider);
+    final scanState = ref.watch(agentBackendsScanProvider);
     final dsh = ref.watch(dshPresenceProvider).value;
     final starting = ref.watch(thisComputerProvider.select((c) => c.phase == ThisComputerPhase.starting));
     final hideAcpDsh = dsh != null && dsh.installed;
     final backends = [
       for (final backend in snapshot.value?.backends ?? const <AgentBackendInfo>[])
         if ((!hideAcpDsh || backend.id != acpDshBackendId) &&
-            (!backend.acp || backend.installed || backend.id == 'acp:agy'))
+            (!backend.acp || backend.installed || backend.cliFound || backend.isChecking || backend.id == 'acp:agy'))
           backend,
     ];
-    final rows = <Widget Function(bool lit)>[
-      if (dsh != null) (lit) => _DshRow(dsh: dsh, lit: lit),
-      for (final backend in backends) (lit) => _AgentRow(backend: backend, lit: lit),
+    final rows = <Widget>[
+      if (dsh != null) _DshRow(dsh: dsh, lit: true),
+      for (final backend in backends) _AgentRow(backend: backend, lit: true),
     ];
-    final looking = starting || snapshot.isLoading && backends.isEmpty;
-    if (!looking && rows.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _lightUp(rows.length));
-    final done = !looking && _lit >= rows.length;
+    final looking = starting || (snapshot.isLoading && backends.isEmpty);
+    final checkingCount = backends.where((b) => b.isChecking).length;
+    final totalCount = rows.length;
+    final settledCount = totalCount - checkingCount;
+    final rescanning = scanState.isRescanning || checkingCount > 0;
+    final done = !looking && !rescanning && totalCount > 0;
+    final double? progress;
+    if (looking || totalCount == 0 || (scanState.isRescanning && checkingCount == 0)) {
+      progress = null;
+    } else {
+      progress = settledCount / totalCount;
+    }
     final hairline = DshSurfaces.of(context).card.hairline;
     final items = <Widget>[
       if (looking || rows.isEmpty)
         for (var i = 0; i < 3; i++) const _FoundRow(lit: false)
       else
-        for (final (i, row) in rows.indexed) row(i < _lit),
+        ...rows,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Heading(title: l10n.desktopScanTitle, text: done ? l10n.desktopScanText : l10n.desktopScanLooking),
         const SizedBox(height: 12),
-        _ScanLine(progress: looking || rows.isEmpty ? null : _lit / rows.length),
+        _ScanLine(progress: progress),
         const SizedBox(height: 10),
         DecoratedBox(
           decoration: ShapeDecoration(
@@ -319,13 +315,26 @@ class _ScanState extends ConsumerState<_Scan> {
           ),
         ),
         const SizedBox(height: 24),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: FilledButton(
-            style: _primaryButtonStyle(Theme.of(context)),
-            onPressed: widget.onNext,
-            child: Text(l10n.desktopNext),
-          ),
+        Row(
+          children: [
+            TextButton.icon(
+              key: const ValueKey('first-run-rescan'),
+              style: _secondaryButtonStyle(theme),
+              onPressed: looking || rescanning
+                  ? null
+                  : () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan()),
+              icon: rescanning
+                  ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 1.8))
+                  : const Icon(AppIcons.refresh, size: 16),
+              label: Text(rescanning ? l10n.agentScanRescanning : l10n.agentScanRescan),
+            ),
+            const Spacer(),
+            FilledButton(
+              style: _primaryButtonStyle(theme),
+              onPressed: widget.onNext,
+              child: Text(l10n.desktopNext),
+            ),
+          ],
         ),
       ],
     );
@@ -569,19 +578,40 @@ class _AgentRow extends ConsumerWidget {
     final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context);
     final installing = ref.watch(agentInstallsProvider).containsKey(backend.id);
     final (tone, state) = agentBackendStatus(l10n, backend, installing: installing);
-    final installable = !backend.installed && backend.installVersion != null;
+    final showBroken = backend.isBroken && !backend.stale;
+    final updatable = !backend.isChecking && backend.stale && agentBackendCanInstall(backend);
+    final installable = !backend.installed && !backend.isChecking && !showBroken && !backend.stale && backend.installVersion != null;
     final signIn = backend.installed && backend.signInMissing;
+    final String about;
+    if (backend.isChecking) {
+      about = [state, if (backend.executablePath != null) truncateCliPath(backend.executablePath!, maxChars: 34)].join(' · ');
+    } else if (backend.stale) {
+      about = [?backend.version, state].join(' · ');
+    } else if (showBroken) {
+      about = [?backend.version, state, ?(backend.diagnostic ?? backend.hint)].join(' · ');
+    } else if (backend.isNeedsComponent) {
+      about = [?backend.version, state].join(' · ');
+    } else {
+      about = [
+        ?backend.version,
+        if (!installable) state else if (backend.id == 'claude') l10n.desktopNeedsPart else l10n.desktopCanInstall,
+      ].join(' · ');
+    }
     return _FoundRow(
       lit: lit,
       mark: AgentMark(id: backend.id, label: backend.label, size: 34),
       label: backend.label,
-      // Claude runs through a component of its own that the host fetches, also where Claude Code is installed.
-      about: [
-        ?backend.version,
-        if (!installable) state else if (backend.id == 'claude') l10n.desktopNeedsPart else l10n.desktopCanInstall,
-      ].join(' · '),
-      trailing: installing
+      about: about,
+      trailing: installing || backend.isChecking
           ? const AgentRowSpinner()
+          : updatable
+          ? OutlinedButton(
+              style: _small(theme),
+              onPressed: () => unawaited(installAgentWithNotice(context, ref, backend)),
+              child: Text(l10n.agentSettingsUpdate),
+            )
+          : showBroken
+          ? ProviderDot(StatusTone.error)
           : installable
           ? OutlinedButton(
               style: _small(theme),

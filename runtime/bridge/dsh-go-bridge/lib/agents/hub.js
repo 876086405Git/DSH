@@ -30,8 +30,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
-import { bundledClaude, useInstalledClaudeSdk } from './claude-sdk.js';
+import { isAbsolute, join } from 'node:path';
+import { bundledClaude, claudeSdkInstalledVersion, useInstalledClaudeSdk } from './claude-sdk.js';
+import { CliEnvironmentManager, fallbackLocateExecutable, normalizeEnv, pathKeyOf, splitPathEnv } from './cli-env.js';
+import { CliPaths } from './cli-paths.js';
+import { WslScanner, indexWslMatches } from './wsl-scan.js';
 import { installationOf, installAgent } from './agent-install.js';
 import { CustomAcpAgents, customAgentRow } from './custom-acp.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
@@ -68,6 +71,8 @@ const RELAYED_FEED = /^(?:hive$|talk$|t\/|to\/)/;
 const DETECT_TTL_MS = 30_000;
 const DETECT_TIMEOUT_MS = 20_000;
 const PHONE_ACP_DETECT_TIMEOUT_MS = 45_000;
+const ENV_REFRESH_DEBOUNCE_MS = 2_000;
+const TIMED_OUT = Symbol('timed-out');
 const MAX_LOG = 20_000;
 const CLOSED_LOGS = 16, CLOSED_LOG_MESSAGES = 50;
 const MAX_IMAGES = 200;
@@ -120,15 +125,15 @@ const commandsOf = async capabilities => (capabilities.commands === undefined ? 
 const DSH_AGENT = { key: 'dsh', label: 'DSH', command: 'dsh', args: ['--profile', 'acp'], versionArgs: ['--version'], hint: 'Install DSH: npm i -g @deepseek-ai/dsh' };
 
 /** Synchronous PATH/file existence check without spawning the CLI. */
-function commandExistsOnPath(command) {
+function commandExistsOnPath(command, env = process.env) {
   const candidates = [];
   if (isAbsolute(command) || command.includes('/') || command.includes('\\')) {
     candidates.push(command);
   } else {
     const names = process.platform === 'win32'
-      ? (/\.(?:exe|cmd|bat)$/i.test(command) ? [command] : [`${command}.exe`, `${command}.cmd`, `${command}.bat`, command])
+      ? (/\.(?:exe|cmd|bat|ps1)$/i.test(command) ? [command] : [`${command}.exe`, `${command}.cmd`, `${command}.bat`, `${command}.ps1`, command])
       : [command];
-    for (const dir of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+    for (const dir of splitPathEnv(env[pathKeyOf(env)] ?? '')) {
       for (const name of names) candidates.push(join(dir, name));
     }
   }
@@ -154,6 +159,11 @@ export class AgentHub {
   #tokens;
   #custom;
   #settings;
+  #settingsSynced = false;
+  #scanWsl = true;
+  #cliPaths;
+  #cliEnv;
+  #wslScanner;
   #sessionModes;
   #detected = new Map();
   #detecting = new Set();
@@ -170,11 +180,21 @@ export class AgentHub {
   #uncleaned = new Set(); // StagedImages of retired sessions whose removal failed
   #installing = new Map();
   #stopInstall = new AbortController();
-  #login = new AgentLogin({ onComplete: id => {
-    if (id === 'acp:agy') this.#agyOauthStatus = undefined;
-    this.#invalidateDetection(id);
-    this.#catalogs.delete(id);
-  }, bundledClaude: () => bundledClaude(this.#dataRoot) });
+  #login = new AgentLogin({
+    onComplete: id => {
+      if (id === 'acp:agy') this.#agyOauthStatus = undefined;
+      this.#invalidateDetection(id);
+      this.#catalogs.delete(id);
+    },
+    bundledClaude: () => bundledClaude(this.#dataRoot),
+    resolveOverride: id => this.#cliPaths.getSync(id),
+    resolveEnv: () => {
+      const rawPath = process.env[pathKeyOf(process.env)] ?? '';
+      const delta = rawPath === '' ? {} : this.#cliEnv.cachedDelta();
+      return Object.keys(delta).length > 0 ? normalizeEnv(process.env, delta) : process.env;
+    },
+    locateExecutable: () => (typeof this.#vendor?.locateExecutable === 'function' ? this.#vendor.locateExecutable : undefined),
+  });
   #reaper;
   #load;
   #gatewayFactory;
@@ -183,6 +203,7 @@ export class AgentHub {
   #pinnedGatewayRoutes = new Map(); // backendId -> pre-switch gateway route snapshot kept alive for running gateway sessions
   #backendMap;
   #specs = new Map();
+  #baseCommands = new Map();
   #agyOauthStatus;
   #mcpServers;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
@@ -210,7 +231,7 @@ export class AgentHub {
    * `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub.
    * `peers`: its sessions may talk to each other, and to those of these further drivers (peers.js).
    */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, gatewayFactory, mcpServers, peers } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, gatewayFactory, mcpServers, peers, cliEnv, wslScanner } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     // Phone launchers run inside the OS app sandbox, even when parent Node has a non-root UID
@@ -219,6 +240,9 @@ export class AgentHub {
     if (this.#phone) process.env.IS_SANDBOX ??= '1';
     this.#dataRoot = dataRoot;
     this.#custom = new CustomAcpAgents(dataRoot);
+    this.#cliPaths = new CliPaths(dataRoot);
+    this.#cliEnv = cliEnv ?? new CliEnvironmentManager();
+    this.#wslScanner = wslScanner ?? new WslScanner({ dataRoot });
     this.#logger = logger;
     this.#appVersion = appVersion;
     this.#maxLive = maxLive ?? (this.#phone ? 2 : 4);
@@ -288,22 +312,38 @@ export class AgentHub {
     });
   }
 
+  #applyCommandOverride(spec, backendId, fresh = false) {
+    const baseCommand = spec.command;
+    this.#baseCommands.set(backendId, baseCommand);
+    const target = fresh ? spec : { ...spec };
+    Object.defineProperty(target, 'command', {
+      enumerable: true,
+      configurable: true,
+      get: () => this.#cliPaths.getSync(backendId) ?? baseCommand,
+    });
+    return target;
+  }
+
+  #cliEnvDelta() {
+    return this.#cliEnv.cachedDelta();
+  }
+
   #wrapPresetSpec(module, spec) {
     const backendId = `acp:${spec.key}`;
-    this.#specs.set(backendId, spec);
+    let wrapped;
     if (spec.key === 'agy') {
-      return attachPresetAcpChannel(spec, {
-        resolveEnv: () => this.#resolveAgyEnv(module),
+      wrapped = attachPresetAcpChannel(spec, {
+        resolveEnv: () => ({ ...this.#cliEnvDelta(), ...this.#resolveAgyEnv(module) }),
       });
-    }
-    if (spec.key === 'gemini' || spec.key === 'opencode') {
-      return attachPresetAcpChannel(spec, {
-        resolveEnv: () => this.#resolveAcpEnv(module, backendId),
+      wrapped = this.#applyCommandOverride(wrapped, backendId, true);
+    } else if (spec.key === 'gemini' || spec.key === 'opencode') {
+      wrapped = attachPresetAcpChannel(spec, {
+        resolveEnv: () => ({ ...this.#cliEnvDelta(), ...this.#resolveAcpEnv(module, backendId) }),
       });
-    }
-    if (spec.key === 'qwen') {
-      return attachPresetAcpChannel(spec, {
-        resolveEnv: () => this.#resolveAcpEnv(module, backendId),
+      wrapped = this.#applyCommandOverride(wrapped, backendId, true);
+    } else if (spec.key === 'qwen') {
+      wrapped = attachPresetAcpChannel(spec, {
+        resolveEnv: () => ({ ...this.#cliEnvDelta(), ...this.#resolveAcpEnv(module, backendId) }),
         resolveArgs: baseArgs => {
           if (typeof module.fileChannelTokens !== 'function') return [...baseArgs];
           const ch = this.#getChannels(module).resolveForBackend(backendId)?.channel;
@@ -311,14 +351,26 @@ export class AgentHub {
           return resolveQwenArgs(baseArgs, ch);
         },
       });
+      wrapped = this.#applyCommandOverride(wrapped, backendId, true);
+    } else {
+      wrapped = attachPresetAcpChannel(spec, {
+        resolveEnv: () => this.#cliEnvDelta(),
+      });
+      wrapped = this.#applyCommandOverride(wrapped, backendId, true);
     }
-    return spec;
+    this.#specs.set(backendId, wrapped);
+    return wrapped;
   }
 
   #wrapCustomSpec(module, spec) {
     const backendId = `acp:${spec.key}`;
-    this.#specs.set(backendId, spec);
-    return attachCustomAcpEnv(spec, () => this.#resolveAcpEnv(module, backendId));
+    const wrapped = this.#applyCommandOverride(
+      attachCustomAcpEnv(spec, () => ({ ...this.#cliEnvDelta(), ...this.#resolveAcpEnv(module, backendId) })),
+      backendId,
+      true,
+    );
+    this.#specs.set(backendId, wrapped);
+    return wrapped;
   }
 
   async #backends() {
@@ -326,9 +378,13 @@ export class AgentHub {
       this.#vendor = module;
       useInstalledClaudeSdk(module, this.#dataRoot);
       const customSpecs = await this.#custom.list();
+      const dshSpec = this.#dshAgent
+        ? this.#applyCommandOverride(attachPresetAcpChannel(DSH_AGENT, { resolveEnv: () => this.#cliEnvDelta() }), 'acp:dsh', true)
+        : undefined;
+      if (dshSpec) this.#specs.set('acp:dsh', dshSpec);
       const specs = [
         ...module.ACP_PRESETS.map(spec => this.#wrapPresetSpec(module, spec)),
-        ...this.#dshAgent ? [DSH_AGENT] : [],
+        ...dshSpec ? [dshSpec] : [],
         ...customSpecs.map(spec => this.#wrapCustomSpec(module, spec)),
       ];
       const backends = [module.claudeBackend, module.codexBackend, ...specs.map(spec => module.createAcpBackend(spec))];
@@ -348,12 +404,29 @@ export class AgentHub {
 
   #debug = message => this.#logger?.debug?.(`agents: ${cleanAgentDiagnostic(message)}`);
 
-  #host(backendId, cwd, locale, mcpServers) {
+  #host(backendId, cwd, locale, mcpServers, { envSnapshot } = {}) {
     const logger = this.#logger;
     const hub = this;
+    const overridePath = this.#cliPaths.getSync(backendId);
+    const isAcp = kindOf(backendId) === 'acp';
+    let env;
+    if (!isAcp) {
+      const baseEnv = envSnapshot?.env ?? this.#cliEnv.cachedEnv();
+      const overrides = {};
+      if (overridePath) {
+        if (backendId === 'claude') overrides.CLAUDE_CODE_EXECUTABLE = overridePath;
+        else if (backendId === 'codex') overrides.CODEX_EXECUTABLE = overridePath;
+      }
+      env = Object.keys(overrides).length > 0 ? normalizeEnv(baseEnv, overrides) : baseEnv;
+    }
     return {
       cwd,
       mcpServers,
+      // ACP backends receive synthesized cliEnv through their live `spec.env` Proxy
+      // so `catalog` keeps observing dynamic API-key and channel switches.
+      ...(env ? { env } : {}),
+      ...(envSnapshot?.loginPath !== undefined ? { loginPath: envSnapshot.loginPath } : {}),
+      ...(overridePath ? { executableOverride: overridePath } : {}),
       // proot has neither bubblewrap nor Landlock.
       ...(this.#phone ? { sandboxAvailable: false } : {}),
       dataDir: this.#dataDir(backendId),
@@ -367,35 +440,209 @@ export class AgentHub {
     };
   }
 
-  /** Every backend with what detection found on this host. */
-  async list({ locale, refresh = false, cwd = process.cwd(), only } = {}) {
+  #commandFor(backendId) {
+    if (backendId === 'claude') return 'claude';
+    if (backendId === 'codex') return 'codex';
+    return this.#baseCommands.get(backendId) ?? this.#specs.get(backendId)?.command;
+  }
+
+  #locateForBackend(backendId, module, envSnapshot) {
+    const locate = typeof module?.locateExecutable === 'function' ? module.locateExecutable : fallbackLocateExecutable;
+    const env = envSnapshot?.env ?? this.#cliEnv.cachedEnv();
+    const overridePath = this.#cliPaths.getSync(backendId);
+    const command = this.#commandFor(backendId);
+    if (overridePath) {
+      try {
+        const found = locate(command || overridePath, { env, executableOverride: overridePath });
+        if (found?.executablePath) return { ...found, source: 'override', offPath: false };
+      } catch { /* fall through to missing override */ }
+      return { missingOverride: overridePath };
+    }
+    const envVar = backendId === 'claude' ? 'CLAUDE_CODE_EXECUTABLE' : backendId === 'codex' ? 'CODEX_EXECUTABLE' : undefined;
+    if (envVar && typeof env[envVar] === 'string' && env[envVar].trim()) {
+      try {
+        const found = locate(command || env[envVar].trim(), { env, envVar });
+        if (found?.executablePath) return { ...found, source: found.source ?? 'env', offPath: false };
+      } catch { /* fall through */ }
+    }
+    if (!command) return undefined;
+    try {
+      return locate(command, { env });
+    } catch {
+      return undefined;
+    }
+  }
+
+  #locateFast(backend, module, envSnapshot) {
+    const located = this.#locateForBackend(backend.id, module, envSnapshot);
+    if (located?.missingOverride) {
+      const msg = `Configured executable not found: ${located.missingOverride}`;
+      return {
+        installed: false,
+        cliFound: false,
+        status: 'broken',
+        executablePath: located.missingOverride,
+        source: 'override',
+        offPath: false,
+        diagnostic: msg,
+        hint: msg,
+      };
+    }
+    let version = located?.packageVersion;
+    if (!version && located?.executablePath && typeof module?.readPackageVersion === 'function') {
+      try { version = module.readPackageVersion(located.shimTarget ?? located.executablePath) ?? undefined; } catch { /* ignore */ }
+    }
+    if (backend.id === 'claude') {
+      const sdkVersion = claudeSdkInstalledVersion(this.#dataRoot);
+      if (located?.executablePath) {
+        return {
+          installed: false,
+          cliFound: true,
+          status: sdkVersion ? 'checking' : 'needs-component',
+          executablePath: located.executablePath,
+          source: located.source ?? 'path',
+          offPath: Boolean(located.offPath),
+          ...(version ? { version } : {}),
+        };
+      }
+      if (sdkVersion) {
+        const bundled = bundledClaude(this.#dataRoot);
+        return {
+          installed: false,
+          cliFound: Boolean(bundled),
+          status: 'checking',
+          ...(bundled ? { executablePath: bundled, source: 'native', offPath: false } : {}),
+          version: sdkVersion,
+        };
+      }
+      return { installed: false, cliFound: false, status: 'not-installed' };
+    }
+    if (located?.executablePath) {
+      return {
+        installed: false,
+        cliFound: true,
+        status: 'checking',
+        executablePath: located.executablePath,
+        source: located.source ?? 'path',
+        offPath: Boolean(located.offPath),
+        ...(version ? { version } : {}),
+      };
+    }
+    return { installed: false, cliFound: false, status: 'not-installed' };
+  }
+
+  #normalizeDetection(backend, raw, { overridePath } = {}) {
+    if (!raw || typeof raw !== 'object') {
+      return { installed: false, status: 'broken', diagnostic: 'Invalid detection result' };
+    }
+    const out = { ...raw };
+    if (typeof out.diagnostic === 'string') out.diagnostic = cleanAgentDiagnostic(out.diagnostic);
+    if (!out.status) {
+      if (out.installed === true) out.status = 'ready';
+      else if (out.cliFound === true && backend.id === 'claude') out.status = 'needs-component';
+      else if (out.cliFound === true) out.status = 'broken';
+      else if (overridePath) out.status = 'broken';
+      else out.status = 'not-installed';
+    }
+    if (overridePath) {
+      out.source ??= 'override';
+      out.executablePath ??= overridePath;
+    }
+    if (out.status === 'broken' && !out.diagnostic && out.hint) {
+      out.diagnostic = cleanAgentDiagnostic(out.hint);
+    }
+    return out;
+  }
+
+  async #syncSettingsOnce() {
+    if (this.#settingsSynced) return;
+    try {
+      const saved = await this.#settings.update();
+      this.#idleMs = saved.idleMinutes * 60_000;
+      this.#maxLive = saved.maxLive;
+      this.#scanWsl = saved.scanWsl ?? true;
+    } catch { /* fall back to defaults */ }
+    this.#settingsSynced = true;
+  }
+
+  /** Every backend with detection and optional WSL snapshot (`routes.js`, `commands.js`). */
+  async listSnapshot({ locale, refresh = false, cwd = process.cwd(), only, mode, wsl } = {}) {
     if (only !== undefined && (!Array.isArray(only) || only.some(id => typeof id !== 'string' || !id || id.length > 128))) {
       throw new AgentError('bad-request', 'only must be an array of backend ids');
     }
+    if (mode !== undefined && mode !== 'fast' && mode !== 'full') {
+      throw new AgentError('bad-request', 'mode must be fast or full');
+    }
+    if (wsl !== undefined && typeof wsl !== 'boolean') {
+      throw new AgentError('bad-request', 'wsl must be a boolean');
+    }
     const { module, backends } = await this.#backends();
-    const rows = await Promise.all([...backends.values()].map(async backend => {
-      const host = this.#host(backend.id, cwd, locale);
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    await this.#syncSettingsOnce();
+    await this.#cliPaths.all().catch(() => {});
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+
+    const fast = mode === 'fast';
+    const probesAny = only === undefined || only.length > 0;
+    const includeWsl = wsl === false ? false : wsl === true ? true : probesAny;
+
+    let envSnapshot;
+    if (probesAny) {
+      const now = Date.now();
+      const envRecentlyResolved = this.#cliEnv.lastResolvedAt > 0 && now - this.#cliEnv.lastResolvedAt < ENV_REFRESH_DEBOUNCE_MS;
+      const shouldForceEnv = refresh && (only === undefined || fast || !envRecentlyResolved);
+      if (shouldForceEnv) {
+        this.#cliEnv.invalidate();
+        module.invalidateScanCache?.();
+      } else if (refresh) {
+        module.invalidateScanCache?.();
+      }
+      envSnapshot = await this.#cliEnv.resolve({ refresh: shouldForceEnv }).catch(() => ({
+        env: this.#cliEnv.cachedEnv(),
+        loginPath: undefined,
+      }));
+      if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    }
+
+    const shouldRefreshWsl = refresh && (only === undefined || wsl === true) && !fast;
+    const wslPromise = includeWsl
+      ? this.#wslScanner.scan({ enabled: this.#scanWsl, refresh: shouldRefreshWsl, fast }).catch(() => ({
+        available: false,
+        enabled: this.#scanWsl,
+        distros: [],
+      }))
+      : Promise.resolve(undefined);
+
+    const rowsPromise = Promise.all([...backends.values()].map(async backend => {
+      const host = this.#host(backend.id, cwd, locale, undefined, { envSnapshot });
       const lang = host.locale();
       const cached = this.#detected.get(backend.id);
       const selected = only === undefined || only.includes(backend.id);
+      const cacheFresh = cached !== undefined && !refresh && cached.cwd === cwd && cached.locale === lang
+        && Date.now() - cached.at < DETECT_TTL_MS;
       let detection = cached?.detection;
-      if (selected && (detection === undefined || refresh || cached.cwd !== cwd || cached.locale !== lang
-        || Date.now() - cached.at >= DETECT_TTL_MS)) {
-        detection = await this.#detect(backend, host, { refresh, cwd, locale: lang });
+      if (selected && !cacheFresh) {
+        if (fast) {
+          detection = this.#locateFast(backend, module, envSnapshot);
+        } else {
+          detection = await this.#detect(backend, host, { refresh, cwd, locale: lang, envSnapshot, module });
+        }
       }
-      const install = detection?.installed === false && installationOf(backend.id, module);
+      const install = detection?.installed === false && detection?.status !== 'checking' && installationOf(backend.id, module);
       const apiKey = API_KEY_BACKENDS.has(backend.id) ? activeApiKey(this.#dataDir(backend.id), backend.id) : undefined;
       const activeChannel = activeChannelSummary(join(this.#dataRoot, 'model-channels.json'), id => this.#dataDir(id), backend.id);
       const oauth = detectOAuth(backend.id, {
         dataDir: this.#dataDir(backend.id),
         cachedStatus: backend.id === 'acp:agy' ? this.#agyOauthStatus : undefined,
       }).status;
+      const overridePath = this.#cliPaths.getSync(backend.id);
       return {
         id: backend.id,
         label: backend.descriptor.label,
         kind: kindOf(backend.id),
         ...(backend.id.startsWith('acp:custom-') ? { custom: true } : {}),
         ...(detection ?? { unknown: true }),
+        ...(overridePath ? { overridePath } : {}),
         // Claude's in-session login needs a browser callback on the host and pi's a terminal,
         // which the App cannot give: it signs them in on the host (login.js).
         ...(backend.id === 'claude' || backend.id === 'acp:pi' ? { loginInSession: false } : {}),
@@ -408,9 +655,40 @@ export class AgentHub {
         resumable: kindOf(backend.id) === 'acp' ? detection?.installed === true : backend.catalog !== undefined,
       };
     }));
+
+    const [rows, wslSnapshot] = await Promise.all([rowsPromise, wslPromise]);
+    const wslIndex = wslSnapshot ? indexWslMatches(wslSnapshot) : undefined;
+    const enriched = wslIndex
+      ? rows.map(row => {
+        const matches = wslIndex.get(row.id);
+        return matches?.length ? { ...row, wslMatches: matches } : row;
+      })
+      : rows;
     // Whoever was just found, or signed in, can be asked from now on.
-    if (only?.length !== 0) this.#peers?.rooms.look();
-    return rows;
+    if (only?.length !== 0 && !fast) this.#peers?.rooms.look();
+    return { backends: enriched, ...(wslSnapshot ? { wsl: wslSnapshot } : {}) };
+  }
+
+  /** Every backend with what detection found on this host (array view). */
+  async list(options = {}) {
+    const { backends } = await this.listSnapshot({ wsl: false, ...options });
+    return backends;
+  }
+
+  /** Persists or clears a custom CLI executable override, clears caches, and re-detects that backend. */
+  async setBackendPath(backendId, rawPath, { locale, cwd = process.cwd() } = {}) {
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    const { backends } = await this.#backends();
+    if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    if (!backends.has(backendId)) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
+    const overridePath = await this.#cliPaths.set(backendId, rawPath);
+    if (backendId === 'acp:agy') this.#agyOauthStatus = undefined;
+    this.#invalidateDetection(backendId);
+    this.#catalogs.delete(backendId);
+    this.#vendor?.invalidateScanCache?.();
+    this.#cliEnv.invalidate();
+    const { backends: rows } = await this.listSnapshot({ locale, cwd, refresh: true, only: [backendId], wsl: false });
+    return { backend: backendId, overridePath, item: rows.find(row => row.id === backendId) ?? null };
   }
 
   #invalidateDetection(id) {
@@ -421,26 +699,72 @@ export class AgentHub {
     }
   }
 
-  #probe(backend, host) {
+  #probe(backend, host, { envSnapshot, module } = {}) {
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
-    const detecting = backend.detect(host).catch(() => ({ installed: false }))
+    const overridePath = this.#cliPaths.getSync(backend.id);
+    const detecting = Promise.resolve()
+      .then(() => backend.detect(host))
+      .then(
+        raw => this.#normalizeDetection(backend, raw, { overridePath }),
+        error => {
+          const message = cleanAgentDiagnostic(error?.message ?? String(error)) || 'detection failed';
+          this.#logger?.warn?.(`agents: detection for ${backend.id} failed (${message})`);
+          const located = this.#locateForBackend(backend.id, module, envSnapshot);
+          return {
+            installed: false,
+            status: 'broken',
+            diagnostic: message,
+            hint: message,
+            ...(located?.executablePath ? {
+              cliFound: true,
+              executablePath: located.executablePath,
+              source: located.source ?? 'path',
+              offPath: Boolean(located.offPath),
+            } : {}),
+            ...(located?.missingOverride ? {
+              cliFound: false,
+              executablePath: located.missingOverride,
+              source: 'override',
+              offPath: false,
+            } : {}),
+          };
+        },
+      )
       .finally(() => this.#detecting.delete(detecting));
     this.#detecting.add(detecting);
-    return withTimeout(
-      detecting,
-      this.#phone && kindOf(backend.id) === 'acp' ? PHONE_ACP_DETECT_TIMEOUT_MS : DETECT_TIMEOUT_MS,
-      { installed: false, hint: 'detection timed out' },
-    );
+    const timeoutMs = this.#phone && kindOf(backend.id) === 'acp' ? PHONE_ACP_DETECT_TIMEOUT_MS : DETECT_TIMEOUT_MS;
+    return withTimeout(detecting, timeoutMs, TIMED_OUT).then(result => {
+      if (result !== TIMED_OUT) return result;
+      const located = this.#locateForBackend(backend.id, module, envSnapshot);
+      return {
+        installed: false,
+        status: 'broken',
+        hint: 'detection timed out',
+        diagnostic: 'Detection timed out',
+        ...(located?.executablePath ? {
+          cliFound: true,
+          executablePath: located.executablePath,
+          source: located.source ?? 'path',
+          offPath: Boolean(located.offPath),
+        } : {}),
+        ...(located?.missingOverride ? {
+          cliFound: false,
+          executablePath: located.missingOverride,
+          source: 'override',
+          offPath: false,
+        } : {}),
+      };
+    });
   }
 
-  #detect(backend, host, { refresh = false, cwd, locale }) {
+  #detect(backend, host, { refresh = false, cwd, locale, envSnapshot, module }) {
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     const key = `${backend.id}\0${cwd}\0${locale}`;
     const existing = refresh ? undefined : this.#detectPending.get(key);
     if (existing !== undefined) return existing;
     const seq = (this.#detectSeq.get(backend.id) ?? 0) + 1;
     this.#detectSeq.set(backend.id, seq);
-    const pending = this.#probe(backend, host).then(detection => {
+    const pending = this.#probe(backend, host, { envSnapshot, module }).then(detection => {
       if (!this.#disposed && this.#detectSeq.get(backend.id) === seq) {
         this.#detected.set(backend.id, { at: Date.now(), cwd, locale, detection });
       }
@@ -469,6 +793,7 @@ export class AgentHub {
     await this.#custom.remove(id);
     backends.delete(id);
     this.#specs.delete(id);
+    this.#baseCommands.delete(id);
     cleanChannelHome(this.#dataRoot, id);
     this.#invalidateDetection(id);
     this.#catalogs.delete(id);
@@ -521,8 +846,13 @@ export class AgentHub {
 
   #installedOnDisk(id) {
     if (id === 'claude' || id === 'codex' || id === 'acp:agy' || id === 'acp:pi') return this.#login.installed(id);
-    const command = this.#specs.get(id)?.command;
-    return command ? commandExistsOnPath(command) : false;
+    const command = this.#cliPaths.getSync(id) ?? this.#specs.get(id)?.command;
+    if (!command) return false;
+    const env = this.#cliEnv.cachedEnv();
+    if (typeof this.#vendor?.locateExecutable === 'function') {
+      try { return Boolean(this.#vendor.locateExecutable(command, { env })); } catch { /* fall through */ }
+    }
+    return commandExistsOnPath(command, env);
   }
 
   #targetView(id, backend, active, gatewayActive) {
@@ -782,7 +1112,12 @@ export class AgentHub {
   async #installBackend(backend, module, job) {
     const result = await installAgent(backend.id, module, this.#dataRoot, {
       signal: this.#stopInstall.signal,
-      verify: () => this.#probe(backend, this.#host(backend.id, process.cwd())),
+      verify: async () => {
+        this.#cliEnv.invalidate();
+        module.invalidateScanCache?.();
+        const envSnapshot = await this.#cliEnv.resolve({ refresh: true }).catch(() => undefined);
+        return this.#probe(backend, this.#host(backend.id, process.cwd(), undefined, undefined, { envSnapshot }), { envSnapshot, module });
+      },
       onProgress: progress => {
         if (progress.stage === 'output') this.#logger?.debug?.(`agents[${backend.id}] install: ${progress.text}`);
         job.progress = progress;
@@ -938,8 +1273,10 @@ export class AgentHub {
     const mcpKey = this.#mcpKeys.get(requestedKey) ?? randomUUID();
     const own = await this.#mcpServers?.(cwd, mcpKey), lent = await this.#peerServer?.lend();
     const servers = lent ? [...own ?? [], lent.server] : own;
+    await this.#cliPaths.all().catch(() => {});
+    const envSnapshot = await this.#cliEnv.resolve().catch(() => undefined);
     let session;
-    try { session = await backend.open(target, this.#host(backendId, cwd, locale, servers)); }
+    try { session = await backend.open(target, this.#host(backendId, cwd, locale, servers, { envSnapshot })); }
     catch (error) { lent?.end(); throw error; }
     const key = `${backendId}/${session.ref.sessionId}`;
     lent?.bind(key);
@@ -1090,9 +1427,13 @@ export class AgentHub {
   }
 
   async settings(update) {
+    const prevScanWsl = this.#scanWsl;
     const settings = await this.#settings.update(update);
     this.#idleMs = settings.idleMinutes * 60_000;
     this.#maxLive = settings.maxLive;
+    this.#scanWsl = settings.scanWsl ?? true;
+    this.#settingsSynced = true;
+    if (this.#scanWsl !== prevScanWsl) this.#wslScanner.invalidate();
     if (this.#idleMs === 0) this.#reap();
     return { ...settings, phone: this.#phone };
   }
@@ -1533,7 +1874,7 @@ export class AgentHub {
     clearInterval(this.#reaper);
     this.#neighbours?.dispose();
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     await this.#gateway?.close().catch(() => {});
     await this.#peerServer?.close();

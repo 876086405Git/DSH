@@ -2266,6 +2266,106 @@ class L10nKo extends L10n {
   String get agentLoginFailed => '로그인을 완료하지 못했어요';
 
   @override
+  String get agentBackendChecking => '확인 중…';
+
+  @override
+  String get agentBackendBroken => '감지 오류';
+
+  @override
+  String get agentBackendNeedsComponent => 'CLI 감지됨 · 구성 요소 필요';
+
+  @override
+  String get agentScanRescan => '다시 스캔';
+
+  @override
+  String get agentScanRescanning => '스캔 중…';
+
+  @override
+  String get agentScanCliGroup => 'CLI 및 경로';
+
+  @override
+  String get agentScanExecutablePath => '실행 파일 경로';
+
+  @override
+  String get agentScanSourceOverride => '사용자 지정 경로';
+
+  @override
+  String get agentScanSourceEnv => '환경 변수';
+
+  @override
+  String get agentScanSourceNative => '공식 설치';
+
+  @override
+  String get agentScanOffPathTag => 'PATH 외부';
+
+  @override
+  String get agentScanOffPathHint => '터미널 PATH 밖의 일반 도구 폴더에서 찾았습니다. DSH Go에서는 바로 실행할 수 있습니다.';
+
+  @override
+  String agentScanNeedsComponentHint(String name) {
+    return '$name CLI가 감지되었습니다. 실행 구성 요소를 설치하면 DSH Go에서 바로 사용할 수 있습니다.';
+  }
+
+  @override
+  String get agentScanInstallComponent => '구성 요소 설치';
+
+  @override
+  String get agentScanBrokenFallback => '실행 파일은 찾았지만 확인에 실패했습니다. 다시 스캔하거나 아래에서 경로를 직접 지정해 보세요.';
+
+  @override
+  String get agentScanCustomPath => '사용자 지정 CLI 경로';
+
+  @override
+  String get agentScanAutoDetect => '자동 감지';
+
+  @override
+  String get agentScanCustomPathHint => '실행 파일의 전체 경로를 입력하세요. 비워 두면 자동 감지로 돌아갑니다.';
+
+  @override
+  String get agentScanBrowseFile => '파일 선택';
+
+  @override
+  String get agentScanSaveAndCheck => '저장 후 확인';
+
+  @override
+  String get agentScanResetAuto => '자동 감지로 복원';
+
+  @override
+  String get agentScanPathSaved => 'CLI 경로를 업데이트했습니다';
+
+  @override
+  String get agentScanPathReset => '자동 감지로 복원했습니다';
+
+  @override
+  String get agentWslTitle => 'WSL 환경';
+
+  @override
+  String get agentWslScanToggle => 'WSL의 CLI 스캔';
+
+  @override
+  String get agentWslNoAutoWake => '실행 중인 배포판만 스캔합니다. 절전 중인 배포판은 마지막 스냅샷만 표시하며 자동으로 깨우지 않습니다.';
+
+  @override
+  String get agentWslRunning => '실행 중';
+
+  @override
+  String get agentWslAsleep => '절전 중 · 캐시';
+
+  @override
+  String get agentWslNoClis => '발견된 Agent CLI 없음';
+
+  @override
+  String get agentWslNoDistros => '스캔할 WSL 배포판이 없습니다';
+
+  @override
+  String get agentWslFoundIn => 'WSL에서 발견됨';
+
+  @override
+  String agentWslToggleFailed(String detail) {
+    return '변경 실패: $detail';
+  }
+
+  @override
   String get channelOfficial => '공식 로그인';
 
   @override

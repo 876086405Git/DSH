@@ -68,9 +68,20 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   /// Built once first shown, then kept: each part stays as it was left.
   final _shown = <DesktopSection>{};
+  late final AppLifecycleListener _lifecycle;
   bool _searching = false;
   bool _featuresOn = false;
   final _settingsOn = <DesktopSection>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (mounted) unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
+      },
+    );
+  }
 
   // Memoize derived desktop themes: desktopScrollbars() allocates fresh
   // WidgetStateProperty closures on each call, which would otherwise invalidate
@@ -88,6 +99,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _fold.dispose();
     super.dispose();
   }
@@ -95,6 +107,9 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   NavigatorState? get _front => _navigators[ref.read(desktopSectionProvider)]!.currentState;
 
   void show(DesktopSection section) {
+    if (section == DesktopSection.agents) {
+      unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
+    }
     if (ref.read(desktopSectionProvider) == section) {
       // Again: back to its first page.
       _front?.popUntil((route) => route.isFirst);

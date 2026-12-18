@@ -21,6 +21,11 @@ function installedVersion(dir) {
   }
 }
 
+/** Synchronous version of the host-installed Claude Agent SDK, or undefined when missing. */
+export function claudeSdkInstalledVersion(dataRoot) {
+  return installedVersion(claudeSdkDir(dataRoot));
+}
+
 /** The Claude Code runtime an installed SDK carries for this platform; it signs in a host that has no `claude` of its own. */
 export function bundledClaude(dataRoot) {
   const scope = join(claudeSdkDir(dataRoot), 'node_modules', '@anthropic-ai');
