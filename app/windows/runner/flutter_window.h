@@ -12,6 +12,7 @@
 
 #include "render_config.h"
 #include "win32_window.h"
+#include "windows_drop.h"
 #include "windows_tray.h"
 
 // A window that hosts a Flutter view plus Windows-native desktop channels
@@ -34,6 +35,7 @@ class FlutterWindow : public Win32Window {
 
  private:
   void RegisterWindowsChannel();
+  void RegisterDropTarget();
   void HandleWindowsCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -51,6 +53,12 @@ class FlutterWindow : public Win32Window {
   void HandleSetRenderMode(
       const flutter::EncodableMap* args,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleReadClipboardAttachment(
+      const flutter::EncodableMap* args,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleSetDropEnabled(
+      const flutter::EncodableValue* args,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   // The project to run.
   flutter::DartProject project_;
@@ -61,10 +69,11 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // Native `dsh/windows` channel (firewall elevation and system tray).
+  // Native `dsh/windows` channel (firewall, tray, render mode, clipboard, drop).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       windows_channel_;
   WindowsTray tray_;
+  WindowsDropTarget* drop_target_ = nullptr;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
       pending_firewall_result_;
   std::shared_ptr<std::atomic<bool>> alive_ =

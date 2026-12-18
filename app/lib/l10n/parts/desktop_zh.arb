@@ -146,5 +146,18 @@
   "desktopFeelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错和切换模式时的提示音",
   "desktopEnterSends": "按 Enter 发送",
   "desktopEnterSendsHint": "开启后，Enter 发送、Shift+Enter 换行；关闭后，Ctrl/⌘+Enter 发送。",
-  "desktopSoundsSection": "声音"
+  "desktopSoundsSection": "声音",
+  "desktopKeyPasteAttachment": "粘贴图片或文件",
+  "desktopDropTitle": "松手添加附件",
+  "desktopDropTitleCount": "松手添加 {count} 个附件",
+  "@desktopDropTitleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDropHint": "支持图片和常见文件",
+  "desktopDropImagesOnlyHint": "当前仅支持图片",
+  "desktopFoldersNotSupported": "暂不支持直接附加文件夹"
 }

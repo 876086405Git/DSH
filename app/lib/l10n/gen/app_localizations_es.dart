@@ -11809,6 +11809,32 @@ class L10nEs extends L10n {
   String get desktopSoundsSection => 'Sonidos';
 
   @override
+  String get desktopKeyPasteAttachment => 'Pegar imagen o archivo';
+
+  @override
+  String get desktopDropTitle => 'Suelta para adjuntar';
+
+  @override
+  String desktopDropTitleCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Suelta para adjuntar $count archivos',
+      one: 'Suelta para adjuntar 1 archivo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get desktopDropHint => 'Imágenes y archivos';
+
+  @override
+  String get desktopDropImagesOnlyHint => 'Aquí solo se admiten imágenes';
+
+  @override
+  String get desktopFoldersNotSupported => 'No se pueden adjuntar carpetas directamente';
+
+  @override
   String get desktopWindowTrayHardwareRender => 'Restaurar renderizado por hardware y reiniciar';
 
   @override

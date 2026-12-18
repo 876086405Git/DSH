@@ -167,6 +167,7 @@ class _ShortcutSheet extends StatelessWidget {
       (l10n.desktopKeyBack, [['Esc'], backAlt]),
       (l10n.desktopKeySend, [['Enter']]),
       (l10n.desktopKeyNewLine, [['Shift', 'Enter']]),
+      (l10n.desktopKeyPasteAttachment, [[mod, 'V']]),
       (l10n.desktopKeyHelp, [[mod, '/']]),
     ];
     return Dialog(

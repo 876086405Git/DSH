@@ -20489,6 +20489,42 @@ abstract class L10n {
   /// **'声音'**
   String get desktopSoundsSection;
 
+  /// No description provided for @desktopKeyPasteAttachment.
+  ///
+  /// In zh, this message translates to:
+  /// **'粘贴图片或文件'**
+  String get desktopKeyPasteAttachment;
+
+  /// No description provided for @desktopDropTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'松手添加附件'**
+  String get desktopDropTitle;
+
+  /// No description provided for @desktopDropTitleCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'松手添加 {count} 个附件'**
+  String desktopDropTitleCount(int count);
+
+  /// No description provided for @desktopDropHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持图片和常见文件'**
+  String get desktopDropHint;
+
+  /// No description provided for @desktopDropImagesOnlyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前仅支持图片'**
+  String get desktopDropImagesOnlyHint;
+
+  /// No description provided for @desktopFoldersNotSupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂不支持直接附加文件夹'**
+  String get desktopFoldersNotSupported;
+
   /// No description provided for @desktopWindowTrayHardwareRender.
   ///
   /// In zh, this message translates to:

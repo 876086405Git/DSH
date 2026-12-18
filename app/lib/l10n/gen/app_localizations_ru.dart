@@ -12153,6 +12153,34 @@ class L10nRu extends L10n {
   String get desktopSoundsSection => 'Звуки';
 
   @override
+  String get desktopKeyPasteAttachment => 'Вставить изображение или файл';
+
+  @override
+  String get desktopDropTitle => 'Отпустите, чтобы прикрепить';
+
+  @override
+  String desktopDropTitleCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Отпустите, чтобы прикрепить $count файлов',
+      many: 'Отпустите, чтобы прикрепить $count файлов',
+      few: 'Отпустите, чтобы прикрепить $count файла',
+      one: 'Отпустите, чтобы прикрепить $count файл',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get desktopDropHint => 'Изображения и файлы';
+
+  @override
+  String get desktopDropImagesOnlyHint => 'Здесь поддерживаются только изображения';
+
+  @override
+  String get desktopFoldersNotSupported => 'Папки нельзя прикрепить напрямую';
+
+  @override
   String get desktopWindowTrayHardwareRender => 'Вернуть аппаратный рендеринг и перезапустить';
 
   @override

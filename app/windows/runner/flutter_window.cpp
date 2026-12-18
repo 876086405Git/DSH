@@ -11,6 +11,7 @@
 #include "firewall_elevation.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "utils.h"
+#include "windows_clipboard.h"
 
 namespace {
 
@@ -109,6 +110,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   RegisterWindowsChannel();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  RegisterDropTarget();
 
   // Dart shows the window once it has put it where it was last (lib/desktop/window.dart);
   // showing it here would flash it at the default place first. If Dart never does, the
@@ -144,6 +146,11 @@ void FlutterWindow::OnDestroy() {
       delete reinterpret_cast<firewall::ElevationResult*>(msg.lParam);
     }
   }
+  if (drop_target_ != nullptr) {
+    drop_target_->Detach();
+    drop_target_->Release();
+    drop_target_ = nullptr;
+  }
   tray_.Destroy();
   pending_firewall_result_.reset();
   if (windows_channel_) {
@@ -168,6 +175,48 @@ void FlutterWindow::RegisterWindowsChannel() {
       });
 }
 
+void FlutterWindow::RegisterDropTarget() {
+  if (!flutter_controller_ || !flutter_controller_->view()) {
+    return;
+  }
+  HWND child_hwnd = flutter_controller_->view()->GetNativeWindow();
+  if (child_hwnd == nullptr) {
+    return;
+  }
+  auto alive = alive_;
+  auto* target = new WindowsDropTarget(
+      [this, alive](bool active, int count) {
+        if (!alive->load(std::memory_order_acquire) || !windows_channel_) {
+          return;
+        }
+        flutter::EncodableMap map;
+        map[flutter::EncodableValue("active")] = flutter::EncodableValue(active);
+        map[flutter::EncodableValue("count")] = flutter::EncodableValue(count);
+        windows_channel_->InvokeMethod(
+            "onDropHover",
+            std::make_unique<flutter::EncodableValue>(std::move(map)));
+      },
+      [this, alive](std::vector<std::string> paths) {
+        if (!alive->load(std::memory_order_acquire) || !windows_channel_) {
+          return;
+        }
+        flutter::EncodableList list;
+        list.reserve(paths.size());
+        for (auto& path : paths) {
+          list.emplace_back(std::move(path));
+        }
+        windows_channel_->InvokeMethod(
+            "onDropFiles",
+            std::make_unique<flutter::EncodableValue>(std::move(list)));
+      });
+  if (!target->Attach(child_hwnd)) {
+    target->Detach();
+    target->Release();
+    return;
+  }
+  drop_target_ = target;
+}
+
 void FlutterWindow::HandleWindowsCall(
     const flutter::MethodCall<flutter::EncodableValue>& call,
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
@@ -189,6 +238,13 @@ void FlutterWindow::HandleWindowsCall(
     HandleGetRenderMode(std::move(result));
   } else if (method == "setRenderMode") {
     HandleSetRenderMode(args, std::move(result));
+  } else if (method == "hasClipboardAttachment") {
+    result->Success(
+        flutter::EncodableValue(desktop_clipboard::HasClipboardAttachment()));
+  } else if (method == "readClipboardAttachment") {
+    HandleReadClipboardAttachment(args, std::move(result));
+  } else if (method == "setDropEnabled") {
+    HandleSetDropEnabled(call.arguments(), std::move(result));
   } else {
     result->NotImplemented();
   }
@@ -370,6 +426,72 @@ void FlutterWindow::HandleSetRenderMode(
     render_config::AppendDiagEvent(render_diag_path_, "relaunch=started");
   }
   result->Success(flutter::EncodableValue(true));
+}
+
+void FlutterWindow::HandleReadClipboardAttachment(
+    const flutter::EncodableMap* args,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  constexpr size_t kDefaultMaxImageBytes = 20ULL * 1024ULL * 1024ULL;
+  size_t max_image_bytes = kDefaultMaxImageBytes;
+  if (const auto* raw_max = FindValue(args, "maxImageBytes")) {
+    if (std::holds_alternative<int32_t>(*raw_max) ||
+        std::holds_alternative<int64_t>(*raw_max)) {
+      const int64_t value = raw_max->LongValue();
+      if (value > 0) {
+        max_image_bytes = static_cast<size_t>(value);
+      }
+    }
+  }
+
+  auto clip =
+      desktop_clipboard::ReadClipboardAttachment(GetHandle(), max_image_bytes);
+  flutter::EncodableMap map;
+  switch (clip.kind) {
+    case desktop_clipboard::AttachmentKind::kFiles: {
+      map[flutter::EncodableValue("kind")] = flutter::EncodableValue("files");
+      flutter::EncodableList list;
+      list.reserve(clip.paths.size());
+      for (auto& path : clip.paths) {
+        list.emplace_back(std::move(path));
+      }
+      map[flutter::EncodableValue("paths")] =
+          flutter::EncodableValue(std::move(list));
+      break;
+    }
+    case desktop_clipboard::AttachmentKind::kImage: {
+      map[flutter::EncodableValue("kind")] = flutter::EncodableValue("image");
+      map[flutter::EncodableValue("bytes")] =
+          flutter::EncodableValue(std::move(clip.image_bytes));
+      map[flutter::EncodableValue("mimeType")] =
+          flutter::EncodableValue(std::move(clip.mime_type));
+      break;
+    }
+    case desktop_clipboard::AttachmentKind::kImageTooLarge: {
+      map[flutter::EncodableValue("kind")] =
+          flutter::EncodableValue("image_too_large");
+      break;
+    }
+    case desktop_clipboard::AttachmentKind::kNone: {
+      map[flutter::EncodableValue("kind")] = flutter::EncodableValue("none");
+      break;
+    }
+  }
+  result->Success(flutter::EncodableValue(std::move(map)));
+}
+
+void FlutterWindow::HandleSetDropEnabled(
+    const flutter::EncodableValue* args,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  bool enabled = false;
+  if (args != nullptr) {
+    if (const auto* flag = std::get_if<bool>(args)) {
+      enabled = *flag;
+    }
+  }
+  if (drop_target_ != nullptr) {
+    drop_target_->SetEnabled(enabled);
+  }
+  result->Success(flutter::EncodableValue(drop_target_ != nullptr));
 }
 
 LRESULT

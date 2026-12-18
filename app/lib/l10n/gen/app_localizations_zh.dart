@@ -11112,6 +11112,26 @@ class L10nZh extends L10n {
   String get desktopSoundsSection => '声音';
 
   @override
+  String get desktopKeyPasteAttachment => '粘贴图片或文件';
+
+  @override
+  String get desktopDropTitle => '松手添加附件';
+
+  @override
+  String desktopDropTitleCount(int count) {
+    return '松手添加 $count 个附件';
+  }
+
+  @override
+  String get desktopDropHint => '支持图片和常见文件';
+
+  @override
+  String get desktopDropImagesOnlyHint => '当前仅支持图片';
+
+  @override
+  String get desktopFoldersNotSupported => '暂不支持直接附加文件夹';
+
+  @override
   String get desktopWindowTrayHardwareRender => '恢复硬件渲染并重启';
 
   @override

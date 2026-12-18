@@ -11159,6 +11159,26 @@ class L10nKo extends L10n {
   String get desktopSoundsSection => '소리';
 
   @override
+  String get desktopKeyPasteAttachment => '이미지 또는 파일 붙여넣기';
+
+  @override
+  String get desktopDropTitle => '놓아서 첨부하기';
+
+  @override
+  String desktopDropTitleCount(int count) {
+    return '놓아서 $count개 첨부하기';
+  }
+
+  @override
+  String get desktopDropHint => '이미지 및 파일 지원';
+
+  @override
+  String get desktopDropImagesOnlyHint => '여기서는 이미지만 첨부할 수 있어요';
+
+  @override
+  String get desktopFoldersNotSupported => '폴더는 직접 첨부할 수 없어요';
+
+  @override
   String get desktopWindowTrayHardwareRender => '하드웨어 렌더링으로 복원 후 다시 시작';
 
   @override

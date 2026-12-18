@@ -104,5 +104,11 @@
   "desktopFeelSoundsHint": "전송, 답변 완료/중단, 승인 대기, 질문, 오류 및 모드 전환 시 알림음을 재생해요",
   "desktopEnterSends": "Enter로 보내기",
   "desktopEnterSendsHint": "켜면 Enter로 전송하고 Shift+Enter로 줄을 바꿔요. 끄면 Ctrl/⌘+Enter로 전송해요.",
-  "desktopSoundsSection": "소리"
+  "desktopSoundsSection": "소리",
+  "desktopKeyPasteAttachment": "이미지 또는 파일 붙여넣기",
+  "desktopDropTitle": "놓아서 첨부하기",
+  "desktopDropTitleCount": "놓아서 {count}개 첨부하기",
+  "desktopDropHint": "이미지 및 파일 지원",
+  "desktopDropImagesOnlyHint": "여기서는 이미지만 첨부할 수 있어요",
+  "desktopFoldersNotSupported": "폴더는 직접 첨부할 수 없어요"
 }

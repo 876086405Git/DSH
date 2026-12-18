@@ -1,5 +1,6 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <ole2.h>
 #include <windows.h>
 
 #include <functional>
@@ -90,9 +91,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  // Initialize OLE (which also initializes STA COM) so plugins, WIC, and
+  // RegisterDragDrop are available on this UI thread.
+  const HRESULT ole_hr = ::OleInitialize(nullptr);
 
   flutter::DartProject project(L"data");
 
@@ -120,7 +121,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         render_config::AppendDiagEvent(diag_path, "fallback_relaunch=started");
       }
     }
-    ::CoUninitialize();
+    if (SUCCEEDED(ole_hr)) {
+      ::OleUninitialize();
+    }
     ::CloseHandle(instance_mutex);
     return EXIT_FAILURE;
   }
@@ -132,7 +135,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
+  if (SUCCEEDED(ole_hr)) {
+    ::OleUninitialize();
+  }
   ::CloseHandle(instance_mutex);
   return EXIT_SUCCESS;
 }

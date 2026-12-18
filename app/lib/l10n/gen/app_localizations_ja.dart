@@ -11133,6 +11133,26 @@ class L10nJa extends L10n {
   String get desktopSoundsSection => 'サウンド';
 
   @override
+  String get desktopKeyPasteAttachment => '画像やファイルを貼り付け';
+
+  @override
+  String get desktopDropTitle => 'ドロップして添付';
+
+  @override
+  String desktopDropTitleCount(int count) {
+    return 'ドロップして $count 件を添付';
+  }
+
+  @override
+  String get desktopDropHint => '画像とファイルに対応';
+
+  @override
+  String get desktopDropImagesOnlyHint => 'ここでは画像のみ対応';
+
+  @override
+  String get desktopFoldersNotSupported => 'フォルダは直接添付できません';
+
+  @override
   String get desktopWindowTrayHardwareRender => 'ハードウェア描画に戻して再起動';
 
   @override

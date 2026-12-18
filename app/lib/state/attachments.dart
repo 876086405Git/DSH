@@ -259,26 +259,39 @@ Future<PickedAttachments> _readAttachmentFiles(
   Iterable<_AttachmentFileInput> picked, {
   required int limit,
   required int heldBytes,
+  int maxFile = maxFileBytes,
+  int maxImage = maxImageBytes,
+  int maxTotal = maxMessageBytes,
+  int maxCount = maxAttachments,
+  bool imagesOnly = false,
+  String? countLimitMessage,
+  String? imageLimitMessage,
+  String? fileLimitMessage,
+  String? totalLimitMessage,
+  String? initialProblem,
 }) async {
   final accepted = <DraftAttachment>[];
   // Bytes already in the tray plus what this pick has retained so far: the
   // budget covers the whole message, not one picker invocation.
   var usedBytes = heldBytes;
-  String? problem;
+  var problem = initialProblem;
   for (final file in picked) {
     if (accepted.length >= limit) {
-      problem ??= appL10n.chatAttachmentLimit(maxAttachments);
+      problem ??= countLimitMessage ?? appL10n.chatAttachmentLimit(maxCount);
       break;
     }
     // Metadata can reject an oversized file without opening it, but cannot
     // authorize a read: content providers may omit it or report a stale size.
     final length = file.lengthSync();
-    if (length != null && length > maxFileBytes) {
-      problem ??= appL10n.stateAttachmentFileLimit(file.name);
+    final earlyLimit = imagesOnly ? maxImage : maxFile;
+    if (length != null && length > earlyLimit) {
+      problem ??= imagesOnly
+          ? (imageLimitMessage ?? appL10n.stateAttachmentImageLimit(file.name))
+          : (fileLimitMessage ?? appL10n.stateAttachmentFileLimit(file.name));
       continue;
     }
-    if (length != null && usedBytes + length > maxMessageBytes) {
-      problem ??= appL10n.stateAttachmentTotalLimit;
+    if (length != null && usedBytes + length > maxTotal) {
+      problem ??= totalLimitMessage ?? appL10n.stateAttachmentTotalLimit;
       continue;
     }
     final bytes = BytesBuilder(copy: false);
@@ -287,6 +300,7 @@ Future<PickedAttachments> _readAttachmentFiles(
     String? mediaType;
     var tooLarge = false;
     var overMessageBudget = false;
+    var notImage = false;
     try {
       await for (final chunk in file.readAsByteStream()) {
         // Signatures may span chunks. Inspect only the small prefix before
@@ -295,12 +309,16 @@ Future<PickedAttachments> _readAttachmentFiles(
         prefix.setRange(prefixLength, prefixLength + take, chunk);
         prefixLength += take;
         mediaType = inlineImageType(Uint8List.sublistView(prefix, 0, prefixLength));
-        final budget = mediaType == null ? maxFileBytes : maxImageBytes;
+        if (imagesOnly && prefixLength >= prefix.length && mediaType == null) {
+          notImage = true;
+          break; // Cancels the stream before buffering a non-image file.
+        }
+        final budget = mediaType == null ? maxFile : maxImage;
         if ((length != null && length > budget) || chunk.length > budget - bytes.length) {
           tooLarge = true;
           break; // Cancels the stream without retaining the excess chunk.
         }
-        if (chunk.length > maxMessageBytes - usedBytes - bytes.length) {
+        if (chunk.length > maxTotal - usedBytes - bytes.length) {
           tooLarge = true;
           overMessageBudget = true;
           break;
@@ -312,16 +330,29 @@ Future<PickedAttachments> _readAttachmentFiles(
       problem ??= appL10n.stateShareReadFailed(file.name);
       continue;
     }
+    if (notImage || (imagesOnly && mediaType == null)) {
+      problem ??= appL10n.stateShareImagesOnly;
+      continue;
+    }
     if (tooLarge) {
       problem ??= overMessageBudget
-          ? appL10n.stateAttachmentTotalLimit
+          ? (totalLimitMessage ?? appL10n.stateAttachmentTotalLimit)
           : (mediaType == null
-                ? appL10n.stateAttachmentFileLimit(file.name)
-                : appL10n.stateAttachmentImageLimit(file.name));
+                ? (fileLimitMessage ?? appL10n.stateAttachmentFileLimit(file.name))
+                : (imageLimitMessage ?? appL10n.stateAttachmentImageLimit(file.name)));
       continue;
     }
     final attachment = DraftAttachment(name: file.name, bytes: bytes.takeBytes(), mediaType: mediaType);
-    final issue = attachmentProblem(attachment) ?? attachmentBudgetProblem(usedBytes, attachment);
+    String? issue;
+    if (attachment.size == 0) {
+      issue = appL10n.stateAttachmentEmpty(attachment.name);
+    } else if (attachment.isImage && attachment.size > maxImage) {
+      issue = imageLimitMessage ?? appL10n.stateAttachmentImageLimit(attachment.name);
+    } else if (!attachment.isImage && attachment.size > maxFile) {
+      issue = fileLimitMessage ?? appL10n.stateAttachmentFileLimit(attachment.name);
+    } else if (usedBytes + attachment.size > maxTotal) {
+      issue = totalLimitMessage ?? appL10n.stateAttachmentTotalLimit;
+    }
     if (issue != null) {
       problem ??= issue;
     } else {
@@ -330,6 +361,87 @@ Future<PickedAttachments> _readAttachmentFiles(
     }
   }
   return PickedAttachments(accepted, problem: problem);
+}
+
+String _pathBasename(String path) {
+  final parts = path.split(RegExp(r'[\\/]'));
+  for (var i = parts.length - 1; i >= 0; i--) {
+    if (parts[i].isNotEmpty) return parts[i];
+  }
+  return path;
+}
+
+/// Reads local filesystem [paths] (from desktop clipboard CF_HDROP or file
+/// drag-and-drop) with the same streaming byte budgets as the system picker.
+/// Directories are skipped cleanly with a localized problem message.
+Future<PickedAttachments> readAttachmentFilePaths(
+  Iterable<String> paths, {
+  int limit = maxAttachments,
+  int heldBytes = 0,
+  int maxFile = maxFileBytes,
+  int maxImage = maxImageBytes,
+  int maxTotal = maxMessageBytes,
+  int maxCount = maxAttachments,
+  bool imagesOnly = false,
+  String? countLimitMessage,
+  String? imageLimitMessage,
+  String? fileLimitMessage,
+  String? totalLimitMessage,
+}) async {
+  final pathList = paths.toList();
+  if (pathList.isEmpty) return const PickedAttachments([]);
+  if (limit <= 0) {
+    return PickedAttachments(const [], problem: countLimitMessage ?? appL10n.chatAttachmentLimit(maxCount));
+  }
+  final inputs = <_AttachmentFileInput>[];
+  String? initialProblem;
+  for (final rawPath in pathList) {
+    final name = _pathBasename(rawPath);
+    final FileSystemEntityType type;
+    try {
+      type = FileSystemEntity.typeSync(rawPath, followLinks: true);
+    } on FileSystemException {
+      initialProblem ??= appL10n.stateShareReadFailed(name);
+      continue;
+    }
+    if (type == FileSystemEntityType.directory) {
+      initialProblem ??= appL10n.desktopFoldersNotSupported;
+      continue;
+    }
+    if (type != FileSystemEntityType.file) {
+      initialProblem ??= appL10n.stateShareReadFailed(name);
+      continue;
+    }
+    final file = File(rawPath);
+    inputs.add(
+      _AttachmentFileInput(
+        name,
+        () {
+          try {
+            return file.lengthSync();
+          } on FileSystemException {
+            return null;
+          }
+        },
+        () => file.openRead().map(Uint8List.fromList),
+      ),
+    );
+  }
+  return _readAttachmentFiles(
+    inputs,
+    limit: limit,
+    heldBytes: heldBytes,
+    maxFile: maxFile,
+    maxImage: maxImage,
+    maxTotal: maxTotal,
+    maxCount: maxCount,
+    imagesOnly: imagesOnly,
+    countLimitMessage: countLimitMessage,
+    imageLimitMessage: imageLimitMessage,
+    fileLimitMessage: fileLimitMessage,
+    totalLimitMessage: totalLimitMessage,
+    initialProblem: initialProblem,
+  );
 }
 
 Future<String> _readAttachmentText(_AttachmentFileInput f, {required int maxBytes}) async {

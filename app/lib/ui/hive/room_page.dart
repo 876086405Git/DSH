@@ -24,6 +24,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/clipboard_attachments.dart';
+import '../../desktop/platform.dart';
+import '../../desktop/ui/file_drop_overlay.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
@@ -99,6 +102,60 @@ class _RoomPageState extends ConsumerState<RoomPage> {
     _line.dispose();
     _draft.dispose();
     super.dispose();
+  }
+
+  void _addHiveAttachments(HiveAttachmentLimits limits, List<DraftAttachment> picked, {String? problem}) {
+    final (:ok, problem: said) = admitHiveDrafts(limits, _files, picked, problem: problem);
+    if (ok.isNotEmpty) {
+      Feel.tick();
+      setState(() => _files.addAll(ok));
+    }
+    if (said != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(said)));
+    }
+  }
+
+  Future<bool> _pasteDesktop(HiveAttachmentLimits limits) async {
+    final roomId = widget.room;
+    final big = appL10n.hiveFilesTooBig(hiveFileSize(limits.maxFileBytes));
+    final picked = await readDesktopClipboardAttachments(
+      ref.read(desktopClipboardProvider),
+      limit: limits.maxFiles - _files.length,
+      heldBytes: totalAttachmentBytes(_files),
+      maxFile: limits.maxFileBytes,
+      maxImage: limits.maxFileBytes,
+      maxTotal: limits.maxMessageBytes,
+      maxCount: limits.maxFiles,
+      countLimitMessage: appL10n.hiveFilesTooMany(limits.maxFiles),
+      imageLimitMessage: big,
+      fileLimitMessage: big,
+      totalLimitMessage: big,
+    );
+    if (picked == null) return false;
+    if (!mounted || widget.room != roomId) return true;
+    _addHiveAttachments(limits, picked.attachments, problem: picked.problem);
+    return true;
+  }
+
+  Future<void> _dropFiles(HiveAttachmentLimits limits, List<String> paths) async {
+    if (paths.isEmpty) return;
+    final roomId = widget.room;
+    final big = appL10n.hiveFilesTooBig(hiveFileSize(limits.maxFileBytes));
+    final picked = await readAttachmentFilePaths(
+      paths,
+      limit: limits.maxFiles - _files.length,
+      heldBytes: totalAttachmentBytes(_files),
+      maxFile: limits.maxFileBytes,
+      maxImage: limits.maxFileBytes,
+      maxTotal: limits.maxMessageBytes,
+      maxCount: limits.maxFiles,
+      countLimitMessage: appL10n.hiveFilesTooMany(limits.maxFiles),
+      imageLimitMessage: big,
+      fileLimitMessage: big,
+      totalLimitMessage: big,
+    );
+    if (!mounted || widget.room != roomId) return;
+    _addHiveAttachments(limits, picked.attachments, problem: picked.problem);
   }
 
   @override
@@ -208,6 +265,10 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                           bare: true,
                           focusNode: _line,
                           sendEmpty: _files.isNotEmpty,
+                          onDesktopPaste: isDesktop && limits != null ? () => _pasteDesktop(limits) : null,
+                          hasDesktopClipboardAttachment: isDesktop && limits != null
+                              ? () => ref.read(desktopClipboardProvider).hasAttachment()
+                              : null,
                           hint: hiveSayTo(l10n, to == null ? l10n.hiveEverybody : hiveSeatName(to)),
                           onSend: (text) async {
                             final sentFiles = List.of(_files);
@@ -241,9 +302,14 @@ class _RoomPageState extends ConsumerState<RoomPage> {
         ),
     ];
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: dshSystemOverlay(theme.brightness),
-      child: HiveBackdrop(
+    return DesktopDropOverlay(
+      enabled: watch != null && limits != null,
+      onDrop: (paths) {
+        if (limits != null) unawaited(_dropFiles(limits, paths));
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: dshSystemOverlay(theme.brightness),
+        child: HiveBackdrop(
         // On a phone everything else about the room is at the side, a pull to the left away.
         child: RoomSideSheet(
           key: _side,
@@ -321,6 +387,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

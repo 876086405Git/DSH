@@ -104,5 +104,11 @@
   "desktopFeelSoundsHint": "Sonidos breves al enviar, al terminar o detener una respuesta, en confirmaciones, preguntas, errores y cambios de modo",
   "desktopEnterSends": "Enviar con Enter",
   "desktopEnterSendsHint": "Activado: Enter envía y Shift+Enter inserta un salto de línea. Desactivado: Ctrl/⌘+Enter envía.",
-  "desktopSoundsSection": "Sonidos"
+  "desktopSoundsSection": "Sonidos",
+  "desktopKeyPasteAttachment": "Pegar imagen o archivo",
+  "desktopDropTitle": "Suelta para adjuntar",
+  "desktopDropTitleCount": "{count, plural, one{Suelta para adjuntar 1 archivo} other{Suelta para adjuntar {count} archivos}}",
+  "desktopDropHint": "Imágenes y archivos",
+  "desktopDropImagesOnlyHint": "Aquí solo se admiten imágenes",
+  "desktopFoldersNotSupported": "No se pueden adjuntar carpetas directamente"
 }

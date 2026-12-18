@@ -13,7 +13,6 @@ import 'dart:async';
 import 'dart:io' show File, Platform, exit;
 
 import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +23,7 @@ import '../l10n/l10n.dart';
 import '../state/locale_state.dart' show AppLanguageController;
 import 'platform.dart';
 import 'window_controls.dart';
+import 'windows_channel.dart';
 
 class DesktopWindow with WindowListener, TrayListener implements WindowControls {
   DesktopWindow._();
@@ -43,7 +43,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   static const _closeToTrayKey = 'desktop.close_to_tray';
   static const _boundsKey = 'desktop.window_bounds';
   static const _maximizedKey = 'desktop.window_maximized';
-  static const _windowsChannel = MethodChannel('dsh/windows');
+  static const _windowsChannel = windowsChannel;
 
   final isMaximized = ValueNotifier(false);
 
@@ -261,7 +261,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     if (_useNativeWindowsTray) {
       try {
         await _syncRenderMode();
-        _windowsChannel.setMethodCallHandler(_onWindowsCall);
+        addWindowsCallHandler('onTrayAction', _onTrayActionCall);
         final ok = await _windowsChannel.invokeMethod<bool>('trayInit', {
           'iconPath': _windowsTrayIconPath(),
           'toolTip': appL10n.desktopWindowTrayTip,
@@ -272,7 +272,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
           _trayReady = true;
           return;
         }
-        _windowsChannel.setMethodCallHandler(null);
+        removeWindowsCallHandler('onTrayAction');
       } on Object catch (e, s) {
         // Explorer can accept a later NIM_ADD even when trayInit failed.
         debugPrint('Tray unavailable: $e\n$s');
@@ -299,7 +299,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     try {
       if (_nativeWindowsTray) {
         _nativeWindowsTray = false;
-        _windowsChannel.setMethodCallHandler(null);
+        removeWindowsCallHandler('onTrayAction');
         await _windowsChannel.invokeMethod<void>('trayDestroy');
       } else {
         trayManager.removeListener(this);
@@ -341,9 +341,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     }
   }
 
-  Future<Object?> _onWindowsCall(MethodCall call) async {
-    if (call.method == 'onTrayAction' && call.arguments is String) {
-      _handleTrayAction(call.arguments as String);
+  Future<Object?> _onTrayActionCall(Object? arguments) async {
+    if (arguments is String) {
+      _handleTrayAction(arguments);
     }
     return null;
   }
@@ -389,7 +389,7 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     debugUseNativeWindowsTray = null;
     debugExit = exit;
     debugQuitGrace = const Duration(milliseconds: 250);
-    _windowsChannel.setMethodCallHandler(null);
+    removeWindowsCallHandler('onTrayAction');
   }
 
   Future<void> _saveNow() async {

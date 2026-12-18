@@ -104,5 +104,11 @@
   "desktopFeelSoundsHint": "Короткие звуки при отправке, завершении или остановке ответа, запросах подтверждения, вопросах, ошибках и переключении режима",
   "desktopEnterSends": "Отправлять по Enter",
   "desktopEnterSendsHint": "Включено: Enter отправляет, Shift+Enter переносит строку. Выключено: отправка по Ctrl/⌘+Enter.",
-  "desktopSoundsSection": "Звуки"
+  "desktopSoundsSection": "Звуки",
+  "desktopKeyPasteAttachment": "Вставить изображение или файл",
+  "desktopDropTitle": "Отпустите, чтобы прикрепить",
+  "desktopDropTitleCount": "{count, plural, one{Отпустите, чтобы прикрепить {count} файл} few{Отпустите, чтобы прикрепить {count} файла} many{Отпустите, чтобы прикрепить {count} файлов} other{Отпустите, чтобы прикрепить {count} файлов}}",
+  "desktopDropHint": "Изображения и файлы",
+  "desktopDropImagesOnlyHint": "Здесь поддерживаются только изображения",
+  "desktopFoldersNotSupported": "Папки нельзя прикрепить напрямую"
 }

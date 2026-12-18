@@ -146,5 +146,18 @@
   "desktopFeelSoundsHint": "Short sounds when you send, when a reply finishes or stops, for approvals, questions, errors and switches",
   "desktopEnterSends": "Send with Enter",
   "desktopEnterSendsHint": "When on, Enter sends and Shift+Enter inserts a new line. When off, Ctrl/⌘+Enter sends.",
-  "desktopSoundsSection": "Sounds"
+  "desktopSoundsSection": "Sounds",
+  "desktopKeyPasteAttachment": "Paste image or file",
+  "desktopDropTitle": "Drop to attach",
+  "desktopDropTitleCount": "{count, plural, =1{Drop to attach 1 file} other{Drop to attach {count} files}}",
+  "@desktopDropTitleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDropHint": "Images and files",
+  "desktopDropImagesOnlyHint": "Images only here",
+  "desktopFoldersNotSupported": "Folders can't be attached directly"
 }

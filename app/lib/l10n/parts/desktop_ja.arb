@@ -104,5 +104,11 @@
   "desktopFeelSoundsHint": "送信、返信の完了・停止、承認待ち、質問、エラー、モード切替時の効果音",
   "desktopEnterSends": "Enterキーで送信",
   "desktopEnterSendsHint": "オンにするとEnterで送信・Shift+Enterで改行、オフにするとCtrl/⌘+Enterで送信します。",
-  "desktopSoundsSection": "サウンド"
+  "desktopSoundsSection": "サウンド",
+  "desktopKeyPasteAttachment": "画像やファイルを貼り付け",
+  "desktopDropTitle": "ドロップして添付",
+  "desktopDropTitleCount": "ドロップして {count} 件を添付",
+  "desktopDropHint": "画像とファイルに対応",
+  "desktopDropImagesOnlyHint": "ここでは画像のみ対応",
+  "desktopFoldersNotSupported": "フォルダは直接添付できません"
 }
