@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,31 +72,47 @@ class LocalHost {
   /// When set, lets [ensure] skip loading the bundled asset package once an equal or newer version is already installed.
   final String? packageId;
   final int probeAttempts;
+  ({AgentHostPlace host, String program})? _started;
+  String? _discoveredProgram;
+
+  /// The Node executable running this computer's host, if known.
+  String? get program => _started?.program ?? _discoveredProgram ?? place.bundledNode;
+
+  String _entry(AgentHostInstalled installed) =>
+      '${place.root.path}/host/versions/${installed.hash}/bin/dsh-go-agents.js';
 
   /// A running host, installed and started first when there is none, and brought up to the
   /// version this app carries (it takes over itself once no agent works).
   Future<AgentHostPlace> ensure() async {
     final (initialInstalled, running) = await (_installed(), _running()).wait;
     var installed = initialInstalled;
+    if (running == null || running.host.port != _started?.host.port || running.host.token != _started?.host.token) {
+      _started = null;
+    }
+    _discoveredProgram = running?.program;
+    final repair =
+        running == null &&
+        installed != null &&
+        (!await File(_entry(installed)).exists() || !await File('${place.root.path}/host/run.mjs').exists());
     final needsPackage =
-        installed == null || packageId == null || AgentHostPackage.isVersionNewer(packageId!, installed.id);
+        repair || installed == null || packageId == null || AgentHostPackage.isVersionNewer(packageId!, installed.id);
     String? node;
     if (needsPackage) {
       final package = await loadPackage();
       final newer =
           installed == null ||
           installed.hash != package.hash && installed.failed != package.hash && package.isNewerThan(installed.id);
-      if (newer) {
+      if (repair || newer) {
         node = await _findNode();
         await _install(node, package);
         installed =
             await _installed() ?? (throw const LocalHostException(LocalHostFailure.failed, 'nothing installed'));
       }
     }
-    if (running != null) return running;
+    if (running != null) return running.host;
     node ??= await _findNode();
     final printed = await _node(node, [
-      '${place.root.path}/host/versions/${installed.hash}/bin/dsh-go-agents.js',
+      _entry(installed),
       'start',
       '--json',
       ..._data,
@@ -105,6 +122,7 @@ class LocalHost {
     if (started == null || await _answers(started) == null) {
       throw LocalHostException(LocalHostFailure.failed, printed);
     }
+    _started = (host: started, program: node);
     return started;
   }
 
@@ -114,9 +132,24 @@ class LocalHost {
       AgentHostInstalled.parse(await _read(File('${place.root.path}/host/state.json')));
 
   /// `host.json` outlives a crash: the host counts only when it answers.
-  Future<AgentHostPlace?> _running() async {
-    final found = AgentHostPlace.parse(await _read(File('${place.data.path}/host.json')));
-    return found == null ? null : await _answers(found);
+  Future<({AgentHostPlace host, String? program})?> _running() async {
+    final raw = await _read(File('${place.data.path}/host.json'));
+    final found = AgentHostPlace.parse(raw);
+    if (found == null || await _answers(found) == null) return null;
+    return (host: found, program: _parseProgram(raw));
+  }
+
+  static String? _parseProgram(String? text) {
+    if (text == null || text.isEmpty) return null;
+    try {
+      final json = jsonDecode(text);
+      if (json is Map && json['program'] is String && (json['program'] as String).isNotEmpty) {
+        return json['program'] as String;
+      }
+    } on FormatException {
+      // Ignore malformed host.json; AgentHostPlace.parse already validated the host entry.
+    }
+    return null;
   }
 
   Future<AgentHostPlace?> _answers(AgentHostPlace found) async {
@@ -149,7 +182,7 @@ class LocalHost {
   /// Unpacks [package] beside what is installed and lets it install itself. Nothing is deleted
   /// here: the host tidies its own folder.
   Future<void> _install(String node, AgentHostPackage package) async {
-    final name = 'incoming-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+    final name = 'incoming-${Random.secure().nextInt(1 << 32).toRadixString(16).padLeft(8, '0')}';
     final target = Directory('${place.root.path}/$name');
     for (final MapEntry(:key, :value) in package.files.entries) {
       final file = File('${target.path}/$key');
@@ -187,10 +220,13 @@ class LocalHost {
     String? old;
     for (final candidate in candidates) {
       try {
-        final result = await Process.run(candidate, ['-p', 'process.versions.node']);
-        final version = '${result.stdout}'.trim();
+        final result = await Process.run(candidate, [
+          '-p',
+          'JSON.stringify([process.versions.node, process.execPath])',
+        ], stdoutEncoding: utf8);
         if (result.exitCode != 0) continue;
-        if ((int.tryParse(version.split('.').first) ?? 0) >= 22) return candidate;
+        final [String version, String program] = jsonDecode(result.stdout as String) as List;
+        if ((int.tryParse(version.split('.').first) ?? 0) >= 22) return program;
         old = version;
       } on ProcessException {
         continue;
@@ -327,7 +363,10 @@ class LocalComputerController extends ThisComputerController {
       // The host went away or the watch ended: look for it again, which starts it when it is gone.
       if (!_current(round)) return;
       _place = null;
-      _placed = Completer<AgentHostPlace>();
+      _connection?.close();
+      _connection = null;
+      if (_placed.isCompleted) _placed = Completer<AgentHostPlace>();
+      state = const ThisComputer();
       await Future<void>.delayed(ref.read(localComputerRetryProvider));
     }
   }
@@ -335,7 +374,9 @@ class LocalComputerController extends ThisComputerController {
   Future<void> _do(String action, {String? link, String? name, String? id}) async {
     final connection = _connection ?? (throw StateError('the host is not up'));
     final gateway = await connection.gatewayDo(action, link: link, name: name, id: id);
-    if (ref.mounted) state = ThisComputer(phase: ThisComputerPhase.ready, gateway: gateway, hostEpoch: _ups);
+    if (ref.mounted && _connection == connection) {
+      state = ThisComputer(phase: ThisComputerPhase.ready, gateway: gateway, hostEpoch: _ups);
+    }
   }
 
   @override
@@ -355,7 +396,8 @@ class LocalComputerController extends ThisComputerController {
 
   @override
   Future<WindowsFirewallResult> allowFirewall() async {
-    final program = ref.read(localHostPlaceProvider).bundledNode;
+    final program = ref.read(localHostProvider).program;
+    if (program == null) return const WindowsFirewallResult.unavailable();
     final result = await ref.read(windowsFirewallProvider).allowHost(program: program);
     if (result.isAllowed && ref.mounted && _connection != null) {
       await _do('firewall');

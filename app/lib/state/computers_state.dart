@@ -94,6 +94,7 @@ class ComputersController extends Notifier<ComputersState> {
   static const _publicKey = 'gateway.public';
 
   Future<void>? _loadAttempt;
+  Future<void> _writeQueue = Future.value();
   GatewayIdentity? _identity;
 
   @override
@@ -118,15 +119,24 @@ class ComputersController extends Notifier<ComputersState> {
   }
 
   Future<void> _persist(List<PairedComputer> computers) async {
-    state = ComputersState(computers: List.unmodifiable(computers), loaded: true);
-    try {
-      await (await SharedPreferences.getInstance()).setString(
-        prefsKey,
-        jsonEncode([for (final each in computers) each.toJson()]),
-      );
-    } catch (_) {
-      // Kept until the app closes.
-    }
+    final saved = await (await SharedPreferences.getInstance()).setString(
+      prefsKey,
+      jsonEncode([for (final each in computers) each.toJson()]),
+    );
+    if (!saved) throw StateError('could not save paired computers');
+    if (ref.mounted) state = ComputersState(computers: List.unmodifiable(computers), loaded: true);
+  }
+
+  Future<void> _mutate(List<PairedComputer>? Function(List<PairedComputer> current) transform) {
+    final op = _writeQueue.then((_) async {
+      await ready;
+      if (!ref.mounted) return;
+      final next = transform(state.computers);
+      if (next == null) return;
+      await _persist(next);
+    });
+    _writeQueue = op.catchError((Object _) {});
+    return op;
   }
 
   /// This device's key; made the first time it is asked for.
@@ -171,11 +181,13 @@ class ComputersController extends Notifier<ComputersState> {
           if (each != used) each,
       ],
     );
-    await _persist([
-      for (final each in state.computers)
-        if (each.id != id) each,
-      computer,
-    ]);
+    await _mutate(
+      (computers) => [
+        for (final each in computers)
+          if (each.id != id) each,
+        computer,
+      ],
+    );
     return computer;
   }
 
@@ -183,32 +195,32 @@ class ComputersController extends Notifier<ComputersState> {
   Future<GatewaySession> dial(PairedComputer computer) async {
     String? used;
     final session = await (await _dialer()).dial(computer.target, onAddress: (address) => used = address);
-    if (used != null && ref.mounted) unawaited(_seenAt(computer.id, used!));
+    if (used != null && ref.mounted) _seenAt(computer.id, used!).ignore();
     return session;
   }
 
-  Future<void> _seenAt(String id, String address) async {
-    final computer = state.byId(id);
-    if (computer == null || computer.addresses.firstOrNull == address) return;
-    await _persist([
-      for (final each in state.computers)
+  Future<void> _seenAt(String id, String address) => _mutate((computers) {
+    final computer = computers.where((each) => each.id == id).firstOrNull;
+    if (computer == null || computer.addresses.firstOrNull == address) return null;
+    return [
+      for (final each in computers)
         if (each.id == id) each.copyWith(addresses: [address, ...each.addresses.where((a) => a != address)]) else each,
-    ]);
-  }
+    ];
+  });
 
   Future<void> rename(String id, String name) async {
-    await ready;
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
-    await _persist([
-      for (final each in state.computers)
-        if (each.id == id) each.copyWith(name: trimmed) else each,
-    ]);
+    await _mutate(
+      (computers) => [
+        for (final each in computers)
+          if (each.id == id) each.copyWith(name: trimmed) else each,
+      ],
+    );
   }
 
   Future<void> remove(String id) async {
-    await ready;
-    await _persist([...state.computers.where((each) => each.id != id)]);
+    await _mutate((computers) => [...computers.where((each) => each.id != id)]);
     unawaited(ref.read(activeHostProvider.notifier).forget((host) => host == HostRef.computer(id)));
   }
 }

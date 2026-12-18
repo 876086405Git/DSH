@@ -269,7 +269,7 @@
   "chatDeepSeekKeyMissing": "DeepSeek APIキーがまだ設定されていません",
   "chatOutputLimitReached": "1回あたりの出力上限に達しました",
   "chatTurnBlocked": "このターンはブロックされました",
-  "chatTurnEngineRestarted": "エンジン再起動のため、このターンは中断されました",
+  "chatTurnEngineRestarted": "このターンは中断されたか、別のエンジンプロセスで実行中です",
   "chatSignInAgain": "再ログイン",
   "chatQuestionsTitle": "{count}件の質問があります",
   "chatOneQuestion": "質問があります",

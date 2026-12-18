@@ -619,7 +619,7 @@
   "chatDeepSeekKeyMissing": "还没有 DeepSeek API Key",
   "chatOutputLimitReached": "已达单次输出上限",
   "chatTurnBlocked": "本轮已被拦截",
-  "chatTurnEngineRestarted": "引擎重启过，本轮已中断",
+  "chatTurnEngineRestarted": "本轮已中断，或仍在其他引擎进程中运行",
   "chatSignInAgain": "重新登录",
   "chatQuestionsTitle": "有 {count} 个问题想问你",
   "@chatQuestionsTitle": {

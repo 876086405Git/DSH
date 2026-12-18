@@ -1,8 +1,9 @@
 // Package-manager processes shared by local SDK and global CLI installation.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { dedupePathEntries, injectNodeDir, pathKeyOf, splitPathEnv } from './cli-env.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 
@@ -58,10 +59,29 @@ export function managerCommand(name, { env = process.env } = {}) {
   return undefined;
 }
 
+const run = promisify(execFile);
+
+async function stopWindowsManager(child, keep) {
+  // Killing only the wrapper first loses the tree and can leave inherited pipes open.
+  if (child.pid && child.exitCode === null && child.signalCode === null) {
+    try {
+      await run(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'],
+        { windowsHide: true, timeout: 5000 });
+    } catch (error) {
+      if (child.exitCode === null && child.signalCode === null) {
+        keep(error.message);
+        child.kill('SIGKILL');
+      }
+    }
+  }
+  child.stdout.destroy();
+  child.stderr.destroy();
+}
+
 export function runManager(manager, args, { cwd, signal, onLine, env = process.env } = {}) {
   return new Promise(resolve => {
     const tail = [];
-    let stdout = '', failureCode, lifecycle = false, child, killTimer, closed;
+    let stdout = '', failureCode, lifecycle = false, child, killTimer, stopping, closed;
     const keep = raw => {
       const line = cleanAgentDiagnostic(raw);
       if (!line.trim()) return;
@@ -89,14 +109,14 @@ export function runManager(manager, args, { cwd, signal, onLine, env = process.e
     const terminate = name => {
       if (!child.pid) return;
       try {
-        if (grouped) process.kill(-child.pid, name);
-        else child.kill(name);
+        process.kill(-child.pid, name);
       } catch (error) { if (error.code !== 'ESRCH') keep(error.message); }
     };
     const groupAlive = () => {
       try { process.kill(-child.pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
     };
     const abort = () => {
+      if (!grouped) { stopping = stopWindowsManager(child, keep); return; }
       terminate('SIGTERM');
       // Await close, even when the package manager ignores graceful shutdown.
       killTimer = setTimeout(() => {
@@ -121,11 +141,12 @@ export function runManager(manager, args, { cwd, signal, onLine, env = process.e
       stream.on('end', () => { if (pending) flush(); });
     }
     child.on('error', error => keep(error.message));
-    child.on('close', code => {
+    child.on('close', async code => {
       signal?.removeEventListener('abort', abort);
+      if (stopping) await stopping;
       closed = { code, tail, failureCode, lifecycle, stdout };
       // A cancelled manager can exit and leave the rest of its group running: kill that at the deadline.
-      if (killTimer && grouped && child.pid && groupAlive()) { killTimer.ref?.(); return; }
+      if (killTimer && child.pid && groupAlive()) { killTimer.ref?.(); return; }
       clearTimeout(killTimer);
       resolve(closed);
     });

@@ -321,7 +321,7 @@
   "activityTraceTitle": "Trayectoria del turno",
   "activityTraceNotLoaded": "El historial de este turno aún no se ha cargado",
   "activityTraceOutputLimit": "Se alcanzó el límite de salida",
-  "activityTraceEngineRestarted": "Interrumpido por reinicio del motor",
+  "activityTraceEngineRestarted": "Turno interrumpido",
   "activityTraceBlocked": "Bloqueado",
   "activityTraceHeading": "Trayectoria del turno  ",
   "activityTraceWaiting": "Esperándote",

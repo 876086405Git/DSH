@@ -16,7 +16,7 @@ const MAX_BODY = 512 * 1024;
 export class PeerServer {
   #peers;
   #server = createServer((req, res) => void this.#handle(req, res));
-  #callers = new Map(); // token -> { key }, the key once its session is open
+  #callers = new Map(); // token -> { key, lifetime }, the key once its session is open
   #listening;
   #dir;
 
@@ -35,7 +35,7 @@ export class PeerServer {
         this.#server.once('error', reject).listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${this.#server.address().port}/`));
       });
     })();
-    const url = await this.#listening, token = randomBytes(24).toString('base64url'), caller = {};
+    const url = await this.#listening, token = randomBytes(24).toString('base64url'), caller = { lifetime: new AbortController() };
     const file = join(this.#dir, `${randomBytes(8).toString('hex')}.json`);
     await writeFile(file, JSON.stringify({ url, token }), { mode: 0o600, flag: 'wx' });
     this.#callers.set(token, caller);
@@ -44,6 +44,7 @@ export class PeerServer {
       bind: key => { caller.key = key; },
       end: () => {
         this.#callers.delete(token);
+        caller.lifetime.abort(new PeerError('the session ended'));
         void rm(file, { force: true }).catch(() => {});
       },
     };
@@ -56,10 +57,16 @@ export class PeerServer {
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableEnded) abort.abort(new PeerError('the call was given up')); });
     try {
-      let body = '';
-      for await (const chunk of req) if ((body += chunk).length > MAX_BODY) return reply(413, { error: 'the message is too long' });
-      const { tool, args } = JSON.parse(body);
-      reply(200, { text: await this.#peers.call(caller.key, tool, args, abort.signal) });
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of req) {
+        bytes += chunk.length;
+        if (bytes > MAX_BODY) return reply(413, { error: 'the message is too long' });
+        chunks.push(chunk);
+      }
+      const { tool, args } = JSON.parse(Buffer.concat(chunks, bytes).toString('utf8'));
+      const signal = AbortSignal.any([abort.signal, caller.lifetime.signal]);
+      reply(200, { text: await this.#peers.call(caller.key, tool, args, signal) });
     } catch (error) {
       if (!abort.signal.aborted) reply(400, { error: String(error?.message ?? error) });
     }

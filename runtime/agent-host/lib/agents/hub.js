@@ -178,7 +178,9 @@ export class AgentHub {
   #slotWaiters = new Set(); // peer/room opens waiting for a busy session to finish and free a #maxLive slot
   #waitingRequesters = new Map(); // requesterKey -> count of in-flight slot waits (breaks mutual peer slot deadlock)
   #uncleaned = new Set(); // StagedImages of retired sessions whose removal failed
+  #uncleanedUploads = new Set();
   #installing = new Map();
+  #installTimeoutMs;
   #stopInstall = new AbortController();
   #login = new AgentLogin({
     onComplete: id => {
@@ -231,7 +233,7 @@ export class AgentHub {
    * `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub.
    * `peers`: its sessions may talk to each other, and to those of these further drivers (peers.js).
    */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, load, gatewayFactory, mcpServers, peers, cliEnv, wslScanner } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, peers, cliEnv, wslScanner } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     // Phone launchers run inside the OS app sandbox, even when parent Node has a non-root UID
@@ -245,6 +247,7 @@ export class AgentHub {
     this.#wslScanner = wslScanner ?? new WslScanner({ dataRoot });
     this.#logger = logger;
     this.#appVersion = appVersion;
+    this.#installTimeoutMs = installTimeoutMs;
     this.#maxLive = maxLive ?? (this.#phone ? 2 : 4);
     this.#idleMs = idleMs ?? (this.#phone ? 10 : 30) * 60_000;
     this.#settings = new SessionSettings(dataRoot, { idleMinutes: this.#idleMs / 60_000, maxLive: this.#maxLive });
@@ -1112,6 +1115,7 @@ export class AgentHub {
   async #installBackend(backend, module, job) {
     const result = await installAgent(backend.id, module, this.#dataRoot, {
       signal: this.#stopInstall.signal,
+      installTimeoutMs: this.#installTimeoutMs,
       verify: async () => {
         this.#cliEnv.invalidate();
         module.invalidateScanCache?.();
@@ -1283,7 +1287,7 @@ export class AgentHub {
     if (this.#live.has(key)) {
       lent?.end();
       // The backend resolved the target to a session that is already live.
-      await session.dispose().catch(() => {});
+      await this.#disposeSession(key, session);
       if (mode) await this.#applyStartMode(key, mode, true);
       return key;
     }
@@ -1291,7 +1295,7 @@ export class AgentHub {
     const live = {
       key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(), asks: new Asks(() => this.#peers?.asking()),
-      instructionPaths: new Set(),
+      instructionFiles: new Map(),
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
       model: null, title: null,
       desiredMode: undefined, autoApprove: false, syntheticBypass: false, autoApprovedIds: new Set(), pendingPermissions: new Map(), modeEvents: 0,
@@ -1310,7 +1314,7 @@ export class AgentHub {
       live.unsubscribe?.();
       lent?.end();
       this.node.feeds.delete(`s/${key}`);
-      await session.dispose().catch(() => {});
+      await this.#disposeSession(key, session);
       throw error;
     }
     // Publish only a complete seed, then the buffered events past it.
@@ -1430,7 +1434,9 @@ export class AgentHub {
     const prevScanWsl = this.#scanWsl;
     const settings = await this.#settings.update(update);
     this.#idleMs = settings.idleMinutes * 60_000;
+    const previousMax = this.#maxLive;
     this.#maxLive = settings.maxLive;
+    if (this.#maxLive > previousMax) this.#notifySlot();
     this.#scanWsl = settings.scanWsl ?? true;
     this.#settingsSynced = true;
     if (this.#scanWsl !== prevScanWsl) this.#wslScanner.invalidate();
@@ -1586,7 +1592,6 @@ export class AgentHub {
       throw new AgentError('cancel-target-required', 'cancel needs the instanceId and turnToken of the turn it stops');
     }
     const current = this.#targets(live, target);
-    if (cause === 'interrupt') this.#discardQueue(live);
     if (current && live.cancellation) {
       const previous = live.cancellation;
       if (previous.target.turnToken !== target.turnToken) throw new AgentError('cancel-pending', 'a previous cancellation is still unsettled');
@@ -1614,6 +1619,7 @@ export class AgentHub {
     });
     live.cancellation = record;
     live.stoppedTurn = record.turn;
+    if (cause === 'interrupt') this.#discardQueue(live);
     this.#publish(live, [request]);
     return record.promise;
   }
@@ -1792,7 +1798,7 @@ export class AgentHub {
     const result = await this.#vendor.inventory(live.session);
     if (this.#live.get(key) !== live) throw new AgentError('not-live', 'this session is no longer running on the host');
     // Completion order is publication order; failure leaves the last list intact.
-    live.instructionPaths = new Set(result.instructionFiles.map(file => file.path));
+    live.instructionFiles = new Map(result.instructionFiles.map(file => [file.path, file.scope]));
     return result;
   }
 
@@ -1802,8 +1808,8 @@ export class AgentHub {
   }
 
   saveInstructionFile(key, path, text) {
-    this.#listedInstruction(key, path);
-    writeInstructionFile(path, text);
+    const { live, scope } = this.#listedInstruction(key, path);
+    writeInstructionFile(path, text, { cwd: live.session.cwd, scope, allowedPaths: [...live.instructionFiles.keys()] });
     return { path };
   }
 
@@ -1815,7 +1821,9 @@ export class AgentHub {
 
   /** Only a path the live session's latest inventory listed, spelled exactly as listed. */
   #listedInstruction(key, path) {
-    if (!this.#require(key).instructionPaths.has(path)) throw new AgentError('bad-request', 'path is not listed by this session inventory');
+    const live = this.#require(key);
+    if (!live.instructionFiles.has(path)) throw new AgentError('bad-request', 'path is not listed by this session inventory');
+    return { live, scope: live.instructionFiles.get(path) };
   }
 
   /** Sign-in state, or start the backend's own login flow (its prompts arrive as questions). */
@@ -1879,6 +1887,7 @@ export class AgentHub {
     await this.#gateway?.close().catch(() => {});
     await this.#peerServer?.close();
     await this.#peers?.rooms.dispose();
+    for (const uploads of this.#uncleanedUploads) this.#disposeUploads(uploads);
     await Promise.all([...this.#uncleaned].map(staged => staged.dispose()));
     const loaded = await this.#module?.catch(() => undefined);
     await loaded?.module.closeAllCodexHubs?.();
@@ -1902,10 +1911,18 @@ export class AgentHub {
   #receive(live, batch) {
     if (this.#live.get(live.key) !== live) return;
     batch = this.#filterModeEvents(live, batch);
-    if (batch.length === 0 && live.session.status !== 'disposed') return;
+    const disposed = live.session.status === 'disposed' || batch.some(event => event.type === 'session.status' && event.status === 'disposed');
+    if (batch.length === 0 && !disposed) return;
     this.#updateTurns(live, batch);
+    if (disposed) {
+      // A terminated backend may never emit the cancelled turn's end.
+      live.cancellation = undefined;
+      live.activeTurn = null;
+      live.openTurns.clear();
+    }
     this.#updateMetadata(live, batch);
     this.#updateAsks(live, batch);
+    if (disposed) live.asks.clear();
     live.cost.accept(batch);
     const sent = live.queue[0]?.sent ? live.queue[0].input.clientMessageId : undefined;
     if (sent !== undefined && batch.some(event => event.type === 'user.message' && event.id === sent)) {
@@ -1913,7 +1930,7 @@ export class AgentHub {
       live.queue.shift();
       batch = batch.flatMap(event => (event.type === 'user.message' && event.id === sent ? [this.#pending(live, { claimed: [sent] }), event] : [event]));
     }
-    if (live.session.status === 'disposed' && live.queue.length > 0) {
+    if (disposed && live.queue.length > 0) {
       // The agent is gone: nothing waiting ever ran, so the client keeps it.
       const dropped = live.queue.map(({ input }) => input.clientMessageId);
       live.queue = [];
@@ -1927,8 +1944,8 @@ export class AgentHub {
       if (batch.some(event => CONTEXT_MOVES.has(event.type))) this.#readContext(live);
       if (this.#idle(live) || this.#parkable(live)) this.#notifySlot();
     }
-    this.#drain(live);
-    if (live.session.status === 'disposed' && this.#live.get(live.key) === live) {
+    if (!disposed) return this.#drain(live);
+    if (this.#live.get(live.key) === live) {
       this.#live.delete(live.key);
       this.#prunePinnedGatewayRoute(live.backendId);
       void this.#retire(live, false);
@@ -2058,15 +2075,31 @@ export class AgentHub {
     }).catch(error => this.#logger?.debug?.(`agents: context usage failed (${error?.message ?? error})`));
   }
 
+  async #disposeSession(key, session) {
+    try { await session.dispose(); }
+    catch (error) {
+      this.#logger?.warn?.(cleanAgentDiagnostic(`agents: ${key} session dispose failed (${error?.code ?? 'UNKNOWN'}: ${error?.message ?? error})`));
+    }
+  }
+
+  #disposeUploads(uploads) {
+    const failures = uploads.dispose();
+    if (failures.length === 0) this.#uncleanedUploads.delete(uploads);
+    else this.#uncleanedUploads.add(uploads);
+    for (const { id, error } of failures) {
+      this.#logger?.warn?.(`agents: upload cleanup failed (${id}.part: ${error.code})`);
+    }
+  }
+
   /** A session leaving #live keeps its process slot until its backend and staged images are gone. */
   #retire(live, disposeBackend) {
     const closing = (async () => {
-      if (disposeBackend) await live.session.dispose().catch(() => {});
+      if (disposeBackend) await this.#disposeSession(live.key, live.session);
       await live.staged.dispose().catch(error => {
         this.#logger?.warn?.(`agents: image cleanup failed (${error?.code ?? error})`);
         this.#uncleaned.add(live.staged);
       });
-      live.uploads?.dispose();
+      if (live.uploads) this.#disposeUploads(live.uploads);
     })().finally(() => this.#closing.delete(closing));
     live.closing = closing;
     this.#closing.add(closing);

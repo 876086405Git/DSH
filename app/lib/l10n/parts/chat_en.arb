@@ -300,7 +300,7 @@
   "chatDeepSeekKeyMissing": "No DeepSeek API key yet",
   "chatOutputLimitReached": "Output limit reached",
   "chatTurnBlocked": "This turn was blocked",
-  "chatTurnEngineRestarted": "The engine restarted, interrupting this turn",
+  "chatTurnEngineRestarted": "This turn was interrupted, or is still running in another engine process",
   "chatSignInAgain": "Sign in again",
   "chatQuestionsTitle": "{count, plural, =1{1 question for you} other{{count} questions for you}}",
   "chatOneQuestion": "A question for you",

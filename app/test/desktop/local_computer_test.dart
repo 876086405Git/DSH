@@ -4,12 +4,14 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dsh_app/desktop/local_computer.dart';
 import 'package:dsh_app/desktop/this_computer.dart';
+import 'package:dsh_app/desktop/windows_firewall.dart';
 import 'package:dsh_app/remote/ssh/agent_host_package.dart';
 import 'package:dsh_app/state/agent_host_state.dart';
 import 'package:dsh_app/state/connection_state.dart' show thisHostPlaceProvider;
@@ -20,6 +22,38 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../remote/support/agent_host_sources.dart';
 import 'support/real_host.dart';
+
+class _RestartingHost extends LocalHost {
+  _RestartingHost(Directory home, this.up)
+    : super(
+        place: LocalHostPlace(home: home),
+        loadPackage: () => throw StateError('unused'),
+      );
+
+  final AgentHostPlace up;
+  final failed = Completer<AgentHostPlace>();
+  final resumed = Completer<AgentHostPlace>();
+  var attempts = 0;
+
+  @override
+  Future<AgentHostPlace> ensure() async => switch (++attempts) {
+    1 => up,
+    2 => failed.future,
+    _ => resumed.future,
+  };
+}
+
+class _CapturingFirewall extends WindowsFirewallChannel {
+  const _CapturingFirewall(this.elevated);
+
+  final List<String?> elevated;
+
+  @override
+  Future<WindowsFirewallResult> allowHost({String? program}) async {
+    elevated.add(program);
+    return const WindowsFirewallResult.allowed();
+  }
+}
 
 void main() {
   final skip = missingForRealHost();
@@ -42,6 +76,174 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
     }
+  }
+
+  test('all place waiters survive a failed attempt after the gateway watch ends', () async {
+    addTearDown(() => home.deleteSync());
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final host = _RestartingHost(home, AgentHostPlace(port: server.port, token: 'test'));
+    late HttpResponse watch;
+    server.listen((request) async {
+      watch = request.response..bufferOutput = false;
+      watch.write('data: {"id":"a","name":"desk"}\n\n');
+      await watch.flush();
+    });
+    final container = ProviderContainer(
+      overrides: [
+        localHostProvider.overrideWithValue(host),
+        localComputerRetryProvider.overrideWithValue(Duration.zero),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(localComputerProvider.notifier);
+    await _until(() => container.read(localComputerProvider).phase == ThisComputerPhase.ready);
+    await watch.close();
+    await _until(() => host.attempts == 2);
+    expect(container.read(localComputerProvider).phase, ThisComputerPhase.starting);
+    expect(container.read(localComputerProvider).gateway, isNull);
+    final first = controller.place();
+    host.failed.completeError(const SocketException('restarting'));
+    await _until(() => host.attempts == 3);
+    final second = controller.place();
+    expect(second, same(first));
+    host.resumed.complete(host.up);
+    expect(await Future.wait([first, second]).timeout(const Duration(seconds: 2)), [host.up, host.up]);
+    await _until(() => container.read(localComputerProvider).phase == ThisComputerPhase.ready);
+    expect((await controller.allowFirewall()).outcome, WindowsFirewallOutcome.unavailable);
+  });
+
+  test('allowFirewall uses program from host.json for an already-running host and falls back to bundledNode', () async {
+    final sseClients = <HttpResponse>[];
+    final firewallRefreshes = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      for (final res in sseClients) {
+        await res.close();
+      }
+      await server.close(force: true);
+      if (home.existsSync()) home.deleteSync(recursive: true);
+    });
+    server.listen((request) async {
+      if (request.uri.path == '/dsh-go/v1/agent-host') {
+        request.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'v': 1, 'version': '2.1.0', 'build': 'h1'}));
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/dsh-go/v1/gateway' && request.method == 'GET') {
+        request.response
+          ..bufferOutput = false
+          ..headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8')
+          ..write('data: ${jsonEncode({'id': 'a', 'name': 'desk', 'firewall': 'missing'})}\n\n');
+        await request.response.flush();
+        sseClients.add(request.response);
+        return;
+      }
+      if (request.uri.path == '/dsh-go/v1/gateway' && request.method == 'POST') {
+        final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, Object?>;
+        firewallRefreshes.add(body['action'] as String);
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'id': 'a', 'name': 'desk', 'firewall': 'allowed'}));
+        await request.response.close();
+        return;
+      }
+      request.response.statusCode = 404;
+      await request.response.close();
+    });
+
+    const reportedNode = r'C:\Program Files\nodejs\node.exe';
+    const bundledNode = r'C:\Program Files\DSH Go\data\node\node.exe';
+
+    Future<({WindowsFirewallResult result, List<String?> elevated})> runCase({
+      required String? bundled,
+      required Map<String, Object?> hostJson,
+    }) async {
+      final caseHome = Directory('${home.path}/case-${DateTime.now().microsecondsSinceEpoch}')..createSync();
+      final place = LocalHostPlace(home: caseHome, bundledNode: bundled);
+      Directory('${place.root.path}/host').createSync(recursive: true);
+      File('${place.root.path}/host/state.json').writeAsStringSync(
+        jsonEncode({
+          'current': {'id': '2.1.0+1', 'hash': 'h1'},
+        }),
+      );
+      place.data.createSync(recursive: true);
+      File('${place.data.path}/host.json').writeAsStringSync(jsonEncode(hostJson));
+      final host = LocalHost(
+        place: place,
+        packageId: '2.1.0+1',
+        loadPackage: () => throw StateError('unused'),
+      );
+      final elevated = <String?>[];
+      final container = ProviderContainer(
+        overrides: [
+          localHostPlaceProvider.overrideWithValue(place),
+          localHostProvider.overrideWithValue(host),
+          windowsFirewallProvider.overrideWithValue(_CapturingFirewall(elevated)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(localComputerProvider.notifier);
+      await _until(() => container.read(localComputerProvider).phase == ThisComputerPhase.ready);
+      final result = await controller.allowFirewall();
+      return (result: result, elevated: elevated);
+    }
+
+    // 1. Running host reports program in host.json -> reported program takes precedence over bundledNode.
+    final withProgram = await runCase(
+      bundled: bundledNode,
+      hostJson: {'url': 'http://127.0.0.1:${server.port}', 'token': 'tok-1', 'program': reportedNode},
+    );
+    expect(withProgram.result.isAllowed, isTrue);
+    expect(withProgram.elevated, [reportedNode]);
+
+    // 2. Older running host omits program in host.json -> falls back to bundledNode instead of unavailable.
+    final withBundledFallback = await runCase(
+      bundled: bundledNode,
+      hostJson: {'url': 'http://127.0.0.1:${server.port}', 'token': 'tok-2'},
+    );
+    expect(withBundledFallback.result.isAllowed, isTrue);
+    expect(withBundledFallback.elevated, [bundledNode]);
+
+    // 3. Running host omits program and no bundledNode exists -> returns unavailable without elevating.
+    final withoutEither = await runCase(
+      bundled: null,
+      hostJson: {'url': 'http://127.0.0.1:${server.port}', 'token': 'tok-3'},
+    );
+    expect(withoutEither.result.outcome, WindowsFirewallOutcome.unavailable);
+    expect(withoutEither.elevated, isEmpty);
+    expect(firewallRefreshes, ['firewall', 'firewall']);
+  });
+
+  for (final missing in ['versions/old/bin/dsh-go-agents.js', 'run.mjs']) {
+    test('a cold start repairs missing $missing even at the current version', () async {
+      final place = RealHost.placeIn(home);
+      final root = '${place.root.path}/host';
+      Directory('$root/versions/old/bin').createSync(recursive: true);
+      File('$root/state.json').writeAsStringSync(
+        jsonEncode({
+          'current': {'id': '2.0.0+1', 'hash': 'old'},
+        }),
+      );
+      for (final file in ['versions/old/bin/dsh-go-agents.js', 'run.mjs']) {
+        if (file != missing) File('$root/$file').createSync();
+      }
+      final host = LocalHost(
+        place: place,
+        packageId: '2.0.0+1',
+        loadPackage: () async => AgentHostPackage(id: '2.0.0+1', files: agentHostSources()),
+      );
+      addTearDown(() => discard(host));
+      await host.ensure();
+      final installed = AgentHostInstalled.parse(File('$root/state.json').readAsStringSync())!;
+      expect(File('$root/versions/${installed.hash}/bin/dsh-go-agents.js').existsSync(), isTrue);
+      expect(File('$root/run.mjs').existsSync(), isTrue);
+      expect(host.program, '${Process.runSync('node', ['-p', 'process.execPath']).stdout}'.trim());
+      expect(place.root.listSync().where((f) => f.path.contains('incoming-')), isEmpty);
+    }, skip: skip);
   }
 
   test('installs and starts the host, and finds it running the next time', () async {

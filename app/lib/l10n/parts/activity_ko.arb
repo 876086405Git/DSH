@@ -321,7 +321,7 @@
   "activityTraceTitle": "이번 턴 기록",
   "activityTraceNotLoaded": "이번 턴의 기록이 아직 로드되지 않았어요",
   "activityTraceOutputLimit": "출력 한도 도달",
-  "activityTraceEngineRestarted": "엔진 재시작으로 중단됨",
+  "activityTraceEngineRestarted": "이번 턴이 중단됨",
   "activityTraceBlocked": "차단됨",
   "activityTraceHeading": "이번 턴 기록  ",
   "activityTraceWaiting": "대기 중",

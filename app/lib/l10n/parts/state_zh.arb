@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "这一轮已完成",
   "stateAlertOutputLimit": "已结束 · 达到单次输出长度上限",
   "stateAlertTurnBlocked": "这一轮被拦截了",
-  "stateAlertEngineRestarted": "已中断 · 引擎重启过",
+  "stateAlertEngineRestarted": "已中断 · 本轮未正常结束",
   "stateAlertMissingKey": "出错了 · 还没有配置密钥",
   "stateAlertTurnFailed": "这一轮出错了",
   "stateRunCommand": "运行命令",

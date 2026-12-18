@@ -71,6 +71,8 @@ class RoomPage extends ConsumerStatefulWidget {
 class _RoomPageState extends ConsumerState<RoomPage> {
   late final Timer _clock;
   final _line = FocusNode();
+  final _draft = TextEditingController();
+  final _composer = GlobalKey();
   final _side = GlobalKey<RoomSideSheetState>();
   final _dial = GlobalKey();
 
@@ -94,6 +96,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
   void dispose() {
     _clock.cancel();
     _line.dispose();
+    _draft.dispose();
     super.dispose();
   }
 
@@ -198,12 +201,15 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                         ),
                       Expanded(
                         child: HiveInput(
+                          key: _composer,
+                          controller: _draft,
                           height: 40,
                           bare: true,
                           focusNode: _line,
                           sendEmpty: _files.isNotEmpty,
                           hint: hiveSayTo(l10n, to == null ? l10n.hiveEverybody : hiveSeatName(to)),
                           onSend: (text) async {
+                            final sentFiles = List.of(_files);
                             final sent = await hiveTry(
                               context,
                               () => watch.say(
@@ -211,7 +217,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                                 text.isEmpty ? l10n.hiveFilesOnly : text,
                                 to: to?.id,
                                 attachments: [
-                                  for (final file in _files)
+                                  for (final file in sentFiles)
                                     (
                                       name: file.name,
                                       mediaType: file.mediaType ?? 'application/octet-stream',
@@ -220,7 +226,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                                 ],
                               ),
                             );
-                            if (sent && mounted) setState(_files.clear);
+                            if (sent && mounted) setState(() => _files.removeWhere(sentFiles.contains));
                             return sent;
                           },
                         ),

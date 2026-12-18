@@ -145,6 +145,20 @@ void main() {
     expect(view.talk, isEmpty);
   });
 
+  test('live talk keeps the latest 500 across batches', () async {
+    host.here(false);
+    void say(int i) => host.node.append('talk', {'time': i, 'from': 'a', 'to': 'b'});
+    say(0);
+    await watch.start();
+    await until((view) => view.talk.isNotEmpty);
+    for (var i = 1; i <= 505; i++) {
+      say(i);
+    }
+    final view = await until((view) => view.talk.lastOrNull?.time == 505);
+    expect(view.talk, hasLength(500));
+    expect(view.talk.first.time, 6);
+  });
+
   test('speaks in rooms', () async {
     host.here(false);
     await watch.start();
@@ -440,6 +454,13 @@ void main() {
       expect(phone.agents.single, (id: 'dsh', label: 'DSH'));
       expect((phone.sessions.single.busy, phone.sessions.single.room), (false, 'r-cross'));
       expect(phone.talk.single.text, 'from phone');
+
+      for (var i = 1; i <= 502; i++) {
+        phoneBridge.append('talk', {'time': i, 'from': 'dsh/1', 'to': 'codex/1'});
+      }
+      view = await until((v) => v.neighbours.single.talk.lastOrNull?.time == 502);
+      expect(view.neighbours.single.talk, hasLength(500));
+      expect(view.neighbours.single.talk.first.time, 3);
 
       // Live updates from the neighbour propagate automatically.
       publishPhone(phoneBridge, busy: true);

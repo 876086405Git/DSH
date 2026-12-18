@@ -4,7 +4,7 @@
 // and the hive between two computers (`hive`). Nothing listens until the first pairing.
 import { firewallState } from './firewall.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import dgram from 'node:dgram';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
@@ -37,7 +37,8 @@ function tunnel(stream, socket) {
   const end = () => { stream.destroy(); socket.destroy(); };
   socket.on('error', end);
   stream.on('error', end);
-  socket.on('close', () => stream.destroy());
+  // Normal EOF leaves pipe responsible for draining queued writes before END.
+  socket.on('close', () => { if (!socket.readableEnded) stream.destroy(); });
   stream.on('close', () => socket.destroy());
   stream.pipe(socket);
   socket.pipe(stream);
@@ -50,36 +51,46 @@ function allowedFeed(name) {
   return own === 'hive' || own === 'talk' || own.startsWith('t/') || own.startsWith('to/');
 }
 
-function connectAny(addresses, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const tryNext = list => {
-      if (!list.length) return reject(new GatewayError('unreachable', 'no address answered'));
-      const socket = net.connect(addressOf(list[0]));
-      const timer = setTimeout(() => socket.destroy(new Error('timeout')), timeoutMs);
-      socket.once('connect', () => { clearTimeout(timer); socket.off('error', failed); socket.on('error', () => {}); resolve(socket); });
-      const failed = () => { clearTimeout(timer); socket.destroy(); tryNext(list.slice(1)); };
-      socket.once('error', failed);
-    };
-    tryNext(addresses);
-  });
+function closeUdp(udp) {
+  // A failed bind may already have closed the handle.
+  try { udp.close(); } catch (failure) {
+    if (failure.code !== 'ERR_SOCKET_DGRAM_NOT_RUNNING') throw failure;
+  }
 }
+
+const refused = failure => failure instanceof GatewayError && ['unknown', 'expired', 'version'].includes(failure.code);
 
 /**
  * The dialling side: `identity` {privateKey, publicKey}, the host's `hostKey` (public, Buffer), tried
  * `addresses` ("ip:port"), and the `hello` ({name, platform, pair?, kind?}). Resolves `{ wire, reply, socket }`.
  */
-export async function dialGateway({ addresses, hostKey, identity, hello, pingMs, connectMs = 3000, handshakeMs = 10_000 }) {
-  const socket = await connectAny(addresses, connectMs);
-  const session = new NoiseSession({ initiator: true, privateKey: identity.privateKey, remotePublicKey: hostKey, prologue: PROLOGUE });
-  const messages = new Messages(socket, { max: 4096 });
+export async function dialGateway({ addresses, ...options }) {
+  let last;
+  for (const address of addresses) {
+    try { return await dial(address, options); }
+    catch (failure) {
+      if (refused(failure)) throw failure;
+      last = failure;
+    }
+  }
+  if (last instanceof GatewayError) throw last;
+  throw new GatewayError('unreachable', 'no address answered');
+}
+
+async function dial(address, { hostKey, identity, hello, pingMs, connectMs = 3000, handshakeMs = 10_000 }) {
+  const socket = net.connect(addressOf(address));
+  let timer = setTimeout(() => socket.destroy(new Error('timeout')), connectMs);
   try {
+    await once(socket, 'connect');
+    clearTimeout(timer);
+    const session = new NoiseSession({ initiator: true, privateKey: identity.privateKey, remotePublicKey: hostKey, prologue: PROLOGUE });
+    const messages = new Messages(socket, { max: 4096 });
     const reply = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new GatewayError('timeout', 'the handshake took too long')), handshakeMs);
+      timer = setTimeout(() => reject(new GatewayError('timeout', 'the handshake took too long')), handshakeMs);
       socket.once('close', () => reject(new GatewayError('closed', 'closed during the handshake')));
-      socket.on('error', reject);
+      socket.once('error', reject);
       messages.handler = message => {
         messages.handler = undefined; // what follows is for the wire
-        clearTimeout(timer);
         try { resolve(JSON.parse(session.readHandshake(message))); } catch (failure) { reject(failure); }
       };
       socket.write(frame(session.writeHandshake(Buffer.from(JSON.stringify({ v: 1, ...hello })))));
@@ -93,7 +104,7 @@ export async function dialGateway({ addresses, hostKey, identity, hello, pingMs,
   } catch (failure) {
     socket.destroy();
     throw failure;
-  }
+  } finally { clearTimeout(timer); }
 }
 
 export function parseLink(link) {
@@ -206,10 +217,11 @@ export class Gateway extends EventEmitter {
   }
 
   state() {
+    const addresses = this.addresses(), pairing = this.#pairing;
     const online = id => this.#connections.has(id);
     return {
-      v: 1, id: this.id, name: this.name, listening: this.#server?.listening ?? false, port: this.#server?.address()?.port ?? null, addresses: this.addresses(), firewall: this.#firewall,
-      pairing: this.#pairing?.link ? { link: this.#pairing.link, expires: this.#pairing.expires } : null,
+      v: 1, id: this.id, name: this.name, listening: this.#server?.listening ?? false, port: this.#server?.address()?.port ?? null, addresses, firewall: this.#firewall,
+      pairing: pairing?.link && pairing.expires > Date.now() ? { link: `${pairing.link}&a=${addresses.join(',')}`, expires: pairing.expires } : null,
       devices: [...this.#devices.values()].map(({ id, name, platform, kind, lastSeen }) => ({
         id, name, platform, kind, online: online(id), path: online(id) ? 'lan' : null, lastSeen: online(id) ? Date.now() : lastSeen ?? null,
       })),
@@ -222,6 +234,7 @@ export class Gateway extends EventEmitter {
   #sync() {
     const wanted = !this.#closed && (this.#pairing !== null || [...this.#devices.values()].length > 0);
     if (wanted && !this.#server) this.#listen();
+    else if (wanted && this.#server.listening && !this.#udp) this.#discover(this.#server.address().port);
     else if (!wanted && this.#server) this.#unlisten();
   }
 
@@ -278,15 +291,21 @@ export class Gateway extends EventEmitter {
     this.#server.close();
     this.#server = undefined;
     for (const socket of this.#pending) socket.destroy();
-    this.#udp?.close();
-    this.#udp = undefined;
+    if (this.#udp) {
+      closeUdp(this.#udp);
+      this.#udp = undefined;
+    }
   }
 
   #discover(port) {
     const { discoveryPort, host } = this.listenOptions;
     if (discoveryPort === null || discoveryPort === undefined) return;
     const udp = this.#udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    udp.on('error', () => { udp.close(); if (this.#udp === udp) this.#udp = undefined; });
+    udp.on('error', () => {
+      if (this.#udp !== udp) return;
+      this.#udp = undefined;
+      closeUdp(udp);
+    });
     udp.on('message', (message, from) => {
       if (message.length > 256) return;
       let find;
@@ -299,7 +318,10 @@ export class Gateway extends EventEmitter {
   // ── pairing ────────────────────────────────────────────────────────────────
 
   async pair() {
-    if (this.#pairing && this.#pairing.expires - Date.now() > this.renewMs) return this.state();
+    if (this.#pairing && this.#pairing.expires - Date.now() > this.renewMs) {
+      this.#sync();
+      return this.state();
+    }
     const secret = randomBytes(16).toString('base64url');
     const expires = Date.now() + this.pairingMs;
     this.#pairing = { secret, expires, link: undefined };
@@ -309,7 +331,7 @@ export class Gateway extends EventEmitter {
     this.#sync();
     await this.#whenListening();
     if (this.#pairing?.secret !== secret) return this.state();
-    const query = `v=1&k=${this.#identity.publicKey}&s=${secret}&n=${encodeURIComponent(this.name)}&a=${this.addresses().join(',')}`;
+    const query = `v=1&k=${this.#identity.publicKey}&s=${secret}&n=${encodeURIComponent(this.name)}`;
     this.#pairing.link = `dshgo://pair?${query}`;
     this.#changedSoon();
     return this.state();
@@ -463,6 +485,7 @@ export class Gateway extends EventEmitter {
     }
     if (stream.service === 'dsh') {
       return void this.dsh.endpoint().then(found => {
+        if (stream.destroyed) return;
         if (!found) return stream.destroy(new Error('DSH is not running'));
         tunnel(stream, net.connect({ host: '127.0.0.1', port: found.port }));
       }, () => stream.destroy());
@@ -525,11 +548,14 @@ export class Gateway extends EventEmitter {
     dial.wait = wait || dial.wait;
     dial.timer = setTimeout(async () => {
       if (this.#closed || !this.#devices.has(device.id) || this.#connections.has(device.id)) return;
-      const connect = addresses => dialGateway({ addresses, hostKey: Buffer.from(device.publicKey, 'base64url'), identity: this.key, pingMs: this.pingMs, hello: { name: this.name, platform: process.platform, kind: 'computer' } });
+      const connect = addresses => dialGateway({
+        addresses, hostKey: Buffer.from(device.publicKey, 'base64url'), identity: this.key, pingMs: this.pingMs, handshakeMs: this.handshakeMs,
+        hello: { name: this.name, platform: process.platform, kind: 'computer' },
+      });
       try {
         let result;
         try { result = await connect(device.addresses); } catch (failure) {
-          if (failure.code !== 'unreachable') throw failure;
+          if (refused(failure)) throw failure;
           // Its address may have changed: ask the network, and believe the answer once the handshake there works.
           const found = (await this.#find(device)).filter(address => !device.addresses.includes(address));
           if (!found.length || this.#closed || !this.#devices.has(device.id)) throw failure;
@@ -554,7 +580,15 @@ export class Gateway extends EventEmitter {
     const { port, targets = broadcasts() } = this.discovery;
     return new Promise(resolve => {
       const udp = dgram.createSocket('udp4'), found = new Set();
-      udp.on('error', () => {});
+      const finish = () => {
+        if (!timer) return;
+        clearTimeout(timer);
+        timer = undefined;
+        closeUdp(udp);
+        resolve([...found]);
+      };
+      let timer = setTimeout(finish, 800);
+      udp.on('error', finish);
       udp.on('message', (message, from) => {
         try {
           const answer = JSON.parse(message);
@@ -562,10 +596,10 @@ export class Gateway extends EventEmitter {
         } catch { /* not an answer */ }
       });
       udp.bind(0, () => {
+        if (!timer) return;
         udp.setBroadcast(true);
         const question = JSON.stringify({ dshgo: 1, find: device.id });
         for (const target of targets) udp.send(question, port, target, () => {});
-        setTimeout(() => { udp.close(); resolve([...found]); }, 800);
       });
     });
   }

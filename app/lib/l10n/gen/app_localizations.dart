@@ -2554,7 +2554,7 @@ abstract class L10n {
   /// No description provided for @activityTraceEngineRestarted.
   ///
   /// In zh, this message translates to:
-  /// **'引擎重启，已中断'**
+  /// **'本轮已中断'**
   String get activityTraceEngineRestarted;
 
   /// No description provided for @activityTraceBlocked.
@@ -12928,7 +12928,7 @@ abstract class L10n {
   /// No description provided for @chatTurnEngineRestarted.
   ///
   /// In zh, this message translates to:
-  /// **'引擎重启过，本轮已中断'**
+  /// **'本轮已中断，或仍在其他引擎进程中运行'**
   String get chatTurnEngineRestarted;
 
   /// No description provided for @chatSignInAgain.
@@ -51674,7 +51674,7 @@ abstract class L10n {
   /// No description provided for @stateAlertEngineRestarted.
   ///
   /// In zh, this message translates to:
-  /// **'已中断 · 引擎重启过'**
+  /// **'已中断 · 本轮未正常结束'**
   String get stateAlertEngineRestarted;
 
   /// No description provided for @stateAlertMissingKey.

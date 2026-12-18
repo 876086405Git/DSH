@@ -535,7 +535,7 @@ class ChatTranscript {
     ),
     'max-tokens' => NoticeChatItem(seq: seq, kind: 'max-tokens', text: 'Output token limit reached'),
     'blocked' => NoticeChatItem(seq: seq, kind: 'blocked', text: 'Turn blocked'),
-    'interrupted' => NoticeChatItem(seq: seq, kind: 'interrupted', text: 'Interrupted (Host restarted)'),
+    'interrupted' => NoticeChatItem(seq: seq, kind: 'interrupted', text: 'Turn interrupted'),
     _ => null,
   };
 }

@@ -203,6 +203,147 @@ void main() {
     expect(received, ['same-ms-alive']);
   });
 
+  test('closing a full subscription releases the link for a waiting one', () async {
+    final a = HiveNode('A'), out = <List<Object?>>[];
+    a.feed('big').append('x' * 20000);
+    a.feed('small').append('next');
+    final link = a.link('B', out.add);
+    link.receive(['open', 1, 'A/big']);
+    link.receive(['open', 2, 'A/small']);
+    await _settle();
+    bool delivered() => out.any((f) => f[0] == 'data' && f[1] == 2 && (f[2]! as List).isNotEmpty);
+    expect(delivered(), isFalse);
+    link.receive(['close', 1]);
+    await _settle();
+    expect(delivered(), isTrue);
+  });
+
+  test('a relay only acknowledges upstream and trims addressed entries after the slowest reader finishes', () async {
+    final a = HiveNode('A'), relay = HiveNode('R');
+    a.send('B', 'first');
+    a.send('B', 'second');
+    _wire(a, relay);
+    final link = relay.link('B', (_) {});
+    await _settle();
+    link.receive(['open', 1, 'A/to/B']);
+    link.receive(['open', 2, 'A/to/B']);
+    await _settle();
+    final epoch = a.feed('to/B').epoch;
+
+    // Fast reader finishes both entries; slow reader has not acknowledged anything yet.
+    link.receive(['ack', 1, epoch, 2]);
+    await _settle();
+    expect(a.feed('to/B').floor, 0);
+
+    // Slow reader advances to 1: upstream and relay may forget 1, but must retain 2.
+    link.receive(['ack', 2, epoch, 1]);
+    await _settle();
+    expect(a.feed('to/B').floor, 1);
+
+    // Slow reader leaves: remaining reader already finished 2, so upstream and relay trim to 2.
+    link.receive(['close', 2]);
+    await _settle();
+    expect(a.feed('to/B').floor, 2);
+
+    final late = <List<Object?>>[];
+    final other = relay.link('C', late.add);
+    other.receive(['open', 3, 'A/to/B']);
+    await _settle();
+    expect(late.where((f) => f.first == 'data').first[2], isEmpty);
+  });
+
+  test('stale acks and closes during an epoch reset cannot trim or acknowledge new entries', () async {
+    final relay = HiveNode('R');
+    final toA = <List<Object?>>[];
+    final toB = <List<Object?>>[];
+    final upstream = relay.link('A', toA.add);
+    final down = relay.link('B', toB.add);
+    down.receive(['open', 1, 'A/to/B']);
+    final openFrame = toA.firstWhere((f) => f[0] == 'open' && f[2] == 'A/to/B');
+    final subCh = openFrame[1]! as int;
+
+    upstream.receive([
+      'data',
+      subCh,
+      [
+        [1, 'old-1'],
+        [2, 'old-2'],
+        [3, 'old-3'],
+      ],
+      {'head': 3, 'epoch': 'e1', 'floor': 0},
+    ]);
+    await _settle();
+    down.receive(['ack', 1, 'e1', 3]);
+    expect(toA.where((f) => f[0] == 'ack').last, ['ack', subCh, 'e1', 3]);
+
+    // A second reader joins at the old watermark; then upstream resets to a new epoch.
+    down.receive([
+      'open',
+      2,
+      'A/to/B',
+      {'epoch': 'e1', 'after': 3, 'done': 3},
+    ]);
+    upstream.receive([
+      'data',
+      subCh,
+      [
+        [1, 'new-1'],
+      ],
+      {'head': 1, 'epoch': 'e2', 'floor': 0},
+    ]);
+
+    // Before the pump runs, both a stale ack from the old epoch and closing reader 2 must be harmless.
+    down.receive(['ack', 1, 'e1', 3]);
+    down.receive(['close', 2]);
+    await _settle();
+    expect(toA.where((f) => f[0] == 'ack' && f[2] == 'e2'), isEmpty);
+
+    // The new entry is still held for reader 1 (and a fresh reader).
+    final check = <List<Object?>>[];
+    final observer = relay.link('C', check.add);
+    observer.receive(['open', 9, 'A/to/B']);
+    await _settle();
+    expect(check.where((f) => f[0] == 'data').first[2], [
+      [1, 'new-1'],
+    ]);
+    observer.receive(['close', 9]);
+
+    // Only an ack for the new epoch advances upstream.
+    down.receive(['ack', 1, 'e1', 1]);
+    expect(toA.where((f) => f[0] == 'ack' && f[2] == 'e2'), isEmpty);
+    down.receive(['ack', 1, 'e2', 1]);
+    expect(toA.where((f) => f[0] == 'ack' && f[2] == 'e2').single, ['ack', subCh, 'e2', 1]);
+  });
+
+  test('epoch reset with non-zero floor aligns reader done to floor and still waits for slowest reader', () async {
+    final relay = HiveNode('R');
+    final toA = <List<Object?>>[];
+    final upstream = relay.link('A', toA.add);
+    final down1 = relay.link('B1', (_) {});
+    final down2 = relay.link('B2', (_) {});
+    down1.receive(['open', 1, 'A/to/B']);
+    down2.receive(['open', 1, 'A/to/B']);
+    final subCh = toA.firstWhere((f) => f[0] == 'open' && f[2] == 'A/to/B')[1]! as int;
+
+    upstream.receive([
+      'data',
+      subCh,
+      [
+        [6, 'sixth'],
+      ],
+      {'head': 6, 'epoch': 'e2', 'floor': 5},
+    ]);
+    await _settle();
+
+    // Fast reader acks 6; slow reader has only been reset to floor 5, so 6 must NOT be acked upstream yet.
+    down1.receive(['ack', 1, 'e2', 6]);
+    expect(toA.where((f) => f[0] == 'ack' && f[2] == 'e2' && (f[3]! as int) >= 6), isEmpty);
+
+    // Slow reader acks 6: upstream now receives ack 6.
+    down2.receive(['ack', 1, 'e2', 6]);
+    expect(toA.where((f) => f[0] == 'ack' && f[2] == 'e2').last, ['ack', subCh, 'e2', 6]);
+  });
+
   test('unknown frame on an active channel does not trim an addressed feed', () async {
     final a = HiveNode('A');
     a.send('B', 'keep-me');

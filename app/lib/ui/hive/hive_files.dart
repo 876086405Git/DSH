@@ -58,7 +58,7 @@ class HiveAttachKey extends ConsumerWidget {
         ],
       ),
     );
-    if (images == null) return;
+    if (!context.mounted || images == null) return;
     final picker = ref.read(attachmentPickerProvider);
     final List<DraftAttachment> picked;
     try {
@@ -66,9 +66,11 @@ class HiveAttachKey extends ConsumerWidget {
           ? await picker.pickImages(limit: room)
           : (await picker.pickFiles(limit: room, heldBytes: totalAttachmentBytes(held))).attachments;
     } catch (_) {
+      if (!context.mounted) return;
       messenger?.showSnackBar(SnackBar(content: Text(l10n.hiveFilesFailed)));
       return;
     }
+    if (!context.mounted) return;
     // What the Host would refuse stays out, and is said.
     var total = totalAttachmentBytes(held);
     final taken = <DraftAttachment>[];

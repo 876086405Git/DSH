@@ -318,6 +318,39 @@ void main() {
       expect(DesktopWindow.instance.isTrayReady, isFalse);
     });
 
+    test('an initial Shell failure can recover, refreshes locale on restore, and a lost tray cannot hide the window', () async {
+      messenger.setMockMethodCallHandler(windowsChannel, (call) async {
+        winCalls.add(call);
+        if (call.method == 'trayInit') throw PlatformException(code: 'tray_unavailable');
+        return true;
+      });
+      await DesktopWindow.instance.debugInitTray();
+      Future<void> notify(String event) => messenger.handlePlatformMessage(
+        'dsh/windows',
+        const StandardMethodCodec().encodeMethodCall(MethodCall('onTrayAction', event)),
+        (_) {},
+      );
+      expect(DesktopWindow.instance.isTrayReady, isFalse);
+
+      // Locale changed while the tray was unavailable: restoring must push the latest labels.
+      await DesktopChannels.handlers['dsh/notify']!('updateChannels', const {'locale': 'en'});
+      expect(winCalls.where((c) => c.method == 'trayUpdate'), isEmpty);
+
+      await notify('restored');
+      await pumpEventQueue();
+      expect(DesktopWindow.instance.isTrayReady, isTrue);
+      final restoredUpdates = winCalls.where((c) => c.method == 'trayUpdate').toList();
+      expect(restoredUpdates, hasLength(1));
+      final restoredItems = ((restoredUpdates.single.arguments! as Map)['items'] as List).cast<Map>();
+      expect(restoredItems.map((e) => e['label']).whereType<String>().toList(), ['Open', 'Pair a phone', 'Quit']);
+
+      await notify('unavailable');
+      expect(DesktopWindow.instance.isTrayReady, isFalse);
+      await notify('restored');
+      await pumpEventQueue();
+      expect(DesktopWindow.instance.isTrayReady, isTrue);
+    });
+
     test('when tray initialization fails, close quits instead of hiding into an invisible tray', () async {
       messenger.setMockMethodCallHandler(windowsChannel, (call) async {
         winCalls.add(call);

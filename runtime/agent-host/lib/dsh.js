@@ -13,6 +13,7 @@ import { installPackages } from './agents/package-install.js';
 
 const PACKAGE = '@deepseek-ai/dsh';
 const WINDOWS = process.platform === 'win32';
+const TASKKILL = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
 const LAUNCH = /https?:\/\/[^\s]*[?&]token=[^\s&]+/g;
 
 function envValue(env, upper) {
@@ -136,9 +137,15 @@ export function findDsh({ home = homedir(), env = process.env } = {}) {
   }
 }
 
+// Only fixed arguments go through cmd. /s strips the outer quotes and leaves the path quoted.
+function invocation(command, args) {
+  if (!command.shell) return [command.file, [...command.args, ...args]];
+  return [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `""${command.file}" ${args.join(' ')}"`]];
+}
+
 function output(command, args, { env, timeout = 15_000 } = {}) {
   return new Promise(resolve => {
-    execFile(command.file, [...command.args, ...args], { env, timeout, windowsHide: true, shell: command.shell }, (failure, stdout) => resolve(failure ? undefined : String(stdout).trim()));
+    execFile(...invocation(command, args), { env, timeout, windowsHide: true, windowsVerbatimArguments: command.shell }, (failure, stdout) => resolve(failure ? undefined : String(stdout).trim()));
   });
 }
 
@@ -220,11 +227,21 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     }
   }
 
-  async function status() {
+  async function status(ready) {
     const effectiveEnv = await resolveEnv(false);
-    const command = findDsh({ home, env: effectiveEnv }), launch = await running();
+    const command = findDsh({ home, env: effectiveEnv }), launch = ready ?? await running();
+    let version = null;
+    if (command) {
+      // Leave room in the client's 60s for a cold version probe after web is ready.
+      const probe = versionOf(command, effectiveEnv);
+      if (ready) {
+        const ac = new AbortController();
+        version = await Promise.race([probe, delay(1000, null, { ref: false, signal: ac.signal }).catch(() => null)]);
+        ac.abort();
+      } else version = await probe;
+    }
     return {
-      v: 1, installed: command !== undefined, version: command ? await versionOf(command, effectiveEnv) : null,
+      v: 1, installed: command !== undefined, version,
       running: launch !== undefined, port: launch?.port ?? null, token: launch?.token ?? null,
     };
   }
@@ -243,8 +260,10 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     const log = openSync(logFile, 'a');
     let child;
     try {
-      child = spawn(command.file, [...command.args, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], {
-        cwd: home, env: { ...withNodeOnPath(effectiveEnv), NO_COLOR: '1' }, stdio: ['ignore', log, log], detached: true, windowsHide: true, shell: command.shell,
+      child = spawn(...invocation(command, ['web', '--host', '127.0.0.1', '--port', '0', '--no-open']), {
+        cwd: home, env: { ...withNodeOnPath(effectiveEnv), NO_COLOR: '1' }, stdio: ['ignore', log, log],
+        // A detached cmd.exe loses the log handles its child needs to publish the URL.
+        detached: !command.shell, windowsHide: true, windowsVerbatimArguments: command.shell,
       });
     } finally { closeSync(log); }
     let exited = false, spawnError;
@@ -258,21 +277,32 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
       if (exited) break;
       await delay(100);
     }
-    if (child.pid) stopProcess(child.pid);
+    if (child.pid && !exited) await stopProcess(child.pid);
     await rm(pidFile, { force: true });
     const tail = redactTokens(await readFile(logFile, 'utf8').catch(() => '')).trim().split(/\r?\n/).slice(-5).join('\n');
     const detail = tail || spawnError?.message || '';
     throw Object.assign(new Error(`DSH did not start${detail ? `: ${detail}` : ''}`), { code: 'start-failed' });
   }
 
-  function stopProcess(pid) {
-    try { process.kill(pid); } catch { /* already gone */ }
+  async function stopProcess(pid) {
+    if (WINDOWS) {
+      const stopped = await new Promise(resolve => {
+        execFile(TASKKILL, ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, failure => resolve(!failure));
+      });
+      if (stopped) return;
+    }
+    try { process.kill(pid); } catch { return; }
+    for (const until = Date.now() + 2_000; alive(pid) && Date.now() < until;) await delay(25);
+    if (alive(pid)) {
+      try { process.kill(pid, 'SIGKILL'); } catch { return; }
+      for (const until = Date.now() + 1_000; alive(pid) && Date.now() < until;) await delay(25);
+    }
   }
 
   return {
     status,
     /** Started when it is not running; one start at a time. */
-    start: async () => { await (starting ??= launch().finally(() => { starting = undefined; })); return status(); },
+    start: () => starting ??= launch().then(status).finally(() => { starting = undefined; }),
     install: async () => {
       installing ??= installPackages([{ name: PACKAGE, version: 'latest' }], { global: true }).finally(() => { installing = undefined; });
       const result = await installing;
@@ -286,7 +316,7 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     /** Ends the one this host started (not one that was already there). */
     async stop() {
       const pid = Number(await readFile(pidFile, 'utf8').catch(() => ''));
-      if (pid) stopProcess(pid);
+      if (pid) await stopProcess(pid);
       await rm(pidFile, { force: true });
     },
   };

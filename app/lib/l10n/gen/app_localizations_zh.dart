@@ -1252,7 +1252,7 @@ class L10nZh extends L10n {
   String get activityTraceOutputLimit => '输出达到上限';
 
   @override
-  String get activityTraceEngineRestarted => '引擎重启，已中断';
+  String get activityTraceEngineRestarted => '本轮已中断';
 
   @override
   String get activityTraceBlocked => '已被拦截';
@@ -7044,7 +7044,7 @@ class L10nZh extends L10n {
   String get chatTurnBlocked => '本轮已被拦截';
 
   @override
-  String get chatTurnEngineRestarted => '引擎重启过，本轮已中断';
+  String get chatTurnEngineRestarted => '本轮已中断，或仍在其他引擎进程中运行';
 
   @override
   String get chatSignInAgain => '重新登录';
@@ -28250,7 +28250,7 @@ class L10nZh extends L10n {
   String get stateAlertTurnBlocked => '这一轮被拦截了';
 
   @override
-  String get stateAlertEngineRestarted => '已中断 · 引擎重启过';
+  String get stateAlertEngineRestarted => '已中断 · 本轮未正常结束';
 
   @override
   String get stateAlertMissingKey => '出错了 · 还没有配置密钥';

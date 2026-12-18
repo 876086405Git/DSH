@@ -1260,7 +1260,7 @@ class L10nEs extends L10n {
   String get activityTraceOutputLimit => 'Se alcanzó el límite de salida';
 
   @override
-  String get activityTraceEngineRestarted => 'Interrumpido por reinicio del motor';
+  String get activityTraceEngineRestarted => 'Turno interrumpido';
 
   @override
   String get activityTraceBlocked => 'Bloqueado';
@@ -7479,7 +7479,7 @@ class L10nEs extends L10n {
   String get chatTurnBlocked => 'Este turno fue bloqueado';
 
   @override
-  String get chatTurnEngineRestarted => 'El motor se reinició e interrumpió este turno';
+  String get chatTurnEngineRestarted => 'Este turno se interrumpió o sigue ejecutándose en otro proceso del motor';
 
   @override
   String get chatSignInAgain => 'Iniciar sesión de nuevo';
@@ -30042,7 +30042,7 @@ class L10nEs extends L10n {
   String get stateAlertTurnBlocked => 'Este turno fue bloqueado';
 
   @override
-  String get stateAlertEngineRestarted => 'Interrumpido · El motor se reinició';
+  String get stateAlertEngineRestarted => 'Interrumpido · El turno no terminó';
 
   @override
   String get stateAlertMissingKey => 'Error · Sin clave API configurada';

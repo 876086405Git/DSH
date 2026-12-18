@@ -102,7 +102,7 @@ class HivePanel extends ConsumerStatefulWidget {
 
 class _HivePanelState extends ConsumerState<HivePanel> {
   /// What it showed last, while it slides away.
-  (String?, int?) _last = (null, null);
+  (String?, HostRef?) _last = (null, null);
 
   bool get _open => widget.cell != null || widget.device != null;
 
@@ -122,42 +122,50 @@ class _HivePanelState extends ConsumerState<HivePanel> {
 
   @override
   Widget build(BuildContext context) {
-    if (_open) _last = (widget.cell, widget.device);
-    final (id, device) = _last;
-    if (id == null && device == null) return const SizedBox.shrink();
+    if (_open) _last = (widget.cell, widget.device == null ? null : widget.model.devices[widget.device!].host);
+    final (id, host) = _last;
+    final device = host == null ? -1 : widget.model.devices.indexWhere((source) => source.host == host);
+    if (id == null && device < 0) return const SizedBox.shrink();
     final cell = widget.model.cells[id];
     final insets = MediaQuery.viewInsetsOf(context).bottom, side = AppPage.sideFor(MediaQuery.sizeOf(context).width);
     final child = cell != null
         ? _cell(context, cell)
-        : device != null && device < widget.model.devices.length
+        : device >= 0
         ? _device(context, device)
         : const SizedBox.shrink();
     return Positioned(
       left: side + 8,
       right: side + 8,
+      top: device >= 0 ? MediaQuery.paddingOf(context).top + 12 : null,
       bottom: 0,
-      child: IgnorePointer(
-        ignoring: !_open,
-        child: TweenAnimationBuilder<double>(
-          // From below, also the first time.
-          tween: Tween(begin: 1.1, end: _open ? 0 : 1.1),
-          duration: AppMotion.of(context, _open ? AppMotion.sheetIn : AppMotion.sheetOut),
-          curve: _open ? AppMotion.sheetRise : AppMotion.sheetFall,
-          builder: (context, down, child) => FractionalTranslation(translation: Offset(0, down), child: child),
-          child: GestureDetector(
-            onVerticalDragEnd: (details) {
-              if ((details.primaryVelocity ?? 0) > 200) widget.onClose();
-            },
-            child: Container(
-              margin: EdgeInsets.only(bottom: insets + 8 + (insets > 0 ? 0 : MediaQuery.paddingOf(context).bottom)),
-              decoration: BoxDecoration(
-                borderRadius: AppShape.radiusXl,
-                boxShadow: [BoxShadow(color: HiveTint.of(context).shadow, blurRadius: 36, offset: const Offset(0, 8))],
-              ),
-              child: HivePane(
-                solid: true,
-                radius: AppShape.xl,
-                child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 14), child: child),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1,
+        child: IgnorePointer(
+          ignoring: !_open,
+          child: TweenAnimationBuilder<double>(
+            // From below, also the first time.
+            tween: Tween(begin: 1.1, end: _open ? 0 : 1.1),
+            duration: AppMotion.of(context, _open ? AppMotion.sheetIn : AppMotion.sheetOut),
+            curve: _open ? AppMotion.sheetRise : AppMotion.sheetFall,
+            builder: (context, down, child) => FractionalTranslation(translation: Offset(0, down), child: child),
+            child: GestureDetector(
+              onVerticalDragEnd: (details) {
+                if ((details.primaryVelocity ?? 0) > 200) widget.onClose();
+              },
+              child: Container(
+                margin: EdgeInsets.only(bottom: insets + 8 + (insets > 0 ? 0 : MediaQuery.paddingOf(context).bottom)),
+                decoration: BoxDecoration(
+                  borderRadius: AppShape.radiusXl,
+                  boxShadow: [
+                    BoxShadow(color: HiveTint.of(context).shadow, blurRadius: 36, offset: const Offset(0, 8)),
+                  ],
+                ),
+                child: HivePane(
+                  solid: true,
+                  radius: AppShape.xl,
+                  child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 14), child: child),
+                ),
               ),
             ),
           ),
@@ -428,35 +436,44 @@ class _HivePanelState extends ConsumerState<HivePanel> {
                 ].join(' · '),
         ),
         const SizedBox(height: 8),
-        if (cells.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              l10n.hiveNoAgents,
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          )
-        else
-          for (final cell in cells)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              spacing: 10,
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                HiveMark.of(cell),
-                Text(cell.name, style: theme.textTheme.bodyMedium),
-                Expanded(
-                  child: Text(
-                    hiveCellState(l10n, cell),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ),
+                if (cells.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      l10n.hiveNoAgents,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  )
+                else
+                  for (final cell in cells)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          HiveMark.of(cell),
+                          Text(cell.name, style: theme.textTheme.bodyMedium),
+                          Expanded(
+                            child: Text(
+                              hiveCellState(l10n, cell),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
               ],
             ),
           ),
+        ),
         if (widget.model.devices.length > 1) ...[
           const SizedBox(height: 8),
           const _Across(),

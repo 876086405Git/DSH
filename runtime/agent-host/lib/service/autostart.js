@@ -40,6 +40,7 @@ WantedBy=default.target
 `;
   return {
     on: () => works('systemctl', ['--user', 'is-enabled', '--quiet', NAME]),
+    current: script => has(file, text(script)),
     async enable(script) {
       await put(file, text(script));
       await run('systemctl', ['--user', 'daemon-reload']);
@@ -61,38 +62,47 @@ WantedBy=default.target
 
 const cron = node => {
   const mark = `# ${NAME}`;
+  const command = script => `@reboot ${cronArg(node)} ${cronArg(script)} >/dev/null 2>&1 ${mark}`;
   const others = async () => (await run('crontab', ['-l']).catch(() => '')).split('\n').filter(line => line && !line.endsWith(mark));
   const save = lines => run('crontab', ['-'], lines.map(line => `${line}\n`).join(''));
   return {
     on: async () => (await run('crontab', ['-l']).catch(() => '')).split('\n').some(line => line.endsWith(mark)),
-    enable: async script => { await save([...await others(), `@reboot ${cronArg(node)} ${cronArg(script)} >/dev/null 2>&1 ${mark}`]); },
+    current: async script => (await run('crontab', ['-l']).catch(() => '')).split('\n').includes(command(script)),
+    enable: async script => { await save([...await others(), command(script)]); },
     disable: async () => { await save(await others()); },
   };
 };
 
 const launchd = node => {
   const file = join(homedir(), 'Library', 'LaunchAgents', `io.github.ccch1mneyyy.${NAME}.plist`);
-  return {
-    on: () => readFile(file).then(() => true, () => false),
-    // Read at the next login; loading it now would only start a second one.
-    enable: script => put(file, `<?xml version="1.0" encoding="UTF-8"?>
+  const text = script => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>io.github.ccch1mneyyy.${NAME}</string>
   <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string></array>
   <key>RunAtLoad</key><true/>
 </dict></plist>
-`),
+`;
+  return {
+    on: () => readFile(file).then(() => true, () => false),
+    current: script => has(file, text(script)),
+    // Read at the next login; loading it now would only start a second one.
+    enable: script => put(file, text(script)),
     disable: () => rm(file, { force: true }),
   };
 };
 
 const registry = node => {
   const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+  const command = script => `conhost.exe --headless "${node}" "${script}"`;
   return {
     on: () => works('reg', ['query', key, '/v', NAME]),
+    async current(script) {
+      const result = await run('reg', ['query', key, '/v', NAME]).catch(() => '');
+      return /\bREG_SZ\s+(.+)/.exec(result)?.[1].trim() === command(script);
+    },
     // conhost keeps the console window of a login item away.
-    enable: script => run('reg', ['add', key, '/v', NAME, '/t', 'REG_SZ', '/f', '/d', `conhost.exe --headless "${node}" "${script}"`]),
+    enable: script => run('reg', ['add', key, '/v', NAME, '/t', 'REG_SZ', '/f', '/d', command(script)]),
     disable: () => run('reg', ['delete', key, '/v', NAME, '/f']),
   };
 };
@@ -111,6 +121,12 @@ export async function readAutostart() {
   if (!entry) return { supported: false, on: false };
   const on = await entry.on();
   return { supported: true, on, ...(on && await entry.needsLogin?.() ? { needsLogin: true } : {}) };
+}
+
+/** A Node upgrade may have moved the executable the login item names. */
+export async function refreshAutostart(script) {
+  const entry = await mechanism(process.execPath);
+  if (await entry?.on() && !await entry.current(script)) await entry.enable(script);
 }
 
 export async function setAutostart(on, script) {

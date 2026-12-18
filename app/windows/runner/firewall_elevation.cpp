@@ -9,6 +9,7 @@ namespace firewall {
 namespace {
 
 constexpr DWORD kProcessTimeoutMs = 30000;
+constexpr DWORD kHelperTimeoutMs = 100000;
 
 bool IsAsciiAlpha(wchar_t ch) {
   return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
@@ -311,7 +312,7 @@ ElevationResult LaunchElevatedUpdate(HWND parent_hwnd,
     return result;
   }
 
-  DWORD wait = ::WaitForSingleObject(sei.hProcess, kProcessTimeoutMs);
+  DWORD wait = ::WaitForSingleObject(sei.hProcess, kHelperTimeoutMs);
   DWORD exit_code = 1;
   bool got_exit = (wait == WAIT_OBJECT_0) &&
                   (::GetExitCodeProcess(sei.hProcess, &exit_code) != FALSE);

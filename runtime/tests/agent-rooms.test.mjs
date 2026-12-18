@@ -7,6 +7,14 @@ import { KINDS } from '../agent-host/lib/agents/room-names.js';
 import { nextTaskId } from '../agent-host/lib/agents/rooms.js';
 import { idOf, offered, stage, tick } from './fixtures/room-stage.mjs';
 
+async function until(check, timeout = 3000) {
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    assert.ok(Date.now() < deadline, `Timed out waiting for: ${check}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
 test('a person opens a room: one splits the job, the others are woken for the rest, the first sums up', async t => {
   const order = [];
   const s = await stage(t, ['claude', 'codex', 'dsh'], async ({ agent, text, call }) => {
@@ -493,12 +501,12 @@ test('task for ownership rejects other members while owner is healthy and opens 
   });
   const id = await s.rooms.open({ agents: ['a', 'b'], cwd: '/work', text: 'split with for' });
   // Wait for b to claim one of its two tasks and pause on bHold.
-  for (let n = 0; n < 100 && ![...s.room(id).board().values()].some(task => task.state === 'doing' && task.who === 'b'); n++) await tick();
+  await until(() => [...s.room(id).board().values()].some(task => task.state === 'doing' && task.who === 'b'));
   assert.match(aSawFor, /"mine-only": free, for b/);
   assert.match(aTakeForErr, /is for b; leave it to it/);
   // While b is alive and busy on its task, a is NOT offered the other for:b task and gets distinct error on doing task.
   await s.rooms.say({ room: id, to: 'a', text: 'try take active' });
-  for (let n = 0; n < 100 && !aTakeDoingErr; n++) await tick();
+  await until(() => Boolean(aTakeDoingErr));
   assert.match(aTakeDoingErr, /is with b/);
   assert.equal([...s.room(id).board().values()].filter(task => task.state === 'open').length, 1);
 
@@ -535,12 +543,12 @@ test('finish review drops stale queued wakes when new tasks arrive, deduplicates
   });
   const id = await s.rooms.open({ agents: ['a', 'b'], cwd: '/work', text: 'staged finish' });
   // Wait for t1 to finish and #finish to queue cycle 1 while a is still busy.
-  for (let n = 0; n < 100 && ![...s.room(id).board().values()].some(task => task.state === 'done'); n++) await tick();
+  await until(() => [...s.room(id).board().values()].some(task => task.state === 'done'));
   await tick(); await tick();
   // Before a finishes its turn, add t2 -> cycle 1 finish wake becomes stale!
   await s.rooms.add({ room: id, title: 't2' });
   // Let b finish t2 before a becomes idle, triggering cycle 2 finish wake while cycle 1 is still in a's inbox.
-  for (let n = 0; n < 100 && [...s.room(id).board().values()].filter(task => task.state === 'done').length < 2; n++) await tick();
+  await until(() => [...s.room(id).board().values()].filter(task => task.state === 'done').length >= 2);
   await tick(); await tick();
   releaseA();
   await s.settle();
@@ -689,9 +697,9 @@ test('restarted host wakes orphaned doing seat via level-triggered patrol when a
   });
   root = s1.dataRoot;
   const id = await s1.rooms.open({ agents: ['a', 'b'], cwd: '/work', text: 'start' });
-  for (let n = 0; n < 40 && s1.room(id).board().size === 0; n++) await tick();
+  await until(() => s1.room(id).board().size > 0);
   const orphanId = [...s1.room(id).board().keys()][0];
-  for (let n = 0; n < 40 && s1.room(id).board().get(orphanId)?.state !== 'doing'; n++) await tick();
+  await until(() => s1.room(id).board().get(orphanId)?.state === 'doing');
   assert.equal(s1.room(id).board().get(orphanId).state, 'doing');
   await s1.rooms.dispose();
   t.after(() => releaseCrash());

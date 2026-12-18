@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "このターンは完了しました",
   "stateAlertOutputLimit": "終了 · 1回あたりの出力長上限に到達",
   "stateAlertTurnBlocked": "このターンはブロックされました",
-  "stateAlertEngineRestarted": "中断 · エンジンが再起動しました",
+  "stateAlertEngineRestarted": "中断 · このターンは正常に終了しませんでした",
   "stateAlertMissingKey": "エラー · APIキーが未設定です",
   "stateAlertTurnFailed": "このターンでエラーが発生しました",
   "stateRunCommand": "コマンドを実行",

@@ -49,6 +49,7 @@ class _PairCardState extends ConsumerState<PairCard> {
   Set<String>? _before;
   GatewayDevice? _arrived;
   bool _asked = false;
+  bool _hadCode = false;
 
   @override
   void initState() {
@@ -77,7 +78,7 @@ class _PairCardState extends ConsumerState<PairCard> {
   void _ask() {
     if (!mounted) return;
     final computer = ref.read(thisComputerProvider);
-    if (computer.phase != ThisComputerPhase.ready || _asked) return;
+    if (computer.phase != ThisComputerPhase.ready || computer.gateway == null || _asked || _arrived != null) return;
     final pairing = computer.gateway?.pairing;
     if (pairing != null && pairing.expires.isAfter(pairClock())) return;
     _asked = true;
@@ -85,10 +86,12 @@ class _PairCardState extends ConsumerState<PairCard> {
   }
 
   void _again() {
+    final computer = ref.read(thisComputerProvider);
+    if (computer.phase != ThisComputerPhase.ready || computer.gateway == null) return;
     setState(() {
       _arrived = null;
       _before = null;
-      _asked = false;
+      _hadCode = false;
     });
     _asked = true;
     unawaited(ref.read(thisComputerProvider.notifier).pair());
@@ -96,9 +99,23 @@ class _PairCardState extends ConsumerState<PairCard> {
 
   void _watch(ThisComputer? before, ThisComputer next) {
     final gateway = next.gateway;
-    if (gateway == null) return;
+    if (next.phase != ThisComputerPhase.ready || gateway == null) {
+      // Host is starting/restarting: drop previous code tracking so returning ready requests a fresh code.
+      _asked = false;
+      _hadCode = false;
+      _before = null;
+      return;
+    }
+    final restarted = before != null && before.hostEpoch != next.hostEpoch;
+    if (restarted) {
+      _asked = false;
+      _hadCode = false;
+      _before = null;
+    }
     // Whichever side of the change had the code up, the devices then were the ones known.
-    final shown = before?.gateway?.pairing != null ? before!.gateway : (gateway.pairing != null ? gateway : null);
+    final shown = (!restarted && before?.gateway?.pairing != null)
+        ? before!.gateway
+        : (gateway.pairing != null ? gateway : null);
     if (shown != null) _before ??= {for (final device in shown.devices) device.id};
     // The one that took the code was removed again: a new code, not a device that is gone.
     if (_arrived case final arrived? when !gateway.devices.any((device) => device.id == arrived.id)) {
@@ -113,7 +130,7 @@ class _PairCardState extends ConsumerState<PairCard> {
         widget.onArrived?.call(fresh);
       }
     }
-    if (before?.phase != ThisComputerPhase.ready && next.phase == ThisComputerPhase.ready) _ask();
+    if (restarted || before?.phase != ThisComputerPhase.ready) _ask();
   }
 
   @override
@@ -121,9 +138,13 @@ class _PairCardState extends ConsumerState<PairCard> {
     ref.listen(thisComputerProvider, _watch);
     final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context);
     final computer = ref.watch(thisComputerProvider), pairing = computer.gateway?.pairing;
+    final ready = computer.phase == ThisComputerPhase.ready && computer.gateway != null;
+    if (ready && pairing != null) _hadCode = true;
     final now = pairClock();
     final left = pairing?.expires.difference(now);
-    final live = left != null && !left.isNegative;
+    final live = ready && left != null && !left.isNegative;
+    final expiredCleared = ready && pairing == null && _hadCode;
+    final canRenew = ready && (pairing != null || _hadCode);
     final arrived = _arrived;
     // Only tick the countdown while this tab is active and a live pairing code is shown.
     _syncTick(TickerMode.valuesOf(context).enabled && arrived == null && live);
@@ -138,7 +159,9 @@ class _PairCardState extends ConsumerState<PairCard> {
 
     final Widget plate = arrived != null
         ? _Arrived(key: ValueKey(arrived.id), device: arrived, size: widget.size)
-        : pairing == null
+        : expiredCleared
+        ? _Plate(key: const ValueKey('expired'), size: widget.size, child: const Icon(AppIcons.expired))
+        : !ready || pairing == null
         ? _Waiting(key: const ValueKey('waiting'), size: widget.size)
         : _Code(key: ValueKey(pairing.link), link: pairing.link, size: widget.size, faded: !live);
 
@@ -163,13 +186,17 @@ class _PairCardState extends ConsumerState<PairCard> {
           height: 28,
           child: arrived != null
               ? Center(
-                  child: TextButton(style: small, onPressed: _again, child: Text(l10n.desktopPairAnother)),
+                  child: TextButton(
+                    style: small,
+                    onPressed: ready ? _again : null,
+                    child: Text(l10n.desktopPairAnother),
+                  ),
                 )
               : Row(
                   children: [
                     Expanded(
                       child: Text(
-                        pairing == null
+                        !canRenew
                             ? ''
                             : live
                             ? l10n.desktopPairExpires(_clock(left))
@@ -179,8 +206,7 @@ class _PairCardState extends ConsumerState<PairCard> {
                         ),
                       ),
                     ),
-                    if (pairing != null)
-                      TextButton(style: small, onPressed: _again, child: Text(l10n.desktopPairRenew)),
+                    if (canRenew) TextButton(style: small, onPressed: _again, child: Text(l10n.desktopPairRenew)),
                   ],
                 ),
         ),
@@ -295,7 +321,7 @@ class _Arrived extends StatelessWidget {
 }
 
 class _Plate extends StatelessWidget {
-  const _Plate({required this.size, required this.child, this.white = false});
+  const _Plate({super.key, required this.size, required this.child, this.white = false});
 
   final double size;
   final Widget child;

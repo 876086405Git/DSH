@@ -25,9 +25,7 @@ if (Test-Path -LiteralPath $release) {
 
 Push-Location $app
 try {
-  # pub get ends non-zero when it cannot create symlinks; the junctions below stand in for them.
-  & $Flutter pub get
-  & (Join-Path $PSScriptRoot 'desktop/link-plugins.ps1') -App $app
+  & (Join-Path $PSScriptRoot 'desktop/prepare-plugins.ps1') -Flutter $Flutter -App $app
   $entryArgs = if ($Entry) { @('-t', $Entry) } else { @() }
   & $Flutter build windows --release --no-pub @entryArgs
   if ($LASTEXITCODE -ne 0) { throw 'flutter build windows failed' }

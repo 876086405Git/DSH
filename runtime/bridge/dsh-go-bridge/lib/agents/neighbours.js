@@ -82,7 +82,9 @@ export class Neighbours {
     entry.feed?.close();
     entry.inbox?.close();
     this.#rooms.nodeGone?.(entry.node);
-    this.#node.feeds.delete(`to/${entry.node}`);
+    // The same boot must never send a position twice, even after a long absence.
+    const feed = this.#node.feeds.get(`to/${entry.node}`);
+    if (feed) feed.trim(feed.head);
     this.#seen.delete(entry.node);
     if (this.#hosts.get(entry.host)?.at !== entry) return;
     const { name } = this.#hosts.get(entry.host);

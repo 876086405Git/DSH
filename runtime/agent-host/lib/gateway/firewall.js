@@ -6,9 +6,14 @@ import { execFile } from 'node:child_process';
 const STATES = new Set(['allowed', 'blocked', 'missing']);
 
 export const FIREWALL_QUERY_SCRIPT = `
+$ErrorActionPreference = 'Stop'
 $program = [WildcardPattern]::Escape($env:DSH_GO_PROGRAM)
-$rules = Get-NetFirewallApplicationFilter -Program $program -ErrorAction SilentlyContinue |
-  Get-NetFirewallRule -ErrorAction SilentlyContinue |
+try { $filters = Get-NetFirewallApplicationFilter -Program $program -ErrorAction Stop }
+catch {
+  if ($_.FullyQualifiedErrorId -eq 'CmdletizationQuery_NotFound_AppPath,Get-NetFirewallApplicationFilter') { 'missing'; exit 0 }
+  throw
+}
+$rules = $filters | Get-NetFirewallRule -ErrorAction Stop |
   Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and "$($_.Profile)" -match 'Any|Private' }
 if ($rules | Where-Object { $_.Action -eq 'Block' }) { 'blocked' }
 elseif ($rules | Where-Object { $_.Action -eq 'Allow' }) { 'allowed' }

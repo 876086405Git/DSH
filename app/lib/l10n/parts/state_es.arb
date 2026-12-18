@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "Este turno ha finalizado",
   "stateAlertOutputLimit": "Finalizado · Límite de salida alcanzado",
   "stateAlertTurnBlocked": "Este turno fue bloqueado",
-  "stateAlertEngineRestarted": "Interrumpido · El motor se reinició",
+  "stateAlertEngineRestarted": "Interrumpido · El turno no terminó",
   "stateAlertMissingKey": "Error · Sin clave API configurada",
   "stateAlertTurnFailed": "Este turno ha fallado",
   "stateRunCommand": "Ejecutar comando",

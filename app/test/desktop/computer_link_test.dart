@@ -31,7 +31,7 @@ class _Host {
       var status = 200;
       if (path == '/dsh-go/v1/agent-host') {
         status = host.hostAnswers;
-        body = {'build': 'abc'};
+        body = {'v': 1, 'version': '2.1.0', 'build': 'abc'};
       } else if (path == '/dsh-go/v1/dsh') {
         if (request.method == 'POST') host.dsh = host.started;
         body = host.dsh;

@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
+import '../../state/hosts_state.dart' show HostRef;
 import '../chat/empty_actions.dart' show quietCardRim;
 import '../common/empty_view.dart';
 import '../shell/page_frame.dart';
@@ -66,7 +67,7 @@ class _HivePageState extends ConsumerState<HivePage> {
   Timer? _play;
   late final Timer _clock;
   String? _picked;
-  int? _device;
+  HostRef? _device;
 
   int get _now => ref.read(hiveClockProvider)();
 
@@ -124,7 +125,7 @@ class _HivePageState extends ConsumerState<HivePage> {
     if (room != null && mounted) _open(room);
   }
 
-  void _pick({String? cell, int? device}) {
+  void _pick({String? cell, HostRef? device}) {
     // The cell in hand, tapped again: into its conversation.
     if (cell != null && cell == _picked) {
       final model = ref.read(hiveProvider), picked = model.cells[cell];
@@ -169,7 +170,9 @@ class _HivePageState extends ConsumerState<HivePage> {
           (cell: cell, task: cell.task, where: model.devices.length > 1 ? model.devices[cell.device].name : null),
     ];
     final picked = model.cells.containsKey(_picked) ? _picked : null;
-    final device = _device != null && _device! < model.devices.length ? _device : null;
+    final index = model.devices.indexWhere((source) => source.host == _device);
+    final device = index < 0 ? null : index;
+    if (device == null) _device = null;
     if (MediaQuery.sizeOf(context).width >= HivePage.wideMin) {
       return _wide(context, live, model, listed, picked, device, now, head);
     }
@@ -210,7 +213,7 @@ class _HivePageState extends ConsumerState<HivePage> {
                 height: height,
                 picked: picked,
                 onPick: (cell) => _pick(cell: cell),
-                onPickDevice: (index) => _pick(device: _device == index ? null : index),
+                onPickDevice: (index) => _pick(device: device == index ? null : model.devices[index].host),
               ),
             ),
             if (live.events.isNotEmpty)
@@ -460,7 +463,8 @@ class _HivePageState extends ConsumerState<HivePage> {
                                       roomy: true,
                                       picked: picked,
                                       onPick: (cell) => _pick(cell: cell),
-                                      onPickDevice: (index) => _pick(device: _device == index ? null : index),
+                                      onPickDevice: (index) =>
+                                          _pick(device: device == index ? null : model.devices[index].host),
                                     ),
                                   ),
                                 ),

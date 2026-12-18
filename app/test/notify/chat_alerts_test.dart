@@ -353,7 +353,7 @@ void main() {
 
     test('turn texts for the rarer endings', () {
       expect(outcome(1, 'max-tokens').text, '已结束 · 达到单次输出长度上限');
-      expect(outcome(1, 'interrupted').text, '已中断 · 引擎重启过');
+      expect(outcome(1, 'interrupted').text, '已中断 · 本轮未正常结束');
       expect(outcome(1, 'interrupted').kind, AlertKind.failed);
       expect(outcome(1, 'blocked').text, '这一轮被拦截了');
       expect(outcome(1, 'completed').text, '这一轮已完成');

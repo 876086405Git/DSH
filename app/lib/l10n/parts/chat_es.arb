@@ -269,7 +269,7 @@
   "chatDeepSeekKeyMissing": "Aún no hay clave API de DeepSeek",
   "chatOutputLimitReached": "Límite de salida alcanzado",
   "chatTurnBlocked": "Este turno fue bloqueado",
-  "chatTurnEngineRestarted": "El motor se reinició e interrumpió este turno",
+  "chatTurnEngineRestarted": "Este turno se interrumpió o sigue ejecutándose en otro proceso del motor",
   "chatSignInAgain": "Iniciar sesión de nuevo",
   "chatQuestionsTitle": "{count, plural, one{1 pregunta para ti} other{{count} preguntas para ti}}",
   "chatOneQuestion": "Una pregunta para ti",

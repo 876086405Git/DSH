@@ -321,7 +321,7 @@
   "activityTraceTitle": "Траектория хода",
   "activityTraceNotLoaded": "История этого хода ещё не загружена",
   "activityTraceOutputLimit": "Достигнут лимит вывода",
-  "activityTraceEngineRestarted": "Прервано перезапуском движка",
+  "activityTraceEngineRestarted": "Ход прерван",
   "activityTraceBlocked": "Заблокировано",
   "activityTraceHeading": "Траектория хода  ",
   "activityTraceWaiting": "Ждёт вас",

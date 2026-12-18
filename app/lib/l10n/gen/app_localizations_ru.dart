@@ -1266,7 +1266,7 @@ class L10nRu extends L10n {
   String get activityTraceOutputLimit => 'Достигнут лимит вывода';
 
   @override
-  String get activityTraceEngineRestarted => 'Прервано перезапуском движка';
+  String get activityTraceEngineRestarted => 'Ход прерван';
 
   @override
   String get activityTraceBlocked => 'Заблокировано';
@@ -7765,7 +7765,7 @@ class L10nRu extends L10n {
   String get chatTurnBlocked => 'Этот ход был заблокирован';
 
   @override
-  String get chatTurnEngineRestarted => 'Движок перезапустился, ход прерван';
+  String get chatTurnEngineRestarted => 'Ход прерван или всё ещё выполняется в другом процессе движка';
 
   @override
   String get chatSignInAgain => 'Войти снова';
@@ -30938,7 +30938,7 @@ class L10nRu extends L10n {
   String get stateAlertTurnBlocked => 'Этот ход был заблокирован';
 
   @override
-  String get stateAlertEngineRestarted => 'Прервано · Движок перезапустился';
+  String get stateAlertEngineRestarted => 'Прервано · Ход не завершился';
 
   @override
   String get stateAlertMissingKey => 'Ошибка · Не задан API-ключ';

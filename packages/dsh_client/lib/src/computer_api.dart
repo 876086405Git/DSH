@@ -53,7 +53,7 @@ extension ComputerApi on DshConnection {
       DshOnComputer.fromJson(_answer(await get(_dsh, timeout: const Duration(seconds: 20))));
 
   /// Finds the DSH on the computer and starts it, or uses the one that runs.
-  Future<DshOnComputer> startDshOnComputer() => _dshDo('start', const Duration(seconds: 60));
+  Future<DshOnComputer> startDshOnComputer() => _dshDo('start', const Duration(seconds: 75));
 
   Future<DshOnComputer> installDshOnComputer() => _dshDo('install', const Duration(minutes: 5));
 

@@ -1252,7 +1252,7 @@ class L10nJa extends L10n {
   String get activityTraceOutputLimit => '出力上限に到達';
 
   @override
-  String get activityTraceEngineRestarted => 'エンジン再起動により中断';
+  String get activityTraceEngineRestarted => 'このターンは中断されました';
 
   @override
   String get activityTraceBlocked => 'ブロック済み';
@@ -7054,7 +7054,7 @@ class L10nJa extends L10n {
   String get chatTurnBlocked => 'このターンはブロックされました';
 
   @override
-  String get chatTurnEngineRestarted => 'エンジン再起動のため、このターンは中断されました';
+  String get chatTurnEngineRestarted => 'このターンは中断されたか、別のエンジンプロセスで実行中です';
 
   @override
   String get chatSignInAgain => '再ログイン';
@@ -28341,7 +28341,7 @@ class L10nJa extends L10n {
   String get stateAlertTurnBlocked => 'このターンはブロックされました';
 
   @override
-  String get stateAlertEngineRestarted => '中断 · エンジンが再起動しました';
+  String get stateAlertEngineRestarted => '中断 · このターンは正常に終了しませんでした';
 
   @override
   String get stateAlertMissingKey => 'エラー · APIキーが未設定です';

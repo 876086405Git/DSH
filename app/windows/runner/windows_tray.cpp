@@ -80,11 +80,8 @@ bool WindowsTray::Init(HWND hwnd,
     return false;
   }
 
-  if (!AddOrRestoreIcon()) {
-    Destroy();
-    return false;
-  }
-  return true;
+  wanted_ = true;
+  return AddOrRestoreIcon();
 }
 
 HICON WindowsTray::LoadScaledIcon(UINT dpi) const {
@@ -195,6 +192,7 @@ void WindowsTray::ClearMenu() {
 }
 
 void WindowsTray::Destroy() {
+  wanted_ = false;
   if (added_) {
     ::Shell_NotifyIconW(NIM_DELETE, &nid_);
     added_ = false;
@@ -262,6 +260,28 @@ std::optional<LRESULT> WindowsTray::HandleMessage(HWND hwnd,
                                                   UINT message,
                                                   WPARAM wparam,
                                                   LPARAM lparam) {
+  if (!wanted_) {
+    return std::nullopt;
+  }
+  if (message == WM_DESTROY || (message == WM_ENDSESSION && wparam != 0)) {
+    Destroy();
+    return std::nullopt;
+  }
+  const bool recreated = taskbar_created_msg_ != 0 && message == taskbar_created_msg_;
+  const bool resumed = message == WM_POWERBROADCAST &&
+      (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND);
+  if (recreated || resumed) {
+    if (recreated || !added_ || !::Shell_NotifyIconW(NIM_MODIFY, &nid_)) {
+      const bool was_added = added_;
+      added_ = false;
+      AddOrRestoreIcon();
+      if (added_ != was_added && on_action_) {
+        on_action_(added_ ? "restored" : "unavailable");
+      }
+    }
+    if (recreated) return 0;
+    return std::nullopt;
+  }
   if (!added_) {
     return std::nullopt;
   }
@@ -280,29 +300,8 @@ std::optional<LRESULT> WindowsTray::HandleMessage(HWND hwnd,
         return std::nullopt;
     }
   }
-  if (taskbar_created_msg_ != 0 && message == taskbar_created_msg_) {
-    added_ = false;
-    AddOrRestoreIcon();
-    return 0;
-  }
-  if (message == WM_POWERBROADCAST &&
-      (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND)) {
-    if (!::Shell_NotifyIconW(NIM_MODIFY, &nid_)) {
-      added_ = false;
-      AddOrRestoreIcon();
-    }
-    return std::nullopt;
-  }
   if (message == WM_DPICHANGED) {
     ReloadIconForDpi(HIWORD(wparam));
-    return std::nullopt;
-  }
-  if (message == WM_ENDSESSION && wparam != 0) {
-    Destroy();
-    return std::nullopt;
-  }
-  if (message == WM_DESTROY) {
-    Destroy();
     return std::nullopt;
   }
   return std::nullopt;

@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "이번 턴이 완료되었어요",
   "stateAlertOutputLimit": "종료됨 · 단일 출력 길이 한도에 도달했어요",
   "stateAlertTurnBlocked": "이번 턴이 차단되었어요",
-  "stateAlertEngineRestarted": "중단됨 · 엔진이 재시작되었어요",
+  "stateAlertEngineRestarted": "중단됨 · 이번 턴이 완료되지 않았어요",
   "stateAlertMissingKey": "오류 · API 키가 설정되지 않았어요",
   "stateAlertTurnFailed": "이번 턴에서 오류가 발생했어요",
   "stateRunCommand": "명령 실행",

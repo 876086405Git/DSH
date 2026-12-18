@@ -109,12 +109,14 @@ export function createDshAsk(getController, { maxWaitMs = ASK_TIMEOUT_MS } = {})
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableEnded) abort.abort(); });
     try {
-      let body = '';
+      const chunks = [];
+      let bytes = 0;
       for await (const chunk of req) {
-        body += chunk;
-        if (body.length > MAX_BODY) return reply(413, { error: { code: 'too-large' } });
+        bytes += chunk.length;
+        if (bytes > MAX_BODY) return reply(413, { error: { code: 'too-large' } });
+        chunks.push(chunk);
       }
-      const { prompt, sessionId, key, cwd } = JSON.parse(body);
+      const { prompt, sessionId, key, cwd } = JSON.parse(Buffer.concat(chunks, bytes).toString('utf8'));
       if (typeof prompt !== 'string' || typeof key !== 'string' || !key || typeof cwd !== 'string'
         || (sessionId !== undefined && typeof sessionId !== 'string')) {
         return reply(400, { error: { code: 'bad-request', message: 'prompt, key, cwd and session_id must be strings' } });

@@ -28,7 +28,7 @@
   "stateAlertTurnDone": "Этот ход завершён",
   "stateAlertOutputLimit": "Завершено · Достигнут лимит длины ответа",
   "stateAlertTurnBlocked": "Этот ход был заблокирован",
-  "stateAlertEngineRestarted": "Прервано · Движок перезапустился",
+  "stateAlertEngineRestarted": "Прервано · Ход не завершился",
   "stateAlertMissingKey": "Ошибка · Не задан API-ключ",
   "stateAlertTurnFailed": "В этом ходе произошла ошибка",
   "stateRunCommand": "Запуск команды",

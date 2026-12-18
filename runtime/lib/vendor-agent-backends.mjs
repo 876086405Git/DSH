@@ -36,6 +36,7 @@ const version = JSON.parse(readFileSync(join(tui, 'package.json'), 'utf8')).vers
 
 const esbuild = await import(pathToFileURL(createRequire(join(tui, 'package.json')).resolve('esbuild')).href);
 const result = await esbuild.build({
+  absWorkingDir: tui,
   entryPoints: [join(tui, 'src/agent-backends.ts')],
   bundle: true,
   format: 'esm',

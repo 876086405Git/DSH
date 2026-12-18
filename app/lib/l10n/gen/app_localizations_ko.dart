@@ -1252,7 +1252,7 @@ class L10nKo extends L10n {
   String get activityTraceOutputLimit => '출력 한도 도달';
 
   @override
-  String get activityTraceEngineRestarted => '엔진 재시작으로 중단됨';
+  String get activityTraceEngineRestarted => '이번 턴이 중단됨';
 
   @override
   String get activityTraceBlocked => '차단됨';
@@ -7070,7 +7070,7 @@ class L10nKo extends L10n {
   String get chatTurnBlocked => '이번 턴이 차단되었어요';
 
   @override
-  String get chatTurnEngineRestarted => '엔진이 재시작되어 이번 턴이 중단되었어요';
+  String get chatTurnEngineRestarted => '이번 턴이 중단되었거나 다른 엔진 프로세스에서 실행 중이에요';
 
   @override
   String get chatSignInAgain => '다시 로그인';
@@ -28395,7 +28395,7 @@ class L10nKo extends L10n {
   String get stateAlertTurnBlocked => '이번 턴이 차단되었어요';
 
   @override
-  String get stateAlertEngineRestarted => '중단됨 · 엔진이 재시작되었어요';
+  String get stateAlertEngineRestarted => '중단됨 · 이번 턴이 완료되지 않았어요';
 
   @override
   String get stateAlertMissingKey => '오류 · API 키가 설정되지 않았어요';

@@ -321,7 +321,7 @@
   "activityTraceTitle": "このターンの軌跡",
   "activityTraceNotLoaded": "このターンの履歴はまだ読み込まれていません",
   "activityTraceOutputLimit": "出力上限に到達",
-  "activityTraceEngineRestarted": "エンジン再起動により中断",
+  "activityTraceEngineRestarted": "このターンは中断されました",
   "activityTraceBlocked": "ブロック済み",
   "activityTraceHeading": "このターンの軌跡  ",
   "activityTraceWaiting": "待機中",

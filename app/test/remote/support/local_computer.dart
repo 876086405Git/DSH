@@ -114,7 +114,9 @@ class _Tunnel implements TunnelChannel {
   @override
   Stream<Uint8List> get stream => _socket;
   @override
-  StreamSink<List<int>> get sink => _socket;
+  Future<void> write(List<int> bytes) async => _socket.add(bytes);
+  @override
+  Future<void> end() => _socket.close();
   @override
   void destroy() => _socket.destroy();
 }

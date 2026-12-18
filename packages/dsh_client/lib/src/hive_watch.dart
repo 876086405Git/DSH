@@ -201,8 +201,7 @@ class HiveWatch {
       },
     );
     _follow('talk', (entries, change) {
-      if (change.reset) _talk = [];
-      _talk = [..._talk, for (final entry in entries) ?_talkOf(entry.body)];
+      _talk = _mergeTalk(change.reset ? const [] : _talk, entries);
     }, onGone: () {});
     _syncNeighbours();
     return supported.future.timeout(const Duration(seconds: 20), onTimeout: () => true);
@@ -253,8 +252,7 @@ class HiveWatch {
                 neighbour.feeds['talk'] = node.subscribe(
                   '${neighbour.nodeId}/talk',
                   (talkEntries, change) {
-                    if (change.reset) neighbour.talk = [];
-                    neighbour.talk = [...neighbour.talk, for (final entry in talkEntries) ?_talkOf(entry.body)];
+                    neighbour.talk = _mergeTalk(change.reset ? const [] : neighbour.talk, talkEntries);
                     _tell();
                   },
                   onGone: () => neighbour.feeds.remove('talk'),
@@ -325,6 +323,11 @@ class HiveWatch {
       ],
       free: map['free'] == true,
     );
+  }
+
+  static List<HiveTalk> _mergeTalk(List<HiveTalk> previous, List<FeedEntry> entries) {
+    final talk = [...previous, for (final entry in entries) ?_talkOf(entry.body)];
+    return talk.length > 500 ? talk.sublist(talk.length - 500) : talk;
   }
 
   static HiveTalk? _talkOf(Object? json) {

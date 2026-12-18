@@ -30,9 +30,14 @@ function send(res, status, body) {
 }
 
 async function readJson(req) {
-  let text = '';
-  for await (const chunk of req) if ((text += chunk).length > 4096) break;
-  try { return Object(JSON.parse(text)); } catch { return {}; }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if ((bytes += buffer.length) > 4096) return {};
+    chunks.push(buffer);
+  }
+  try { return Object(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { return {}; }
 }
 
 function error(res, status, code, message) { send(res, status, { error: { code, message } }); }
@@ -117,7 +122,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     } else if (req.method !== 'GET') return error(res, 405, 'method-not-allowed', 'method not allowed');
     else if (url.searchParams.get('ping') === '1') {
       // Liveness probes only check reachability: avoid spawning OS login-item tools (reg.exe on Windows).
-      return send(res, 200, { v: 1, version: VERSION, build, startedAt, restarting: restarting !== undefined });
+      return send(res, 200, { v: 1, version: VERSION, build, program: process.execPath, startedAt, restarting: restarting !== undefined });
     }
     const readCurrentAutostart = () => {
       if (!build) return Promise.resolve({ supported: false, on: false });
@@ -129,7 +134,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     };
     const [installed, autostart] = await Promise.all([readInstalled(), readCurrentAutostart()]);
     send(res, 200, {
-      v: 1, version: VERSION, build, startedAt, installed, restarting: restarting !== undefined,
+      v: 1, version: VERSION, build, program: process.execPath, startedAt, installed, restarting: restarting !== undefined,
       autostart,
     });
   }
@@ -177,14 +182,14 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   const hostname = address.family === 'IPv6' ? `[${address.address}]` : address.address;
   // Reached from this computer, where an address such as 0.0.0.0 is not one to connect to.
   const local = { '0.0.0.0': '127.0.0.1', '::': '[::1]' }[address.address] ?? hostname;
-  gateway = new Gateway({
-    dataRoot, version: VERSION, token: () => token, node: () => hub.node, dsh, logger: diagnosticLog,
-    target: () => ({ host: local.replace(/^\[|\]$/g, ''), port: address.port }),
-    // DSH_GO_GATEWAY_HOST: where the gateway listens (default every interface); 127.0.0.1 for runs that must not meet a firewall.
-    ...process.env.DSH_GO_GATEWAY_HOST ? { listen: { host: process.env.DSH_GO_GATEWAY_HOST } } : {}, ...gatewayOptions,
-  });
   try {
-    release = await claimHost(dataRoot, { v: 1, url: `http://${local}:${address.port}`, token, pid: process.pid, version: VERSION, build });
+    gateway = new Gateway({
+      dataRoot, version: VERSION, token: () => token, node: () => hub.node, dsh, logger: diagnosticLog,
+      target: () => ({ host: local.replace(/^\[|\]$/g, ''), port: address.port }),
+      // DSH_GO_GATEWAY_HOST: where the gateway listens (default every interface); 127.0.0.1 for runs that must not meet a firewall.
+      ...process.env.DSH_GO_GATEWAY_HOST ? { listen: { host: process.env.DSH_GO_GATEWAY_HOST } } : {}, ...gatewayOptions,
+    });
+    release = await claimHost(dataRoot, { v: 1, url: `http://${local}:${address.port}`, token, pid: process.pid, version: VERSION, build, program: process.execPath });
   } catch (failure) {
     await close();
     throw failure;

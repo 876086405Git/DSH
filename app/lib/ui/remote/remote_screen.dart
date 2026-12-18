@@ -558,26 +558,25 @@ class _ComputersSection extends ConsumerWidget {
 /// Renames a paired computer, or removes it.
 Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer computer) async {
   final l10n = context.l10n;
-  final name = TextEditingController(text: computer.name);
-  final result = await showAppDialog<String>(
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final result = await showAppDialog<(String, String)>(
     context: context,
-    builder: (dialog) => AlertDialog(
-      title: Text(computer.name),
-      content: TextField(
-        controller: name,
-        decoration: InputDecoration(labelText: l10n.computerRename),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog, 'remove'), child: Text(l10n.computerRemove)),
-        TextButton(onPressed: () => Navigator.pop(dialog), child: Text(l10n.commonCancel)),
-        FilledButton(onPressed: () => Navigator.pop(dialog, 'save'), child: Text(l10n.commonSave)),
-      ],
-    ),
+    builder: (_) => _EditComputerDialog(initialName: computer.name),
   );
+  if (result == null || !context.mounted) return;
   final computers = ref.read(computersProvider.notifier);
-  if (result == 'save') {
-    await computers.rename(computer.id, name.text);
-  } else if (result == 'remove' && context.mounted) {
+  final (action, nextName) = result;
+  if (action == 'save') {
+    try {
+      await computers.rename(computer.id, nextName);
+    } on Object {
+      if (context.mounted) {
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(l10n.commonSaveFailedRetry)));
+      }
+    }
+  } else if (action == 'remove') {
     final sure = await showAppDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -589,9 +588,54 @@ Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer c
         ],
       ),
     );
-    if (sure == true) await computers.remove(computer.id);
+    if (sure == true) {
+      try {
+        await computers.remove(computer.id);
+      } on Object {
+        if (context.mounted) {
+          messenger
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(l10n.commonFailedTryAgain)));
+        }
+      }
+    }
   }
-  name.dispose();
+}
+
+class _EditComputerDialog extends StatefulWidget {
+  const _EditComputerDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_EditComputerDialog> createState() => _EditComputerDialogState();
+}
+
+class _EditComputerDialogState extends State<_EditComputerDialog> {
+  late final _name = TextEditingController(text: widget.initialName);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(widget.initialName),
+      content: TextField(
+        controller: _name,
+        decoration: InputDecoration(labelText: l10n.computerRename),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, ('remove', '')), child: Text(l10n.computerRemove)),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonCancel)),
+        FilledButton(onPressed: () => Navigator.pop(context, ('save', _name.text)), child: Text(l10n.commonSave)),
+      ],
+    );
+  }
 }
 
 class _SshRow extends ConsumerWidget {

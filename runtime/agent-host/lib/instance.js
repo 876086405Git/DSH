@@ -1,6 +1,6 @@
 // One host per data directory: the running one leaves host.json there, which is
 // also how programs on this computer find it. A crash leaves the file behind, so
-// it counts only while the host it names answers.
+// a refused port is stale, but a live host can be too busy to answer in time.
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -19,14 +19,29 @@ export const callHost = (instance, path, init) => fetch(new URL(path, instance.u
   ...init, headers: { authorization: `Bearer ${instance.token}` }, signal: AbortSignal.timeout(3000),
 });
 
-async function answering(text, own) {
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (failure) { return failure.code === 'EPERM'; }
+}
+
+function lockPid(text) {
   try {
-    const instance = JSON.parse(text);
+    const pid = JSON.parse(text)?.pid;
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch { return undefined; }
+}
+
+async function answering(text, own) {
+  let instance;
+  try {
+    instance = JSON.parse(text);
     // Its place is ours now (lastHost), so whoever answers there is not it.
     if (instance.url === own?.url) return undefined;
     const response = await callHost(instance, '/');
     if (response.ok && (await response.json()).name === 'dsh-go-agent-host') return instance;
-  } catch { /* not a host, or not there any more */ }
+  } catch (failure) {
+    if (own && (failure.name === 'TimeoutError' || failure.name === 'AbortError') && alive(instance?.pid)) return instance;
+  }
 }
 
 /** The host running on [dataRoot], or undefined. */
@@ -42,7 +57,28 @@ export async function lastHost(dataRoot) {
 
 /** Records [instance] as the host of [dataRoot]; answers how to take that back. */
 export async function claimHost(dataRoot, instance) {
-  const path = fileOf(dataRoot), text = JSON.stringify(instance), own = `${path}.${randomUUID()}`;
+  return claim(fileOf(dataRoot), JSON.stringify(instance), async left => {
+    const running = await answering(left, instance);
+    if (running) throw Object.assign(new Error(`an agent host is already running (pid ${running.pid})`), { code: 'already-running' });
+    return false;
+  });
+}
+
+/** A slow install still owns its lock. Reclaim corrupt/dead locks, and bound waits against a stuck/reused PID. */
+export function claimInstall(path, { timeoutMs = 120_000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  return claim(path, JSON.stringify({ pid: process.pid, id: randomUUID() }), left => {
+    const pid = lockPid(left);
+    if (!alive(pid)) return false;
+    if (Date.now() >= deadline) {
+      throw Object.assign(new Error(`timed out waiting for install lock held by pid ${pid}`), { code: 'install-lock-timeout' });
+    }
+    return true;
+  });
+}
+
+async function claim(path, text, held) {
+  const own = `${path}.${randomUUID()}`;
   // Linked into place, so nobody reads it half written.
   await writeFile(own, text, { flag: 'wx', mode: 0o600 });
   try {
@@ -55,9 +91,8 @@ export async function claimHost(dataRoot, instance) {
       }
       const left = await read(path);
       if (left === undefined) continue;
-      const running = await answering(left, instance);
-      if (running) throw Object.assign(new Error(`an agent host is already running (pid ${running.pid})`), { code: 'already-running' });
-      await drop(path, left);
+      if (await held(left)) await delay(20);
+      else await drop(path, left);
     }
   } finally { await rm(own, { force: true }); }
 }

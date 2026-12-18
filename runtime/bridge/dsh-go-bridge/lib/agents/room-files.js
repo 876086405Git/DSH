@@ -83,6 +83,10 @@ export class RoomFiles {
 
   /** The rooms that are gone take their files with them, also those a restart finds left over. */
   async keepOnly(rooms) {
-    for (const room of await readdir(this.root).catch(() => [])) if (!rooms.has(room)) await this.remove(room);
+    const names = await readdir(this.root).catch(error => {
+      if (error?.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const room of names) if (!rooms.has(room)) await this.remove(room);
   }
 }

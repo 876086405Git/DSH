@@ -321,7 +321,7 @@
   "activityTraceTitle": "Turn trajectory",
   "activityTraceNotLoaded": "This turn’s history hasn’t loaded yet",
   "activityTraceOutputLimit": "Output limit reached",
-  "activityTraceEngineRestarted": "Interrupted by engine restart",
+  "activityTraceEngineRestarted": "Turn interrupted",
   "activityTraceBlocked": "Blocked",
   "activityTraceHeading": "Turn trajectory  ",
   "activityTraceWaiting": "Waiting for you",

@@ -51,12 +51,32 @@ Future<Object?> handleFilesChannel(String method, Object? arguments) async {
       final folder = Directory('${(await getDownloadsDirectory())!.path}\\DSH-Go');
       await folder.create(recursive: true);
       final name = (args['name'] as String).split(RegExp(r'[\\/]')).last;
-      final saved = await File(args['path'] as String).copy('${folder.path}\\$name');
-      return saved.path;
+      return saveDownload(File(args['path'] as String), folder, name);
     case 'resolveGuest':
       return null;
     case 'listOutputs':
       return const <Object?>[];
   }
   return DesktopChannels.notAvailable;
+}
+
+Future<String> saveDownload(File source, Directory folder, String name) async {
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final extension = name.substring(stem.length);
+  for (var i = 0; ; i++) {
+    final candidate = i == 0 ? name : '$stem ($i)$extension';
+    final target = File('${folder.path}${Platform.pathSeparator}$candidate');
+    try {
+      await target.create(exclusive: true);
+    } on PathExistsException {
+      continue;
+    }
+    try {
+      return (await source.copy(target.path)).path;
+    } on FileSystemException {
+      await target.delete();
+      rethrow;
+    }
+  }
 }

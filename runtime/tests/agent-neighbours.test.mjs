@@ -5,6 +5,29 @@ import { test } from 'node:test';
 import { Node } from '../agent-host/lib/hive/node.js';
 import { idOf, offered, stage, tick } from './fixtures/room-stage.mjs';
 
+async function until(check, timeout = 3000) {
+  for (let n = 0; n < 10; n++) {
+    if (check()) return;
+    await tick();
+  }
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    assert.ok(Date.now() < deadline, `Timed out waiting for: ${check}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+async function settleHosts(hosts, quietMs = 25) {
+  for (let quiet = 0; quiet < 40;) {
+    await tick();
+    quiet = hosts.some(host => host.running()) ? 0 : quiet + 1;
+    if (quiet === 40) {
+      await new Promise(resolve => setTimeout(resolve, quietMs));
+      if (hosts.some(host => host.running())) quiet = 0;
+    }
+  }
+}
+
 /** Two nodes with a line between them; the returned function cuts it. */
 function join(a, b) {
   let up = true;
@@ -18,7 +41,7 @@ async function two(t, play, agents = [['claude', 'dsh'], ['codex']]) {
   const phone = new Node('phone');
   const [home, desk] = await Promise.all(agents.map((list, n) => stage(t, list, turn => play({ ...turn, host: ['home', 'desk'][n] }), undefined, ['n-home', 'n-desk'][n])));
   const cut = [join(phone, home.node), join(phone, desk.node)];
-  const settle = async () => { for (let quiet = 0; quiet < 80;) { await tick(); quiet = home.running() || desk.running() ? 0 : quiet + 1; } };
+  const settle = () => settleHosts([home, desk]);
   const known = async () => { for (let n = 0; n < 400 && !(home.rooms.others.agents().length && desk.rooms.others.agents().length); n++) await new Promise(r => setTimeout(r, 5)); };
   await known();
   return { phone, home, desk, cut, settle, known, again: n => { cut[n] = join(phone, [home, desk][n].node); } };
@@ -116,11 +139,17 @@ test('two take the same task out of reach of each other: one keeps it, the other
   }, [['claude'], ['codex']]);
   const codex = s.home.rooms.others.agents()[0].id;
   const id = await s.home.rooms.open({ agents: ['claude', codex], cwd: '/work', text: 'go' });
-  for (let n = 0; n < 60; n++) await tick();
-  s.cut[0](); await tick();
+  await until(() => {
+    const a = [...s.home.room(id).board().values()][0], b = [...s.desk.room(id).board().values()][0];
+    return a?.state === 'open' && Boolean(a.why) && b?.rev === a.rev && !s.home.running() && !s.desk.running();
+  });
+  s.cut[0]();
+  await until(() => !s.home.rooms.others.reaches(s.desk.rooms.self) && !s.desk.rooms.others.reaches(s.home.rooms.self));
   await s.home.rooms.say({ room: id, to: 'claude', text: 'take it now' }); await s.desk.rooms.say({ room: id, to: 'codex', text: 'take it now' });
-  for (let n = 0; n < 60; n++) await tick();
-  s.again(0); await new Promise(r => setTimeout(r, 60)); hold(); await s.settle();
+  await until(() => [...s.home.room(id).board().values()][0]?.who === 'claude' && [...s.desk.room(id).board().values()][0]?.who === 'codex');
+  s.again(0);
+  await until(() => [...s.home.room(id).board().values()][0]?.rev === [...s.desk.room(id).board().values()][0]?.rev);
+  hold(); await s.settle();
   assert.equal(told.length, 1, told.join());
   const [a] = s.home.room(id).board().values(), [b] = s.desk.room(id).board().values();
   assert.equal(a.rev, b.rev);
@@ -309,12 +338,7 @@ test('three-host chain (home <-> phone <-> desk <-> lab) with dual-path failover
   const cutHomeLab = join(hosts.home.node, hosts.lab.node); // backup dual path
   t.after(() => { cutHomePhone(); cutDeskPhone(); cutLabDesk(); cutHomeLab(); });
 
-  const settle3 = async () => {
-    for (let quiet = 0; quiet < 80;) {
-      await tick();
-      quiet = hosts.home.running() || hosts.desk.running() || hosts.lab.running() ? 0 : quiet + 1;
-    }
-  };
+  const settle3 = () => settleHosts([hosts.home, hosts.desk, hosts.lab], 150);
   for (let i = 0; i < 400 && hosts.home.rooms.others.agents().length < 2; i++) await new Promise(r => setTimeout(r, 5));
   const deskAgent = hosts.home.rooms.others.agents().find(a => a.agent === 'codex')?.id;
   const labAgent = hosts.home.rooms.others.agents().find(a => a.agent === 'dsh')?.id;
@@ -365,14 +389,18 @@ test('remote host crash-restart with new nodeId wakes orphaned doing seat via re
     if (taskId) { await call('work', { take: taskId }); await call('work', { done: 'home done' }); }
     return 'PASS';
   }, undefined, 'n-home');
-  let deskTook;
+  let deskTook, releaseCrash;
   const deskHasTask = new Promise(resolve => { deskTook = resolve; });
+  const crashHold = new Promise(resolve => { releaseCrash = resolve; });
+  t.after(() => releaseCrash());
   const desk1 = await stage(t, ['codex'], async ({ text, call }) => {
     const taskId = offered(text);
     if (taskId) {
       await call('work', { take: taskId });
       deskTook(taskId);
-      return 'stopping before done';
+      // Stay mid-turn so desk1 crashes before rested()/#letGo runs, leaving the task in `doing` on disk.
+      await crashHold;
+      return 'never';
     }
     return 'PASS';
   }, undefined, 'n-desk-1');
@@ -386,10 +414,11 @@ test('remote host crash-restart with new nodeId wakes orphaned doing seat via re
   const id = await home.rooms.open({ agents: ['claude', codex], cwd: '/work', text: 'crash test' });
   const taskId = await deskHasTask;
   // Wait for home to receive desk's `doing` record, then crash-dispose desk1!
-  for (let i = 0; i < 100 && home.room(id).board().get(taskId)?.state !== 'doing'; i++) await tick();
+  await until(() => home.room(id).board().get(taskId)?.state === 'doing');
   cutD1();
   desk1.rooms.others.dispose();
   await desk1.rooms.dispose();
+  releaseCrash();
 
   // Restart desk on SAME dataRoot with NEW nodeId 'n-desk-2'!
   const desk2Nudged = [];
@@ -410,10 +439,7 @@ test('remote host crash-restart with new nodeId wakes orphaned doing seat via re
 
   // Remote activity from home (adding a task for claude) syncs to desk2, wakes it from resting, and patrols desk2's orphaned doing task!
   await home.rooms.add({ room: id, title: 'home extra', to: 'claude' });
-  for (let quiet = 0; quiet < 120;) {
-    await tick();
-    quiet = home.running() || desk2.running() ? 0 : quiet + 1;
-  }
+  await settleHosts([home, desk2], 50);
   assert.equal(desk2Nudged.length, 1, 'restarted desk2 patrolled and finished orphaned doing task upon remote room activity');
   assert.equal(home.room(id).board().get(taskId).state, 'done');
   assert.equal(home.room(id).board().get(taskId).result, 'recovered on desk2');
@@ -529,11 +555,11 @@ test('remote busy seat is skipped until idle, brief disconnect does not force-as
   await s3.settle();
   await s3.home.rooms.add({ room: id3, title: 'lost-host-task', to: 'codex' });
   const lostTaskId = await doingReady;
-  for (let i = 0; i < 60 && s3.home.room(id3).board().get(lostTaskId)?.state !== 'doing'; i++) await tick();
+  await until(() => s3.home.room(id3).board().get(lostTaskId)?.state === 'doing');
   s3.cut[1]();
-  for (let i = 0; i < 60 && s3.home.rooms.others.reaches(s3.desk.rooms.self); i++) await tick();
+  await until(() => !s3.home.rooms.others.reaches(s3.desk.rooms.self));
   s3.home.rooms.hostLost(s3.desk.rooms.self, 'desk stayed out of reach');
-  for (let i = 0; i < 120 && s3.home.room(id3).board().get(lostTaskId)?.state !== 'done'; i++) await tick();
+  await until(() => s3.home.room(id3).board().get(lostTaskId)?.state === 'done');
   releaseHold();
   const finalTask = s3.home.room(id3).board().get(lostTaskId);
   assert.equal(finalTask.state, 'done');
@@ -632,7 +658,7 @@ test('at random, over a line that comes and goes: nothing stays in idle hands, a
       await [s.home, s.desk][int(2)].rooms.say({ room: id, text: 'go on' });
     }
     total.rooms++; total.tasks += s.home.room(id).board().size;
-    for (const host of [s.home, s.desk]) { total.turns += [...host.sessions.values()].reduce((n, each) => n + each.turns, 0); host.rooms.others.dispose(); await host.rooms.dispose(); await rm(host.dataRoot, { recursive: true, force: true }); }
+    for (const host of [s.home, s.desk]) { total.turns += [...host.sessions.values()].reduce((n, each) => n + each.turns, 0); host.rooms.others.dispose(); await host.rooms.dispose(); await rm(host.dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
   }
   t.diagnostic(JSON.stringify(total));
 });

@@ -144,49 +144,19 @@ class GatewayRoad implements ComputerRoad {
 
 /// A gateway stream as the byte pipe the local forward expects.
 class GatewayTunnel implements TunnelChannel {
-  GatewayTunnel(this._stream) {
-    _sink = _TunnelSink(_stream);
-  }
+  GatewayTunnel(this._stream);
 
   final GatewayStream _stream;
-  late final _TunnelSink _sink;
 
   @override
   Stream<Uint8List> get stream => _stream.data;
 
   @override
-  StreamSink<List<int>> get sink => _sink;
+  Future<void> write(List<int> bytes) => _stream.write(bytes);
+
+  @override
+  Future<void> end() async => _stream.end();
 
   @override
   void destroy() => _stream.reset();
-}
-
-/// Writes in order, each waiting for the credit the one before it needed.
-class _TunnelSink implements StreamSink<List<int>> {
-  _TunnelSink(this._stream);
-
-  final GatewayStream _stream;
-  Future<void> _tail = Future<void>.value();
-  final _done = Completer<void>();
-
-  @override
-  void add(List<int> data) {
-    _tail = _tail.then((_) => _stream.write(data)).catchError((Object _) {});
-  }
-
-  @override
-  void addError(Object error, [StackTrace? stackTrace]) {}
-
-  @override
-  Future<void> addStream(Stream<List<int>> stream) => stream.forEach(add);
-
-  @override
-  Future<void> close() {
-    _tail = _tail.then((_) => _stream.end());
-    if (!_done.isCompleted) _done.complete();
-    return _tail;
-  }
-
-  @override
-  Future<void> get done => _done.future;
 }

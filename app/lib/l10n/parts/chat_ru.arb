@@ -269,7 +269,7 @@
   "chatDeepSeekKeyMissing": "API-ключ DeepSeek ещё не задан",
   "chatOutputLimitReached": "Достигнут лимит длины ответа",
   "chatTurnBlocked": "Этот ход был заблокирован",
-  "chatTurnEngineRestarted": "Движок перезапустился, ход прерван",
+  "chatTurnEngineRestarted": "Ход прерван или всё ещё выполняется в другом процессе движка",
   "chatSignInAgain": "Войти снова",
   "chatQuestionsTitle": "{count, plural, one{К вам есть {count} вопрос} few{К вам есть {count} вопроса} many{К вам есть {count} вопросов} other{К вам есть {count} вопроса}}",
   "chatOneQuestion": "Вопрос к вам",

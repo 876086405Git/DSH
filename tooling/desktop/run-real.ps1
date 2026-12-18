@@ -22,8 +22,7 @@ if (-not $Exe) {
   if ($Build -or -not (Test-Path -LiteralPath (Join-Path $app 'build/windows/x64/runner/Debug/dsh_go.exe'))) {
     Push-Location $app
     try {
-      & $Flutter pub get
-      & (Join-Path $PSScriptRoot 'link-plugins.ps1') -App $app
+      & (Join-Path $PSScriptRoot 'prepare-plugins.ps1') -Flutter $Flutter -App $app
       & $Flutter build windows --debug --no-pub -t integration_test/desktop_real.dart
       if ($LASTEXITCODE -ne 0) { throw 'flutter build windows failed' }
     } finally { Pop-Location }

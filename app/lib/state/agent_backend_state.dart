@@ -30,27 +30,30 @@ String get _lang => appL10n.localeName.startsWith('zh') ? 'zh' : 'en';
 class AgentBackendChoiceController extends Notifier<String?> {
   static String keyFor(HostRef host) => 'agent_backend.${host.kind.name}.${host.id}';
   String _key = '';
+  int _seq = 0;
 
   @override
   String? build() {
     final key = keyFor(ref.watch(activeHostProvider));
     _key = key;
-    unawaited(_load(key));
+    unawaited(_load(key, ++_seq));
     return null;
   }
 
-  Future<void> _load(String key) async {
+  Future<void> _load(String key, int seq) async {
     try {
       final stored = (await SharedPreferences.getInstance()).getString(key);
-      if (ref.mounted && _key == key && stored != null && stored.isNotEmpty) state = stored;
+      if (ref.mounted && _key == key && _seq == seq && stored != null && stored.isNotEmpty) state = stored;
     } catch (_) {}
   }
 
   Future<void> select(String? backendId) async {
+    ++_seq;
+    final key = _key;
     state = backendId;
     try {
       final prefs = await SharedPreferences.getInstance();
-      backendId == null ? await prefs.remove(_key) : await prefs.setString(_key, backendId);
+      backendId == null ? await prefs.remove(key) : await prefs.setString(key, backendId);
     } catch (_) {}
   }
 }
