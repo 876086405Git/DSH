@@ -575,7 +575,10 @@ class ChatController extends Notifier<ChatState> {
   Duration? _skew;
   bool _sameClock = false;
 
-  DshClient? get _client => ref.read(activeConnectionProvider).value?.client;
+  DshClient? get _client {
+    final conn = ref.read(activeConnectionProvider).value;
+    return conn != null && conn.hasDsh ? conn.client : null;
+  }
 
   bool get _canControl =>
       _synchronized && (_followEpoch?.isCurrent ?? true) && identical(_snapshotGeneration, _client?.mux.generation);
@@ -668,7 +671,12 @@ class ChatController extends Notifier<ChatState> {
 
     ref.onCancel(releaseLater);
     ref.onResume(() => release?.cancel());
-    final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+    final client = ref.watch(
+      activeConnectionProvider.select((c) {
+        final conn = c.value;
+        return conn != null && conn.hasDsh ? conn.client : null;
+      }),
+    );
     ref.onDispose(() {
       // Invalidation runs before a lazy rebuild replaces the still-mounted Ref.
       _modelChange = null;

@@ -277,5 +277,11 @@
         "type": "String"
       }
     }
-  }
+  },
+  "agentStartupTitle": "默认启动项",
+  "agentStartupSubtitle": "打开应用时直接进入的引擎",
+  "agentStartupNote": "按主机单独保存；临时切换聊天或打开历史会话不会覆盖此设置。",
+  "agentStartupLastUsed": "跟随上次",
+  "agentStartupLastUsedSubtitle": "启动时回到上次使用的引擎",
+  "agentStartupUnavailable": "当前未检测到，可保留或重新选择"
 }

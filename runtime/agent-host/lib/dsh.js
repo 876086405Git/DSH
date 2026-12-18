@@ -254,6 +254,29 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     req.end();
   });
 
+  function cachedVersion(command) {
+    if (!command) return undefined;
+    const target = command.args[0] ?? command.file;
+    try {
+      const info = statSync(target);
+      const stamp = `${command.file}\0${target}\0${info.mtimeMs}\0${info.size}`;
+      if (versionCache?.stamp === stamp) return versionCache.value;
+    } catch { /* unstatable command */ }
+    return undefined;
+  }
+
+  function mergeExternal(otherWeb, detected) {
+    const merged = [];
+    const seen = new Set();
+    for (const item of [...otherWeb, ...(Array.isArray(detected) ? detected : [])]) {
+      const pid = Number(item?.pid);
+      if (!item?.kind || !Number.isInteger(pid) || pid <= 0 || seen.has(pid)) continue;
+      seen.add(pid);
+      merged.push({ kind: item.kind, pid });
+    }
+    return merged;
+  }
+
   function versionOf(command, effectiveEnv) {
     const target = command.args[0] ?? command.file;
     let stamp = null;
@@ -324,15 +347,58 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     } else {
       detected = await probePosixDesktopLock(home, effectiveEnv, knownPids);
     }
-    const merged = [];
-    const seen = new Set();
-    for (const item of [...otherWeb, ...(Array.isArray(detected) ? detected : [])]) {
-      const pid = Number(item?.pid);
-      if (!item?.kind || !Number.isInteger(pid) || pid <= 0 || seen.has(pid)) continue;
-      seen.add(pid);
-      merged.push({ kind: item.kind, pid });
+    return mergeExternal(otherWeb, detected);
+  }
+
+  function cachedExternal(knownPids, otherWeb) {
+    const key = [...knownPids].sort((a, b) => a - b).join(',');
+    const detected = externalCache && externalCache.key === key && Date.now() - externalCache.at < 15_000
+      ? externalCache.value
+      : [];
+    return mergeExternal(otherWeb, detected);
+  }
+
+  async function startStatus(ready) {
+    const effectiveEnv = await resolveEnv(false);
+    const command = findDsh({ home, env: effectiveEnv });
+    let otherWeb = [];
+    if (ready.managed) {
+      const remote = await probeSlot(remotePidFile, remoteLogFile, false);
+      if (remote && remote.pid !== ready.pid) otherWeb = [{ kind: 'web', pid: remote.pid }];
     }
-    return merged;
+    const knownPids = new Set([ready.pid, ...otherWeb.map(item => item.pid)].filter(Boolean));
+    let version = cachedVersion(command) ?? null;
+    if (version === null && command) {
+      // Wait briefly only when `--version` (warmed during spawn) has not settled yet.
+      const ac = new AbortController();
+      const timeout = delay(250, undefined, { ref: false, signal: ac.signal }).catch(() => undefined);
+      version = await Promise.race([versionOf(command, effectiveEnv).catch(() => null), timeout.then(() => null)]);
+      ac.abort();
+    }
+    let externalInstances;
+    if (detectExternal) {
+      externalInstances = await externalOf(effectiveEnv, ready, otherWeb);
+    } else if (WINDOWS && env === undefined) {
+      // Never block `start()` on post-ready tasklist/powershell; refresh in background if cold/stale.
+      externalInstances = cachedExternal(knownPids, otherWeb);
+      const key = [...knownPids].sort((a, b) => a - b).join(',');
+      if (!externalCache || externalCache.key !== key || Date.now() - externalCache.at >= 3_000) {
+        externalOf(effectiveEnv, ready, otherWeb).catch(() => []);
+      }
+    } else {
+      externalInstances = await externalOf(effectiveEnv, ready, otherWeb);
+    }
+    const result = {
+      v: 1, installed: command !== undefined, version,
+      running: true, port: ready.port, token: ready.token,
+      managed: ready.managed,
+    };
+    if (ready.pid) result.pid = ready.pid;
+    if (externalInstances.length > 0) {
+      result.externalInstances = externalInstances;
+      result.dualInstance = true;
+    }
+    return result;
   }
 
   async function status(ready, { maxProbeMs } = {}) {
@@ -421,6 +487,11 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     child.once('error', failure => { exited = true; spawnError = failure; if (ownedPid === child.pid) ownedExited = true; });
     child.unref();
     if (child.pid) await writeFile(pidFile, String(child.pid));
+    // Warm version and Windows external-instance caches alongside `dsh web` boot so `start()` returns right after readiness.
+    versionOf(command, effectiveEnv).catch(() => null);
+    if (WINDOWS && env === undefined && !detectExternal) {
+      externalOf(effectiveEnv, { pid: child.pid ?? null, managed: true }, []).catch(() => []);
+    }
     for (const deadline = Date.now() + startMs; Date.now() < deadline && epoch === lifecycle;) {
       const found = launchOf(await readFile(logFile, 'utf8').catch(() => ''));
       if (found && !exited && epoch === lifecycle && await answers(found) && epoch === lifecycle) {
@@ -486,7 +557,7 @@ export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEn
     lifecycle += 1;
     return stopInner();
   };
-  const start = () => starting ??= launch().then(status).finally(() => { starting = undefined; });
+  const start = () => starting ??= launch().then(startStatus).finally(() => { starting = undefined; });
   const restart = () => restarting ??= (async () => {
     const afterStop = ++lifecycle;
     await stopInner();

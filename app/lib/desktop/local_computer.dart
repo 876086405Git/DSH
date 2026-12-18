@@ -150,9 +150,11 @@ class LocalHost {
     final connection = found.connection(uri);
     var wait = false;
     try {
+      final minRequest = timeout < const Duration(milliseconds: 300) ? timeout : const Duration(milliseconds: 300);
       final budget = left();
-      if (budget == Duration.zero) return;
-      final response = await connection.postJson('/dsh-go/v1/agent-host', const {'action': 'stop'}, timeout: budget);
+      final requestTimeout = budget < minRequest ? minRequest : budget;
+      if (requestTimeout <= Duration.zero) return;
+      final response = await connection.postJson('/dsh-go/v1/agent-host', const {'action': 'stop'}, timeout: requestTimeout);
       wait = response.statusCode == 200 || response.statusCode == 503;
     } on DshException {
       return;

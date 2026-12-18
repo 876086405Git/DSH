@@ -8,11 +8,15 @@ import 'package:dsh_client/dsh_client.dart' show PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/dsh_presence.dart' show dshPresenceProvider;
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_icons.dart';
 import '../../plugins/native/native_state.dart';
 import '../../plugins/seams/seams.dart';
+import '../../state/agent_backend_state.dart' show activeAgentBackendProvider;
 import '../../state/android_features.dart';
+import '../../state/connection_state.dart' show activeConnectionProvider;
+import '../../state/hosts_state.dart' show activeHostProvider;
 import '../../state/plugins_state.dart';
 import '../../state/slim_mode_state.dart';
 import '../common/feature_tile.dart';
@@ -66,6 +70,7 @@ class FeatureItem {
     this.web,
     this.needsSession = false,
     this.webInSession = false,
+    this.requiresDsh = false,
   }) : _localizedTitle = null,
        _localizedSummary = null,
        assert(native != null || action != null || web != null);
@@ -81,6 +86,7 @@ class FeatureItem {
     this.web,
     this.needsSession = false,
     this.webInSession = false,
+    this.requiresDsh = false,
   }) : _title = '',
        _summary = '',
        _localizedTitle = title,
@@ -119,6 +125,9 @@ class FeatureItem {
 
   /// The web page belongs to the open conversation: open it there first.
   final bool webInSession;
+
+  /// Needs a DSH host (hidden on pure-agents hosts or external agents without DSH).
+  final bool requiresDsh;
 
   /// The app has its own page or flow for it.
   bool get hasNative => native != null || action != null;
@@ -197,6 +206,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogChatDetailsSummary,
       icon: AppIcons.sessionDetails,
       needsSession: true,
+      requiresDsh: true,
       action: (context, ref, id) => SessionDetailPage.open(context, _session(id)),
     ),
     FeatureItem.localized(
@@ -205,6 +215,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogArtifactsSummary,
       icon: AppIcons.artifacts,
       needsSession: true,
+      requiresDsh: true,
       native: (id) => SessionArtifactsPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
@@ -214,6 +225,7 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.files,
       tile: FeatureKind.files,
       needsSession: true,
+      requiresDsh: true,
       native: (id) => WorkspaceFilesPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
@@ -223,6 +235,7 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.terminal,
       tile: FeatureKind.terminal,
       needsSession: true,
+      requiresDsh: true,
       native: (id) => TerminalPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
@@ -231,6 +244,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogExportSummary,
       icon: AppIcons.exportLog,
       needsSession: true,
+      requiresDsh: true,
       native: (id) => SessionExportPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
@@ -239,6 +253,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogJobsSummary,
       icon: AppIcons.jobs,
       needsSession: true,
+      requiresDsh: true,
       native: (id) => JobsPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
@@ -247,6 +262,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogPlanGoalSummary,
       icon: AppIcons.goal,
       needsSession: true,
+      requiresDsh: true,
       action: (context, ref, id) => SessionDetailPage.open(context, _session(id), tab: SessionTab.progress),
     ),
     FeatureItem.localized(
@@ -255,6 +271,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogSkillsSummary,
       icon: AppIcons.skill,
       needsSession: true,
+      requiresDsh: true,
       native: (id) => SkillsPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
@@ -264,6 +281,7 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.subagents,
       tile: FeatureKind.subagents,
       needsSession: true,
+      requiresDsh: true,
       action: (context, ref, id) => SessionDetailPage.open(context, _session(id), tab: SessionTab.subagents),
     ),
     FeatureItem.localized(
@@ -281,6 +299,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogSchedulesSummary,
       icon: AppIcons.automation,
       tile: FeatureKind.automation,
+      requiresDsh: true,
       native: (_) => const SchedulesPage(),
     ),
   ]),
@@ -291,6 +310,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogPluginsSummary,
       icon: AppIcons.plugin,
       tile: FeatureKind.plugins,
+      requiresDsh: true,
       native: (_) => const PluginsScreen(),
     ),
     FeatureItem.localized(
@@ -298,6 +318,7 @@ final featureSections = <FeatureSection>[
       title: (_) => 'Cordis',
       summary: (l10n) => l10n.catalogCordisSummary,
       icon: AppIcons.cordis,
+      requiresDsh: true,
       native: (id) => CordisPage(sessionId: id),
     ),
     FeatureItem.localized(
@@ -312,6 +333,7 @@ final featureSections = <FeatureSection>[
       title: (l10n) => l10n.catalogAgentTeam,
       summary: (l10n) => l10n.catalogAgentTeamSummary,
       icon: AppIcons.team,
+      requiresDsh: true,
       native: (id) => TeamPage(sessionId: id),
     ),
     FeatureItem.localized(
@@ -319,6 +341,7 @@ final featureSections = <FeatureSection>[
       title: (l10n) => l10n.catalogCotTranslation,
       summary: (l10n) => l10n.catalogCotTranslationSummary,
       icon: AppIcons.translate,
+      requiresDsh: true,
       action: (context, ref, _) => _bundleSheet(context, ref, cotTranslationBundle),
     ),
     FeatureItem.localized(
@@ -352,6 +375,7 @@ final featureSections = <FeatureSection>[
       title: (_) => 'DS Bot',
       summary: (l10n) => l10n.catalogBotSummary,
       icon: AppIcons.bot,
+      requiresDsh: true,
       native: (_) => const BotsPage(),
     ),
     FeatureItem.localized(
@@ -359,6 +383,7 @@ final featureSections = <FeatureSection>[
       title: (l10n) => l10n.catalogShareProfile,
       summary: (l10n) => l10n.catalogShareProfileSummary,
       icon: AppIcons.shareConfig,
+      requiresDsh: true,
       action: (context, ref, _) => showShareProfileSheet(context),
     ),
   ]),
@@ -368,6 +393,7 @@ final featureSections = <FeatureSection>[
       title: (l10n) => l10n.catalogSearch,
       summary: (l10n) => l10n.catalogSearchSummary,
       icon: AppIcons.search,
+      requiresDsh: true,
       action: (context, ref, _) async {
         final id = await showSessionSearch(context);
         if (id != null && context.mounted) {
@@ -381,6 +407,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogWorkspacesSummary,
       icon: AppIcons.workspace,
       tile: FeatureKind.workspace,
+      requiresDsh: true,
       native: (_) => const WorkspacesPage(),
     ),
     FeatureItem.localized(
@@ -388,6 +415,7 @@ final featureSections = <FeatureSection>[
       title: (l10n) => l10n.commonWeb,
       summary: (l10n) => l10n.catalogWebSummary,
       icon: AppIcons.webApp,
+      requiresDsh: true,
       web: const DshWebTarget(),
     ),
   ]),
@@ -400,6 +428,7 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogModelsSummary,
       icon: AppIcons.providers,
       tile: FeatureKind.models,
+      requiresDsh: true,
       native: (_) => const ProvidersPage(),
     ),
     FeatureItem.localized(
@@ -407,6 +436,7 @@ final featureSections = <FeatureSection>[
       title: (l10n) => l10n.catalogPermission,
       summary: (l10n) => l10n.catalogPermissionSummary,
       icon: AppIcons.permissions,
+      requiresDsh: true,
       native: (id) => PermissionPage(sessionId: id),
     ),
     FeatureItem.localized(
@@ -477,6 +507,36 @@ List<FeatureSection> _withoutCommunity(List<FeatureSection> sections) => [
       section,
 ];
 
+/// Whether DSH-only entries in 全部功能 should be shown and probed.
+///
+/// False on hosts without DSH (`hasDsh == false`) or while an external agent is
+/// active without a live DSH connection (`hasDsh != true`). Offline DSH mode
+/// (`hasDsh == null && externalAgent == false`) stays true.
+final dshFeaturesAvailableProvider = Provider.autoDispose<bool>((ref) {
+  final externalAgent = ref.watch(activeAgentBackendProvider) != null;
+  final host = ref.watch(activeHostProvider);
+  if (host.isThisComputer && externalAgent && !ref.exists(activeConnectionProvider)) {
+    return ref.watch(dshPresenceProvider).value?.running == true;
+  }
+  final hasDsh = ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh));
+  return !(hasDsh == false || (externalAgent && hasDsh != true));
+});
+
+/// [sections] without DSH-only items (dropping any section left empty).
+List<FeatureSection> _withoutDsh(List<FeatureSection> sections) => [
+  for (final section in sections)
+    if (section.items.any((item) => !item.requiresDsh))
+      FeatureSection.localized(
+        section.titleIn,
+        [
+          for (final item in section.items)
+            if (!item.requiresDsh) item,
+        ],
+        note: section.note,
+        id: section.id,
+      ),
+];
+
 /// 全部功能's sections, with an entry per plugin panel the host has (`main`)
 /// at the end of 插件, and without 社区 when 精简模式 put it away. Exactly
 /// [featureSections] without either (on Android).
@@ -484,6 +544,7 @@ final featureSectionsProvider = Provider.autoDispose<List<FeatureSection>>((ref)
   final base = ref.watch(androidSystemFeaturesProvider) ? featureSections : _sectionsWithoutAndroid;
   final community = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.community)));
   final sections = community ? base : _withoutCommunity(base);
+  if (!ref.watch(dshFeaturesAvailableProvider)) return _withoutDsh(sections);
   final plan = ref.watch(seatPlanProvider(const SeatRequest(slot: Slots.main, placement: SeatPlacement.page)));
   final items = plan.visible;
   if (items.isEmpty) return sections;
@@ -530,6 +591,7 @@ FeatureItem pluginPanelFeature(SeatItem item, {List<PluginBundle>? bundles, Seat
     title: (_) => title,
     summary: (l10n) => named ? by : l10n.catalogPluginPanel,
     icon: nativeIcon(native?.icon) ?? AppIcons.plugin,
+    requiresDsh: true,
     native: item.mode == SeatMode.webLink ? null : (_) => PluginSeatPage(title: title, request: page),
     web: item.mode == SeatMode.webLink ? seatWebTarget(o, bundle: bundle) : null,
   );

@@ -20,6 +20,7 @@ import 'package:dsh_client/dsh_client.dart' show headlineOf;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart' show isDesktop;
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
@@ -37,6 +38,7 @@ import 'hive_ask.dart';
 import 'hive_panel.dart';
 import 'hive_timeline.dart';
 import 'new_room_sheet.dart';
+import 'room_actions.dart';
 import 'room_live.dart';
 import 'room_page.dart';
 
@@ -557,7 +559,8 @@ class _RoomCard extends StatelessWidget {
     final faint = theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary);
     final last = room.view.records.reversed.where((record) => record.say != null).firstOrNull;
     final speaker = last == null ? null : room.view.seats[last.by];
-    return HivePane(
+    final hasMenu = room.source.watch != null;
+    final card = HivePane(
       onTap: onTap,
       label: '${room.view.title}，$status',
       child: Padding(
@@ -576,7 +579,20 @@ class _RoomCard extends StatelessWidget {
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
-                Text(hiveAgo(l10n, room.last, now), style: AppType.tabular(faint!)),
+                Flexible(
+                  flex: 0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Text(
+                      hiveAgo(l10n, room.last, now),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                      style: AppType.tabular(faint!),
+                    ),
+                  ),
+                ),
+                if (hasMenu) const SizedBox(width: 32),
               ],
             ),
             const SizedBox(height: 7),
@@ -654,6 +670,13 @@ class _RoomCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (!hasMenu) return card;
+    return Stack(
+      children: [
+        card,
+        Positioned(top: 1, right: 2, child: _RoomCardMenu(room: room)),
+      ],
     );
   }
 }
@@ -762,7 +785,8 @@ class _RoomCardWide extends StatelessWidget {
     final last = room.view.records.reversed.where((record) => record.say != null).firstOrNull;
     final speaker = last == null ? null : room.view.seats[last.by];
     final quiet = theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary);
-    return HivePane(
+    final hasMenu = room.source.watch != null;
+    final card = HivePane(
       onTap: onTap,
       label: '${room.view.title}，$status',
       child: Padding(
@@ -781,7 +805,20 @@ class _RoomCardWide extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(hiveAgo(l10n, room.last, now), style: AppType.tabular(quiet!)),
+                Flexible(
+                  flex: 0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Text(
+                      hiveAgo(l10n, room.last, now),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                      style: AppType.tabular(quiet!),
+                    ),
+                  ),
+                ),
+                if (hasMenu) const SizedBox(width: 28),
               ],
             ),
             const SizedBox(height: 9),
@@ -844,6 +881,87 @@ class _RoomCardWide extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
           ],
+        ),
+      ),
+    );
+    if (!hasMenu) return card;
+    return Stack(
+      children: [
+        card,
+        Positioned(top: 3, right: 2, child: _RoomCardMenu(room: room)),
+      ],
+    );
+  }
+}
+
+/// Compact overflow menu on Hive room cards so deleting a room never requires opening it first.
+class _RoomCardMenu extends StatefulWidget {
+  const _RoomCardMenu({required this.room});
+
+  final HiveRoom room;
+
+  @override
+  State<_RoomCardMenu> createState() => _RoomCardMenuState();
+}
+
+class _RoomCardMenuState extends State<_RoomCardMenu> {
+  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context), tint = HiveTint.of(context);
+    final target = isDesktop ? 36.0 : 44.0;
+    return Semantics(
+      button: true,
+      label: l10n.commonMore,
+      excludeSemantics: true,
+      onTap: () => _menuKey.currentState?.showButtonMenu(),
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: PopupMenuButton<String>(
+          key: _menuKey,
+          tooltip: l10n.commonMore,
+          padding: EdgeInsets.zero,
+          elevation: 3,
+          shadowColor: Colors.black.withValues(alpha: tint.dark ? 0.42 : 0.14),
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 4),
+          color: tint.solid,
+          surfaceTintColor: Colors.transparent,
+          constraints: const BoxConstraints(minWidth: 112),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppShape.radiusMd,
+            side: BorderSide(color: quietCardRim(theme), width: 0.5),
+          ),
+          onSelected: (value) {
+            if (value == 'delete') unawaited(confirmDeleteHiveRoom(context, widget.room));
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem<String>(
+              key: ValueKey('room-card-delete-${widget.room.id}'),
+              value: 'delete',
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Icon(AppIcons.delete, size: 16, color: colors.danger),
+                  Text(
+                    l10n.roomDelete,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.danger, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: SizedBox.square(
+            key: ValueKey('room-card-menu-${widget.room.id}'),
+            dimension: target,
+            child: Center(child: Icon(AppIcons.more, size: 16, color: colors.textTertiary)),
+          ),
         ),
       ),
     );

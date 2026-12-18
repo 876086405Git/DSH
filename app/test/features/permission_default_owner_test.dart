@@ -1,3 +1,4 @@
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/pets/pet_overlay_actions.dart';
 import 'package:dsh_app/pets/pet_state.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
@@ -21,6 +22,11 @@ import '../shell/golden_harness.dart' show FakeRuntime, runningStatus;
 class _RestoreSettings extends SettingsController {
   @override
   AppSettings build() => const AppSettings(autoApproveCommands: true);
+}
+
+class _UnreachableRuntime extends LocalRuntimeController {
+  @override
+  LocalRuntimeState build() => throw StateError('localRuntimeProvider must not be read on desktop');
 }
 
 void main() {
@@ -148,4 +154,70 @@ void main() {
       });
     }
   }
+
+  testWidgets('desktop never reads localRuntimeProvider on agents-only or DSH hosts', (tester) async {
+    debugDesktop = true;
+    addTearDown(() => debugDesktop = false);
+    final carrier = FakePluginCarrier();
+    carrier.handlers['settings/describe'] = (_) => {
+      'writable': true,
+      'namespaces': [
+        {'ns': 'permission', 'value': <String, Object?>{}, 'revision': 1},
+      ],
+    };
+    carrier.handlers['permissionPresets/catalog'] = (_) => {
+      'options': [
+        {'value': 'workspace-write', 'name': 'workspace-write'},
+        {'value': 'danger-full-access', 'name': 'danger-full-access'},
+      ],
+      'defaultPreset': 'workspace-write',
+    };
+    final client = DshClient.withCarrier(carrier);
+    addTearDown(client.close);
+    usePhoneView(tester);
+
+    // Agents-only host (hasDsh: false): renders offline message without calling permission RPCs or mobile runtime.
+    await tester.pumpWidget(
+      testApp(
+        const PermissionPage(),
+        overrides: [
+          activeConnectionProvider.overrideWithValue(
+            AsyncData(
+              HostConnection(
+                client: client,
+                isLocal: false,
+                kind: HostKind.computer,
+                hostId: HostRef.thisComputer.id,
+                hasDsh: false,
+              ),
+            ),
+          ),
+          localRuntimeProvider.overrideWith(_UnreachableRuntime.new),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('没能连上引擎'), findsOneWidget);
+    expect(carrier.argsOf('permissionPresets/catalog'), isEmpty);
+    expect(tester.takeException(), isNull);
+
+    // Connected DSH host on desktop with autoApproveCommands: never forces mobile safe-mode rules or reads runtime.
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey('desktop-dsh'),
+        child: testApp(
+          const PermissionPage(),
+          overrides: [
+            settingsProvider.overrideWith(_RestoreSettings.new),
+            activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: client, isLocal: true))),
+            localRuntimeProvider.overrideWith(_UnreachableRuntime.new),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('工作区内修改'), findsOneWidget);
+    expect(find.text('完全权限'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -325,10 +325,7 @@ class RoomView {
         final v? when v.isNotEmpty => v,
         _ => seat.label,
       },
-      name: switch (asString(rebind['name'])) {
-        final v? when v.isNotEmpty => v,
-        _ => seat.name,
-      },
+      name: asString(rebind['name']) ?? seat.name,
       mode: switch (asString(rebind['mode'])) {
         final v? when v.isNotEmpty => v,
         _ => seat.mode,

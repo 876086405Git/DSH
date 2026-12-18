@@ -301,6 +301,31 @@ void main() {
     expect(server.last.tunnels, isEmpty);
   });
 
+  test('agents-only mode skips DSH bootstrap, tunnels, and login, and reuses client across reconnects', () async {
+    server.remote.dshInstalled = false;
+    final l = link(config: sampleSsh.copyWith(dshMode: SshDshMode.none));
+    final first = await l.open();
+    expect(l.hasDsh, isFalse);
+    expect(l.status.isConnected, isTrue);
+    expect(server.last.scripts, isEmpty);
+    expect(server.last.tunnels, isEmpty);
+    expect(connector.calls, isEmpty);
+    expect(await l.transport.timeout(const Duration(seconds: 1)), same(server.last));
+    await expectLater(l.restartManaged(), throwsStateError);
+    l.retry();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(server.last.tunnels, isEmpty);
+
+    final reconnected = nextStatus(l, (s) => s.isConnected, what: 'agents-only SSH 断线重连');
+    server.last.drop();
+    await reconnected;
+    expect(server.transports, hasLength(2));
+    expect(server.last.scripts, isEmpty);
+    expect(server.last.tunnels, isEmpty);
+    expect(connector.calls, isEmpty);
+    expect(identical(l.currentClient, first), isTrue);
+  });
+
   for (final loginFailure in [false, true]) {
     test('attach-only failure never starts a server (login: $loginFailure)', () async {
       server.remote.pid = 500;

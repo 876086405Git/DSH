@@ -277,5 +277,11 @@
         "type": "String"
       }
     }
-  }
+  },
+  "agentStartupTitle": "Default startup agent",
+  "agentStartupSubtitle": "Engine opened on app launch",
+  "agentStartupNote": "Saved per host. Switching chats or opening history won't overwrite this.",
+  "agentStartupLastUsed": "Follow last used",
+  "agentStartupLastUsedSubtitle": "Reopen whichever engine you used last",
+  "agentStartupUnavailable": "Not currently detected"
 }

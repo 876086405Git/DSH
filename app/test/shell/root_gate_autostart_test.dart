@@ -1,3 +1,4 @@
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
@@ -147,5 +148,28 @@ void main() {
     await settings.setApiKey('key-2');
     await tester.pump();
     expect(homeBuilds, settledBuilds, reason: 'settings changes after launch must not rebuild RootGate');
+  });
+
+  testWidgets('desktop skips localRuntimeProvider.loaded and never starts mobile runtime', (tester) async {
+    debugDesktop = true;
+    addTearDown(() => debugDesktop = false);
+    final runtime = RecordingRuntime(const LocalRuntimeState(loaded: false));
+    usePhoneSurface(tester);
+    await tester.pumpWidget(
+      goldenApp(
+        home: const RootGate(home: Scaffold(body: Text('home'))),
+        brightness: Brightness.light,
+        overrides: [
+          localRuntimeProvider.overrideWith(() => runtime),
+          settingsProvider.overrideWith(
+            () => FakeSettings(const AppSettings(loaded: true, apiKey: 'key', autoStartLocal: true)),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('home'), findsOneWidget);
+    expect(runtime.starts, isEmpty);
   });
 }

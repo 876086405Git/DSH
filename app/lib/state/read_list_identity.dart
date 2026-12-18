@@ -102,7 +102,7 @@ final _readListMuxProvider = StreamProvider.autoDispose.family<_ReadListMux, Dsh
 HostConnection? readListConnection(AsyncValue<HostConnection?> value, HostRef selected) {
   if (value.isLoading || value.hasError) return null;
   final connection = value.value;
-  if (connection == null || connection.kind != selected.kind) return null;
+  if (connection == null || !connection.hasDsh || connection.kind != selected.kind) return null;
   if (!selected.isLocal && connection.hostId != selected.id) return null;
   return connection;
 }

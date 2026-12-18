@@ -1,9 +1,12 @@
 {
   "remoteDshMode": "Gestión de instancia",
   "remoteManaged": "Gestionado",
-  "remoteAttachOnly": "Solo conectar",
+  "remoteAttachOnly": "Conectar",
+  "remoteAgentsOnly": "Agentes",
   "remoteManagedHelp": "Inicia o reutiliza un DSH gestionado por la app; nunca reemplaza automáticamente una instancia activa que no se pueda reutilizar.",
   "remoteAttachOnlyHelp": "Solo reenvía a un puerto fijo en 127.0.0.1 remoto; nunca inicia, detiene ni reinicia DSH.",
+  "remoteAgentsOnlyHelp": "Omite DSH y usa solo el host de agentes remoto (Antigravity, Codex, Claude, Hive, etc.). Requiere Node 22+.",
+  "remoteAgentsOnlyConnected": "Conectado por SSH (solo agentes)",
   "remoteDshPort": "Puerto DSH remoto",
   "remoteDshToken": "Token de inicio de DSH",
   "remoteDshTokenHelp": "Pega el token del enlace de inicio de la instancia existente. Solo se guarda de forma segura en este dispositivo.",

@@ -391,7 +391,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     // Watch only the one-way startup readiness flags so post-launch setting or
     // runtime-field edits do not rebuild the app root.
     final settingsLoaded = ref.watch(settingsProvider.select((s) => s.loaded));
-    final runtimeLoaded = ref.watch(localRuntimeProvider.select((s) => s.loaded));
+    final runtimeLoaded = isDesktop || ref.watch(localRuntimeProvider.select((s) => s.loaded));
     final prefsLoaded = ref.watch(onboardingPrefsProvider.select((p) => p.loaded));
     // Pre-warm the stored UI mode (native / web) alongside settings & runtime
     // so ModeHome does not flash an extra blank AppBackdrop after _Splash.
@@ -400,54 +400,59 @@ class _RootGateState extends ConsumerState<RootGate> {
     // the runtime doesn't open on 本机 for a frame before its remote host.
     ref.read(activeHostProvider);
 
-    // "重置运行环境" sends the user back through setup; 「卸载运行环境」
-    // (localDeclined) stays home.
-    ref.listen(localRuntimeProvider.select((s) => s.status.phase), (prev, next) {
-      if (_decided &&
-          _step == null &&
-          next == RuntimePhase.notInstalled &&
-          prev != RuntimePhase.notInstalled &&
-          !ref.read(onboardingPrefsProvider).localDeclined) {
-        _chooseRuntime = false;
-        _goTo(OnboardingStep.runtime);
-      }
-    });
-    // Setting up beside the unpack: the engine starts the moment the runtime
-    // is there (the waiting page goes on by itself and starts it then).
-    ref.listen(setupRuntimeProvider, (prev, next) {
-      if (_beside && next == SetupRuntime.ready && prev != SetupRuntime.ready && _step != OnboardingStep.finishing) {
-        _startEngineBeside();
-      }
-    });
-    // Each start of the on-device engine writes the bundled skills (dsh-go-ui,
-    // dsh-go-plugin) into its skills folder, while they are still the app's.
-    ref.listen(uiSkillAutoInstallProvider, (_, _) {});
-    // The rootfs came or went: files read straight from it look again.
-    ref.listen(localRuntimeProvider.select((s) => s.status.installedVersion), (prev, next) {
-      if (prev != next) ref.invalidate(guestFsProvider);
-    });
-    // The engine is up: write this run's diagnostics where its agent can read them
-    // (dsh-go-support does). A restart publishes the next snapshot.
-    ref.listen(localRuntimeProvider.select((s) => s.status.phase), (_, next) {
-      if (next == RuntimePhase.running) {
+    // Mobile-only runtime, bundled-skill, rootfs, and OHOS restoration hooks.
+    if (!isDesktop) {
+      // "重置运行环境" sends the user back through setup; 「卸载运行环境」
+      // (localDeclined) stays home.
+      ref.listen(localRuntimeProvider.select((s) => s.status.phase), (prev, next) {
+        if (_decided &&
+            _step == null &&
+            next == RuntimePhase.notInstalled &&
+            prev != RuntimePhase.notInstalled &&
+            !ref.read(onboardingPrefsProvider).localDeclined) {
+          _chooseRuntime = false;
+          _goTo(OnboardingStep.runtime);
+        }
+      });
+      // Setting up beside the unpack: the engine starts the moment the runtime
+      // is there (the waiting page goes on by itself and starts it then).
+      ref.listen(setupRuntimeProvider, (prev, next) {
+        if (_beside && next == SetupRuntime.ready && prev != SetupRuntime.ready && _step != OnboardingStep.finishing) {
+          _startEngineBeside();
+        }
+      });
+      // Each start of the on-device engine writes the bundled skills (dsh-go-ui,
+      // dsh-go-plugin) into its skills folder, while they are still the app's.
+      ref.listen(uiSkillAutoInstallProvider, (_, _) {});
+      // The rootfs came or went: files read straight from it look again.
+      ref.listen(localRuntimeProvider.select((s) => s.status.installedVersion), (prev, next) {
+        if (prev != next) ref.invalidate(guestFsProvider);
+      });
+      // The engine is up: write this run's diagnostics where its agent can read them
+      // (dsh-go-support does). A restart publishes the next snapshot.
+      ref.listen(localRuntimeProvider.select((s) => s.status.phase), (_, next) {
+        if (next == RuntimePhase.running) {
+          _publishDiagnostics();
+          // The engine forgets the Linux switch and proxy on every start.
+          if (ref.read(operatingSystemProvider) == 'ohos') unawaited(ref.read(ohosLinuxProvider.notifier).restore());
+        } else {
+          _publishedDiagnostics = false;
+        }
+      });
+      if (!_publishedDiagnostics && ref.read(localRuntimeProvider).status.phase == RuntimePhase.running) {
         _publishDiagnostics();
-        // The engine forgets the Linux switch and proxy on every start.
-        if (ref.read(operatingSystemProvider) == 'ohos') unawaited(ref.read(ohosLinuxProvider.notifier).restore());
-      } else {
-        _publishedDiagnostics = false;
       }
-    });
-    if (!_publishedDiagnostics && ref.read(localRuntimeProvider).status.phase == RuntimePhase.running) {
-      _publishDiagnostics();
     }
 
     final Widget child;
     final loaded = settingsLoaded && runtimeLoaded && prefsLoaded;
-    final RuntimeStatus? runtimeStatus = !_decided && loaded ? ref.read(localRuntimeProvider).status : null;
+    final RuntimeStatus? runtimeStatus = !isDesktop && !_decided && loaded
+        ? ref.read(localRuntimeProvider).status
+        : null;
     final OnboardingPrefs? onboardingPrefs = !_decided && loaded ? ref.read(onboardingPrefsProvider) : null;
     final pendingStep = _decided
         ? _step
-        : (loaded
+        : (loaded && !isDesktop
               ? () {
                   final settings = ref.read(settingsProvider);
                   return initialOnboardingStep(
@@ -468,11 +473,11 @@ class _RootGateState extends ConsumerState<RootGate> {
       if (!_decided) {
         _decided = true;
         _step = pendingStep;
-        _chooseRuntime = runtimeStepAsks(runtimeStatus!);
+        _chooseRuntime = !isDesktop && runtimeStepAsks(runtimeStatus!);
         // The choice shows what installing costs: read it before it opens.
         if (_chooseRuntime && _step != null) ref.read(localFootprintProvider);
-        if (_step != OnboardingStep.officialChannels) {
-          _resumeBeside(onboardingPrefs!.setupStep, runtimeStatus);
+        if (!isDesktop && _step != OnboardingStep.officialChannels) {
+          _resumeBeside(onboardingPrefs!.setupStep, runtimeStatus!);
         }
       }
       // A computer's first run is the desktop frame's own, inside its window (desktop_frame.dart).
@@ -499,7 +504,7 @@ class _RootGateState extends ConsumerState<RootGate> {
           onKeyDone: _afterKey,
         );
       } else {
-        if (!_autoStartDone) {
+        if (!isDesktop && !_autoStartDone) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _maybeAutoStart();
           });

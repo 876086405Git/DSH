@@ -4435,6 +4435,42 @@ abstract class L10n {
   /// **'切换失败：{detail}'**
   String agentWslToggleFailed(String detail);
 
+  /// No description provided for @agentStartupTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认启动项'**
+  String get agentStartupTitle;
+
+  /// No description provided for @agentStartupSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开应用时直接进入的引擎'**
+  String get agentStartupSubtitle;
+
+  /// No description provided for @agentStartupNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'按主机单独保存；临时切换聊天或打开历史会话不会覆盖此设置。'**
+  String get agentStartupNote;
+
+  /// No description provided for @agentStartupLastUsed.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随上次'**
+  String get agentStartupLastUsed;
+
+  /// No description provided for @agentStartupLastUsedSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动时回到上次使用的引擎'**
+  String get agentStartupLastUsedSubtitle;
+
+  /// No description provided for @agentStartupUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前未检测到，可保留或重新选择'**
+  String get agentStartupUnavailable;
+
   /// No description provided for @channelOfficial.
   ///
   /// In zh, this message translates to:
@@ -27629,6 +27665,36 @@ abstract class L10n {
   /// **'管理成员 {name}'**
   String roomSeatActions(String name);
 
+  /// No description provided for @roomManage.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理群'**
+  String get roomManage;
+
+  /// No description provided for @roomSeatRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'改名'**
+  String get roomSeatRename;
+
+  /// No description provided for @roomSeatRenameTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名 {name}'**
+  String roomSeatRenameTitle(String name);
+
+  /// No description provided for @roomSeatRenameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入新昵称'**
+  String get roomSeatRenameHint;
+
+  /// No description provided for @roomSeatRenameCaption.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空可恢复默认名称；不含空格便于 @提及'**
+  String get roomSeatRenameCaption;
+
   /// No description provided for @roomSeatRebind.
   ///
   /// In zh, this message translates to:
@@ -42929,6 +42995,12 @@ abstract class L10n {
   /// **'只连接'**
   String get remoteAttachOnly;
 
+  /// No description provided for @remoteAgentsOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅 Agent'**
+  String get remoteAgentsOnly;
+
   /// No description provided for @remoteManagedHelp.
   ///
   /// In zh, this message translates to:
@@ -42940,6 +43012,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。'**
   String get remoteAttachOnlyHelp;
+
+  /// No description provided for @remoteAgentsOnlyHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过 DSH，仅连接远端 Agent 主机（Antigravity、Codex、Claude、蜂群等），需要 Node 22+。'**
+  String get remoteAgentsOnlyHelp;
+
+  /// No description provided for @remoteAgentsOnlyConnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接 SSH（仅 Agent）'**
+  String get remoteAgentsOnlyConnected;
 
   /// No description provided for @remoteDshPort.
   ///

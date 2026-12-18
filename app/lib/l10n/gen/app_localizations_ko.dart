@@ -2372,6 +2372,24 @@ class L10nKo extends L10n {
   }
 
   @override
+  String get agentStartupTitle => '기본 시작 에이전트';
+
+  @override
+  String get agentStartupSubtitle => '앱 시작 시 바로 열 엔진';
+
+  @override
+  String get agentStartupNote => '호스트별로 저장되며, 채팅을 전환하거나 기록을 열어도 덮어쓰지 않습니다.';
+
+  @override
+  String get agentStartupLastUsed => '이전 사용 유지';
+
+  @override
+  String get agentStartupLastUsedSubtitle => '마지막으로 사용한 엔진으로 시작';
+
+  @override
+  String get agentStartupUnavailable => '현재 감지되지 않음';
+
+  @override
   String get channelOfficial => '공식 로그인';
 
   @override
@@ -15141,6 +15159,23 @@ class L10nKo extends L10n {
   }
 
   @override
+  String get roomManage => '룸 관리';
+
+  @override
+  String get roomSeatRename => '이름 변경';
+
+  @override
+  String roomSeatRenameTitle(String name) {
+    return '$name 이름 변경';
+  }
+
+  @override
+  String get roomSeatRenameHint => '새 이름 입력';
+
+  @override
+  String get roomSeatRenameCaption => '비워 두면 기본 이름으로 돌아가요. @멘션을 위해 공백은 피해주세요';
+
+  @override
   String get roomSeatRebind => '새 세션으로 다시 연결';
 
   @override
@@ -23576,10 +23611,19 @@ class L10nKo extends L10n {
   String get remoteAttachOnly => '연결만';
 
   @override
+  String get remoteAgentsOnly => 'Agent 전용';
+
+  @override
   String get remoteManagedHelp => '앱에서 관리하는 DSH를 자동으로 시작하거나 재사용해요. 재사용할 수 없는 기존 인스턴스는 자동으로 교체하지 않아요.';
 
   @override
   String get remoteAttachOnlyHelp => '원격 127.0.0.1의 지정 포트에만 포워딩하며, DSH를 시작·중지·재시작하지 않아요.';
+
+  @override
+  String get remoteAgentsOnlyHelp => 'DSH를 건너뛰고 원격 에이전트 호스트만 사용해요(Antigravity, Codex, Claude, Hive 등). Node 22+가 필요해요.';
+
+  @override
+  String get remoteAgentsOnlyConnected => 'SSH 연결됨(Agent 전용)';
 
   @override
   String get remoteDshPort => '원격 DSH 포트';

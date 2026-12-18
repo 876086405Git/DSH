@@ -1344,3 +1344,88 @@ test('rebindSeat rejects empty session id and loads an unloaded historical sessi
   assert.equal(s.sessions.get('a/hist-99').resumed, true, 'driver.open received the historical session id');
   assert.ok(s.said(id).includes('a: resumed a/hist-99'), 'seat replied instead of stalling in inbox');
 });
+
+test('room-seat-rename updates and clears seat names without resetting live sessions and syncs across hosts', async t => {
+  const play = async ({ key, text }) => (/after rename/.test(text) ? `kept ${key}` : 'PASS');
+  const hostA = await stage(t, ['a', 'c'], play, undefined, 'host-a');
+  const hostB = await stage(t, ['b'], play, undefined, 'host-b');
+  const cut = linkStages(hostA, hostB);
+  t.after(cut);
+  await until(() => (hostA.peers.others?.agents() ?? []).some(entry => entry.id === `b@${hostB.rooms.self}`));
+
+  const id = await hostA.rooms.open({ agents: ['a', 'c', `b@${hostB.rooms.self}`], cwd: '/work', text: 'rename test' });
+  await hostA.settle();
+  await hostB.settle();
+
+  const beforeSeat = hostA.room(id).seats().get('a');
+  const liveKey = [...hostA.sessions.keys()].find(key => key.startsWith('a/'));
+  assert.ok(liveKey, 'seat a has an active session before rename');
+
+  const cmds = createAgentCommands({ rooms: hostA.rooms });
+  const badType = await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: 123 });
+  assert.equal(badType.ok, false);
+  const badHuge = await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: 'x'.repeat(1025) });
+  assert.equal(badHuge.ok, false);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'bad\nname' }), /newlines or control characters/);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'bad\tname' }), /newlines or control characters/);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'bad\u0007name' }), /newlines or control characters/);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'alice@lab' }), /must not contain @/);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'x'.repeat(41) }), /40 characters or fewer/);
+
+  // ASCII case-insensitive collision against another active seat's id/name; Unicode remains exact.
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'C' }), /already used/);
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'c', name: '  Ömer  ' })).ok, true);
+  await hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'ömer' });
+  assert.equal(hostA.room(id).seats().get('a').name, 'ömer');
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'ÖMER' }), /already used/);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'a', name: 'Ömer' }), /already used/);
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: '  Reviewer  ' })).ok, true);
+  await assert.rejects(hostA.rooms.renameSeat({ room: id, seat: 'c', name: 'reviewer' }), /already used/);
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: 'reviewer' })).ok, true);
+  await hostA.settle();
+  await hostB.settle();
+
+  // No reset record was emitted, live session key is preserved, and paired host synced the rename.
+  const renameRecords = hostA.room(id).all().filter(rec => rec.seatRebind?.seat === 'a');
+  assert.ok(renameRecords.length >= 2);
+  assert.ok(renameRecords.every(rec => rec.seatRebind.reset === undefined), 'rename must not set reset');
+  assert.equal(hostA.room(id).seats().get('a').name, 'reviewer');
+  assert.equal(hostB.room(id).seats().get('a').name, 'reviewer');
+
+  await hostA.rooms.say({ room: id, to: 'a', text: 'after rename' });
+  await hostA.settle();
+  assert.ok(hostA.said(id).includes(`a: kept ${liveKey}`), 'seat continued in the same live session without reset');
+
+  // Empty or whitespace-only name clears back to ''; removed seat's id/name may be reused.
+  const beforeCount = hostA.room(id).all().length;
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: 'reviewer' })).ok, true);
+  assert.equal(hostA.room(id).all().length, beforeCount, 'renaming to identical name is a no-op');
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: '   ' })).ok, true);
+  await hostA.settle();
+  await hostB.settle();
+  assert.equal(hostA.room(id).seats().get('a').name, '');
+  assert.equal(hostB.room(id).seats().get('a').name, '');
+  assert.notEqual(beforeSeat.name, undefined);
+
+  await hostA.rooms.removeSeat({ room: id, seat: 'c' });
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: id, seat: 'a', name: 'Ömer' })).ok, true);
+  assert.equal(hostA.room(id).seats().get('a').name, 'Ömer');
+
+  // Space-containing custom name can be @mentioned (ASCII case-insensitively) without waking shorter prefix seats,
+  // even when sent from user `say()` with Everybody selected (`to` omitted) on the same host.
+  const sameHostId = await hostA.rooms.open({ agents: ['a', 'c'], cwd: '/work', text: 'mention precision' });
+  await hostA.settle();
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: sameHostId, seat: 'c', name: 'Code' })).ok, true);
+  assert.equal((await runAgentCommand(cmds, { op: 'room-seat-rename', room: sameHostId, seat: 'a', name: 'Code Reviewer' })).ok, true);
+  const heardTotal = prefix => [...hostA.sessions.entries()]
+    .filter(([k]) => k.startsWith(prefix))
+    .reduce((sum, [, sess]) => sum + sess.heard.length, 0);
+  const heardBeforeA = heardTotal('a/');
+  const heardBeforeC = heardTotal('c/');
+  await hostA.rooms.say({ room: sameHostId, text: 'hey @code reviewer please check after rename' });
+  await hostA.settle();
+  const lastSay = hostA.room(sameHostId).all().filter(rec => rec.by === 'you' && rec.say).at(-1);
+  assert.deepEqual(lastSay.to, ['a'], 'say() resolved @mention to exact seat id');
+  assert.ok(heardTotal('a/') > heardBeforeA, 'multi-word @mention woke Code Reviewer');
+  assert.equal(heardTotal('c/'), heardBeforeC, 'shorter prefix seat "Code" on same host was NOT woken');
+});

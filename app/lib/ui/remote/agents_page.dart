@@ -35,12 +35,13 @@ import '../../state/agent_host_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_known_state.dart';
 import '../../state/agent_live_state.dart';
-import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/model_channels_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
+import '../common/app_sheet.dart';
 import '../common/list_page_row.dart';
+import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../features/feature_widgets.dart';
 import '../hive/hive_entry.dart';
@@ -142,9 +143,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
 
     final choice = ref.watch(agentBackendChoiceProvider);
     final installs = ref.watch(agentInstallsProvider);
-    final hasNativeDsh = hostHasNativeDsh(
-      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
-    );
+    final hasNativeDsh = ref.watch(activeHostHasNativeDshProvider);
     final acpDshInstalled = backends.any((b) => b.id == acpDshBackendId && b.installed);
     final showNativeDsh = hasNativeDsh || !acpDshInstalled;
     final visibleBackends = [
@@ -313,6 +312,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
               },
               onTap: () => push(ModelChannelsPage.route()),
             ),
+            const StartupAgentRow(),
           ],
         ),
         const SizedBox(height: 24),
@@ -384,6 +384,225 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
       ),
       child: page,
     );
+  }
+}
+
+/// Sentinel differentiating "picked follow-last-used (null)" from sheet dismissal.
+final class _StartupPick {
+  const _StartupPick(this.id);
+  final String? id;
+}
+
+String _resolveStartupLabel(
+  L10n l10n,
+  String? startupId,
+  List<AgentBackendInfo>? liveBackends,
+  List<KnownAgent> known,
+) {
+  if (startupId == null) return l10n.agentStartupLastUsed;
+  if (startupId == dshStartupAgentId) return l10n.agentBackendDsh;
+  final liveLabel = liveBackends?.where((b) => b.id == startupId).firstOrNull?.label;
+  if (liveLabel != null) return liveLabel;
+  final knownLabel = known.where((a) => a.id == startupId).firstOrNull?.label;
+  return knownLabel ?? startupId;
+}
+
+Widget _startupLeading(String? startupId, String label) {
+  if (startupId == null) return const AgentMark.icon(AppIcons.history);
+  if (startupId == dshStartupAgentId) return const AgentMark.dsh();
+  return AgentMark(id: startupId, label: label);
+}
+
+/// Compact row inside [AgentsPage]'s top card for choosing the per-host startup engine.
+class StartupAgentRow extends ConsumerWidget {
+  const StartupAgentRow({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final startupId = ref.watch(startupAgentProvider);
+    final liveBackends = ref.watch(agentBackendsProvider.select((s) => s.value?.backends));
+    final known = ref.watch(knownAgentsProvider);
+    final label = _resolveStartupLabel(l10n, startupId, liveBackends, known);
+    return ListPageRow(
+      key: const ValueKey('agents-startup'),
+      leading: _startupLeading(startupId, label),
+      title: l10n.agentStartupTitle,
+      subtitle: l10n.agentStartupSubtitle,
+      value: label,
+      chevron: true,
+      onTap: () => unawaited(showStartupAgentSheet(context, ref)),
+    );
+  }
+}
+
+/// Polished picker sheet shared between desktop and mobile for choosing the
+/// active host's startup engine (`null` = follow last used, `'dsh'`, or backend id).
+Future<void> showStartupAgentSheet(BuildContext context, WidgetRef ref) async {
+  final l10n = context.l10n;
+  final current = ref.read(startupAgentProvider);
+  final liveBackends = ref.read(agentBackendsProvider).value?.backends ?? const <AgentBackendInfo>[];
+  final known = ref.read(knownAgentsProvider);
+  final hasNativeDsh = ref.read(activeHostHasNativeDshProvider);
+  final host = ref.read(activeHostProvider);
+  final isAgentsOnlySsh =
+      host.kind == HostKind.ssh && ref.read(hostsProvider).sshById(host.id)?.dshMode == SshDshMode.none;
+  final acpDshInstalled =
+      liveBackends.any((b) => b.id == acpDshBackendId && b.installed) ||
+      known.any((a) => a.id == acpDshBackendId);
+  final showNativeDsh = (!isAgentsOnlySsh && (hasNativeDsh || !acpDshInstalled)) || current == dshStartupAgentId;
+
+  final byId = <String, ({String id, String label, String? subtitle, StatusTone? tone})>{};
+  for (final b in liveBackends) {
+    if (!b.installed) continue;
+    if (showNativeDsh && b.id == acpDshBackendId && current != b.id) continue;
+    final (tone, state) = agentBackendStatus(l10n, b);
+    final signIn = agentSignInSummary(l10n, b);
+    final detail = [
+      ?b.version,
+      if (signIn.tone != StatusTone.idle) signIn.text else if (tone != StatusTone.ok) state,
+    ].join(' · ');
+    byId[b.id] = (id: b.id, label: b.label, subtitle: detail.isEmpty ? null : detail, tone: tone);
+  }
+  for (final a in known) {
+    if (byId.containsKey(a.id)) continue;
+    if (showNativeDsh && a.id == acpDshBackendId && current != a.id) continue;
+    byId[a.id] = (id: a.id, label: a.label, subtitle: null, tone: a.signInMissing ? StatusTone.warn : null);
+  }
+  if (current != null && current != dshStartupAgentId && !byId.containsKey(current)) {
+    byId[current] = (id: current, label: current, subtitle: l10n.agentStartupUnavailable, tone: StatusTone.warn);
+  }
+  final options = byId.values.toList();
+
+  Widget choiceRow({
+    required BuildContext sheet,
+    required Key key,
+    required Widget leading,
+    required String title,
+    String? subtitle,
+    StatusTone? tone,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(sheet);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    return Semantics(
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? scheme.primary.withValues(alpha: dark ? 0.14 : 0.08) : Colors.transparent,
+        ),
+        child: ListPageRow(
+          key: key,
+          leading: leading,
+          title: title,
+          subtitle: subtitle,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (tone != null) ...[
+                ProviderDot(tone),
+                const SizedBox(width: 8),
+              ],
+              SizedBox(
+                width: 22,
+                child: selected
+                    ? Icon(AppIcons.isDefault, size: 20, color: scheme.primary)
+                    : null,
+              ),
+            ],
+          ),
+          chevron: false,
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+
+  final picked = await showAppSheet<_StartupPick>(
+    context,
+    isScrollControlled: true,
+    builder: (sheet) {
+      final colors = DshColors.of(sheet);
+      final max = MediaQuery.sizeOf(sheet).height * 0.68;
+      return SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetTitleBar(l10n.agentStartupTitle),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+              child: Text(
+                l10n.agentStartupNote,
+                style: Theme.of(sheet).textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.4),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: max),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SheetGroup(
+                      children: [
+                        choiceRow(
+                          sheet: sheet,
+                          key: const ValueKey('startup-agent-option-last'),
+                          leading: const AgentMark.icon(AppIcons.history),
+                          title: l10n.agentStartupLastUsed,
+                          subtitle: l10n.agentStartupLastUsedSubtitle,
+                          selected: current == null,
+                          onTap: () => Navigator.pop(sheet, const _StartupPick(null)),
+                        ),
+                      ],
+                    ),
+                    if (showNativeDsh || options.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      SheetGroup(
+                        title: l10n.agentBackendGroup,
+                        children: [
+                          if (showNativeDsh)
+                            choiceRow(
+                              sheet: sheet,
+                              key: const ValueKey('startup-agent-option-dsh'),
+                              leading: const AgentMark.dsh(),
+                              title: l10n.agentBackendDsh,
+                              subtitle: l10n.agentBackendDshSubtitle,
+                              selected: current == dshStartupAgentId,
+                              onTap: () => Navigator.pop(sheet, const _StartupPick(dshStartupAgentId)),
+                            ),
+                          for (final opt in options)
+                            choiceRow(
+                              sheet: sheet,
+                              key: ValueKey('startup-agent-option-${opt.id}'),
+                              leading: AgentMark(id: opt.id, label: opt.label),
+                              title: opt.label,
+                              subtitle: opt.subtitle,
+                              tone: opt.tone,
+                              selected: current == opt.id,
+                              onTap: () => Navigator.pop(sheet, _StartupPick(opt.id)),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  if (picked != null && picked.id != current) {
+    Feel.tick();
+    await ref.read(startupAgentProvider.notifier).set(picked.id);
   }
 }
 

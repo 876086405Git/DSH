@@ -445,7 +445,7 @@ class _SearchBody extends ConsumerWidget {
         ModalRoute.isCurrentOf(context) != false) {
       ref.watch(sessionListRefreshProvider(archivedOnly ? SessionArchiveFilter.archived : null));
     }
-    final connected = ref.watch(activeConnectionProvider.select((c) => c.value != null));
+    final connected = ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh ?? false));
     final host = ref.watch(activeHostProvider);
     final hostName =
         ref.watch(hostNameProvider(host)) ??
@@ -562,7 +562,8 @@ Future<void> _openArchived(
 ) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final owner = container.read(activeHostProvider);
-    final connection = container.read(activeConnectionProvider).value;
+    final rawConnection = container.read(activeConnectionProvider).value;
+    final connection = rawConnection != null && rawConnection.hasDsh ? rawConnection : null;
     final generation = connection?.client.mux.generation;
     final deletionOwner = captureSessionDeletionOwner(ref);
     var retired = false;
@@ -570,7 +571,12 @@ Future<void> _openArchived(
       if (next != owner) retired = true;
     });
     final connections = container.listen(activeConnectionProvider, (_, next) {
-      if (next.isLoading || next.hasError || !identical(next.value, connection)) retired = true;
+      if (next.isLoading ||
+          next.hasError ||
+          (connection != null && next.value?.hasDsh != true) ||
+          !identical(next.value, connection)) {
+        retired = true;
+      }
     }, fireImmediately: true);
     bool owned() =>
         !retired && !hosts.closed && !connections.closed && identical(connection?.client.mux.generation, generation);

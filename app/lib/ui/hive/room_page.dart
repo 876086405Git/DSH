@@ -407,7 +407,6 @@ class _RoomPageState extends ConsumerState<RoomPage> {
       builder: (context) => Consumer(
         builder: (context, ref, _) {
           final l10n = context.l10n;
-          final theme = Theme.of(context);
           final liveModel = ref.watch(hiveProvider);
           final liveRoom = liveModel.room(room.id) ?? room;
           final now = ref.read(hiveClockProvider)();
@@ -427,6 +426,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                         if (liveModel.who(liveRoom.cells[seat.id]) case final cell?)
                           RoomMemberRow(
                             cell: cell,
+                            name: hiveSeatName(seat),
                             place: liveRoom.places[seat.id],
                             now: now,
                             mode: hiveSeatEffectiveMode(liveRoom, seat, cell),
@@ -443,7 +443,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                                     showHiveSeatModeSheet(
                                       context,
                                       agentId: seat.agent,
-                                      name: cell.name,
+                                      name: hiveSeatName(seat),
                                       currentMode: hiveSeatEffectiveMode(liveRoom, seat, cell),
                                       syntheticBypass: hiveSeatSyntheticBypass(liveRoom, cell),
                                       onApply: (next) => setHiveSeatMode(liveRoom, seat.id, next),
@@ -465,29 +465,16 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                           ),
                       if (liveRoom.source.watch != null)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                          child: HivePane(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                          child: RoomDeleteButton(
                             key: const ValueKey('room-members-delete-button'),
+                            label: l10n.roomDelete,
                             onTap: () => unawaited(
                               confirmDeleteHiveRoom(context, liveRoom).then((deleted) {
                                 if (deleted && context.mounted) {
                                   Navigator.of(context).pop((enter: null, sayTo: null, deleted: true));
                                 }
                               }),
-                            ),
-                            label: l10n.roomDelete,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                              child: Row(
-                                spacing: 10,
-                                children: [
-                                  Icon(AppIcons.delete, size: 15, color: theme.colorScheme.error),
-                                  Text(
-                                    l10n.roomDelete,
-                                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
-                                  ),
-                                ],
-                              ),
                             ),
                           ),
                         ),
@@ -512,6 +499,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
 
   Widget _header(BuildContext context, HiveRoom room, HiveModel model) {
     final l10n = context.l10n, theme = Theme.of(context), to = room.view.seats[_to];
+    final wide = MediaQuery.sizeOf(context).width >= HivePage.wideMin;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 16, 10),
       child: Row(
@@ -530,7 +518,7 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                 tier: GlassTier.chrome,
                 stadium: true,
                 // The same as the pull to the left, for who does not pull.
-                onTap: MediaQuery.sizeOf(context).width >= HivePage.wideMin ? null : () => _side.currentState?.open(),
+                onTap: wide ? null : () => _side.currentState?.open(),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 5, 16, 6),
                   child: Column(
@@ -612,6 +600,13 @@ class _RoomPageState extends ConsumerState<RoomPage> {
               ),
             ),
           ),
+          if (wide)
+            GlassIconButton(
+              key: const ValueKey('room-manage-button'),
+              icon: AppIcons.more,
+              tooltip: l10n.roomManage,
+              onPressed: () => unawaited(_members(model, room)),
+            ),
         ],
       ),
     );
@@ -729,6 +724,14 @@ class _Arriving extends StatelessWidget {
   }
 }
 
+/// Prefers the room seat's own name so unstarted seats show renames before opening a session.
+String _roomCellName(HiveRoom room, HiveCell? cell) {
+  if (cell == null) return '';
+  final seatId = room.cells.entries.where((e) => e.key != roomYou && e.value == cell.id).firstOrNull?.key;
+  final seat = seatId == null ? null : room.view.seats[seatId];
+  return seat != null ? hiveSeatName(seat) : cell.name;
+}
+
 /// A task taken, finished or given back: one quiet line between what is said.
 class _Happened extends StatelessWidget {
   const _Happened({required this.event, required this.model, required this.room});
@@ -751,7 +754,7 @@ class _Happened extends StatelessWidget {
         Flexible(
           child: Text.rich(
             TextSpan(
-              text: '${cell?.name ?? ''} ${hiveEventText(l10n, event)}',
+              text: '${_roomCellName(room, cell)} ${hiveEventText(l10n, event)}',
               children: [
                 if (took >= 60_000)
                   TextSpan(
@@ -856,7 +859,7 @@ class _WordsState extends State<_Words> {
             const SizedBox(width: 3),
             HiveMark.of(to, size: 17),
             const SizedBox(width: 4),
-            Text(to?.name ?? '', style: marked),
+            Text(_roomCellName(widget.room, to), style: marked),
           ],
         ),
       ),
@@ -971,7 +974,7 @@ class _WordsState extends State<_Words> {
             padding: const EdgeInsets.only(bottom: 5),
             child: Pressable(
               onTap: cell == null || widget.onOpen == null ? null : () => widget.onOpen!(cell),
-              semanticLabel: cell == null ? null : context.l10n.hiveOpenChatOf(cell.name),
+              semanticLabel: cell == null ? null : context.l10n.hiveOpenChatOf(_roomCellName(widget.room, cell)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 7,
@@ -980,7 +983,7 @@ class _WordsState extends State<_Words> {
                   Flexible(
                     child: Text.rich(
                       TextSpan(
-                        text: cell?.name ?? '',
+                        text: _roomCellName(widget.room, cell),
                         style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                         children: [
                           // Where it is, and when this was said.

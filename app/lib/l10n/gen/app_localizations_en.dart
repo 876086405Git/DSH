@@ -2457,6 +2457,24 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get agentStartupTitle => 'Default startup agent';
+
+  @override
+  String get agentStartupSubtitle => 'Engine opened on app launch';
+
+  @override
+  String get agentStartupNote => 'Saved per host. Switching chats or opening history won\'t overwrite this.';
+
+  @override
+  String get agentStartupLastUsed => 'Follow last used';
+
+  @override
+  String get agentStartupLastUsedSubtitle => 'Reopen whichever engine you used last';
+
+  @override
+  String get agentStartupUnavailable => 'Not currently detected';
+
+  @override
   String get channelOfficial => 'Official sign-in';
 
   @override
@@ -15790,6 +15808,23 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get roomManage => 'Manage room';
+
+  @override
+  String get roomSeatRename => 'Rename';
+
+  @override
+  String roomSeatRenameTitle(String name) {
+    return 'Rename $name';
+  }
+
+  @override
+  String get roomSeatRenameHint => 'Enter a new name';
+
+  @override
+  String get roomSeatRenameCaption => 'Leave blank to restore the default name; avoid spaces for @mentions';
+
+  @override
   String get roomSeatRebind => 'Rebind to new session';
 
   @override
@@ -24561,12 +24596,22 @@ class L10nEn extends L10n {
   String get remoteAttachOnly => 'Attach only';
 
   @override
+  String get remoteAgentsOnly => 'Agents only';
+
+  @override
   String get remoteManagedHelp =>
       'Starts or reuses app-managed DSH. Never auto-replaces a live instance that can’t be reused.';
 
   @override
   String get remoteAttachOnlyHelp =>
       'Forwards to a fixed port on remote 127.0.0.1 only—never starts, stops, or restarts DSH.';
+
+  @override
+  String get remoteAgentsOnlyHelp =>
+      'Skip DSH and use the remote agent host only (Antigravity, Codex, Claude, Hive, etc.). Requires Node 22+.';
+
+  @override
+  String get remoteAgentsOnlyConnected => 'Connected over SSH (agents only)';
 
   @override
   String get remoteDshPort => 'Remote DSH port';

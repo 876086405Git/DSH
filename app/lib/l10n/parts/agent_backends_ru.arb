@@ -156,5 +156,11 @@
   "agentWslNoClis": "Agent CLI не найдены",
   "agentWslNoDistros": "Дистрибутивы WSL не найдены",
   "agentWslFoundIn": "Найдено в WSL",
-  "agentWslToggleFailed": "Не удалось изменить: {detail}"
+  "agentWslToggleFailed": "Не удалось изменить: {detail}",
+  "agentStartupTitle": "Агент при запуске",
+  "agentStartupSubtitle": "Движок, открываемый при запуске",
+  "agentStartupNote": "Сохраняется для каждого хоста. Смена чата или открытие истории не перезапишут настройку.",
+  "agentStartupLastUsed": "Как в прошлый раз",
+  "agentStartupLastUsedSubtitle": "Открывать последний использованный движок",
+  "agentStartupUnavailable": "Сейчас не обнаружен"
 }

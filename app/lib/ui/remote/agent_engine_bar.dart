@@ -17,7 +17,6 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_known_state.dart';
 import '../../state/agent_live_state.dart';
-import '../../state/connection_state.dart';
 import '../chat/agent/agent_mark.dart';
 import '../common/app_sheet.dart';
 import '../common/pressable.dart';
@@ -47,9 +46,7 @@ class AgentEngineBar extends ConsumerWidget {
     final l10n = context.l10n;
     final choice = ref.watch(agentBackendChoiceProvider);
     final agents = ref.watch(knownAgentsProvider);
-    final hasNativeDsh = hostHasNativeDsh(
-      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
-    );
+    final hasNativeDsh = ref.watch(activeHostHasNativeDshProvider);
     final options = resolveAgentEngineOptions(
       known: agents,
       dshLabel: l10n.agentBackendDsh,

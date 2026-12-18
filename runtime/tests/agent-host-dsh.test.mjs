@@ -260,3 +260,36 @@ test('dsh boot: works without node on PATH for direct and fallback shims (bundle
     assert.equal(status.version, '0.3.0-strict', 'fallback .cmd finds bundled node via appended PATH');
   }
 });
+
+test('dsh boot: start() returns promptly after readiness without blocking on a slow --version probe', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const { root, home, dataRoot } = makeWorkspace(undo);
+  const slowVersionScript = `
+const args = process.argv.slice(2);
+if (args[0] === '--version') { setTimeout(() => { console.log('0.3.0-slow'); process.exit(0); }, 1500); return; }
+const token = 'fast-ready-token';
+const server = require('node:http').createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  if (req.method === 'GET' && url.pathname === '/' && url.searchParams.get('token') === token) {
+    res.writeHead(303, { location: './', 'set-cookie': 'dsh-auth-fast=v1.sig; Path=/; HttpOnly' });
+    res.end();
+    return;
+  }
+  res.statusCode = 401;
+  res.end();
+});
+server.listen(0, '127.0.0.1', () => console.log('dsh web: http://127.0.0.1:' + server.address().port + '/?token=' + token));
+`;
+  const { bin } = writeFakeDsh(root, slowVersionScript);
+  const dsh = createDsh({ dataRoot, home, env: { PATH: bin }, startMs: 15_000 });
+  undo(() => dsh.stop());
+
+  const t0 = Date.now();
+  const started = await dsh.start();
+  const elapsedMs = Date.now() - t0;
+  assert.equal(started.running, true);
+  assert.equal(started.managed, true);
+  assert.equal(started.token, 'fast-ready-token');
+  assert.ok(started.pid > 0);
+  assert.ok(elapsedMs < 1100, `start() must not wait for 1500ms --version (took ${elapsedMs}ms)`);
+});

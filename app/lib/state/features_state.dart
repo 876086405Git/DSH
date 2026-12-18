@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection_state.dart';
 
-/// The active host's client, or null while not connected.
-DshClient? _client(Ref ref) => ref.watch(activeConnectionProvider).value?.client;
+/// The active host's DSH client, or null while not connected or on an agents-only host.
+DshClient? _client(Ref ref) {
+  final conn = ref.watch(activeConnectionProvider).value;
+  return conn != null && conn.hasDsh ? conn.client : null;
+}
 
 /// Re-runs [ref]'s provider when the Host emits one of [events].
 void _refreshOn(Ref ref, DshClient client, Set<String> events) {

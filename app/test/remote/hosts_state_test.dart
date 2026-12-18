@@ -112,6 +112,13 @@ void main() {
       expect(SshHostConfig.fromJson({...config.toJson(), 'remotePort': 0}), isNull);
     });
 
+    test('agents-only mode round-trips without requiring remotePort or attachToken', () {
+      final config = sampleSsh.copyWith(dshMode: SshDshMode.none, remotePort: 0);
+      expect(SshHostConfig.fromJson(config.toJson())?.dshMode, SshDshMode.none);
+      expect(config.connectionKey, isNot(sampleSsh.connectionKey));
+      expect(config.connectionKey, isNot(sampleSsh.copyWith(dshMode: SshDshMode.attachOnly).connectionKey));
+    });
+
     test('moving to another machine forgets the pinned key; renaming does not', () {
       expect(sampleSsh.copyWith(name: '新名字').hostKeyFingerprint, isNotNull);
       expect(sampleSsh.copyWith(host: '10.0.0.9').hostKeyFingerprint, isNull);

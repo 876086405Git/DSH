@@ -1456,6 +1456,12 @@
       }
     }
   },
+  "agentStartupTitle": "默认启动项",
+  "agentStartupSubtitle": "打开应用时直接进入的引擎",
+  "agentStartupNote": "按主机单独保存；临时切换聊天或打开历史会话不会覆盖此设置。",
+  "agentStartupLastUsed": "跟随上次",
+  "agentStartupLastUsedSubtitle": "启动时回到上次使用的引擎",
+  "agentStartupUnavailable": "当前未检测到，可保留或重新选择",
   "channelOfficial": "官方登录",
   "channelOfficialTitle": "官方登录（OAuth）",
   "channelOfficialHint": "用 Agent 自家的账号或订阅",
@@ -9491,6 +9497,18 @@
       }
     }
   },
+  "roomManage": "管理群",
+  "roomSeatRename": "改名",
+  "roomSeatRenameTitle": "重命名 {name}",
+  "@roomSeatRenameTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomSeatRenameHint": "输入新昵称",
+  "roomSeatRenameCaption": "留空可恢复默认名称；不含空格便于 @提及",
   "roomSeatRebind": "重绑新会话",
   "roomSeatRebindAbout": "清除旧会话绑定，下次发言时开新会话接着做",
   "roomSeatRebindAgent": "更换为其他 Agent",
@@ -14340,8 +14358,11 @@
   "remoteDshMode": "实例管理",
   "remoteManaged": "托管启动",
   "remoteAttachOnly": "只连接",
+  "remoteAgentsOnly": "仅 Agent",
   "remoteManagedHelp": "自动启动或复用托管 DSH；若已有实例无法复用，不会自动替换。",
   "remoteAttachOnlyHelp": "仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。",
+  "remoteAgentsOnlyHelp": "跳过 DSH，仅连接远端 Agent 主机（Antigravity、Codex、Claude、蜂群等），需要 Node 22+。",
+  "remoteAgentsOnlyConnected": "已连接 SSH（仅 Agent）",
   "remoteDshPort": "远端 DSH 端口",
   "remoteDshToken": "DSH 登录令牌",
   "remoteDshTokenHelp": "填入既有实例启动链接中的 token，仅存于本机安全存储。",

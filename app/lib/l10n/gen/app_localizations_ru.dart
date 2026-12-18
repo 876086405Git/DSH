@@ -2544,6 +2544,25 @@ class L10nRu extends L10n {
   }
 
   @override
+  String get agentStartupTitle => 'Агент при запуске';
+
+  @override
+  String get agentStartupSubtitle => 'Движок, открываемый при запуске';
+
+  @override
+  String get agentStartupNote =>
+      'Сохраняется для каждого хоста. Смена чата или открытие истории не перезапишут настройку.';
+
+  @override
+  String get agentStartupLastUsed => 'Как в прошлый раз';
+
+  @override
+  String get agentStartupLastUsedSubtitle => 'Открывать последний использованный движок';
+
+  @override
+  String get agentStartupUnavailable => 'Сейчас не обнаружен';
+
+  @override
   String get channelOfficial => 'Официальный вход';
 
   @override
@@ -16481,6 +16500,23 @@ class L10nRu extends L10n {
   }
 
   @override
+  String get roomManage => 'Управление комнатой';
+
+  @override
+  String get roomSeatRename => 'Переименовать';
+
+  @override
+  String roomSeatRenameTitle(String name) {
+    return 'Переименовать $name';
+  }
+
+  @override
+  String get roomSeatRenameHint => 'Введите новое имя';
+
+  @override
+  String get roomSeatRenameCaption => 'Оставьте пустым для имени по умолчанию; без пробелов для @упоминаний';
+
+  @override
   String get roomSeatRebind => 'Привязать к новой сессии';
 
   @override
@@ -25601,10 +25637,13 @@ class L10nRu extends L10n {
   String get remoteDshMode => 'Управление экземпляром';
 
   @override
-  String get remoteManaged => 'Управляемый запуск';
+  String get remoteManaged => 'Запуск';
 
   @override
-  String get remoteAttachOnly => 'Только подключение';
+  String get remoteAttachOnly => 'Подключение';
+
+  @override
+  String get remoteAgentsOnly => 'Агенты';
 
   @override
   String get remoteManagedHelp =>
@@ -25613,6 +25652,13 @@ class L10nRu extends L10n {
   @override
   String get remoteAttachOnlyHelp =>
       'Только перенаправляет трафик на заданный порт 127.0.0.1 на сервере — не запускает, не останавливает и не перезапускает DSH.';
+
+  @override
+  String get remoteAgentsOnlyHelp =>
+      'Пропускает DSH и использует только удалённый хост агентов (Antigravity, Codex, Claude, Hive и др.). Требуется Node 22+.';
+
+  @override
+  String get remoteAgentsOnlyConnected => 'Подключено по SSH (только Agent)';
 
   @override
   String get remoteDshPort => 'Удалённый порт DSH';

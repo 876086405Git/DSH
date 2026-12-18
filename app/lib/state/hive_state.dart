@@ -128,18 +128,18 @@ final _observedSshAgentHostsProvider = NotifierProvider<_ObservedSshAgentHosts, 
   _ObservedSshAgentHosts.new,
 );
 
-/// Saved managed SSH hosts whose standalone `agent-host` is enabled (`agent_host.on.<id>`
-/// in SharedPreferences, or discovered active in this session and not explicitly turned off).
+/// Saved SSH hosts whose standalone `agent-host` is enabled (`agent_host.on.<id>`
+/// in SharedPreferences, agents-only `SshDshMode.none` unless opted out, or
+/// discovered active in this session and not explicitly turned off).
 final _hiveSshAgentHostIdsProvider = FutureProvider.autoDispose<List<String>>((ref) async {
-  final managed = ref.watch(
+  final sshHosts = ref.watch(
     hostsProvider.select(
       (s) => [
-        for (final h in s.ssh)
-          if (h.dshMode == SshDshMode.managed) h.id,
+        for (final h in s.ssh) '${h.id}\t${h.dshMode.name}',
       ].join('\n'),
     ),
   );
-  if (managed.isEmpty) return const [];
+  if (sshHosts.isEmpty) return const [];
   ref.watch(agentBackendsRefreshProvider);
   final observed = ref.watch(_observedSshAgentHostsProvider);
   SharedPreferences? prefs;
@@ -149,9 +149,12 @@ final _hiveSshAgentHostIdsProvider = FutureProvider.autoDispose<List<String>>((r
     prefs = null;
   }
   final enabled = <String>[];
-  for (final id in managed.split('\n')) {
+  for (final line in sshHosts.split('\n')) {
+    final parts = line.split('\t');
+    final id = parts[0];
+    final isAgentsOnly = parts.length > 1 && parts[1] == SshDshMode.none.name;
     final pref = prefs?.getBool('agent_host.on.$id');
-    if (pref == true || (pref == null && observed.contains(id))) {
+    if (pref == true || (pref == null && (isAgentsOnly || observed.contains(id)))) {
       enabled.add(id);
     }
   }
@@ -1128,6 +1131,13 @@ Future<void> removeHiveSeat(HiveRoom room, String seatId) async {
   final watch = room.source.watch;
   if (watch == null) throw const DshClosedException('room host is not connected');
   await watch.removeSeat(room.id, seatId);
+}
+
+/// Renames [seatId] in [room] without resetting its session; an empty [name] restores the default name.
+Future<void> renameHiveSeat(HiveRoom room, String seatId, String name) async {
+  final watch = room.source.watch;
+  if (watch == null) throw const DshClosedException('room host is not connected');
+  await watch.renameSeat(room.id, seatId, name);
 }
 
 /// Rebinds [seatId] in [room] to a fresh session, another [session] handle, or another [agent].

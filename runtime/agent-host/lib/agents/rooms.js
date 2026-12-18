@@ -46,15 +46,49 @@ export function nextTaskId(board, make = shortId) {
 }
 const stripHost = value => (typeof value === 'string' ? value.split('@')[0] : value);
 const hostOf = value => (typeof value === 'string' && value.includes('@') ? value.slice(value.lastIndexOf('@') + 1) : undefined);
+const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const findSeat = (seats, ref) => {
-  const clean = stripHost(ref);
+  if (typeof ref !== 'string') return undefined;
+  const exact = ref.trim();
+  if (!exact) return undefined;
+  const direct = seats.get(exact) ?? [...seats.values()].find(seat => seat.name === exact);
+  if (direct) return direct;
+  const clean = stripHost(exact);
   if (!clean) return undefined;
-  return seats.get(clean) ?? [...seats.values()].find(seat => seat.name === clean);
+  const folded = foldAscii(clean);
+  return seats.get(clean)
+    ?? [...seats.values()].find(seat => seat.name === clean)
+    ?? [...seats.values()].find(seat => seat.name && foldAscii(seat.name) === folded);
 };
 const mentionsOf = (text, seats, selfId) => {
+  const raw = String(text ?? '');
   const found = [];
-  for (const [, token] of String(text ?? '').matchAll(/(?<![A-Za-z0-9_./-])@([\p{L}\p{N}_-]+)(?![A-Za-z0-9_/-])/gu)) {
-    const seat = findSeat(seats, token) ?? [...seats.values()].find(each => each.name && /[^\x00-\x7f]/.test(each.name) && token.startsWith(each.name));
+  const spans = [];
+  const overlaps = (start, end) => spans.some(([s, e]) => start < e && end > s);
+  // Match multi-word custom names longest-first so shorter prefixes (e.g. `@Code` vs `@Code Reviewer`) do not double-wake.
+  const spaced = [...seats.values()]
+    .filter(seat => seat.id !== selfId && seat.name && /\s/.test(seat.name))
+    .sort((a, b) => b.name.length - a.name.length);
+  if (spaced.length > 0) {
+    const foldedRaw = foldAscii(raw);
+    for (const seat of spaced) {
+      const pattern = new RegExp(`(?<![A-Za-z0-9_./-])@${escapeRegex(foldAscii(seat.name))}(?![\\p{L}\\p{N}_/-])`, 'gu');
+      for (const match of foldedRaw.matchAll(pattern)) {
+        const start = match.index ?? 0;
+        const end = start + match[0].length;
+        if (overlaps(start, end)) continue;
+        spans.push([start, end]);
+        if (!found.includes(seat.id)) found.push(seat.id);
+      }
+    }
+  }
+  for (const match of raw.matchAll(/(?<![A-Za-z0-9_./-])@([\p{L}\p{N}_-]+)(?![A-Za-z0-9_/-])/gu)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (overlaps(start, end)) continue;
+    const token = match[1];
+    const seat = findSeat(seats, token)
+      ?? [...seats.values()].find(each => each.name && /[^\x00-\x7f]/.test(each.name) && token.startsWith(each.name));
     if (seat && seat.id !== selfId && !found.includes(seat.id)) found.push(seat.id);
   }
   return found;
@@ -67,6 +101,8 @@ const kept = text => (text.length > TEXT_KEPT ? `${text.slice(0, TEXT_KEPT)}… 
 /** Whether `headline` leaves some of it out. */
 const more = text => { const whole = String(text ?? '').trim(); return whole.includes('\n') || whole.length > 160; };
 const str = value => (typeof value === 'string' ? value.trim() : '');
+const foldAscii = value => value.replace(/[A-Z]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 32));
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const isDeadSessionError = why => /\bsession\b[\s\S]*\bnot found\b/i.test(String(why ?? ''));
 /** The file is what it was or what it is to be, never some of each. */
 const replace = async (file, text) => { await writeFile(`${file}.new`, text, { mode: 0o600 }); await rename(`${file}.new`, file); };
@@ -1768,7 +1804,8 @@ export class Rooms {
     await this.#transact(room, () => {
       const tx = this.#stage(room.id, room);
       tx.resume();
-      tx.say(YOU, text, seat ? [seat.id] : [], kept.length > 0 ? { files: kept } : {});
+      const targets = seat ? [seat.id] : mentionsOf(text, room.seats, YOU);
+      tx.say(YOU, text, targets, kept.length > 0 ? { files: kept } : {});
       return { target: room, tx };
     });
   }
@@ -1941,6 +1978,34 @@ export class Rooms {
       }
       tx.put(YOU, { seatRemove: { seat: seat.id } });
       if (hadLocalBinding) tx.rows.push({ room: current.id, seat: seat.id, handle: null, cwd: null });
+      return { target: current, tx };
+    });
+  }
+
+  /** Rename a seat in place without resetting its active session; empty `name` clears it. */
+  async renameSeat({ room: id, seat: seatId, name } = {}) {
+    await this.#loaded;
+    const room = this.#known(id);
+    if (typeof name !== 'string') throw new PeerError('name must be a string');
+    const clean = name.trim();
+    if (CONTROL_CHARS.test(clean)) throw new PeerError('name must not contain newlines or control characters');
+    if (clean.includes('@')) throw new PeerError('name must not contain @');
+    if (clean.length > 40) throw new PeerError('name must be 40 characters or fewer');
+    await this.#transact(room, () => {
+      const current = this.#known(id), seat = findSeat(current.seats, seatId);
+      if (!seat) throw new PeerError(`there is no ${seatId} in this room`);
+      if (clean === (seat.name ?? '')) return { target: current, tx: this.#stage(current.id, current) };
+      if (clean) {
+        const key = foldAscii(clean);
+        for (const other of current.seats.values()) {
+          if (other.id === seat.id) continue;
+          if (foldAscii(other.id) === key || (other.name && foldAscii(other.name) === key)) {
+            throw new PeerError(`name "${clean}" is already used in this room`);
+          }
+        }
+      }
+      const tx = this.#stage(current.id, current);
+      tx.put(YOU, { seatRebind: { seat: seat.id, name: clean } });
       return { target: current, tx };
     });
   }

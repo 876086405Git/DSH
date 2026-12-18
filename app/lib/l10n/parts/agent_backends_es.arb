@@ -156,5 +156,11 @@
   "agentWslNoClis": "No se encontraron CLI de agentes",
   "agentWslNoDistros": "No se encontraron distribuciones de WSL",
   "agentWslFoundIn": "Encontrado en WSL",
-  "agentWslToggleFailed": "No se pudo cambiar: {detail}"
+  "agentWslToggleFailed": "No se pudo cambiar: {detail}",
+  "agentStartupTitle": "Agente inicial",
+  "agentStartupSubtitle": "Motor que se abre al iniciar la app",
+  "agentStartupNote": "Se guarda por host. Cambiar de chat o abrir el historial no sobrescribe este ajuste.",
+  "agentStartupLastUsed": "Seguir el último usado",
+  "agentStartupLastUsedSubtitle": "Reabrir el motor que usaste la última vez",
+  "agentStartupUnavailable": "No detectado actualmente"
 }

@@ -8,9 +8,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../desktop/dsh_presence.dart';
 import '../l10n/l10n.dart';
 import '../share_code/image_shrink.dart';
 import 'agent_backends_scan_state.dart';
+import 'agent_known_state.dart';
 import 'agent_settings_state.dart';
 import 'agent_transcript_cache.dart';
 import 'attachments.dart' show DraftAttachment, withUploadedFiles;
@@ -31,17 +33,26 @@ export 'agent_backends_scan_state.dart'
 
 String get _lang => appL10n.localeName.startsWith('zh') ? 'zh' : 'en';
 
-/// The agent engine the chat uses on the active Host: null is DSH itself,
-/// else an external backend id (`claude`, `codex`, `acp:agy`…). Kept per Host.
-class AgentBackendChoiceController extends Notifier<String?> {
-  static String keyFor(HostRef host) => 'agent_backend.${host.kind.name}.${host.id}';
+/// Sentinel stored in `startup_agent.<kind>.<id>` to always launch into native DSH.
+const dshStartupAgentId = 'dsh';
+
+/// Per-host default startup engine preference:
+/// - `null` (default): follow the last used engine (`agent_backend.<kind>.<id>`).
+/// - [dshStartupAgentId] (`'dsh'`): always launch into native DSH.
+/// - any other backend id (`'acp:agy'`, `'codex'`, `'claude'`…): always launch into it.
+class StartupAgentController extends Notifier<String?> {
+  static String keyFor(HostRef host) => 'startup_agent.${host.kind.name}.${host.id}';
   String _key = '';
   int _seq = 0;
 
   @override
   String? build() {
-    final key = keyFor(ref.watch(activeHostProvider));
+    final host = ref.watch(activeHostProvider);
+    final key = keyFor(host);
     _key = key;
+    if (AgentBackendChoiceController._preloadedHosts.contains(host)) {
+      return AgentBackendChoiceController._initialStartups[key];
+    }
     unawaited(_load(key, ++_seq));
     return null;
   }
@@ -49,7 +60,146 @@ class AgentBackendChoiceController extends Notifier<String?> {
   Future<void> _load(String key, int seq) async {
     try {
       final stored = (await SharedPreferences.getInstance()).getString(key);
-      if (ref.mounted && _key == key && _seq == seq && stored != null && stored.isNotEmpty) state = stored;
+      if (ref.mounted && _key == key && _seq == seq) {
+        state = (stored == null || stored.isEmpty) ? null : stored;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> set(String? startupId) async {
+    ++_seq;
+    final key = _key;
+    final clean = (startupId == null || startupId.isEmpty) ? null : startupId;
+    state = clean;
+    if (clean == null) {
+      AgentBackendChoiceController._initialStartups.remove(key);
+    } else {
+      AgentBackendChoiceController._initialStartups[key] = clean;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      clean == null ? await prefs.remove(key) : await prefs.setString(key, clean);
+      // When switching back to "follow last used", persist the currently active engine
+      // so the next launch returns here instead of an older pre-override choice.
+      if (clean == null && ref.mounted) {
+        final active = ref.read(agentBackendChoiceProvider);
+        final choiceKey = AgentBackendChoiceController.keyFor(ref.read(activeHostProvider));
+        if (active == null) {
+          AgentBackendChoiceController._initialChoices.remove(choiceKey);
+          await prefs.remove(choiceKey);
+        } else {
+          AgentBackendChoiceController._initialChoices[choiceKey] = active;
+          await prefs.setString(choiceKey, active);
+        }
+      }
+    } catch (_) {}
+  }
+}
+
+final startupAgentProvider = NotifierProvider<StartupAgentController, String?>(
+  StartupAgentController.new,
+);
+
+/// The agent engine the chat uses on the active Host: null is DSH itself,
+/// else an external backend id (`claude`, `codex`, `acp:agy`…). Kept per Host.
+///
+/// Separate from [startupAgentProvider]: switching chats or opening a DSH
+/// session updates only `agent_backend.<kind>.<id>` and never overwrites the
+/// configured startup engine.
+class AgentBackendChoiceController extends Notifier<String?> {
+  static String keyFor(HostRef host) => 'agent_backend.${host.kind.name}.${host.id}';
+
+  static final Set<HostRef> _preloadedHosts = {};
+  static final Map<String, String> _initialChoices = {};
+  static final Map<String, String> _initialStartups = {};
+
+  /// Resolves the engine to enter on launch from per-host startup and last-used prefs.
+  static String? resolveInitialChoice({required String? startup, required String? lastUsed}) =>
+      startup == dshStartupAgentId ? null : (startup ?? lastUsed);
+
+  /// Preloads the startup host's startup/last-used preferences before `runApp()`
+  /// so frame 1 enters the chosen engine directly without flashing DSH.
+  static Future<void> preload({required HostRef defaultHost}) async {
+    _preloadedHosts.clear();
+    _initialChoices.clear();
+    _initialStartups.clear();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final autoConnect = prefs.getBool(RemoteAutoConnectController.prefsKey) ?? true;
+      final decoded = HostRef.decode(prefs.getString(ActiveHostController.prefsKey), defaultHost);
+      final normalized = decoded.isLocal && defaultHost.isThisComputer ? defaultHost : decoded;
+      final hosts = <HostRef>{defaultHost, if (autoConnect) normalized};
+      for (final host in hosts) {
+        _preloadedHosts.add(host);
+        final startupKey = StartupAgentController.keyFor(host);
+        final choiceKey = keyFor(host);
+        final startup = prefs.getString(startupKey);
+        final choice = prefs.getString(choiceKey);
+        if (startup != null && startup.isNotEmpty) _initialStartups[startupKey] = startup;
+        if (choice != null && choice.isNotEmpty) _initialChoices[choiceKey] = choice;
+      }
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void resetPreload() {
+    _preloadedHosts.clear();
+    _initialChoices.clear();
+    _initialStartups.clear();
+  }
+
+  final Set<String> _appliedStartupKeys = {};
+  String _key = '';
+  int _seq = 0;
+
+  @override
+  String? build() {
+    final host = ref.watch(activeHostProvider);
+    final key = keyFor(host);
+    final startupKey = StartupAgentController.keyFor(host);
+    _key = key;
+    final applyStartup = _appliedStartupKeys.add(startupKey);
+    if (_preloadedHosts.contains(host)) {
+      final lastUsed = _initialChoices[key];
+      final startup = applyStartup ? _initialStartups[startupKey] : null;
+      final resolved = applyStartup ? resolveInitialChoice(startup: startup, lastUsed: lastUsed) : lastUsed;
+      if (startup != null && resolved != lastUsed) {
+        unawaited(_persistLastUsed(key, resolved));
+      }
+      return resolved;
+    }
+    unawaited(_load(key, startupKey, applyStartup, ++_seq));
+    return null;
+  }
+
+  Future<void> _persistLastUsed(String key, String? backendId) async {
+    if (backendId == null) {
+      _initialChoices.remove(key);
+    } else {
+      _initialChoices[key] = backendId;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      backendId == null ? await prefs.remove(key) : await prefs.setString(key, backendId);
+    } catch (_) {}
+  }
+
+  Future<void> _load(String key, String startupKey, bool applyStartup, int seq) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastUsed = prefs.getString(key);
+      final cleanLast = (lastUsed == null || lastUsed.isEmpty) ? null : lastUsed;
+      final rawStartup = applyStartup ? prefs.getString(startupKey) : null;
+      final cleanStartup = (rawStartup == null || rawStartup.isEmpty) ? null : rawStartup;
+      final resolved = applyStartup
+          ? resolveInitialChoice(startup: cleanStartup, lastUsed: cleanLast)
+          : cleanLast;
+      if (cleanStartup != null && resolved != cleanLast) {
+        await _persistLastUsed(key, resolved);
+      }
+      if (ref.mounted && _key == key && _seq == seq) {
+        state = resolved;
+      }
     } catch (_) {}
   }
 
@@ -57,6 +207,11 @@ class AgentBackendChoiceController extends Notifier<String?> {
     ++_seq;
     final key = _key;
     state = backendId;
+    if (backendId == null) {
+      _initialChoices.remove(key);
+    } else {
+      _initialChoices[key] = backendId;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       backendId == null ? await prefs.remove(key) : await prefs.setString(key, backendId);
@@ -97,12 +252,45 @@ final agentBackendsProvider = FutureProvider.autoDispose<AgentBackendsSnapshot?>
   return Completer<AgentBackendsSnapshot?>().future;
 }, retry: (_, _) => null);
 
-/// The external backend the chat shows, when one is chosen and the Host has it.
+/// Whether the active Host offers native DSH web, without eagerly opening
+/// [activeConnectionProvider] (`dsh web`) on `HostRef.thisComputer`.
+final activeHostHasNativeDshProvider = Provider<bool>((ref) {
+  final host = ref.watch(activeHostProvider);
+  if (host.isThisComputer) {
+    if (ref.exists(activeConnectionProvider)) {
+      final connHasDsh = ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh));
+      if (connHasDsh == true) return true;
+    }
+    return hostHasNativeDsh(connectionHasDsh: ref.watch(dshPresenceProvider).value?.installed);
+  }
+  return hostHasNativeDsh(
+    connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
+  );
+});
+
+/// The external backend the chat shows, when one is chosen (or automatically picked on an
+/// agents-only SSH host that has no native DSH) and the Host either can run external
+/// agents or is still connecting (avoiding a cold-start DSH flash).
 final activeAgentBackendProvider = Provider<String?>((ref) {
   final choice = ref.watch(agentBackendChoiceProvider);
-  if (choice == null) return null;
   final connection = ref.watch(agentBackendsConnectionProvider);
-  return connection?.client.canReachAgentBackends == true ? choice : null;
+  if (choice != null) {
+    if (connection == null) return choice;
+    return connection.client.canReachAgentBackends ? choice : null;
+  }
+  final host = ref.watch(activeHostProvider);
+  if (host.kind != HostKind.ssh) return null;
+  final agentsOnly = ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.dshMode == SshDshMode.none));
+  if (!agentsOnly) return null;
+  if (connection != null && !connection.client.canReachAgentBackends) return null;
+  final backends = ref.watch(agentBackendsProvider.select((s) => s.value?.backends));
+  if (backends != null) {
+    final ready = backends.where((b) => b.installed && !b.signInMissing).firstOrNull;
+    if (ready != null) return ready.id;
+    final installed = backends.where((b) => b.installed).firstOrNull;
+    if (installed != null) return installed.id;
+  }
+  return ref.watch(knownAgentsProvider).firstOrNull?.id;
 });
 
 /// The folder a new agent session starts in: the drawer's workspace, else the
@@ -110,6 +298,9 @@ final activeAgentBackendProvider = Provider<String?>((ref) {
 final agentNewChatCwdProvider = Provider<String?>((ref) {
   final workspace = ref.watch(selectedWorkspaceProvider);
   if (workspace != null) return workspace.path;
+  // On this computer the connection has no working directory; avoid triggering
+  // ComputerLink.open() (and dsh web boot) from an external agent's empty state.
+  if (ref.watch(activeHostProvider).isThisComputer) return null;
   final connection = ref.watch(activeConnectionProvider).value;
   if (connection?.isLocal == true) return localWorkspaceDir;
   return connection?.workingDirectory;

@@ -28,7 +28,6 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_known_state.dart';
 import '../../state/agent_live_state.dart';
-import '../../state/connection_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/hive_state.dart';
 import '../../state/update_state.dart';
@@ -427,9 +426,7 @@ class DesktopAgentSwitcher extends ConsumerWidget {
     final effectiveKnown = known.isNotEmpty
         ? known
         : knownAgentsFromBackends(backends ?? const <AgentBackendInfo>[]);
-    final hasNativeDsh = hostHasNativeDsh(
-      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
-    );
+    final hasNativeDsh = ref.watch(activeHostHasNativeDshProvider);
     final options = resolveAgentEngineOptions(
       known: effectiveKnown,
       dshLabel: l10n.agentBackendDsh,

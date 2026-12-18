@@ -628,4 +628,58 @@ void main() {
       expect(view.formerSeats['claude']!.agent, 'claude');
     }
   });
+
+  test('RoomView applies seatRebind.name updates and clears seat.name on empty string', () {
+    final rawRecords = <Map<String, Object?>>[
+      {
+        'id': '1.pc.a',
+        'at': [1, 'pc'],
+        'time': 1000,
+        'by': 'you',
+        'open': {'title': 'rename', 'cwd': '/w'},
+      },
+      {
+        'id': '2.pc.a',
+        'at': [2, 'pc'],
+        'time': 2000,
+        'by': 'you',
+        'seat': {'id': 'claude', 'agent': 'claude', 'node': 'pc', 'label': 'Claude', 'name': 'Clover'},
+      },
+      {
+        'id': '3.pc.a',
+        'at': [3, 'pc'],
+        'time': 3000,
+        'by': 'you',
+        'seatRebind': {'seat': 'claude', 'name': 'Reviewer'},
+      },
+      {
+        'id': '4.pc.a',
+        'at': [4, 'pc'],
+        'time': 4000,
+        'by': 'you',
+        'seatRebind': {'seat': 'claude', 'mode': 'plan'},
+      },
+      {
+        'id': '5.pc.a',
+        'at': [5, 'pc'],
+        'time': 5000,
+        'by': 'you',
+        'seatRebind': {'seat': 'claude', 'name': ''},
+      },
+    ];
+    final fwd = RoomLog();
+    final rev = RoomLog();
+    for (final raw in rawRecords) {
+      fwd.know(RoomRecord.fromJson(raw)!);
+    }
+    for (final raw in rawRecords.reversed) {
+      rev.know(RoomRecord.fromJson(raw)!);
+    }
+    for (final log in [fwd, rev]) {
+      expect(log.view(until: 2500).seats['claude']?.name, 'Clover');
+      expect(log.view(until: 3500).seats['claude']?.name, 'Reviewer');
+      expect((log.view(until: 4500).seats['claude']?.name, log.view(until: 4500).seats['claude']?.mode), ('Reviewer', 'plan'));
+      expect(log.view().seats['claude']?.name, '');
+    }
+  });
 }

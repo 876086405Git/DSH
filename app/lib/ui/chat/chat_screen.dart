@@ -27,6 +27,7 @@ import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../speech/read_aloud.dart';
+import '../remote/agents_page.dart' show AgentsPage;
 import '../speech/voice_call_page.dart';
 import '../../state/agents_state.dart' show subagentParentProvider;
 import '../../state/attachments.dart';
@@ -1780,22 +1781,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     };
   }
 
-  /// What a computer without DSH offers: start it, or install it first.
+  /// What a host without DSH offers: start/install on a computer, or open external agents on SSH.
   ChatIdleAction _noDshAction(HostRef host) {
     final l10n = context.l10n;
     final link = ref.read(hostLinkProvider(host));
-    final install = link is ComputerLink && !link.dshInstalled;
+    if (link is ComputerLink) {
+      final install = !link.dshInstalled;
+      return ChatIdleAction(
+        message: install ? l10n.computerNoDshTitle : l10n.computerDshIdleTitle,
+        label: install ? l10n.computerInstallDsh : l10n.computerStartDsh,
+        onTap: () async {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          try {
+            await link.useDsh(install: install);
+          } catch (e) {
+            messenger?.showSnackBar(SnackBar(content: Text(l10n.computerDshFailed('$e'))));
+          }
+        },
+      );
+    }
     return ChatIdleAction(
-      message: install ? l10n.computerNoDshTitle : l10n.computerDshIdleTitle,
-      label: install ? l10n.computerInstallDsh : l10n.computerStartDsh,
-      onTap: () async {
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        try {
-          await (link as ComputerLink).useDsh(install: install);
-        } catch (e) {
-          messenger?.showSnackBar(SnackBar(content: Text(l10n.computerDshFailed('$e'))));
-        }
-      },
+      message: l10n.remoteAgentsOnlyConnected,
+      label: l10n.agentBackendGroup,
+      onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage()))),
     );
   }
 

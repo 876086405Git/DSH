@@ -167,6 +167,14 @@ export function createAgentCommands(hub, {
       await hub.rooms.removeSeat({ room, seat });
       return {};
     },
+    async 'room-seat-rename'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat || typeof message.name !== 'string') throw bad('room, seat and name are required');
+      const name = str(message.name, 1024);
+      if (name === undefined) throw bad('name is too long');
+      await hub.rooms.renameSeat({ room, seat, name });
+      return {};
+    },
     async 'room-seat-rebind'(message) {
       const room = str(message.room, 64), seat = str(message.seat, 128);
       if (!room || !seat) throw bad('room and seat are required');

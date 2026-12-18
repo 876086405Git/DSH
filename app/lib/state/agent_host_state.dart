@@ -34,7 +34,7 @@ class AgentHostView {
     this.error,
   });
 
-  /// The app may set one up there: an SSH computer it manages.
+  /// The app may set one up there: any SSH computer.
   final bool supported;
   final bool on;
 
@@ -88,6 +88,7 @@ class AgentHostController extends Notifier<AgentHostView> {
 
   /// Looked once, with no choice made here, and found none.
   bool _absent = false;
+  SshDshMode _dshMode = SshDshMode.managed;
 
   String get _onKey => 'agent_host.on.${host.id}';
   String get _updateKey => 'agent_host.auto_update.${host.id}';
@@ -95,8 +96,9 @@ class AgentHostController extends Notifier<AgentHostView> {
   @override
   AgentHostView build() {
     final link = ref.watch(hostLinkProvider(host));
-    if (link is! SshHostLink || link.config.dshMode != SshDshMode.managed) return const AgentHostView();
+    if (link is! SshHostLink) return const AgentHostView();
     final hostLink = _link = AgentHostLink(() => link.transport);
+    _dshMode = link.config.dshMode;
     _connecting = null;
     _absent = false;
     ref.onDispose(() {
@@ -141,7 +143,8 @@ class AgentHostController extends Notifier<AgentHostView> {
       var (:installed, :service) = await link.find();
       if (!_current(link)) return null;
       // Another phone set it up there, or someone at the computer did: it is there to use.
-      if (_wanted == null && service == null) {
+      // Pure-agents SSH hosts have no DSH bridge fallback, so auto-bring up unless opted out.
+      if (_wanted == null && service == null && _dshMode != SshDshMode.none) {
         _absent = true;
         state = state.copyWith(installed: () => installed);
         return null;

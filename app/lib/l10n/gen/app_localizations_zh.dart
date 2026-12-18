@@ -2372,6 +2372,24 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get agentStartupTitle => '默认启动项';
+
+  @override
+  String get agentStartupSubtitle => '打开应用时直接进入的引擎';
+
+  @override
+  String get agentStartupNote => '按主机单独保存；临时切换聊天或打开历史会话不会覆盖此设置。';
+
+  @override
+  String get agentStartupLastUsed => '跟随上次';
+
+  @override
+  String get agentStartupLastUsedSubtitle => '启动时回到上次使用的引擎';
+
+  @override
+  String get agentStartupUnavailable => '当前未检测到，可保留或重新选择';
+
+  @override
   String get channelOfficial => '官方登录';
 
   @override
@@ -15081,6 +15099,23 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get roomManage => '管理群';
+
+  @override
+  String get roomSeatRename => '改名';
+
+  @override
+  String roomSeatRenameTitle(String name) {
+    return '重命名 $name';
+  }
+
+  @override
+  String get roomSeatRenameHint => '输入新昵称';
+
+  @override
+  String get roomSeatRenameCaption => '留空可恢复默认名称；不含空格便于 @提及';
+
+  @override
   String get roomSeatRebind => '重绑新会话';
 
   @override
@@ -23466,10 +23501,19 @@ class L10nZh extends L10n {
   String get remoteAttachOnly => '只连接';
 
   @override
+  String get remoteAgentsOnly => '仅 Agent';
+
+  @override
   String get remoteManagedHelp => '自动启动或复用托管 DSH；若已有实例无法复用，不会自动替换。';
 
   @override
   String get remoteAttachOnlyHelp => '仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。';
+
+  @override
+  String get remoteAgentsOnlyHelp => '跳过 DSH，仅连接远端 Agent 主机（Antigravity、Codex、Claude、蜂群等），需要 Node 22+。';
+
+  @override
+  String get remoteAgentsOnlyConnected => '已连接 SSH（仅 Agent）';
 
   @override
   String get remoteDshPort => '远端 DSH 端口';

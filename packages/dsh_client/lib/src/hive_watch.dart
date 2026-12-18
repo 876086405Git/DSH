@@ -514,6 +514,10 @@ class HiveWatch {
   Future<void> removeSeat(String room, String seat) =>
       _channel.request('room-seat-remove', {'room': room, 'seat': seat});
 
+  /// Renames [seat] in [room] without resetting its active session; an empty [name] clears it.
+  Future<void> renameSeat(String room, String seat, String name) =>
+      _channel.request('room-seat-rename', {'room': room, 'seat': seat, 'name': name});
+
   /// Rebinds [seat] in [room] to a fresh session, another [session] handle, or another [agent].
   Future<void> rebindSeat(
     String room,

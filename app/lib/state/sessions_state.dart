@@ -672,7 +672,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   /// createSessionInWorkspace.
   Future<String> create({bool autoApprove = true, String? agentPreset, PresetFallback? onPresetFallback}) async {
     final conn = ref.read(activeConnectionProvider).value;
-    if (conn == null) throw StateError('not connected');
+    if (conn == null || !conn.hasDsh) throw StateError('not connected');
     return createForConnection(
       conn,
       autoApprove: autoApprove,
@@ -747,6 +747,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     final idsSet = sessionIds.toSet();
     final ids = idsSet.toList();
     if (conn == null ||
+        !conn.hasDsh ||
         !identical(ref.read(readListLiveConnectionProvider), conn) ||
         ids.isEmpty ||
         state.isLoading ||
@@ -924,21 +925,21 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
       throw const DshClosedException('session is being deleted');
     }
     final conn = ref.read(activeConnectionProvider).value;
-    if (conn == null) throw const DshClosedException('not connected');
+    if (conn == null || !conn.hasDsh) throw const DshClosedException('not connected');
     await conn.client.archiveSession(sessionId, stopActivity: true);
     await refresh();
   }
 
   Future<void> unarchive(String sessionId) async {
     final conn = ref.read(activeConnectionProvider).value;
-    if (conn == null) throw const DshClosedException('not connected');
+    if (conn == null || !conn.hasDsh) throw const DshClosedException('not connected');
     await conn.client.unarchiveSession(sessionId);
     await refresh();
   }
 
   Future<void> rename(String sessionId, String title) async {
     final conn = ref.read(activeConnectionProvider).value;
-    if (conn == null) return;
+    if (conn == null || !conn.hasDsh) return;
     await conn.client.renameSession(sessionId, title);
     await refresh();
   }

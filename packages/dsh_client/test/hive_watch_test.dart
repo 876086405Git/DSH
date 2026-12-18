@@ -542,15 +542,19 @@ void main() {
     await until((v) => v.rooms.containsKey('r1') && v.rooms.containsKey('r2'));
 
     await watch.removeSeat('r1', 'codex');
+    await watch.renameSeat('r1', 'codex', 'Reviewer');
+    await watch.renameSeat('r1', 'codex', '');
     await watch.rebindSeat('r1', 'codex', agent: 'dsh', session: 'dsh/9', cwd: '/alt', mode: 'bypass');
     await watch.deleteRoom('r2');
 
     expect(
-      host.asked.map((req) => (req['op'], req['room'], req['seat'], req['agent'], req['session'], req['cwd'], req['mode'])),
+      host.asked.map((req) => (req['op'], req['room'], req['seat'], req['name'], req['agent'], req['session'], req['cwd'], req['mode'])),
       [
-        ('room-seat-remove', 'r1', 'codex', null, null, null, null),
-        ('room-seat-rebind', 'r1', 'codex', 'dsh', 'dsh/9', '/alt', 'bypass'),
-        ('room-delete', 'r2', null, null, null, null, null),
+        ('room-seat-remove', 'r1', 'codex', null, null, null, null, null),
+        ('room-seat-rename', 'r1', 'codex', 'Reviewer', null, null, null, null),
+        ('room-seat-rename', 'r1', 'codex', '', null, null, null, null),
+        ('room-seat-rebind', 'r1', 'codex', null, 'dsh', 'dsh/9', '/alt', 'bypass'),
+        ('room-delete', 'r2', null, null, null, null, null, null),
       ],
     );
 

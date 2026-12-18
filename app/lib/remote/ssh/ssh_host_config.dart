@@ -4,8 +4,9 @@ import 'dart:math' as math;
 /// [SecretStore] under [SshSecrets] keys, never in this config.
 enum SshAuthMethod { password, privateKey }
 
-/// Whether the app owns the remote DSH process or only opens a tunnel to it.
-enum SshDshMode { managed, attachOnly }
+/// Whether the app owns the remote DSH process, attaches to one, or skips DSH
+/// completely (pure agent-host mode over SSH).
+enum SshDshMode { managed, attachOnly, none }
 
 /// The remote `dsh web` launch command used when none is configured.
 const defaultDshLaunchCommand = 'dsh web';
@@ -140,7 +141,11 @@ class SshHostConfig {
       auth: SshAuthMethod.values.firstWhere((m) => m.name == raw['auth'], orElse: () => SshAuthMethod.password),
       launchCommand: command is String && command.trim().isNotEmpty ? command : defaultDshLaunchCommand,
       workingDirectory: cwd is String && cwd.trim().isNotEmpty ? cwd : null,
-      dshMode: raw['dshMode'] == 'attachOnly' ? SshDshMode.attachOnly : SshDshMode.managed,
+      dshMode: switch (raw['dshMode']) {
+        'attachOnly' => SshDshMode.attachOnly,
+        'none' => SshDshMode.none,
+        _ => SshDshMode.managed,
+      },
       remotePort: remotePort is int && remotePort > 0 && remotePort < 65536 ? remotePort : 3080,
       compression: raw['compression'] is bool ? raw['compression'] as bool : true,
       hostKeyType: raw['hostKeyType'] as String?,

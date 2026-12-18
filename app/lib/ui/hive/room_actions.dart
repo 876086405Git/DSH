@@ -15,7 +15,54 @@ import '../common/list_page_row.dart';
 import '../common/sheet_title_bar.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import '../workspace/text_prompt.dart';
 import 'hive_bits.dart';
+
+/// Subtle danger-tinted room deletion action matching Hive light/dark surfaces.
+class RoomDeleteButton extends StatelessWidget {
+  const RoomDeleteButton({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), dsh = DshColors.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final shape = RoundedSuperellipseBorder(
+      borderRadius: AppShape.radiusLg,
+      side: BorderSide(color: dsh.danger.withValues(alpha: dark ? 0.30 : 0.22), width: 0.6),
+    );
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: feelTap(onTap),
+      child: Material(
+        color: dsh.danger.withValues(alpha: dark ? 0.14 : 0.08),
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: feelTap(onTap),
+          customBorder: shape,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              spacing: 10,
+              children: [
+                Icon(AppIcons.delete, size: 16, color: dsh.danger),
+                Text(
+                  label,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: dsh.danger, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Prompts the person to confirm deleting [room], stating what is removed and what is kept.
 /// Returns true once the room has been deleted on its Host.
@@ -132,6 +179,25 @@ class _HiveSeatActionsSheetState extends State<_HiveSeatActionsSheet> {
     }
   }
 
+  String get _displayName => hiveSeatName(widget.seat);
+
+  Future<void> _rename() async {
+    if (_busy != null) return;
+    final l10n = context.l10n;
+    final next = await showTextPrompt(
+      context,
+      title: l10n.roomSeatRenameTitle(_displayName),
+      initial: _displayName,
+      hint: l10n.roomSeatRenameHint,
+      caption: l10n.roomSeatRenameCaption,
+      maxLength: 40,
+    );
+    if (next == null || !mounted) return;
+    final unchanged = next == widget.seat.name || (widget.seat.name.isEmpty && next == _displayName);
+    if (unchanged) return;
+    await _run('rename', () => renameHiveSeat(widget.room, widget.seat.id, next));
+  }
+
   Future<void> _confirmRemove() async {
     if (_busy != null) return;
     final l10n = context.l10n;
@@ -139,7 +205,7 @@ class _HiveSeatActionsSheetState extends State<_HiveSeatActionsSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.roomSeatRemoveTitle(widget.cell.name)),
+        title: Text(l10n.roomSeatRemoveTitle(_displayName)),
         content: Text(l10n.roomSeatRemoveBody),
         actions: [
           TextButton(
@@ -183,7 +249,7 @@ class _HiveSeatActionsSheetState extends State<_HiveSeatActionsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SheetTitleBar(_pickingAgent ? l10n.roomSeatRebindAgent : l10n.roomSeatActions(widget.cell.name)),
+            SheetTitleBar(_pickingAgent ? l10n.roomSeatRebindAgent : l10n.roomSeatActions(_displayName)),
             if (_error case final error?)
               Padding(
                 padding: const EdgeInsets.fromLTRB(kSheetGutter, 0, kSheetGutter, 10),
@@ -239,6 +305,14 @@ class _HiveSeatActionsSheetState extends State<_HiveSeatActionsSheet> {
               SheetGroup(
                 children: [
                   ListPageRow(
+                    key: const ValueKey('room-seat-rename'),
+                    leading: Icon(AppIcons.rename, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                    title: l10n.roomSeatRename,
+                    value: _busy == 'rename' ? null : _displayName,
+                    onTap: _busy == null ? () => unawaited(_rename()) : null,
+                    trailing: _busy == 'rename' ? busyGlyph() : null,
+                  ),
+                  ListPageRow(
                     key: const ValueKey('room-seat-rebind-fresh'),
                     leading: Icon(AppIcons.refresh, size: 18, color: theme.colorScheme.onSurfaceVariant),
                     title: l10n.roomSeatRebind,
@@ -257,7 +331,6 @@ class _HiveSeatActionsSheetState extends State<_HiveSeatActionsSheet> {
                       subtitle: l10n.roomSeatRebindAgentAbout,
                       subtitleMaxLines: 2,
                       onTap: _busy == null ? () => setState(() => _pickingAgent = true) : null,
-                      trailing: Icon(AppIcons.disclosure, size: 14, color: dsh.textTertiary),
                     ),
                   ListPageRow(
                     key: const ValueKey('room-seat-remove'),

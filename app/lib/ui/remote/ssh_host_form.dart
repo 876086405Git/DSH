@@ -733,28 +733,35 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
             ),
             SettingsSection(
               title: 'DSH',
-              footer: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: installHint.first),
-                    TextSpan(
-                      text: installCommand,
-                      style: AppType.monoLabel(color: scheme.onSurfaceVariant),
+              footer: _dshMode == SshDshMode.none
+                  ? null
+                  : Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: installHint.first),
+                          TextSpan(
+                            text: installCommand,
+                            style: AppType.monoLabel(color: scheme.onSurfaceVariant),
+                          ),
+                          TextSpan(text: installHint.last),
+                        ],
+                      ),
                     ),
-                    TextSpan(text: installHint.last),
-                  ],
-                ),
-              ),
               children: [
                 FormFieldGroup(
                   children: [
                     FormFieldBlock(
                       label: l10n.remoteDshMode,
-                      helper: _dshMode == SshDshMode.managed ? l10n.remoteManagedHelp : l10n.remoteAttachOnlyHelp,
+                      helper: switch (_dshMode) {
+                        SshDshMode.managed => l10n.remoteManagedHelp,
+                        SshDshMode.attachOnly => l10n.remoteAttachOnlyHelp,
+                        SshDshMode.none => l10n.remoteAgentsOnlyHelp,
+                      },
                       child: SegmentedPill<SshDshMode>(
                         segments: [
                           PillSegment(SshDshMode.managed, l10n.remoteManaged),
                           PillSegment(SshDshMode.attachOnly, l10n.remoteAttachOnly),
+                          PillSegment(SshDshMode.none, l10n.remoteAgentsOnly),
                         ],
                         selected: _dshMode,
                         onChanged: (v) => setState(() {
@@ -769,7 +776,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                         helper: l10n.remoteStartCommandHelp,
                         child: TextField(controller: _command, autocorrect: false, style: mono),
                       )
-                    else ...[
+                    else if (_dshMode == SshDshMode.attachOnly) ...[
                       FormFieldBlock(
                         key: _fieldKeys[_F.remotePort],
                         error: _errors[_F.remotePort],
