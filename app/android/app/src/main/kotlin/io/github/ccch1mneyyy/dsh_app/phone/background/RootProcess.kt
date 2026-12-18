@@ -38,6 +38,9 @@ internal class RootProcess private constructor(private val process: Process) : C
 
     fun alive(): Boolean = !closed.get() && process.isAlive
 
+    /** Positive OS evidence that the root child process has exited and released its displays. */
+    fun processExited(): Boolean = !process.isAlive
+
     fun exchange(request: ByteArray, timeoutMs: Long): ByteArray = bounded(timeoutMs) {
         if (!synced) {
             if (!Frames.syncToMagic(process.inputStream)) throw IOException("rootStartFailed")

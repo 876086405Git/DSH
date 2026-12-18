@@ -1400,7 +1400,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
             val outcome = SafePolicy.onFailure(safeState, strikes, f, autoSafe(),
                 AppStrings.get(app, R.string.safe_probation_failed), AppStrings.get(app, R.string.safe_auto_started))
             val now = SystemClock.elapsedRealtime()
-            val delay = SafePolicy.autoRestartDelay(f.kind, code, readyAt?.let { now - it }, autoRestarts.toList(), now)
+            val delay = SafePolicy.autoRestartDelay(
+                f.kind, code, readyAt?.let { now - it }, autoRestarts.toList(), now,
+                expected = expected || stopGen >= runGen,
+            )
             if (!outcome.restartSafe && delay != null && DshService.isRunning) {
                 // Killed from outside after a good run (memory pressure, a phantom-process sweep): try again.
                 autoRestarts.removeAll { now - it >= 600_000L }
@@ -1409,8 +1412,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 setPhase(Phase.STARTING)
                 log("[dsh-app] killed from outside; restarting in ${delay / 1000}s", "system")
                 main.postDelayed({
-                    if (gen == runGen && stopGen < gen && phase == Phase.STARTING && process == null && DshService.isRunning) {
-                        startProcess()
+                    synchronized(this) {
+                        if (gen == runGen && stopGen < gen && phase == Phase.STARTING && process == null && DshService.isRunning) {
+                            startProcess()
+                        }
                     }
                 }, delay)
                 return

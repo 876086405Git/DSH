@@ -801,6 +801,130 @@ class PhoneBackgroundCapacityTest {
         }
     }
 
+    @Test fun stopAfterActionBeforeReplyRecoversOnRunEndOrNextTurn() {
+        // Case 1: user stops after phone action completes and before assistant reply; initial
+        // cleanup fails once, then RunEnd retries cleanup once and frees the slot.
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("chat").isError)
+            val stopped = f.task("chat")
+            val id = stopped.tasks.snapshot().id
+            val attempts = mutableListOf<Long>()
+            f.cleanup = { attempts += it; check(attempts.size > 1) }
+            assertTrue(f.sessions.stop(stopped, "user stopped before reply"))
+            assertTrue(stopped.cleanupFailed)
+            assertFalse(stopped.resourcesReleased)
+            assertEquals(1, f.sessions.backgroundHeldSlots())
+
+            f.sessions.admitEnd("chat", "run", "other")?.let(f.sessions::settleEnd)
+            assertEquals(listOf(id, id), attempts)
+            assertFalse(stopped.cleanupFailed)
+            assertTrue(stopped.resourcesReleased)
+            assertTrue(stopped.endSettled)
+            assertTrue(f.sessions.parkedDisplays().isEmpty())
+            assertEquals(0, f.sessions.backgroundHeldSlots())
+
+            val next = f.sessions.admit(PhoneCaller("chat", "next", "call", 1))
+            assertFalse(f.sessions.run(next, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
+        }
+
+        // Case 2: cleanup fails on both stop and RunEnd, leaving the old holder failed in
+        // backgroundHolders; the next turn retries it cleanly instead of waiting 30s.
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("chat").isError)
+            val stopped = f.task("chat")
+            val id = stopped.tasks.snapshot().id
+            val attempts = mutableListOf<Long>()
+            var prepares = 0
+            f.prepare = { _, _ -> prepares++; null }
+            f.cleanup = { attempts += it; check(attempts.size >= 4) }
+            assertTrue(f.sessions.stop(stopped, "user stopped before reply"))
+            f.sessions.admitEnd("chat", "run", "other")?.let(f.sessions::settleEnd)
+            assertTrue(stopped.cleanupFailed)
+            assertEquals(2, attempts.size)
+            assertEquals(1, f.sessions.backgroundHeldSlots())
+
+            val stillBlocked = f.sessions.run(
+                f.sessions.admit(PhoneCaller("chat", "next-fail", "call", 1)),
+                PhoneToolCatalog.SCREEN, mapOf("background" to true),
+            )
+            assertTrue(stillBlocked.isError)
+            assertTrue(stillBlocked.text.contains("旧后台屏尚未确认释放"))
+            assertEquals(0, prepares)
+            assertEquals(3, attempts.size)
+
+            val recovered = f.sessions.run(
+                f.sessions.admit(PhoneCaller("chat", "next-ok", "call", 1)),
+                PhoneToolCatalog.SCREEN, mapOf("background" to true),
+            )
+            assertFalse(recovered.isError)
+            assertEquals(listOf(id, id, id, id), attempts)
+            assertEquals(1, prepares)
+            assertFalse(stopped.cleanupFailed)
+            assertTrue(stopped.resourcesReleased)
+        }
+
+        // Case 3: stop cleanup is still in-flight (closing == true) when RunEnd arrives, fails,
+        // and the owed retry queued by settleEnd finishes cleanup once.
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("chat").isError)
+            val stopped = f.task("chat")
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val attempts = AtomicLong()
+            f.cleanup = {
+                if (attempts.incrementAndGet() == 1L) {
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    error("transient release failure")
+                }
+            }
+            val stopping = f.pool.submit<Boolean> { f.sessions.stop(stopped, "user stopped before reply") }
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                assertTrue(stopped.closing)
+                f.sessions.admitEnd("chat", "run", "other")?.let(f.sessions::settleEnd)
+                release.countDown()
+                assertTrue(stopping.get(5, TimeUnit.SECONDS))
+                assertEquals(2L, attempts.get())
+                assertTrue(stopped.resourcesReleased)
+                assertFalse(stopped.cleanupFailed)
+                assertEquals(0, f.sessions.backgroundHeldSlots())
+            } finally { release.countDown() }
+        }
+    }
+
+    @Test fun nextBackgroundCallWaitsForInFlightParkedReleaseInsteadOfFailingImmediately() {
+        Fixture(park = { true }).use { f ->
+            assertFalse(f.open("chat").isError)
+            val oldId = f.task("chat").tasks.snapshot().id
+            f.end("chat")
+            val entered = CountDownLatch(1)
+            val finish = CountDownLatch(1)
+            f.cleanup = { id ->
+                assertEquals(oldId, id)
+                entered.countDown()
+                check(finish.await(5, TimeUnit.SECONDS))
+            }
+            val stopping = f.pool.submit { assertTrue(f.sessions.stopParked(oldId)) }
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                assertEquals(true, f.sessions.parkedDisplay(oldId)?.get("releasing"))
+                val next = f.pool.submit<ToolOutput> {
+                    f.sessions.run(
+                        f.sessions.admit(PhoneCaller("chat", "next", "call", 1)),
+                        PhoneToolCatalog.SCREEN, mapOf("background" to true),
+                    )
+                }
+                Thread.sleep(60)
+                assertFalse(next.isDone)
+                finish.countDown()
+                stopping.get(5, TimeUnit.SECONDS)
+                assertFalse(next.get(5, TimeUnit.SECONDS).isError)
+                assertNull(f.sessions.parkedDisplay(oldId))
+            } finally { finish.countDown() }
+        }
+    }
+
     private fun awaitUninterruptibly(latch: CountDownLatch) {
         var interrupted = false
         try {

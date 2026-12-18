@@ -526,19 +526,41 @@ class PhoneTaskSessions(
             // Replay already froze an existing ready driver before acquiring its leases.
             // The ordinary path may bootstrap; replay must never restore/connect/open here.
             if (PhoneScreen.BACKGROUND in call.screens && replay == null && userOwner == null) {
-                // Retire only this session's sealed screens. Never transfer an old driver or grant.
-                val previous = synchronized(lock) {
+                // Retire only this session's sealed screens and failed prior holders. Never transfer an old driver or grant.
+                val (previous, failedHolders) = synchronized(lock) {
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
-                    if (task in backgroundHolders) emptyList()
-                    else parked.values.filter { it.belongsTo(task) && !it.releasing }
+                    if (task in backgroundHolders) emptyList<Parked>() to emptyList<Long>()
+                    else {
+                        val screens = parked.values.filter { it.belongsTo(task) }
+                        screens.filter { it.releasing }.forEach { it.closeRequested = true }
+                        val holders = if (task.sessionId == null) emptyList() else backgroundHolders.filter { other ->
+                            other !== task && other.sessionId == task.sessionId &&
+                                other.companionDomain === task.companionDomain &&
+                                !other.resourcesReleased && other.cleanupFailed &&
+                                !other.closing && !other.running && other.pending == 0 && !other.cancelling && !other.ending
+                        }.map { (it.retired ?: it.tasks.snapshot()).id }
+                        screens.filter { !it.releasing } to holders
+                    }
                 }
                 for (screen in previous) {
                     releaseParked(screen) // May wait on the original peer; never hold the registry lock.
                     if (remainingMs(admission) <= 0) return deadlineOutput(admission)
                 }
+                for (oldTaskId in failedHolders) {
+                    retryCleanup(oldTaskId)
+                    if (remainingMs(admission) <= 0) return deadlineOutput(admission)
+                }
                 synchronized(lock) {
+                    while (live(admission) && !blocked(task) && task.tasks.isCurrent(owner) &&
+                        needsBackgroundSlot(task, call.screens) &&
+                        (parked.values.any { it.belongsTo(task) && it.releasing } || hasClosingSessionBackgroundHolder(task))) {
+                        val left = remainingMs(admission)
+                        if (left <= 0) return deadlineOutput(admission)
+                        lock.wait(minOf(left, 1_000))
+                    }
+                    if (remainingMs(admission) <= 0) return deadlineOutput(admission)
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped(admission)
-                    if (needsBackgroundSlot(task, call.screens) && hasParkedScreen(task))
+                    if (needsBackgroundSlot(task, call.screens) && (hasParkedScreen(task) || hasFailedSessionBackgroundHolder(task)))
                         return refusalOutput(PARKED_MESSAGE, admission)
                 }
                 prepareBackground(task, owner)?.let { return refusalOutput(it, admission) }
@@ -640,6 +662,20 @@ class PhoneTaskSessions(
         launch == callerLaunch && domain === task.companionDomain && session == task.sessionId
 
     private fun hasParkedScreen(task: Task): Boolean = parked.values.any { it.belongsTo(task) }
+
+    private fun hasClosingSessionBackgroundHolder(task: Task): Boolean = task.sessionId != null &&
+        backgroundHolders.any { other ->
+            other !== task && other.sessionId == task.sessionId &&
+                other.companionDomain === task.companionDomain &&
+                !other.resourcesReleased && other.closing && !other.running && other.pending == 0 && !other.cancelling && !other.ending
+        }
+
+    private fun hasFailedSessionBackgroundHolder(task: Task): Boolean = task.sessionId != null &&
+        backgroundHolders.any { other ->
+            other !== task && other.sessionId == task.sessionId &&
+                other.companionDomain === task.companionDomain &&
+                !other.resourcesReleased && other.cleanupFailed && !other.closing && !other.running && other.pending == 0 && !other.cancelling && !other.ending
+        }
 
     private fun needsBackgroundSlot(task: Task, needed: List<PhoneScreen>): Boolean =
         PhoneScreen.BACKGROUND in needed && task !in backgroundHolders
@@ -1215,12 +1251,19 @@ class PhoneTaskSessions(
         task.tasks.cancelPending()
         val original = synchronized(lock) { task.activeWorker }
         original?.interruptCurrent(task.tasks)
-        synchronized(lock) { task.ending = false }
-        completeEnd(task)
+        val retryTaskId = synchronized(lock) {
+            task.ending = false
+            if (!task.resourcesReleased && (task.cleanupFailed || task.closing)) {
+                (task.retired ?: task.tasks.snapshot()).id
+            } else null
+        }
+        completeEnd(task, retryTaskId)
         changed()
     }
 
-    private fun completeEnd(task: Task) = settleInactive(task)
+    private fun completeEnd(task: Task, retryTaskId: Long? = null) {
+        settle(task, explicitFinish = false, retryTaskId = retryTaskId)
+    }
 
     fun completed(taskId: Long, runId: String, generation: Long): PhoneTasks.Owner? {
         val task = task(taskId) ?: return null
