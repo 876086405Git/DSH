@@ -73,7 +73,7 @@ class _VisitNotices {
         owner: owner,
         clock: visit.clock,
         client: visit.agent._client,
-        apiKey: () => visit.preparing || visit.agent.running ? '' : visit.agent._apiKey(),
+        mind: () => visit.preparing || visit.agent.running ? null : visit.agent._mind(),
         profile: () {
           final persona = visit.ref.read(companionPersonaProvider);
           return CompanionContextProfile(

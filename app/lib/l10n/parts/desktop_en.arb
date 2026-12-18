@@ -1,0 +1,150 @@
+{
+  "desktopChats": "Chats",
+  "desktopDevices": "Devices",
+  "desktopAgents": "Agents",
+  "desktopFoldSidebar": "Hide sidebar",
+  "desktopUnfoldSidebar": "Show sidebar",
+  "desktopResizeSidebar": "Drag to resize the sidebar",
+  "desktopMinimize": "Minimize",
+  "desktopMaximize": "Maximize",
+  "desktopRestore": "Restore",
+  "desktopClose": "Close",
+  "desktopRecent": "Recent",
+  "desktopThisComputer": "This computer",
+  "desktopStarting": "Starting",
+  "desktopFailed": "Not running",
+  "desktopFailedText": "The host on this computer didn't start",
+  "desktopDevicesOnline": "{count, plural, =1{1 device online} other{{count} devices online}}",
+  "@desktopDevicesOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopNoDeviceOnline": "No device online",
+  "desktopShortcuts": "Keyboard shortcuts",
+  "desktopKeySearch": "Search chats",
+  "desktopKeyNewChat": "New chat",
+  "desktopKeySections": "Chats, Hive, Devices, Agents",
+  "desktopKeySidebar": "Hide or show the sidebar",
+  "desktopKeySettings": "Settings",
+  "desktopKeyBack": "Back",
+  "desktopKeySend": "Send",
+  "desktopKeyNewLine": "New line",
+  "desktopKeyHelp": "Shortcuts",
+  "desktopRenameComputer": "Rename this computer",
+  "desktopComputerName": "Computer name",
+  "desktopPairTitle": "Connect a phone",
+  "desktopPairHint": "Scan with DSH Go on your phone",
+  "desktopPairExpires": "Expires in {time}",
+  "@desktopPairExpires": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPairExpired": "Expired",
+  "desktopPairRenew": "New code",
+  "desktopPairCopy": "Copy link",
+  "desktopPaired": "Connected",
+  "desktopPairAnother": "Connect another",
+  "desktopDevicesKnown": "Paired devices",
+  "desktopDevicesKnownHint": "They can reach the agents on this computer",
+  "desktopDevicesNone": "No devices yet",
+  "desktopDevicesNoneHint": "Scan the code to connect a phone",
+  "desktopOnline": "Online",
+  "desktopAway": "Offline",
+  "desktopAwaySince": "Offline · {ago}",
+  "@desktopAwaySince": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopPathLan": "Local network",
+  "desktopPathP2p": "Direct",
+  "desktopPathRelay": "Relay",
+  "desktopRemove": "Remove",
+  "desktopRemoveAsk": "Remove “{name}”?",
+  "@desktopRemoveAsk": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoveText": "It disconnects at once; scan again to reconnect",
+  "desktopJoin": "Join another computer",
+  "desktopJoinHint": "Paste that computer's pairing link",
+  "desktopJoinAction": "Join",
+  "desktopJoinFailed": "Couldn't join; the link may have expired",
+  "desktopHiveRooms": "Rooms",
+  "desktopHiveActivity": "Activity",
+  "desktopDshRunning": "Running",
+  "desktopDshFound": "Found",
+  "desktopNeedsPart": "Needs one component",
+  "desktopWelcome": "Welcome to DSH Go",
+  "desktopWelcomeText": "First what this computer has, then your phone",
+  "desktopStepComputer": "This computer",
+  "desktopStepPhone": "Phone",
+  "desktopStepStart": "Start",
+  "desktopScanTitle": "Agents on this computer",
+  "desktopScanText": "Each one found works here and with your phone",
+  "desktopScanLooking": "Looking…",
+  "desktopCanInstall": "Can be installed",
+  "desktopSignIn": "Sign in",
+  "desktopNext": "Next",
+  "desktopSkip": "Skip",
+  "desktopStart": "Start",
+  "desktopPhoneTitle": "Connect your phone",
+  "desktopReadyTitle": "All set",
+  "desktopReadyText": "Connect a phone later in Devices",
+  "desktopReadyAgents": "{count, plural, =1{1 agent ready} other{{count} agents ready}}",
+  "@desktopReadyAgents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopReadyPhone": "{name} connected",
+  "@desktopReadyPhone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopTipSteer": "While it works, right-click Send to steer, queue or interrupt",
+  "desktopTipReplyMenu": "Right-click a reply to copy, quote or regenerate it",
+  "desktopTipEditResend": "Right-click your message to edit and resend — the original stays",
+  "desktopTipDrawerMenu": "Right-click a chat in the sidebar to pin, rename or archive it",
+  "desktopTipCopyPath": "Right-click a file in a changes card to copy its path",
+  "desktopTipShortcuts": "Enter sends, Shift+Enter adds a line — press Ctrl+/ for all shortcuts",
+  "desktopTipSearch": "Press Ctrl+K to search chats, then use arrows and Enter to open",
+  "desktopAgentRunningHintBusy": "Working · right-click send to interrupt",
+  "desktopActivityTipSpeed": "Right-click pill for live speed",
+  "desktopActivityTipSendModes": "Right-click Send to queue/stop",
+  "desktopActivityTipFork": "Right-click reply to fork/retry",
+  "desktopActivityTipEditResend": "Right-click message to edit",
+  "desktopActivityTipSearch": "Press Ctrl+K to search chats",
+  "desktopActivityTipShortcuts": "Press Ctrl+/ for all shortcuts",
+  "desktopFirewallMissingTitle": "Allow local network access",
+  "desktopFirewallMissingBody": "For phones on the same Wi-Fi to find this computer, Windows needs to allow the DSH Go host on private networks (one-time confirmation).",
+  "desktopFirewallMissingAction": "Allow in Firewall",
+  "desktopFirewallBlockedTitle": "Blocked by Windows Firewall",
+  "desktopFirewallBlockedBody": "A Windows Firewall block rule is stopping phones on the same Wi-Fi from finding this computer. Confirm to replace it with a private-network allow rule.",
+  "desktopFirewallBlockedAction": "Fix Firewall Rule",
+  "desktopFirewallAllowing": "Waiting for confirmation…",
+  "desktopFirewallCancelled": "Confirmation cancelled. This computer works as usual, though phones on Wi-Fi can’t connect yet — you can try again anytime.",
+  "desktopFirewallFailed": "Couldn’t add the firewall rule. Please try again.",
+  "desktopCloseToTray": "Minimize to tray on close",
+  "desktopCloseToTrayHint": "Keep the host running in the tray; turn off to quit when closing the window",
+  "desktopFeelSoundsHint": "Short sounds when you send, when a reply finishes or stops, for approvals, questions, errors and switches",
+  "desktopEnterSends": "Send with Enter",
+  "desktopEnterSendsHint": "When on, Enter sends and Shift+Enter inserts a new line. When off, Ctrl/⌘+Enter sends.",
+  "desktopSoundsSection": "Sounds"
+}

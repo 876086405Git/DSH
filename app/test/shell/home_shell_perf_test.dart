@@ -1,10 +1,16 @@
+import 'package:dsh_app/desktop/platform.dart';
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../chat/support/harness.dart' show testTheme;
+import '../desktop/support.dart' show desktopOverrides, useDesktop;
 import 'golden_harness.dart';
 
 void main() {
@@ -103,6 +109,41 @@ void main() {
     await tester.pump();
     expect(inits, 1, reason: 'toggling motion mode must not unmount and recreate ChatScreen');
     expect(disposes, 0);
+  });
+
+  testWidgets('HomeShell on desktop does not rebuild chatBuilder during window resize', (tester) async {
+    useDesktop(tester, const Size(1280, 800));
+    var chatBuilds = 0;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: desktopOverrides(),
+        child: MaterialApp(
+          theme: testTheme(Brightness.light),
+          locale: AppLocale.zhCN,
+          supportedLocales: AppLocale.supported,
+          localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
+          home: HomeShell(
+            chatBuilder: (_) {
+              chatBuilds++;
+              return const SizedBox.expand(child: Center(child: Text('desktop-chat')));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(isDesktop, isTrue);
+    final initialBuilds = chatBuilds;
+    expect(initialBuilds, greaterThan(0));
+
+    for (final size in const [Size(1180, 760), Size(1024, 700), Size(1440, 900), Size(960, 680)]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+    }
+    expect(chatBuilds, initialBuilds, reason: 'desktop window resize must not rebuild HomeShell or chatBuilder');
+    expect(tester.takeException(), isNull);
   });
 }
 

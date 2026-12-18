@@ -34,6 +34,7 @@ import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_dialog.dart';
 import '../common/bleed.dart';
+import '../hive/second_look_sheet.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/ui_trace.dart';
@@ -42,6 +43,7 @@ import '../pets/pet_perch.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../update/update_sheet.dart' show checkForUpdates;
+import 'agent/agent_mark.dart';
 import 'chat_rows.dart';
 import 'chat_rows_cache.dart';
 import 'media/media_paths.dart';
@@ -60,6 +62,7 @@ import 'widgets/change_card.dart';
 import 'widgets/command_row.dart';
 import 'widgets/message_stamp.dart';
 import 'widgets/notice_row.dart';
+import 'widgets/peer_message.dart';
 import 'widgets/question_card.dart';
 import 'widgets/stream_motion.dart';
 import 'widgets/tool_row.dart';
@@ -1128,7 +1131,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   /// 间距先按它算,交接时不跳)、斜杠指令、非错误提示。
   /// 它们自带上下 4 的留白,彼此之间不再加间距(图形块之间正好 8)。
   static bool _isProcess(ChatRow? row) => switch (row) {
-    ToolCallRow() || ToolGroupRow() || CommandNoticeRow() => true,
+    ToolCallRow() || ToolGroupRow() || PeerTalkRow() || CommandNoticeRow() => true,
     AssistantRow(:final item) => item.text.trimLeft().isEmpty && (item.reasoning.trim().isNotEmpty || item.streaming),
     NoticeRowData(:final item) => item.kind != 'error',
     _ => false,
@@ -1274,6 +1277,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       onRegenerate: prompt == null ? null : () => _regenerate(item, prompt),
       regenerating: _regeneratingId == item.id,
       onQuote: widget.onQuote == null ? null : _quote,
+      onSecondLook: prompt == null || _hers || ref.read(secondLookProvider('dsh')).isEmpty
+          ? null
+          : () => _secondLook(chat),
       footnote: footnote == null ? null : _footnote(footnote),
       onTap: stamp == null ? null : () => _toggleStamp(item.key),
       stamp: stamp == null ? null : MessageStampLine(id: item.key, open: _stamp, label: stamp),
@@ -1305,6 +1311,11 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
             )
           : message,
     );
+  }
+
+  Future<void> _secondLook(ChatController chat) async {
+    final ask = await showSecondLookSheet(context, self: 'dsh');
+    if (ask != null) await chat.send(ask);
   }
 
   Widget _footnote(TurnTrace trace) => Consumer(
@@ -1532,7 +1543,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     final (seq, messageKey, directTurn) = switch (row) {
       AssistantRow(:final item) => (item.seq, item.rowKey, null),
       ToolCallRow(:final item) => (item.seq, null, null),
-      ToolGroupRow(:final tools) => (tools.first.seq, null, null),
+      ToolGroupRow(:final tools) || PeerTalkRow(:final tools) => (tools.first.seq, null, null),
       TurnProcessRow(:final trace) => (null, null, trace.turn),
       _ => (null, null, null),
     };
@@ -1570,6 +1581,16 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   }
 
   Widget _userBubble(String key, UserChatItem item) {
+    final peer = parsePeerDelivery(item.requestId, item.text);
+    if (peer != null) {
+      return PeerMessages(
+        delivery: peer,
+        items: _builtState?.items ?? const [],
+        attachments: item.images.isEmpty
+            ? null
+            : SentAttachments.echoed(sessionId: widget.sessionId, images: item.images, files: const []),
+      );
+    }
     final bubble = UserBubble(
       text: withoutAppNotes(item.text),
       attachments: item.images.isEmpty && item.files.isEmpty
@@ -1622,6 +1643,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         autoAnswered: _autoAnswered,
         onOpenSubagent: _openSubagent,
       ),
+      final PeerTalkRow row => PeerTalk(row: row, self: AgentMark.dshId),
       final TurnProcessRow row => TurnProcess(
         row: row,
         settle: _settling.remove(row.key),

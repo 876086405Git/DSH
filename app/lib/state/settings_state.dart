@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../companion/companion_mind.dart';
+import '../desktop/platform.dart';
 import '../performance/performance_state.dart';
 import '../secrets/secure_storage.dart';
 import 'prompt_enhance_local.dart' show promptEnhanceDefaultModel;
@@ -27,8 +31,12 @@ class AppSettings {
     this.foldCompletedTurns = true,
     this.visualReplies = true,
     this.promptEnhanceModel = 'deepseek-flash',
+    this.hiveAcross = true,
+    this.hiveSeen = false,
     this.customProviderIds = const {},
     this.companionLightModel = 'deepseek-flash',
+    this.companionPicked,
+    this.companionTyped,
     this.loaded = false,
   });
 
@@ -76,6 +84,12 @@ class AppSettings {
   /// 「提示词增强」用哪个模型：手机本地直连时发给 api.deepseek.com 的 model 名。
   /// 取值见 `promptEnhanceModels`（prompt_enhance_local.dart）。
   final String promptEnhanceModel;
+  /// Agents on the person's devices may talk to each other. They do it through this phone,
+  /// which is linked to all of them, so this is where it is decided.
+  final bool hiveAcross;
+
+  /// The person has been to the hive: from then on every conversation has the way back to it.
+  final bool hiveSeen;
 
   /// Custom providers created on the local engine whose key is kept on the
   /// phone ([ProviderKeyVault]). Known at launch, before the engine runs, so
@@ -87,6 +101,16 @@ class AppSettings {
 
   /// The DeepSeek model the companion uses in light mode (伙伴小屋 → 她的模型).
   final String companionLightModel;
+
+  /// Another service's model picked for her instead; null for DeepSeek's own.
+  final CompanionMind? companionPicked;
+
+  /// The last one typed by hand (别的模型), there to come back to.
+  final CompanionMind? companionTyped;
+
+  /// What she thinks with on the phone.
+  CompanionMind get companionMind =>
+      companionPicked ?? CompanionMind.deepseek(apiKey: apiKey, model: companionLightModel);
 
   /// A DeepSeek key or a custom provider on the local engine.
   bool get hasModelAccess => hasApiKey || customProviderIds.isNotEmpty;
@@ -106,8 +130,12 @@ class AppSettings {
     bool? foldCompletedTurns,
     bool? visualReplies,
     String? promptEnhanceModel,
+    bool? hiveAcross,
+    bool? hiveSeen,
     Set<String>? customProviderIds,
     String? companionLightModel,
+    CompanionMind? Function()? companionPicked,
+    CompanionMind? companionTyped,
     bool? loaded,
   }) => AppSettings(
     apiKey: apiKey ?? this.apiKey,
@@ -124,8 +152,12 @@ class AppSettings {
     foldCompletedTurns: foldCompletedTurns ?? this.foldCompletedTurns,
     visualReplies: visualReplies ?? this.visualReplies,
     promptEnhanceModel: promptEnhanceModel ?? this.promptEnhanceModel,
+    hiveAcross: hiveAcross ?? this.hiveAcross,
+    hiveSeen: hiveSeen ?? this.hiveSeen,
     customProviderIds: customProviderIds ?? this.customProviderIds,
     companionLightModel: companionLightModel ?? this.companionLightModel,
+    companionPicked: companionPicked == null ? this.companionPicked : companionPicked(),
+    companionTyped: companionTyped ?? this.companionTyped,
     loaded: loaded ?? this.loaded,
   );
 }
@@ -138,6 +170,8 @@ abstract final class ChatTextSize {
 
   static bool isValidScale(double scale) => scale.isFinite && scale >= min / base && scale <= max / base;
 }
+
+typedef _Credentials = ({String apiKey, Set<String> providerIds, CompanionMind? picked, CompanionMind? typed});
 
 class SettingsController extends Notifier<AppSettings> {
   static const _apiKeyKey = 'deepseek_api_key';
@@ -153,7 +187,12 @@ class SettingsController extends Notifier<AppSettings> {
   static const _foldTurnsKey = 'fold_completed_turns';
   static const _visualRepliesKey = 'visual_replies';
   static const _promptEnhanceModelKey = 'prompt_enhance_model';
+  static const _hiveAcrossKey = 'hive_across';
+  static const _hiveSeenKey = 'hive_seen';
   static const _companionLightModelKey = 'companion_light_model';
+  // In the secure storage whole: they carry a key or a service's own headers.
+  static const _companionPickedKey = 'companion_mind';
+  static const _companionTypedKey = 'companion_mind_typed';
   static const _secure = AppSecureStorage();
   late Future<void> _loaded;
 
@@ -166,13 +205,19 @@ class SettingsController extends Notifier<AppSettings> {
     return const AppSettings(autoStartLocalExplicit: false);
   }
 
-  Future<({String apiKey, Set<String> providerIds})> _readCredentials(ProviderKeyVault vault) async {
+  static CompanionMind? _mind(String? stored, Map<String, String> providerKeys) =>
+      stored == null ? null : CompanionMind.fromJson(jsonDecode(stored) as Map<String, Object?>, providerKeys);
+
+  Future<_Credentials> _readCredentials(ProviderKeyVault vault) async {
     if (vault is SecureProviderKeyVault && vault.sharesAppSecureStorage) {
       try {
         final all = await _secure.readAll();
+        final keys = SecureProviderKeyVault.extractProviderKeys(all);
         return (
           apiKey: all[_apiKeyKey] ?? '',
-          providerIds: SecureProviderKeyVault.extractProviderKeys(all).keys.toSet(),
+          providerIds: keys.keys.toSet(),
+          picked: _mind(all[_companionPickedKey], keys),
+          typed: _mind(all[_companionTypedKey], keys),
         );
       } catch (_) {
         // Keystore `readAll` failed (e.g. a corrupted entry); still try the
@@ -183,14 +228,22 @@ class SettingsController extends Notifier<AppSettings> {
         } catch (_) {
           // Keystore unavailable or corrupted; the user can re-enter the key.
         }
-        return (apiKey: apiKey, providerIds: const <String>{});
+        return (apiKey: apiKey, providerIds: const <String>{}, picked: null, typed: null);
       }
     }
-    final results = await Future.wait<Object?>([
-      _secure.read(key: _apiKeyKey).then<String>((v) => v ?? '', onError: (Object _) => ''),
-      vault.readAll().then<Set<String>>((m) => m.keys.toSet(), onError: (Object _) => const <String>{}),
-    ]);
-    return (apiKey: results[0]! as String, providerIds: results[1]! as Set<String>);
+    Future<String?> read(String key) => _secure.read(key: key).then<String?>((v) => v, onError: (Object _) => null);
+    final (apiKey, keys, picked, typed) = await (
+      read(_apiKeyKey),
+      vault.readAll().catchError((Object _) => const <String, String>{}),
+      read(_companionPickedKey),
+      read(_companionTypedKey),
+    ).wait;
+    return (
+      apiKey: apiKey ?? '',
+      providerIds: keys.keys.toSet(),
+      picked: _mind(picked, keys),
+      typed: _mind(typed, keys),
+    );
   }
 
   Future<void> _load() async {
@@ -204,7 +257,7 @@ class SettingsController extends Notifier<AppSettings> {
     );
     final results = await Future.wait<Object?>([credsFuture, prefsFuture, perfFuture]);
     if (!ref.mounted) return;
-    final creds = results[0]! as ({String apiKey, Set<String> providerIds});
+    final creds = results[0]! as _Credentials;
     final prefs = results[1] as SharedPreferences?;
     final explicitAutoStart = prefs?.containsKey(_autoStartKey) ?? false;
     final scale = prefs?.get(_chatTextScaleKey);
@@ -221,14 +274,19 @@ class SettingsController extends Notifier<AppSettings> {
       phoneStorage: prefs?.getBool(_phoneStorageKey) ?? false,
       webPhoneLayout: prefs?.getBool(_webPhoneLayoutKey) ?? true,
       chatSuggestions: prefs?.getBool(_chatSuggestionsKey) ?? true,
-      hardwareEnterSends: prefs?.getBool(_hardwareEnterKey) ?? false,
+      // A computer's keyboard: Enter sends, Shift+Enter breaks the line.
+      hardwareEnterSends: prefs?.getBool(_hardwareEnterKey) ?? isDesktop,
       chatTextScale: scale is double && ChatTextSize.isValidScale(scale) ? scale : 1.0,
       foldCompletedTurns: prefs?.getBool(_foldTurnsKey) ?? true,
       visualReplies: prefs?.getBool(_visualRepliesKey) ?? true,
           promptEnhanceModel:
               prefs?.getString(_promptEnhanceModelKey) ?? promptEnhanceDefaultModel,
+      hiveAcross: prefs?.getBool(_hiveAcrossKey) ?? true,
+      hiveSeen: prefs?.getBool(_hiveSeenKey) ?? false,
       customProviderIds: creds.providerIds,
       companionLightModel: prefs?.getString(_companionLightModelKey) ?? const AppSettings().companionLightModel,
+      companionPicked: creds.picked,
+      companionTyped: creds.typed,
       loaded: true,
     );
   }
@@ -241,7 +299,12 @@ class SettingsController extends Notifier<AppSettings> {
     if (!ref.mounted) return;
     final creds = await _readCredentials(ref.read(providerKeyVaultProvider));
     if (!ref.mounted) return;
-    state = state.copyWith(apiKey: creds.apiKey, customProviderIds: creds.providerIds);
+    state = state.copyWith(
+      apiKey: creds.apiKey,
+      customProviderIds: creds.providerIds,
+      companionPicked: () => creds.picked,
+      companionTyped: creds.typed,
+    );
   }
 
   /// Keeps [key] for the local engine's custom provider [id] (see
@@ -249,13 +312,37 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> saveProviderKey(String id, String key) async {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     await ref.read(providerKeyVaultProvider).write(id, key);
-    state = state.copyWith(customProviderIds: {...state.customProviderIds, id});
+    state = state.copyWith(
+      customProviderIds: {...state.customProviderIds, id},
+      companionPicked: () => _borrowed(id)?.copyWith(apiKey: key) ?? state.companionPicked,
+    );
   }
 
   Future<void> removeProviderKey(String id) async {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     await ref.read(providerKeyVaultProvider).delete(id);
-    state = state.copyWith(customProviderIds: {...state.customProviderIds}..remove(id));
+    state = state.copyWith(
+      customProviderIds: {...state.customProviderIds}..remove(id),
+      companionPicked: () => _borrowed(id)?.copyWith(apiKey: '') ?? state.companionPicked,
+    );
+  }
+
+  /// What she thinks with, when its key is the provider [id]'s.
+  CompanionMind? _borrowed(String id) => state.companionPicked?.keyRef == id ? state.companionPicked : null;
+
+  /// The provider [id] was edited on this phone's engine: one she borrows
+  /// moves with it, so its key never goes to the address it left.
+  Future<void> followProvider(
+    String id, {
+    required ProviderApi api,
+    required String baseUrl,
+    Map<String, String>? headers,
+  }) async {
+    final mind = _borrowed(id);
+    if (mind == null) return;
+    await (companionSpeaks(api)
+        ? setCompanionMind(mind.copyWith(api: api, baseUrl: baseUrl, headers: headers))
+        : setCompanionLightModel(state.companionLightModel));
   }
 
   Future<void> setApiKey(String key) async {
@@ -313,10 +400,20 @@ class SettingsController extends Notifier<AppSettings> {
     if (ref.mounted) state = state.copyWith(chatTextScale: value);
   }
 
+  /// Back to DeepSeek's own [model].
   Future<void> setCompanionLightModel(String model) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_companionLightModelKey, model);
-    state = state.copyWith(companionLightModel: model);
+    if (state.companionPicked != null) await _secure.delete(key: _companionPickedKey);
+    state = state.copyWith(companionLightModel: model, companionPicked: () => null);
+  }
+
+  /// She thinks with [mind] from her next round on; one [typed] by hand is kept to come back to.
+  Future<void> setCompanionMind(CompanionMind mind, {bool typed = false}) async {
+    final stored = jsonEncode(mind.toJson());
+    await _secure.write(key: _companionPickedKey, value: stored);
+    if (typed) await _secure.write(key: _companionTypedKey, value: stored);
+    state = state.copyWith(companionPicked: () => mind, companionTyped: typed ? mind : null);
   }
 
   Future<void> setFoldCompletedTurns(bool value) async {
@@ -337,7 +434,19 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setPromptEnhanceModel(String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_promptEnhanceModelKey, value);
-    state = state.copyWith(promptEnhanceModel: value);
+      state = state.copyWith(promptEnhanceModel: value);
+  }
+
+  Future<void> setHiveAcross(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_hiveAcrossKey, value);
+    state = state.copyWith(hiveAcross: value);
+  }
+
+  Future<void> markHiveSeen() async {
+    if (state.hiveSeen) return;
+    state = state.copyWith(hiveSeen: true);
+    await (await SharedPreferences.getInstance()).setBool(_hiveSeenKey, true);
   }
 
   Future<void> setWebPhoneLayout(bool value) async {

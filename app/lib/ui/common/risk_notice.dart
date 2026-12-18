@@ -150,6 +150,15 @@ abstract final class RiskNotices {
     ask: AskAiTopic.allowForChat,
   );
 
+  /// Hive ask's 本房间放行 `[name]`: this room member only, reversible from member permissions.
+  static RiskNotice allowForRoom(String name) => RiskNotice(
+    id: 'hive.allow-for-room',
+    level: RiskLevel.medium,
+    title: appL10n.riskAllowForRoomTitle(name),
+    body: appL10n.riskAllowForRoomBody(name),
+    action: appL10n.riskAllowForRoomAction(name),
+  );
+
   /// 不打扰模式 › Root and 自动恢复无障碍's 申请 root 授权: the root manager's
   /// own prompt comes next.
   static RiskNotice get rootChannel => RiskNotice(

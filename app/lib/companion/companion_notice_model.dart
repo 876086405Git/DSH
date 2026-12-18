@@ -49,7 +49,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
   CompanionNoticeModel({
     required this.owner,
     required this.client,
-    required this.apiKey,
+    required this.mind,
     required this.profile,
     required this.defaultPersona,
     this.clock,
@@ -61,7 +61,10 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
   final CompanionMemoryOwner owner;
   final CompanionInitiativeClock Function()? clock;
   final http.Client Function() client;
-  final String Function() apiKey, defaultPersona;
+
+  /// Null while she is busy with the person.
+  final CompanionMind? Function() mind;
+  final String Function() defaultPersona;
   final CompanionContextProfile Function() profile;
   final void Function(CompanionUsage)? onUsage;
   final void Function(Map<String, Object?>, {required bool partial})? onUsageSettled;
@@ -71,7 +74,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
   static Future<String> _prompt() => rootBundle.loadString('assets/companion/notice_triage.md');
 
   @override
-  bool get configured => apiKey().trim().isNotEmpty;
+  bool get configured => mind()?.configured ?? false;
 
   @override
   void cancel() {
@@ -95,28 +98,27 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
     if (!current() || !await authorize() || !current()) {
       throw const CompanionNoticeFailure('cancelled');
     }
-    final key = apiKey().trim();
-    if (key.isEmpty) throw const CompanionNoticeFailure('no_key');
+    final mind = this.mind();
+    if (mind == null || !mind.configured) throw const CompanionNoticeFailure('no_key');
     final system = companionContextSystem(profile: profile(), defaultPersona: defaultPersona(), fixedRules: prompt);
     final messages = <Map<String, Object?>>[
       {'role': 'user', 'content': companionNoticeInput(batch)},
     ];
-    final body = companionAgentRequestBody(system: system, messages: messages, maxTokens: maxTokens);
-    final model = companionLightModel;
+    final body = companionAgentRequestBody(system: system, messages: messages, mind: mind, maxTokens: maxTokens);
     final id = owner.store.reserveRequest(
       category: 'notice',
-      provider: 'deepseek',
-      model: model,
+      provider: mind.provider,
+      model: mind.model,
       inputTokens: estimateCompanionMemoryTokens(jsonEncode(body)),
       outputTokens: maxTokens,
     );
     if (id == null) throw const CompanionNoticeFailure('budget');
-    final request = _active = CompanionAgentModelRequest(id, lightModel: model);
+    final request = _active = CompanionAgentModelRequest(id);
     owner.retainReceipt(request.settled.future);
     try {
       final message = await request.read(
         client: client(),
-        apiKey: key,
+        mind: mind,
         system: system,
         messages: messages,
         tools: const [],
@@ -156,7 +158,12 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
           } on SqliteException catch (error) {
             if (request.sent && const [SqlError.SQLITE_BUSY, SqlError.SQLITE_LOCKED, SqlError.SQLITE_READONLY]
                 .contains(error.resultCode)) {
-              request.finalized = owner.store.deferNoticeUsage(requestId: id, model: model, usage: receipt);
+              request.finalized = owner.store.deferNoticeUsage(
+                requestId: id,
+                provider: mind.provider,
+                model: mind.model,
+                usage: receipt,
+              );
             }
             rethrow;
           }
@@ -176,7 +183,7 @@ class CompanionNoticeModel implements CompanionNoticeModelTransport {
         throw const CompanionNoticeFailure('model_response');
       }
       return companionNoticeDecisions(
-        message.content.map((block) => block['text'] as String).join(),
+        message.text,
         batch,
         fingerprint: fingerprint,
         batchClock: batchClock,

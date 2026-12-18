@@ -11,12 +11,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
+import '../../desktop/ui/desktop_frame.dart';
 import '../../links/app_links.dart';
 import '../../pets/overlay_channel.dart' show petOverlayChannelProvider;
 import '../../pets/pet_overlay_bridge.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/android_features.dart';
 import '../../state/drawer_view_state.dart' show drawerSelectionProvider;
+import '../../state/hive_state.dart' show hiveAcrossBridgeProvider;
 import '../../state/quick_panel_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
@@ -106,6 +109,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
 
   /// The same for [_quickPanel].
   final _quickPanelOpen = ValueNotifier<bool>(false);
+
+  late final _openSignals = Listenable.merge([_drawerOpen, _quickPanelOpen]);
 
   /// The pulled-over drawer's identity bar height: its notices stand above it.
   final _identityBar = ValueNotifier<double>(0);
@@ -295,19 +300,112 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     };
   }
 
+  List<Widget> _backgroundHosts() => [
+    // Notifications: routes taps, raises the in-app banner (draws nothing here).
+    ChatAlertHost(onReveal: _revealChat),
+    // Background running cut off by the phone, or on HarmonyOS suspended with the app:
+    // one line under the header (draws nothing here).
+    if (ref.watch(androidSystemFeaturesProvider))
+      const BackgroundNetHost()
+    else ...[
+      const BackgroundPauseHost(),
+      if (ref.watch(operatingSystemProvider) == 'ohos') ...[
+        // 系统操作: its session and a handoff's prompt (draws nothing here).
+        const SystemActionsHost(),
+        // How a reset asked for before the app reopened came out (draws nothing).
+        const ResetReceiptHost(),
+      ],
+    ],
+    // Daily update check + install resume (draws nothing).
+    const UpdateLaunchCheck(),
+    // The voice model chosen during setup: download, resume, ready / failed notices (draws nothing).
+    const VoiceModelHost(),
+    // 公测版: once in a while, an invitation to star the project (draws nothing).
+    StarPromptHost(drawer: _drawer, quickPanel: _quickPanel),
+    // App links / shared files: routes them to their feature (draws nothing).
+    const LinkHost(),
+    // Pairing links for the companion's neighbors: asks before pairing (draws nothing).
+    const SocialInviteHost(),
+    // Share codes (分享码): registers its links and files with the router.
+    const ShareCodeHost(),
+    // Character cards opened with the app: into 酒馆.
+    const TavernIntakeHost(),
+    // Share sheet, launcher shortcuts, the tile: into the chat (draws nothing).
+    SystemEntryHost(onReveal: _revealChat),
+    // Forum links (sign-in return, topics): registers them with the router.
+    const ForumLinkHost(),
+    // DS Bot: keeps its feed and notifications alive with the shell.
+    const BotAlertsHost(),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final width = _drawerWidth(context);
+    final desktop = isDesktop;
     final sessionId = ref.watch(currentSessionProvider);
-    final prefs = ref.watch(layoutPrefsProvider);
-    // Multi-select in a list on screen (the open drawer, or the sidebar):
-    // back ends it before anything else.
-    final selecting = ref.watch(drawerSelectionProvider.select((s) => s != null));
     // An external agent engine (Claude Code, Codex…) has its own chat, and the
     // panels show its conversation, new or not, instead of the DSH one behind it;
     // opening a DSH conversation from the drawer goes back to DSH.
     final engine = ref.watch(activeAgentBackendProvider);
     final external = engine != null;
+    ref.listen(currentSessionProvider, (previous, next) {
+      if (next != null && next != previous && ref.read(activeAgentBackendProvider) != null) {
+        unawaited(ref.read(agentBackendChoiceProvider.notifier).select(null));
+      }
+    });
+    // Another engine is another page: an agent's eases in rather than
+    // swapping under the finger that picked it.
+    final chat =
+        widget.chatBuilder?.call(_onMenu) ??
+        KeyedSubtree(
+          key: ValueKey(engine ?? ''),
+          child: external
+              ? FluidFadeIn(child: AgentChatScreen(onOpenDrawer: _onMenu))
+              : ChatScreen(onOpenDrawer: _onMenu, backdrop: false),
+        );
+    // The floating pet outside the app hears every pet state.
+    ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
+    // Keep the phone's cross-device HiveNode mesh link alive while connected to a paired computer.
+    if (!desktop) ref.listen<void>(hiveAcrossBridgeProvider, (_, _) {});
+
+    // A computer has its own window frame (no drawer or quick panel to pull):
+    // skip mobile-only MediaQuery / adaptive-layout / drawer watches so resizing
+    // the desktop window never rebuilds HomeShell or its chat subtree.
+    if (desktop) {
+      return SafeModeNoticeListener(
+        child: PhoneStopWatcher(
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: dshSystemOverlay(Theme.of(context).brightness),
+            child: WallpaperBackdrop(
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                // The chat screen handles the keyboard itself.
+                resizeToAvoidBottomInset: false,
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ..._backgroundHosts(),
+                    DesktopFrame(
+                      chat: chat,
+                      panel: external
+                          ? const AgentDetailPanel(key: ValueKey('agent-detail-panel'))
+                          : sessionId == null
+                          ? null
+                          : SessionDetailPage.panel(key: ValueKey(sessionId), sessionId: sessionId),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final width = _drawerWidth(context);
+    final prefs = ref.watch(layoutPrefsProvider);
+    // Multi-select in a list on screen (the open drawer, or the sidebar):
+    // back ends it before anything else.
+    final selecting = ref.watch(drawerSelectionProvider.select((s) => s != null));
     final layout = _layout = AdaptiveLayout.resolve(
       window: MediaQuery.sizeOf(context),
       padding: MediaQuery.paddingOf(context),
@@ -327,28 +425,10 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         if (mounted) _quickPanel.value = 0;
       });
     }
-    ref.listen(currentSessionProvider, (previous, next) {
-      if (next != null && next != previous && ref.read(activeAgentBackendProvider) != null) {
-        unawaited(ref.read(agentBackendChoiceProvider.notifier).select(null));
-      }
-    });
-    // Another engine is another page: an agent's eases in rather than
-    // swapping under the finger that picked it.
-    final chat =
-        widget.chatBuilder?.call(_onMenu) ??
-        KeyedSubtree(
-          key: ValueKey(engine ?? ''),
-          child: external
-              ? FluidFadeIn(child: AgentChatScreen(onOpenDrawer: _onMenu))
-              : ChatScreen(onOpenDrawer: _onMenu, backdrop: false),
-        );
-    // The floating pet outside the app hears every pet state.
-    ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
-    final openSignals = Listenable.merge([_drawerOpen, _quickPanelOpen]);
     return SafeModeNoticeListener(
       child: PhoneStopWatcher(
         child: ListenableBuilder(
-          listenable: openSignals,
+          listenable: _openSignals,
           builder: (context, child) => PopScope(
             canPop: !_drawerOpen.value && !_quickPanelOpen.value && !(selecting && sidebar),
             onPopInvokedWithResult: (didPop, _) {
@@ -379,43 +459,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                   body: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Notifications: routes taps, raises the in-app banner (draws nothing here).
-                      ChatAlertHost(onReveal: _revealChat),
-                      // Background running cut off by the phone, or on HarmonyOS suspended with the app:
-                      // one line under the header (draws nothing here).
-                      if (ref.watch(androidSystemFeaturesProvider))
-                        const BackgroundNetHost()
-                      else ...[
-                        const BackgroundPauseHost(),
-                        if (ref.watch(operatingSystemProvider) == 'ohos') ...[
-                          // 系统操作: its session and a handoff's prompt (draws nothing here).
-                          const SystemActionsHost(),
-                          // How a reset asked for before the app reopened came out (draws nothing).
-                          const ResetReceiptHost(),
-                        ],
-                      ],
-                      // Daily update check + install resume (draws nothing).
-                      const UpdateLaunchCheck(),
-                      // The voice model chosen during setup: download, resume, ready / failed notices (draws nothing).
-                      const VoiceModelHost(),
-                      // 公测版: once in a while, an invitation to star the project (draws nothing).
-                      StarPromptHost(drawer: _drawer, quickPanel: _quickPanel),
-                      // App links / shared files: routes them to their feature (draws nothing).
-                      const LinkHost(),
-                      // Pairing links for the companion's neighbors: asks before pairing (draws nothing).
-                      const SocialInviteHost(),
-                      // Share codes (分享码): registers its links and files with the router.
-                      const ShareCodeHost(),
-                      // Character cards opened with the app: into 酒馆.
-                      const TavernIntakeHost(),
-                      // Share sheet, launcher shortcuts, the tile: into the chat (draws nothing).
-                      SystemEntryHost(onReveal: _revealChat),
-                      // Forum links (sign-in return, topics): registers them with the router.
-                      const ForumLinkHost(),
-                      // DS Bot: keeps its feed and notifications alive with the shell.
-                      const BotAlertsHost(),
+                      ..._backgroundHosts(),
                       ListenableBuilder(
-                        listenable: openSignals,
+                        listenable: _openSignals,
                         builder: (context, child) =>
                             ExcludeSemantics(excluding: _drawerOpen.value || _quickPanelOpen.value, child: child!),
                         child: _SideParallax(

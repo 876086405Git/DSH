@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:dsh_app/companion/companion_agent_tools.dart';
 import 'package:dsh_app/companion/companion_context.dart';
 import 'package:dsh_app/companion/companion_local.dart';
-import 'package:dsh_app/companion/companion_light.dart' show companionLightModel, companionLightModels;
+import 'package:dsh_app/companion/companion_light.dart' show CompanionMind, companionLightModels;
 import 'package:dsh_app/companion/companion_lines.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
@@ -18,12 +18,15 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+/// The phone model picked while a test runs.
+var _lightModel = companionLightModels.first;
+
 void _changeModelAfterDispatch(String wireModel, Object? reservedModel) {
-  final original = companionLightModel;
+  final original = _lightModel;
   expect(wireModel, original);
   expect(reservedModel, wireModel);
-  addTearDown(() => companionLightModel = original);
-  companionLightModel = companionLightModels.firstWhere((model) => model != original);
+  addTearDown(() => _lightModel = original);
+  _lightModel = companionLightModels.firstWhere((model) => model != original);
 }
 
 const _usage = {
@@ -248,7 +251,7 @@ class _Phone {
     String key = 'test',
     int Function(String)? estimate,
   }) {
-    final route = CompanionLightMemoryTransport(apiKey: () => key, client: () => MockClient(answer));
+    final route = CompanionLightMemoryTransport(mind: CompanionMind.deepseek(apiKey: key), client: () => MockClient(answer));
     return worker = CompanionMemoryWorker(
       store: store,
       transport: () => route,
@@ -548,7 +551,7 @@ void main() {
       final phone = _Phone(sqlite3.open(path), day);
       final room = Object();
       final requests = <Map<String, Object?>>[];
-      final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () => MockClient((request) async {
+      final route = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek(apiKey: 'test'), client: () => MockClient((request) async {
         requests.add(_input(request));
         return _reply('Nothing further to save.');
       }));
@@ -1155,8 +1158,8 @@ void main() {
             final answer = Completer<http.Response>();
             var posts = 0;
             late String wireModel;
-            final route = CompanionLightMemoryTransport(
-              apiKey: () => 'test',
+            CompanionLightMemoryTransport route() => CompanionLightMemoryTransport(
+              mind: CompanionMind.deepseek(apiKey: 'test', model: _lightModel),
               client: () => MockClient((request) {
                 posts++;
                 wireModel = (jsonDecode(request.body) as Map)['model'] as String;
@@ -1165,7 +1168,7 @@ void main() {
               }),
             );
             final room = Object();
-            phone.memory.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+            phone.memory.enter(room, transport: route, estimateTokens: estimateCompanionMemoryTokens);
             final wording = invitation
                 ? phone.memory.followup(room, selected, persona: '自然', offsetMinutes: 480, isCurrent: () => true)
                 : phone.memory.memoryInitiative(
@@ -1234,9 +1237,9 @@ void main() {
   for (final kind in ['invitation', 'topic', 'extract', 'organize']) {
     for (final initialModel in [companionLightModels.first, companionLightModels.last]) {
       test('a worker sends its reserved model across a settings microtask ($kind, $initialModel)', () async {
-        final previous = companionLightModel;
-        addTearDown(() => companionLightModel = previous);
-        companionLightModel = initialModel;
+        final previous = _lightModel;
+        addTearDown(() => _lightModel = previous);
+        _lightModel = initialModel;
         final replacement = companionLightModels.firstWhere((value) => value != initialModel);
         final directory = Directory.systemTemp.createTempSync('worker-reserved-model-');
         addTearDown(() => directory.deleteSync(recursive: true));
@@ -1252,10 +1255,10 @@ void main() {
         if (kind == 'organize') phone.now += Duration.millisecondsPerDay;
         final arrived = Completer<String>(), answer = Completer<http.Response>();
         var posts = 0;
-        final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () {
+        CompanionLightMemoryTransport route() => CompanionLightMemoryTransport(mind: CompanionMind.deepseek(apiKey: 'test', model: _lightModel), client: () {
           final reserved = phone.store.requests().single;
           expect([reserved['model'], reserved['sent_at_ms']], [initialModel, null]);
-          scheduleMicrotask(() => companionLightModel = replacement);
+          scheduleMicrotask(() => _lightModel = replacement);
           return MockClient((request) {
             posts++;
             arrived.complete((jsonDecode(request.body) as Map)['model'] as String);
@@ -1263,7 +1266,7 @@ void main() {
           });
         });
         final room = Object();
-        phone.memory.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+        phone.memory.enter(room, transport: route, estimateTokens: estimateCompanionMemoryTokens);
         final running = switch (kind) {
           'invitation' => phone.memory.followup(room, capture!, persona: '自然', offsetMinutes: 480, isCurrent: () => true),
           'topic' => phone.memory.memoryInitiative(room, capture!, persona: '自然', offsetMinutes: 480, isCurrent: () => true),
@@ -1297,7 +1300,7 @@ void main() {
           expect((row['raw_usage']! as Map)['model'], initialModel);
           expect([row['id'], row['sent_at_ms'], row['terminal'], row['input_uncached'], row['output_tokens']],
               [original['id'], original['sent_at_ms'], 'complete', 20, 12]);
-          expect(companionLightModel, replacement);
+          expect(_lightModel, replacement);
           expect(posts, 1);
           expect(cold.messages(), isEmpty);
         } finally {
@@ -1351,7 +1354,7 @@ void main() {
           SharedPreferences.setMockInitialValues({});
           final client = MockClient(forward);
           addTearDown(client.close);
-          final lines = await companionLinesWrite(client: client, apiKey: 'local', character: 'reader',
+          final lines = await companionLinesWrite(client: client, mind: const CompanionMind.deepseek(apiKey: 'local'), character: 'reader',
               fingerprint: 'rain', persona: '自然简短', language: 'zh');
           expect(lines?['pat'], [line]);
           expect((await companionLinesCached('reader', 'rain'))?['pat'], [line]);
@@ -2490,7 +2493,7 @@ void main() {
         final answer = Completer<http.Response>();
         var posts = 0;
         late String wireModel;
-        final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () => MockClient((request) {
+        CompanionLightMemoryTransport route() => CompanionLightMemoryTransport(mind: CompanionMind.deepseek(apiKey: 'test', model: _lightModel), client: () => MockClient((request) {
           posts++;
           wireModel = (jsonDecode(request.body) as Map)['model'] as String;
           expect(_input(request)['kind'], kind);
@@ -2498,7 +2501,7 @@ void main() {
           return answer.future;
         }));
         final room = Object();
-        phone.memory.enter(room, transport: () => route, estimateTokens: estimateCompanionMemoryTokens);
+        phone.memory.enter(room, transport: route, estimateTokens: estimateCompanionMemoryTokens);
         final running = kind == 'extract'
             ? phone.memory.extract(room, forceTail: true, offsetMinutes: 480)
             : phone.memory.consolidate(room, offsetMinutes: 480);
@@ -2517,7 +2520,7 @@ void main() {
           // Create the historical layout through the production writer. Damage
           // only its table page while both SQLite handles are closed.
           phone.store.deferAgentMaintenanceUsage(archiveId: phone.store.archiveId, turnId: 'older-turn',
-              requestId: 'older-request', provider: route.provider, model: wireModel, usage: {'terminal': 'complete'});
+              requestId: 'older-request', provider: 'deepseek', model: wireModel, usage: {'terminal': 'complete'});
           final side = File('$path.screen-usage.sqlite');
           final probe = sqlite3.open(side.path);
           final page = probe.select("SELECT rootpage FROM sqlite_schema WHERE name='maintenance_receipts'").single['rootpage'] as int;
@@ -2883,7 +2886,7 @@ void main() {
       },
     );
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'test',
+      mind: const CompanionMind.deepseek(apiKey: 'test'),
       client: () => MockClient.streaming((request, body) async {
         await body.drain<void>();
         return http.StreamedResponse(wire.stream, 200);

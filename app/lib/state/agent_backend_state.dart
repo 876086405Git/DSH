@@ -122,6 +122,7 @@ class AgentChatView {
     this.pending,
     this.session,
     this.saved,
+    this.pendingMode,
     this.capabilities = const AgentSessionCapabilities(),
     this.opening = false,
     this.waking = false,
@@ -156,6 +157,9 @@ class AgentChatView {
   /// opening, or it does not run on the Host (what the phone kept of it
   /// shows: see [asleep]). Null with [session], and on a new chat.
   final AgentConversation? saved;
+
+  /// Per-conversation permission mode chosen while [asleep], applied on resume.
+  final String? pendingMode;
   final AgentSessionCapabilities capabilities;
 
   /// Starting the session (the agent process is launching), or attaching to it.
@@ -208,6 +212,7 @@ class AgentChatView {
     pending: pending,
     session: session,
     saved: saved,
+    pendingMode: pendingMode,
     capabilities: capabilities,
     opening: opening,
     waking: waking,
@@ -228,8 +233,10 @@ class AgentChatView {
   }
 
   String? get model => transcript.model ?? capabilities.model;
-  String? get mode => transcript.mode ?? capabilities.mode;
+  String? get mode => pendingMode ?? transcript.mode ?? capabilities.mode;
   String? get effort => transcript.effort ?? capabilities.effort;
+  bool get isBypassMode => agentModeIsBypass(mode);
+  bool get syntheticBypass => isBypassMode && (transcript.syntheticBypass || capabilities.syntheticBypass);
 
   /// Told at its next step while a turn runs: Claude and Codex. An ACP agent
   /// runs one prompt at a time.
@@ -271,10 +278,14 @@ class AgentChatController extends Notifier<AgentChatView> {
 
   final _transcript = AgentTranscript();
   final _toasts = StreamController<String>.broadcast();
+  /// Coalescing window for pure streaming deltas, matching [ChatController].
+  static const _streamBatchWindow = Duration(milliseconds: 32);
+
   AgentChannel? _channel;
   StreamSubscription<AgentChannelPush>? _pushes;
   PendingPrompt? _pending;
   Timer? _retryTimer;
+  Timer? _flushTimer;
   var _revision = 0;
   var _commandsRevision = 0;
   Completer<void>? _idle;
@@ -311,6 +322,9 @@ class AgentChatController extends Notifier<AgentChatView> {
   /// What 重试 does.
   Future<void> Function()? _again;
 
+  /// Per-conversation mode override picked while asleep; cleared on adopt or chat switch.
+  String? _pendingMode;
+
   /// Transient lines (a retry, a reconnect) for a snack bar.
   Stream<String> get toasts => _toasts.stream;
 
@@ -338,6 +352,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     ref.onDispose(() {
       lifecycle.dispose();
       _retryTimer?.cancel();
+      _cancelFlush();
       _save();
       unawaited(_cache.flush());
       unawaited(_pushes?.cancel());
@@ -356,6 +371,7 @@ class AgentChatController extends Notifier<AgentChatView> {
 
   /// Nothing of a conversation in hand.
   void _blank() {
+    _cancelFlush();
     _transcript.reset(const []);
     _events = [];
     _key = null;
@@ -365,6 +381,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     _pending = null;
     _turn = null;
     _again = null;
+    _pendingMode = null;
     _commandsRevision = 0;
   }
 
@@ -508,8 +525,8 @@ class AgentChatController extends Notifier<AgentChatView> {
   }
 
   /// Starts [saved]'s agent again on the Host, with its history.
-  Future<AgentAttachment> _resume(AgentChannel channel, AgentConversation saved) =>
-      channel.resume(_backend, saved.sessionId, cwd: saved.cwd.isEmpty ? null : saved.cwd, lang: _lang);
+  Future<AgentAttachment> _resume(AgentChannel channel, AgentConversation saved, {String? mode}) =>
+      channel.resume(_backend, saved.sessionId, cwd: saved.cwd.isEmpty ? null : saved.cwd, lang: _lang, mode: mode);
 
   /// Settles [saved] on screen: attached where it runs on the Host; where it
   /// does not, asleep with what the phone kept of it, or resumed as [wake]
@@ -552,7 +569,7 @@ class AgentChatController extends Notifier<AgentChatView> {
           }
         }
         if (_events.isNotEmpty && !state.waking) state = _view(opening: true, waking: true);
-        attachment = await _resume(channel, saved);
+        attachment = await _resume(channel, saved, mode: _pendingMode);
       }
       if (!ref.mounted || !identical(channel, _channel)) return false;
       // An older open of the conversation the screen still waits for will do.
@@ -560,7 +577,9 @@ class AgentChatController extends Notifier<AgentChatView> {
         _letGo(channel, attachment);
         return false;
       }
+      final pendingMode = _pendingMode;
       _adopt(attachment);
+      if (pendingMode != null && state.mode != pendingMode) await setMode(pendingMode);
       return true;
     } catch (error) {
       if (!ref.mounted || !identical(channel, _channel) || generation != _generation) return false;
@@ -663,7 +682,10 @@ class AgentChatController extends Notifier<AgentChatView> {
     _settledAt = _events.length;
     _key = session.key;
     _again = null;
+    _pendingMode = null;
     _commandsRevision = _transcript.commandsRevision;
+    if (attachment.capabilities.mode case final mode?) _transcript.mode = mode;
+    _transcript.syntheticBypass = attachment.capabilities.syntheticBypass;
     _settlePending();
     state = _view(session: session, saved: null, capabilities: attachment.capabilities, connected: true);
     unawaited(_remember(_conversationOf(session)));
@@ -716,19 +738,22 @@ class AgentChatController extends Notifier<AgentChatView> {
   Future<void> _session(AgentChannel channel, int generation) async {
     final saved = state.saved;
     if (saved == null) return _create(channel, generation);
-    final attachment = await _attach(channel, saved) ?? await _resume(channel, saved);
+    final attachment = await _attach(channel, saved) ?? await _resume(channel, saved, mode: _pendingMode);
     if (!ref.mounted || !identical(channel, _channel)) throw const _Superseded();
     if (generation != _generation) {
       _letGo(channel, attachment);
       throw const _Superseded();
     }
+    final pendingMode = _pendingMode;
     _adopt(attachment);
+    if (pendingMode != null && state.mode != pendingMode) await setMode(pendingMode);
   }
 
   /// Opens a new session, set up as the agent's settings choose for new chats.
   Future<void> _create(AgentChannel channel, int generation) async {
-    final reading = readAgentChatDefaults(_host, _backend);
-    final attachment = await channel.create(_backend, cwd: _cwd(), lang: _lang);
+    final defaults = await readAgentChatDefaults(_host, _backend);
+    if (!ref.mounted || !identical(channel, _channel) || generation != _generation) throw const _Superseded();
+    final attachment = await channel.create(_backend, cwd: _cwd(), lang: _lang, mode: defaults.mode);
     if (!ref.mounted || !identical(channel, _channel)) throw const _Superseded();
     if (generation != _generation) {
       // Nobody will ever talk to it: its process goes too.
@@ -736,10 +761,13 @@ class AgentChatController extends Notifier<AgentChatView> {
       throw const _Superseded();
     }
     _adopt(attachment);
-    final defaults = await reading;
     bool differs(List<AgentOption> options, String? current, String? pick) =>
         pick != null && pick != current && options.any((option) => option.id == pick);
     final caps = state.capabilities;
+    final needMode =
+        defaults.mode != null &&
+        defaults.mode != state.mode &&
+        (caps.modes.any((option) => option.id == defaults.mode) || agentModeIsBypass(defaults.mode));
     // Together: the first message waits for the slowest of them, not their sum.
     await Future.wait([
       () async {
@@ -748,7 +776,7 @@ class AgentChatController extends Notifier<AgentChatView> {
         final now = state.capabilities;
         if (differs(now.efforts, now.effort, defaults.effort)) await setEffort(defaults.effort);
       }(),
-      if (differs(caps.modes, caps.mode, defaults.mode)) setMode(defaults.mode!),
+      if (needMode) setMode(defaults.mode!),
     ]);
   }
 
@@ -789,18 +817,67 @@ class AgentChatController extends Notifier<AgentChatView> {
     return state.connected;
   }
 
+  void _cancelFlush() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+  }
+
+  void _scheduleFlush() {
+    _flushTimer ??= Timer(_streamBatchWindow, () {
+      _flushTimer = null;
+      if (ref.mounted) state = _view(stopping: state.stopping && _transcript.running);
+    });
+  }
+
+  static bool _isStreamDelta(AgentEvent event) => switch (event['type']) {
+    'assistant.delta' || 'tool.output' || 'task.output' => true,
+    _ => false,
+  };
+
   void _onPush(AgentChannelPush push) {
     switch (push) {
-      case AgentEventsPush(:final key, :final events, :final turn) when key == state.session?.key:
+      case AgentEventsPush(:final key, :final events, :final turn, :final reset) when key == state.session?.key:
         _turn = turn;
-        _transcript.apply(events);
-        _events.addAll(events);
+        if (reset) {
+          _transcript.reset(events);
+          _events = List.of(events);
+          _settledAt = _events.length;
+        } else {
+          _transcript.apply(events);
+          _events.addAll(events);
+        }
         _unsaved = true;
+        final hadPending = _pending != null;
         _settlePending();
+        final pendingSettled = hadPending && _pending == null;
+        var hasToast = false;
         for (final toast in _transcript.takeToasts()) {
+          hasToast = true;
           _toasts.add(toast.text);
         }
-        state = _view(stopping: state.stopping && _transcript.running);
+        final commandsChanged = _transcript.commandsRevision != _commandsRevision;
+        final stopping = state.stopping && _transcript.running;
+        // Coalesce bursty streaming deltas so fast output does not rebuild the
+        // transcript on every socket frame; flush immediately for structural or
+        // terminal events.
+        final pureDelta =
+            !reset &&
+            events.isNotEmpty &&
+            events.every(_isStreamDelta) &&
+            _transcript.running &&
+            !pendingSettled &&
+            !hasToast &&
+            !commandsChanged &&
+            stopping == state.stopping &&
+            state.error == null &&
+            !state.opening &&
+            !state.loading &&
+            !state.waking;
+        if (pureDelta) {
+          _scheduleFlush();
+        } else {
+          state = _view(stopping: stopping);
+        }
         if (!_transcript.running) {
           // A turn ended, or a fact arrived between turns (the title): kept.
           _save();
@@ -810,7 +887,7 @@ class AgentChatController extends Notifier<AgentChatView> {
           _events = settleAgentEvents(_events);
           _settledAt = _events.length;
         }
-        if (_transcript.commandsRevision != _commandsRevision) {
+        if (commandsChanged) {
           _commandsRevision = _transcript.commandsRevision;
           unawaited(_refreshCommands());
         }
@@ -840,23 +917,27 @@ class AgentChatController extends Notifier<AgentChatView> {
     bool? stopping,
     String? error,
     bool retryable = false,
-  }) => AgentChatView(
-    backendId: _backend,
-    transcript: _transcript,
-    revision: ++_revision,
-    pending: _pending,
-    session: identical(session, _same) ? state.session : session as AgentLiveSession?,
-    saved: identical(saved, _same) ? state.saved : saved as AgentConversation?,
-    capabilities: capabilities ?? state.capabilities,
-    opening: opening ?? false,
-    waking: waking && (opening ?? false),
-    loading: (loading ?? false) && _events.isEmpty,
-    stopping: stopping ?? false,
-    connected: connected ?? state.connected,
-    error: error,
-    retryable: retryable && error != null,
-    conversation: _conversation,
-  );
+  }) {
+    _cancelFlush();
+    return AgentChatView(
+      backendId: _backend,
+      transcript: _transcript,
+      revision: ++_revision,
+      pending: _pending,
+      session: identical(session, _same) ? state.session : session as AgentLiveSession?,
+      saved: identical(saved, _same) ? state.saved : saved as AgentConversation?,
+      pendingMode: _pendingMode,
+      capabilities: capabilities ?? state.capabilities,
+      opening: opening ?? false,
+      waking: waking && (opening ?? false),
+      loading: (loading ?? false) && _events.isEmpty,
+      stopping: stopping ?? false,
+      connected: connected ?? state.connected,
+      error: error,
+      retryable: retryable && error != null,
+      conversation: _conversation,
+    );
+  }
 
   String? _cwd() => ref.read(agentNewChatCwdProvider);
 
@@ -1030,22 +1111,55 @@ class AgentChatController extends Notifier<AgentChatView> {
   }
 
   /// DSH's approval card answered: the backend's own option of that kind.
-  Future<void> respond(ApprovalRequest request, ApprovalDecision decision) async {
+  Future<void> respond(ApprovalRequest request, ApprovalDecision decision, {String? message}) async {
     final kind = switch (decision) {
       ApprovalDecision.allowOnce => 'allow-once',
       _ => 'reject',
     };
-    await _respond(request, kind);
+    await _respond(request, kind, message: message);
   }
 
-  Future<void> allowAlways(ApprovalRequest request) => _respond(request, 'allow-always');
+  Future<void> allowAlways(ApprovalRequest request, {String? optionId}) =>
+      _respond(request, 'allow-always', optionId: optionId);
 
-  Future<void> _respond(ApprovalRequest request, String kind) async {
+  /// Switches this conversation into its backend's bypass mode so subsequent
+  /// tool calls run without prompting, settling [request] immediately (with an
+  /// `allow-once` fallback for older Hosts). Returns null on success, or an
+  /// error message if switching failed.
+  Future<String?> allowForSession(ApprovalRequest request) async {
+    final key = state.session?.key;
+    final channel = _channel;
+    if (key == null || channel == null) return null;
+    final bypassMode = agentBypassModeFor(state.backendId, state.capabilities.modes);
+    final error = await setMode(bypassMode);
+    if (error != null) return error;
+    if (!ref.mounted || state.session?.key != key) return null;
+    // Updated Hosts settle parked permissions inside `setMode`; older Hosts do not.
+    if (state.approvals.any((a) => a.eventId == request.eventId)) {
+      final option = request.agentOptions.where((o) => o.kind == 'allow-once').firstOrNull;
+      await _guard(() => channel.respondPermission(key, request.eventId, 'allow-once', optionId: option?.id));
+    }
+    return null;
+  }
+
+  Future<void> _respond(ApprovalRequest request, String kind, {String? optionId, String? message}) async {
     final key = state.session?.key;
     if (key == null) return;
-    final option = request.agentOptions.where((o) => o.kind == kind).firstOrNull;
+    final option = optionId == null
+        ? request.agentOptions.where((o) => o.kind == kind).firstOrNull
+        : request.agentOptions.where((o) => o.id == optionId).firstOrNull;
     final fallback = kind == 'allow-always' && option == null ? 'allow-once' : kind;
-    await _guard(() => _channel!.respondPermission(key, request.eventId, fallback, optionId: option?.id));
+    await _guard(() async {
+      final already = await _channel!.respondPermission(
+        key,
+        request.eventId,
+        fallback,
+        optionId: option?.id,
+        message: kind == 'reject' ? message : null,
+      );
+      if (already == null) return;
+      _toasts.add(already.startsWith('allow') ? appL10n.agentAlreadyAllowed : appL10n.agentAlreadyRefused);
+    });
   }
 
   Future<void> answer(UserQuestionRequest request, List<QuestionAnswer> answers) async {
@@ -1073,11 +1187,45 @@ class AgentChatController extends Notifier<AgentChatView> {
     state = _view(capabilities: state.capabilities.copyWith(model: model));
   });
 
-  Future<void> setMode(String mode) => _control((key) async {
-    await _channel!.setMode(key, mode);
-    _transcript.mode = mode;
-    state = _view(capabilities: state.capabilities.copyWith(mode: mode));
-  });
+  /// Stores a permission mode to apply when this asleep conversation wakes,
+  /// without mutating global new-chat defaults.
+  void setPendingMode(String? mode) {
+    if (state.started || state.saved == null) return;
+    _pendingMode = mode;
+    state = _view(
+      opening: state.opening,
+      waking: state.waking,
+      loading: state.loading,
+      stopping: state.stopping,
+      error: state.error,
+      retryable: state.retryable,
+    );
+  }
+
+  /// Switches the open session's permission mode. Returns null on success,
+  /// or a user-facing error message when switching fails.
+  Future<String?> setMode(String mode) async {
+    final key = state.session?.key;
+    final channel = _channel;
+    if (key == null || channel == null) return null;
+    try {
+      final result = await channel.setMode(key, mode);
+      if (!ref.mounted || state.session?.key != key) return null;
+      _transcript.mode = result.mode;
+      _transcript.syntheticBypass = result.synthetic;
+      state = _view(
+        capabilities: state.capabilities.copyWith(mode: result.mode, syntheticBypass: result.synthetic),
+        stopping: state.stopping,
+      );
+      return null;
+    } catch (error) {
+      if (!ref.mounted) return null;
+      if (_notLive(error)) _ended();
+      final message = _describe(error);
+      state = _view(error: message);
+      return message;
+    }
+  }
 
   Future<void> setEffort(String? effort) => _control((key) async {
     await _channel!.setEffort(key, effort);

@@ -3,7 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show BinaryMessenger;
 import 'package:flutter/widgets.dart';
+
+import '../desktop/channels.dart';
 
 /// Opt-in diagnostics only. Neither collection nor reporting requests frames.
 const _enabled = !kReleaseMode && bool.fromEnvironment('DSH_FRAME_PROBE');
@@ -94,6 +97,10 @@ class _ProbeBinding extends WidgetsFlutterBinding {
   _ProbeBinding(this.probe);
 
   final _Probe probe;
+
+  @override
+  BinaryMessenger createBinaryMessenger() => withDesktopChannels(super.createBinaryMessenger());
+
   final Map<int, _Source> _pending = {};
   FrameCallback? _executingCallback;
 

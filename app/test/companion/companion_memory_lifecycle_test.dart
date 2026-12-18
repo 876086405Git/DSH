@@ -153,7 +153,7 @@ class _DelayedRoute {
       },
     );
     transport = CompanionLightMemoryTransport(
-      apiKey: () => 'fixture',
+      mind: const CompanionMind.deepseek(apiKey: 'fixture'),
       client: () => MockClient.streaming((request, body) async {
         calls++;
         final sent = jsonDecode(await utf8.decoder.bind(body).join()) as MemoryRow;
@@ -220,7 +220,7 @@ void main() {
     _source(store);
     owner.enter(
       room,
-      transport: () => CompanionLightMemoryTransport(apiKey: () => key),
+      transport: () => CompanionLightMemoryTransport(mind: CompanionMind.deepseek(apiKey: key)),
       estimateTokens: estimateCompanionMemoryTokens,
     );
     var changes = 0;
@@ -249,11 +249,11 @@ void main() {
     final pending = owner.maintenanceReadiness();
     owner.enter(
       currentRoom,
-      transport: () => CompanionLightMemoryTransport(apiKey: () => 'fixture'),
+      transport: () => CompanionLightMemoryTransport(mind: const CompanionMind.deepseek(apiKey: 'fixture')),
       estimateTokens: estimateCompanionMemoryTokens,
       ready: false,
     );
-    oldRoute.complete(CompanionLightMemoryTransport(apiKey: () => 'fixture'));
+    oldRoute.complete(CompanionLightMemoryTransport(mind: const CompanionMind.deepseek(apiKey: 'fixture')));
     expect(await pending, (available: false, reason: 'room_changed'));
     expect(await owner.maintenanceReadiness(), (available: false, reason: 'opening'));
     owner.finishOpening(currentRoom);
@@ -305,7 +305,7 @@ void main() {
       await entered.future;
       owner.enter(
         currentRoom,
-        transport: () => CompanionLightMemoryTransport(apiKey: () => 'fixture'),
+        transport: () => CompanionLightMemoryTransport(mind: const CompanionMind.deepseek(apiKey: 'fixture')),
         estimateTokens: estimateCompanionMemoryTokens,
       );
       expect(await owner.extract(currentRoom, forceTail: true), CompanionMemoryWork.idle);
@@ -318,7 +318,7 @@ void main() {
       expect(changes, 1);
       final cards = store.cards();
 
-      oldRoute.complete(CompanionLightMemoryTransport(apiKey: () => 'fixture'));
+      oldRoute.complete(CompanionLightMemoryTransport(mind: const CompanionMind.deepseek(apiKey: 'fixture')));
       expect(await pending, CompanionMemoryWork.stale);
       expect(changes, 1, reason: 'the departed operation cannot take credit for the new room write');
       expect(owner.lastMaintenanceWork, CompanionMemoryWork.idle);
@@ -415,7 +415,7 @@ void main() {
     final bodies = <MemoryRow>[];
     var changesBeforeFailure = -1;
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'fixture',
+      mind: const CompanionMind.deepseek(apiKey: 'fixture'),
       client: () => MockClient((request) async {
         final body = jsonDecode(request.body) as MemoryRow;
         bodies.add(body);
@@ -812,7 +812,7 @@ void main() {
     final id = store.reserveRequest(
       category: 'chat',
       provider: 'deepseek',
-      model: companionLightModel,
+      model: companionLightModels.first,
       inputTokens: 100,
       outputTokens: 800,
     )!;
@@ -821,7 +821,7 @@ void main() {
     final subscription =
         streamCompanionReply(
           client: client,
-          apiKey: 'fixture',
+          mind: const CompanionMind.deepseek(apiKey: 'fixture'),
           system: 'fixture',
           lines: const [CompanionLine.user('原话')],
           onSent: () => store.markRequestSent(id),

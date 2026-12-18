@@ -107,10 +107,10 @@ class _Phone {
     owner = CompanionMemoryOwner(store, CompanionLocal.at(directory), nowMilliseconds: () => now);
     var expectedResults = 0;
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'offline-replay-placeholder',
+      mind: const CompanionMind.deepseek(apiKey: 'offline-replay-placeholder'),
       client: () => MockClient((request) async {
         expect(request.method, 'POST');
-        expect(request.url.toString(), companionLightEndpoint);
+        expect(request.url.toString(), const CompanionMind.deepseek().endpoint.toString());
         final body = jsonDecode(request.body) as MemoryRow;
         auxiliaryPosts.add(body);
         expect(body['thinking'], {'type': 'disabled'});
@@ -185,7 +185,7 @@ class _Phone {
     final id = store.reserveRequest(
       category: 'chat',
       provider: 'deepseek',
-      model: companionLightModel,
+      model: companionLightModels.first,
       inputTokens: estimateCompanionMemoryTokens(
         '$system\n${lines.map((line) => line.text).join('\n')}\n${selection.block}',
       ),
@@ -200,7 +200,7 @@ class _Phone {
       expect(
         await streamCompanionReply(
           client: client,
-          apiKey: 'offline-replay-placeholder',
+          mind: const CompanionMind.deepseek(apiKey: 'offline-replay-placeholder'),
           system: system,
           lines: lines,
           memory: selection,

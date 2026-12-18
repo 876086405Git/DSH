@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:clock/clock.dart' as clocks;
 import 'package:dsh_app/companion/companion_agent.dart';
 import 'package:dsh_app/companion/companion_agent_task_ui.dart';
+import 'package:dsh_app/companion/companion_hive_tools.dart' show companionHiveTools;
 import 'package:dsh_app/companion/companion_host_tasks.dart';
 import 'package:dsh_app/companion/companion_initiative.dart';
 import 'package:dsh_app/companion/companion_initiative_owner.dart';
@@ -40,6 +41,7 @@ import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/models_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
+import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
@@ -388,6 +390,8 @@ class _FirstScreenVisit {
     int? snapshotLimit,
     Future<void> Function()? beforeHistory,
     int Function()? historyStatus,
+    bool hive = false,
+    void Function(Set<String>)? offered,
   }) async {
     final writes = <Map<String, Object?>>[];
     final preparations = <Map<String, Object?>>[];
@@ -451,7 +455,7 @@ class _FirstScreenVisit {
         request.response.write(jsonEncode({
           'v': 1, 'supported': true, 'instanceId': 'first-screen-bridge', 'sessionId': session,
           'profileRevision': preparedSessions.contains(session) ? 1 : 0, 'profileAccepted': true,
-          'phoneMemory': true, 'phoneMemoryVersion': 3,
+          'phoneMemory': true, 'phoneMemoryVersion': 3, if (hive) 'hive': true,
           'memoryMode': preparedSessions.contains(session) ? 'phone' : 'query',
         }));
       } else if (contextSupported &&
@@ -471,6 +475,10 @@ class _FirstScreenVisit {
               'error': {'code': status == 409 ? 'companion/memory-context-stale' : 'companion/not-found'},
             }));
         }
+      } else if (request.uri.path == '$dshGoCompanionPath/session-tools/open') {
+        final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+        offered?.call({for (final tool in body['tools']! as List) (tool as Map)['name']! as String});
+        request.response.statusCode = 404;
       } else if (request.method == 'POST' && request.uri.path == '$dshGoCompanionPath/screen-lines') {
         final body = Map<String, Object?>.from(jsonDecode(await utf8.decoder.bind(request).join()) as Map);
         writes.add(body);
@@ -1025,7 +1033,7 @@ class _ScreenClockAgent extends CompanionAgent {
     required Ref ref,
     required CompanionMemoryTransport Function() memoryTransport,
     required ({HostRef host, DshClient? client})? Function() host,
-    required super.apiKey,
+    required super.mind,
     required super.client,
     super.onUsageSettled,
     this.elapsedMilliseconds,
@@ -1072,6 +1080,7 @@ class _Visit {
     HostConnection? connection,
     Map<HostRef, HostConnection>? connections,
     String apiKey = 'controlled-test-key',
+    CompanionMind? mind,
     String? memoryPath,
     CompanionSessions? sessions,
     ModelCatalog? catalog,
@@ -1111,14 +1120,14 @@ class _Visit {
     messenger.setMockMethodCallHandler(_widget, (_) async => true);
     // A real unconfigured worker keeps background extraction outside these
     // two explicit retry scenarios; no worker/controller subclass is installed.
-    final background = CompanionLightMemoryTransport(apiKey: () => '');
+    final background = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
     final provider = Provider<CompanionAgent>((ref) {
       final agent = _ScreenClockAgent(
         ref: ref,
         elapsedMilliseconds: screenElapsedMilliseconds,
         memoryTransport: memoryTransport ?? (() => background),
         host: () => null,
-        apiKey: () => apiKey,
+        mind: () => mind ?? CompanionMind.deepseek(apiKey: apiKey, model: _lightModel),
         onUsageSettled: (counts, {required partial}) => visit.settlements.add((counts: counts, partial: partial)),
         client: () => MockClient((request) async {
           if (auxiliary?.call(request) case final response?) return response;
@@ -1470,6 +1479,9 @@ class _ScreenSendVisit {
     source: const ModelSelection(provider: 'screen-provider', model: 'screen-model'),
   );
 }
+
+/// The phone model picked while a test runs.
+var _lightModel = companionLightModels.first;
 
 void main() {
   test('a committed deletion clears the room while its screen source directory is locked', () async {
@@ -2604,8 +2616,8 @@ void main() {
       final path = '${dir.path}/memory.sqlite';
       final writer = sqlite3.open(path);
       addTearDown(writer.close);
-      final originalModel = companionLightModel;
-      addTearDown(() => companionLightModel = originalModel);
+      final originalModel = _lightModel;
+      addTearDown(() => _lightModel = originalModel);
       final classifier = action.startsWith('classifier');
       final rejected = action == 'rejected chat';
       final aside = action == 'displayed aside';
@@ -2619,7 +2631,7 @@ void main() {
         expect([body['model'], reservation['model']], [originalModel, originalModel]);
         expect(reservation['sent_at_ms'], isNotNull);
         requestId = reservation['id']! as String;
-        companionLightModel = companionLightModels.firstWhere((model) => model != originalModel);
+        _lightModel = companionLightModels.firstWhere((model) => model != originalModel);
         if (action != 'classifier source') writer.execute('BEGIN IMMEDIATE');
       });
       visit.database.execute('PRAGMA busy_timeout=0');
@@ -2674,10 +2686,49 @@ void main() {
     });
   }
 
+  for (final (who, reads, offered) in [('DeepSeek', false, true), ('Relay', false, false), ('Relay', true, true)]) {
+    test('photos are offered with $who (reads images: $reads): $offered', () async {
+      http.Response said(Map<String, Object?> delta, String finish) => http.Response.bytes(utf8.encode(
+          'data: ${jsonEncode({'choices': [{'index': 0, 'delta': delta, 'finish_reason': finish}]})}\n\ndata: [DONE]\n\n'), 200);
+      const media = MethodChannel('dsh/media');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(media, (_) async => {
+        'bytes': Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]), 'width': 2, 'height': 2, 'mime_type': 'image/jpeg',
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      final relay = who == 'Relay';
+      final visit = await _Visit.open([
+        if (!relay) _message(words: '好看。')
+        else if (!reads) said({'content': '好看。'}, 'stop')
+        else ...[
+          said({'tool_calls': [{'index': 0, 'id': 'look', 'function': {'name': 'photo_view', 'arguments': '{"id":"41"}'}}]}, 'tool_calls'),
+          said({'content': '海边的日落'}, 'stop'),
+          said({'content': '好看。'}, 'stop'),
+        ],
+      ], mind: relay ? CompanionMind(provider: 'custom-relay', service: 'Relay', label: 'Big', api: ProviderApi.openaiCompletions,
+          baseUrl: 'https://relay.example/v1', model: 'big-1', readsImages: reads, apiKey: 'relay-key') : null,
+        extra: [androidSystemFeaturesProvider.overrideWithValue(true)]);
+      await visit.attachment.submit('看看我昨天拍的照片');
+      expect(visit.attachment.error, isNull);
+      final tools = [
+        for (final tool in (visit.requests.first['tools']! as List).cast<Map>()) (tool['function'] as Map? ?? tool)['name'],
+      ];
+      expect(tools.contains('photo_view'), offered);
+      expect(tools, containsAll(['remember', 'reminder']));
+      if (!relay || !reads) return;
+      // Her own model looks, then goes on with what it saw; each request has its receipt.
+      expect(((visit.requests[1]['messages']! as List).last as Map)['content'], contains(containsPair('type', 'image_url')));
+      expect((visit.requests[2]['messages']! as List).last, containsPair('content', contains('海边的日落')));
+      expect([for (final row in visit.memory.store.requests()) (row['provider'], row['model'], row['terminal'])],
+          List.filled(3, ('custom-relay', 'big-1', 'complete')));
+      expect(visit.memory.store.messages().last['text'], '好看。');
+    });
+  }
+
   for (final classify in [true, false]) {
     test('the reserved screen model reaches dispatch across an observation check (classify: $classify)', () async {
-      final originalModel = companionLightModel;
-      addTearDown(() => companionLightModel = originalModel);
+      final originalModel = _lightModel;
+      addTearDown(() => _lightModel = originalModel);
       final visit = await _Visit.open([_message(words: classify ? '{"scene":"reading"}' : '海面有一头鲸。')]);
       await _screenStoryResident(visit, _AmbientUi()).openMemory();
       final replacement = companionLightModels.firstWhere((model) => model != originalModel);
@@ -2691,7 +2742,7 @@ void main() {
           expect(visit.requests, isEmpty);
           requestId = reserved['id']! as String;
           changed = true;
-          companionLightModel = replacement;
+          _lightModel = replacement;
         }
         return true;
       }
@@ -2706,7 +2757,7 @@ void main() {
       final row = visit.memory.store.requests().single;
       expect([row['id'], row['model'], visit.requests.single['model'], (row['raw_usage'] as Map)['model']],
           [requestId, originalModel, originalModel, originalModel]);
-      expect(companionLightModel, replacement);
+      expect(_lightModel, replacement);
     });
   }
 
@@ -3178,8 +3229,8 @@ void main() {
       var ready = false;
       const words = '那集的灯塔镜头我还记得。';
       late _Visit visit;
-      final transport = CompanionLightMemoryTransport(
-        apiKey: () => ready ? 'fixture' : '',
+      CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+        mind: CompanionMind.deepseek(apiKey: ready ? 'fixture' : ''),
         client: () => MockClient((_) async {
           if (++calls == 1) {
             writer.execute('BEGIN IMMEDIATE');
@@ -3199,7 +3250,7 @@ void main() {
       Future<_FollowupUi> open(bool initial) async {
         final ui = _FollowupUi();
         ready = false;
-        visit = await _Visit.open([], roomUi: ui, memoryPath: path, memoryTransport: () => transport,
+        visit = await _Visit.open([], roomUi: ui, memoryPath: path, memoryTransport: transport,
           clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono));
         // _Visit.open registered its cleanup. Release this writer before it closes the archive.
         addTearDown(unlock);
@@ -3612,7 +3663,7 @@ void main() {
           : wall.timeZoneOffset.inMinutes;
       var armed = false;
       final inputs = <Map>[];
-      final route = CompanionLightMemoryTransport(apiKey: () => armed ? 'test' : '', client: () => MockClient((r) async {
+      CompanionLightMemoryTransport route() => CompanionLightMemoryTransport(mind: CompanionMind.deepseek(apiKey: armed ? 'test' : ''), client: () => MockClient((r) async {
         final body = jsonDecode(r.body) as Map;
         inputs.add(jsonDecode(((body['messages'] as List).first as Map)['content'] as String) as Map);
         return _message(words: 'Done.');
@@ -3626,7 +3677,7 @@ void main() {
             : const CompanionInitiativeClock(wallMs: 0, monoMs: -1),
         memoryTransport: () {
           if (armed) wall = claimed;
-          return route;
+          return route();
         },
       ), zoneSpecification: ZoneSpecification(createPeriodicTimer: (self, parent, zone, duration, callback) {
         final timer = parent.createPeriodicTimer(zone, duration, callback);
@@ -3862,7 +3913,7 @@ void main() {
           }, row: false, profile: false);
           acceptedSentWithLock = !writer.autocommit;
           response.writeln(jsonEncode({'requestId': body!['requestId'], 'type': 'accepted',
-            'instanceId': HostModelRoute.instanceId, 'provider': HostModelRoute.provider, 'model': companionLightModel}));
+            'instanceId': HostModelRoute.instanceId, 'provider': HostModelRoute.provider, 'model': companionLightModels.first}));
           await response.flush();
           acceptedClosedWithLock = !writer.autocommit;
         }
@@ -5764,7 +5815,7 @@ void main() {
       final terminal = completeMessage ? 'complete' : code == 'interrupted stream' ? 'incomplete' : 'provider_error';
       final cooldown = code != 'visible invalid message' && (completeMessage || code == 'completed empty');
       final provider = openAi ? 'openai-siwc' : HostModelRoute.provider;
-      final model = openAi ? 'siwc-test' : companionLightModel;
+      final model = openAi ? 'siwc-test' : companionLightModels.first;
       peer.respond = (request, body) async {
         if (request.uri.path != hostAgentPath || request.uri.queryParameters['kind'] == 'screen') {
           await NotesPeer.json(request, {}, status: 404);
@@ -8226,6 +8277,10 @@ void main() {
         ),
         _message(words: '所问日期闭馆；也记住了你的回答偏好。'),
       ],
+      // Searching and reading pages ask with DeepSeek's key from 设置.
+      extra: [
+        settingsProvider.overrideWithBuild((_, _) => const AppSettings(loaded: true, apiKey: 'controlled-test-key')),
+      ],
       auxiliary: (request) {
         if (request.url.path.endsWith('/search')) {
           lookupPaths.add(request.url.path);
@@ -9431,15 +9486,15 @@ void main() {
     var configured = false;
     final room = _FollowupUi();
     final requests = <Map>[];
-    final transport = CompanionLightMemoryTransport(
-      apiKey: () => configured ? 'controlled-test-key' : '',
+    CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+      mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
       client: () => MockClient((request) async {
         requests.add(jsonDecode(request.body) as Map);
         return _message(words: jsonEncode({'action': 'line', 'text': '阿舟那个灯塔结尾，我还记得你当时怎么吐槽。'}));
       }),
     );
     final visit = await _Visit.open(const [], roomUi: room,
-      clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: () => transport);
+      clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: transport);
     visit.attachment.updateCharacter(const CompanionCharacter(name: '伙伴'), const CompanionMoves(),
         sourceKey: companionBundledCharacterKey);
     final role = visit.attachment.characterId!;
@@ -9478,8 +9533,8 @@ void main() {
       var configured = false;
       final room = _FollowupUi()..accepts = outcome != 'declined';
       final drafts = <Map>[];
-      final transport = CompanionLightMemoryTransport(
-        apiKey: () => configured ? 'controlled-test-key' : '',
+      CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+        mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
         client: () => MockClient((request) async {
           drafts.add(jsonDecode(request.body) as Map);
           return _message(words: jsonEncode({'action': 'line', 'text': wording}));
@@ -9489,7 +9544,7 @@ void main() {
         [_message(words: '我们接着说。'), _message(words: '好呀。')],
         roomUi: room,
         clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono),
-        memoryTransport: () => transport,
+        memoryTransport: transport,
       );
       visit.attachment.updateCharacter(const CompanionCharacter(name: '伙伴'), const CompanionMoves(),
           sourceKey: companionBundledCharacterKey);
@@ -9563,8 +9618,8 @@ void main() {
       var configured = false;
       final room = _FollowupUi();
       final requests = <Map>[];
-      final transport = CompanionLightMemoryTransport(
-        apiKey: () => configured ? 'controlled-test-key' : '',
+      CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+        mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
         client: () => MockClient((request) async {
           requests.add(jsonDecode(request.body) as Map);
           return _message(words: jsonEncode(silent
@@ -9573,7 +9628,7 @@ void main() {
         }),
       );
       final visit = await _Visit.open(const [], roomUi: room,
-        clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: () => transport);
+        clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: transport);
       _sharedMemoryTopic(visit, wall);
       visit.memory.changed();
       await pumpEventQueue();
@@ -9616,8 +9671,8 @@ void main() {
     var wall = DateTime.utc(2026, 11, 22, 14).millisecondsSinceEpoch, mono = 0;
     var configured = false;
     final requests = <Map>[];
-    final transport = CompanionLightMemoryTransport(
-      apiKey: () => configured ? 'controlled-test-key' : '',
+    CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+      mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
       client: () => MockClient((request) async {
         requests.add(jsonDecode(request.body) as Map);
         return _message(words: '{"action":"line","text":"那集灯塔的镜头还挺特别的。"}');
@@ -9626,7 +9681,7 @@ void main() {
     final visit = await _Visit.open(
       [_message(words: '晚安。'), _message(words: '早上好。')],
       clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono, offsetMinutes: 480),
-      memoryTransport: () => transport,
+      memoryTransport: transport,
     );
     final remembered = _sharedMemoryTopic(visit, wall);
     final background = _NotificationUi(
@@ -9745,15 +9800,15 @@ void main() {
       final room = _FollowupUi();
       final started = Completer<void>();
       final reply = Completer<http.Response>();
-      final transport = CompanionLightMemoryTransport(
-        apiKey: () => configured ? 'controlled-test-key' : '',
+      CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+        mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
         client: () => MockClient((request) {
           requests++;
           started.complete();
           return reply.future;
         }),
       );
-      final visit = await _Visit.open(const [], roomUi: room, memoryTransport: () => transport,
+      final visit = await _Visit.open(const [], roomUi: room, memoryTransport: transport,
         clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono, offsetMinutes: offset));
       // This fixture records its source one day before the supplied instant.
       _sharedMemoryTopic(visit, DateTime.utc(2026, 3, change.sourceDay + 1, 12).millisecondsSinceEpoch);
@@ -9787,15 +9842,15 @@ void main() {
     final room = _FollowupUi();
     final started = Completer<void>();
     final reply = Completer<http.Response>();
-    final transport = CompanionLightMemoryTransport(
-      apiKey: () => configured ? 'controlled-test-key' : '',
+    CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+      mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
       client: () => MockClient((request) {
         started.complete();
         return reply.future;
       }),
     );
     final visit = await _Visit.open(const [], roomUi: room,
-      clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: () => transport);
+      clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono), memoryTransport: transport);
     final remembered = _sharedMemoryTopic(visit, wall);
     visit.memory.changed();
     await pumpEventQueue();
@@ -9827,8 +9882,8 @@ void main() {
       var configured = false;
       final room = _FollowupUi();
       final requests = <Map>[];
-      final transport = CompanionLightMemoryTransport(
-        apiKey: () => configured ? 'controlled-test-key' : '',
+      CompanionLightMemoryTransport transport() => CompanionLightMemoryTransport(
+        mind: CompanionMind.deepseek(apiKey: configured ? 'controlled-test-key' : ''),
         client: () => MockClient((request) async {
           requests.add(jsonDecode(request.body) as Map);
           return _message(words: jsonEncode({'action': 'line', 'text': '后来怎么样了？'}));
@@ -9838,7 +9893,7 @@ void main() {
         const [],
         roomUi: room,
         clock: () => CompanionInitiativeClock(wallMs: wall, monoMs: mono),
-        memoryTransport: () => transport,
+        memoryTransport: transport,
       );
       try {
         final store = visit.memory.store;
@@ -10088,7 +10143,7 @@ void main() {
         onCancel: () { cancelling.complete(); return release.future; },
       );
       final inputs = <Map>[];
-      final route = CompanionLightMemoryTransport(apiKey: () => 'test', client: () => MockClient.streaming((_, body) async {
+      final route = CompanionLightMemoryTransport(mind: const CompanionMind.deepseek(apiKey: 'test'), client: () => MockClient.streaming((_, body) async {
         inputs.add(jsonDecode(await utf8.decoder.bind(body).join()) as Map);
         if (inputs.length == 1) return http.StreamedResponse(wire.stream, 200);
         final response = _message(words: '已核过。');
@@ -12696,7 +12751,7 @@ void main() {
         final classifiedText = (await visit.agent.classifyScreen(context: elementContext))!;
         expect(classifiedText.reading, claimed);
         expect(classifiedText.source.provider, 'deepseek');
-        expect(classifiedText.source.model, companionLightModel);
+        expect(classifiedText.source.model, companionLightModels.first);
         expect(visit.requests, hasLength(5));
         final textMessage = (visit.requests.last['messages']! as List).single as Map;
         final textInput = jsonDecode(textMessage['content']! as String) as Map;
@@ -12833,7 +12888,7 @@ void main() {
           visit.replies.add(_message(words: jsonEncode(fallbackReading)));
           final result = await readImage();
           expect(result?.reading, fallbackReading, reason: 'failed image uses the same observation as text: $behavior');
-          expect((result?.source.provider, result?.source.model), ('deepseek', companionLightModel));
+          expect((result?.source.provider, result?.source.model), ('deepseek', companionLightModels.first));
           expect(visionRequests, hasLength(imageCount + 1));
           expect(visit.requests, hasLength(textCount + 1));
           final body = visit.requests.last;
@@ -13312,6 +13367,27 @@ void main() {
       }
     }, _Loopback()),
   );
+
+  for (final hive in [true, false]) {
+    test(
+      'a full turn takes her rooms in the hive to a Host that knows them (hive: $hive)',
+      () => HttpOverrides.runWithHttpOverrides(() async {
+        Set<String>? offered;
+        final fixture = await _FirstScreenVisit.open(hive: hive, offered: (names) => offered = names);
+        fixture.visit.attachment
+          ..remember('pet', '摸了摸头')
+          ..remember('hive', '群里有消息');
+        // What happened is before what the person says, on the same clock.
+        fixture.visit.clockAt = DateTime.now().millisecondsSinceEpoch + 1000;
+        await fixture.visit.attachment.submit('他们做到哪了');
+        expect(offered!.intersection(companionHiveTools), hive ? companionHiveTools : isEmpty);
+        expect(offered, contains('reminder'));
+        final events = fixture.preparations.single['events']! as List;
+        expect(events.map((event) => (event as Map)['kind']), ['pet', if (hive) 'hive']);
+        expect(fixture.visit.ui.failures, isEmpty);
+      }, _Loopback()),
+    );
+  }
 
   test(
     'a pre-1.7.0 saved companion session with unchanged archive and control revision adopts in place instead of replacing',

@@ -7,7 +7,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
@@ -89,8 +91,25 @@ Future<T?> showAppSheet<T>(
   // to its content up to there. Width: Material's 640, centred between the
   // (mirrored) side insets.
   final short = MediaQuery.sizeOf(context).height < WindowClass.compactHeight;
-  final navigator = Navigator.of(context);
   final localizations = MaterialLocalizations.of(context);
+  // On a computer a sheet is a dialog in the middle of the window: nothing rises from an
+  // edge a mouse never pulls at.
+  if (isDesktop) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = _DeskSheetRoute<T>(
+      onRouteChanged: onRouteChanged,
+      capturedThemes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierLabel: localizations.scrimLabel,
+      barrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor ?? Colors.black38,
+      dismissible: draggable,
+      tall: heightFactor,
+      glass: glass,
+      builder: (context) => scoped(Builder(builder: builder)),
+    );
+    onRouteChanged?.call(route, null);
+    return navigator.push(route).whenComplete(() => onRouteChanged?.call(route, null));
+  }
+  final navigator = Navigator.of(context);
   final route = _AppSheetRoute<T>(
     onRouteChanged: onRouteChanged,
     capturedThemes: InheritedTheme.capture(from: context, to: navigator.context),
@@ -168,6 +187,154 @@ class _AppSheetRoute<T> extends ModalBottomSheetRoute<T> {
   void didChangeNext(Route<dynamic>? nextRoute) {
     super.didChangeNext(nextRoute);
     onRouteChanged?.call(this, nextRoute);
+  }
+}
+
+/// [showAppSheet] on a computer: the same content as a dialog in the middle of the window,
+/// as wide as a sheet's content was drawn for. It fades in rising a few pixels; Esc and a
+/// click beside it close it (asking first where the content holds unsaved input). The
+/// window's title bar stays free, so the window can be moved and closed meanwhile.
+class _DeskSheetRoute<T> extends PopupRoute<T> {
+  _DeskSheetRoute({
+    required this.builder,
+    required this.capturedThemes,
+    required this.dismissible,
+    required this.glass,
+    required this.barrierColor,
+    this.tall,
+    this.barrierLabel,
+    this.onRouteChanged,
+  });
+
+  final WidgetBuilder builder;
+  final CapturedThemes capturedThemes;
+  final bool dismissible;
+  final bool glass;
+
+  /// The fraction of the window a sheet of a fixed height asked for; null sizes to the content.
+  final double? tall;
+  final void Function(ModalRoute<Object?> route, Route<dynamic>? nextRoute)? onRouteChanged;
+
+  static const _width = 560.0;
+  static const _tallWidth = 640.0;
+  static const _margin = 28.0;
+
+  @override
+  final String? barrierLabel;
+
+  @override
+  final Color barrierColor;
+
+  @override
+  bool get barrierDismissible => dismissible;
+
+  @override
+  Duration get transitionDuration => AppMotion.standard;
+
+  @override
+  Duration get reverseTransitionDuration => AppMotion.quick;
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    super.didChangeNext(nextRoute);
+    onRouteChanged?.call(this, nextRoute);
+  }
+
+  @override
+  Widget buildModalBarrier() => Stack(
+    children: [
+      // The title bar dims with the rest but stays the window's: it still moves and closes it.
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: desktopTitleBar,
+        child: IgnorePointer(
+          child: FadeTransition(
+            opacity: CurvedAnimation(parent: animation!, curve: barrierCurve),
+            child: ColoredBox(color: barrierColor),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: desktopTitleBar),
+        child: super.buildModalBarrier(),
+      ),
+    ],
+  );
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
+    final window = MediaQuery.sizeOf(context);
+    final room = window.height - desktopTitleBar - 2 * _margin;
+    final radius = BorderRadius.circular(AppShape.xl);
+    final content = Padding(
+      // Where the drag handle stood: the same air above the title.
+      padding: EdgeInsets.only(top: dismissible ? 10 : 0),
+      child: Builder(builder: builder),
+    );
+    final surface = glass
+        ? SlidingGlass(
+            motion: animation,
+            tier: GlassTier.sheet,
+            borderRadius: radius,
+            child: Material(type: MaterialType.transparency, child: content),
+          )
+        : Material(
+            color: Theme.of(context).dialogTheme.backgroundColor,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: content,
+          );
+    return capturedThemes.wrap(
+      CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(navigator?.maybePop())},
+        child: FocusScope(
+          autofocus: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(_margin, desktopTitleBar + _margin, _margin, _margin),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: tall == null ? _width : _tallWidth,
+                  maxHeight: tall == null ? room : math.min(room, math.max(window.height * tall!, 420)),
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 56, offset: Offset(0, 20))],
+                  ),
+                  // A sheet of a fixed height fills it; one sized to its content stays as tall as that.
+                  child: tall == null ? surface : SizedBox.expand(child: surface),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (AppMotion.reduced(context)) return FadeTransition(opacity: animation, child: child);
+    final eased = CurvedAnimation(parent: animation, curve: AppMotion.enter, reverseCurve: AppMotion.exit);
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, 0.6), reverseCurve: Curves.easeIn),
+      child: AnimatedBuilder(
+        animation: eased,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, 12 * (1 - eased.value)),
+          child: Transform.scale(scale: 0.98 + 0.02 * eased.value, child: child),
+        ),
+        child: child,
+      ),
+    );
   }
 }
 

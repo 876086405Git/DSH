@@ -216,7 +216,11 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
                 _longPress();
               }
             : null,
-        child: child,
+        // A mouse sees what can be pressed.
+        child: MouseRegion(
+          cursor: enabled && widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
+          child: child,
+        ),
       ),
     );
   }

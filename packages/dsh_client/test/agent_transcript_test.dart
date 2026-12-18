@@ -529,4 +529,76 @@ void main() {
     expect(notices.map((n) => (n.kind, n.text)), [('warning', 'retry 2'), ('interrupted', '')]);
     expect(transcript.items.map((i) => i.key).toSet(), hasLength(transcript.items.length));
   });
+
+  test('permission options read label with fallback to name and expose allowAlwaysLabel', () {
+    final transcript = AgentTranscript()
+      ..reset([
+        turnStart(),
+        call(2, 't1', 'Bash', {'command': 'npm test'}),
+        {
+          'type': 'permission.request',
+          'request': {
+            'requestId': 'p1',
+            'toolName': 'Bash',
+            'callId': 't1',
+            'options': [
+              {'id': 'once', 'kind': 'allow-once', 'label': 'Allow once'},
+              {'id': 'always', 'kind': 'allow-always', 'label': 'Always allow npm test'},
+              {'id': 'legacy', 'kind': 'reject', 'name': 'Deny legacy'},
+            ],
+          },
+        },
+        call(3, 't2', 'Bash', {'command': 'rm -rf tmp'}),
+        {
+          'type': 'permission.request',
+          'request': {
+            'requestId': 'p2',
+            'toolName': 'Bash',
+            'callId': 't2',
+            'options': [
+              {'id': 'once', 'kind': 'allow-once', 'label': 'Allow once'},
+              {'id': 'always-blank', 'kind': 'allow-always', 'label': '   '},
+            ],
+          },
+        },
+      ]);
+    final p1 = transcript.approvals.singleWhere((a) => a.eventId == 'p1');
+    final p2 = transcript.approvals.singleWhere((a) => a.eventId == 'p2');
+    expect(p1.agentOptions, [
+      (id: 'once', kind: 'allow-once', label: 'Allow once'),
+      (id: 'always', kind: 'allow-always', label: 'Always allow npm test'),
+      (id: 'legacy', kind: 'reject', label: 'Deny legacy'),
+    ]);
+    expect(p1.offersAllowAlways, isTrue);
+    expect(p1.allowAlwaysLabel, 'Always allow npm test');
+    expect(p2.offersAllowAlways, isTrue);
+    expect(p2.allowAlwaysLabel, isNull);
+  });
+
+  test('transcript tracks syntheticBypass across session.ready, mode.changed, and reset', () {
+    final transcript = AgentTranscript()
+      ..reset([
+        {'type': 'session.ready', 'permissionMode': 'bypassPermissions', 'syntheticBypass': true},
+      ]);
+    expect((transcript.mode, transcript.syntheticBypass), ('bypassPermissions', true));
+
+    transcript.apply([
+      {'type': 'mode.changed', 'modeId': 'default'},
+    ]);
+    expect((transcript.mode, transcript.syntheticBypass), ('default', false));
+
+    transcript.apply([
+      {'type': 'mode.changed', 'modeId': 'bypassPermissions', 'synthetic': true},
+    ]);
+    expect((transcript.mode, transcript.syntheticBypass), ('bypassPermissions', true));
+
+    // Also tolerates `mode` key on `mode.changed`.
+    transcript.apply([
+      {'type': 'mode.changed', 'mode': 'plan'},
+    ]);
+    expect((transcript.mode, transcript.syntheticBypass), ('plan', false));
+
+    transcript.reset(const []);
+    expect((transcript.mode, transcript.syntheticBypass), (null, false));
+  });
 }

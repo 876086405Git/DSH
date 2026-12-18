@@ -552,6 +552,7 @@ class _CompanionFullSession {
             requestId: req,
             tools: [
               for (final binding in visit.agent._bindings(run))
+                if (cap?.hive == true || !companionHiveTools.contains(binding.definition.name))
                 (
                   definition: binding.definition,
                   execute: (call) {
@@ -642,7 +643,7 @@ class _CompanionFullSession {
         now: run.context!.sampledAt,
         // Light-mode screen notes stay local; full mode has the actual lines.
         events: visit.events.where(
-          (e) => run.context!.eventIds.contains(e.id) && e.kind != 'screen',
+          (e) => run.context!.eventIds.contains(e.id) && e.kind != 'screen' && (cap.hive || e.kind != 'hive'),
         ),
         // Migrated phone authority must never re-enable old JSON memories.
         recall: false,

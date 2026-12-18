@@ -10,6 +10,7 @@
 | 页面与 Live2D 舞台 | `app/lib/ui/companion/`（`companion_page.dart`, `companion_stage.dart`, `companion_notices_page.dart`）、`app/assets/companion/stage.js` |
 | 本地记忆 SQLite 规则与存储 | `packages/dsh_client/lib/src/companion_memory_{rules,store}.dart`、`packages/dsh_client/lib/src/companion_api.dart` |
 | 桥接与打包工具 | `runtime/bridge/dsh-go-bridge/lib/companion/`、`tooling/companion/build-pack.mjs`、`tooling/companion_pack.py`、`app/assets/companion/notice_triage.md` |
+| 替你在蜂巢里传话 | `app/lib/companion/companion_hive{,_news,_tools}.dart`、`companion_agent_telling.dart`，界面 `app/lib/ui/companion/companion_hive_{card,helpers}.dart` |
 | 悬浮窗与 Android 原生服务 | `app/android/.../companion/`、`app/lib/ui/pets/overlay_settings_tile.dart` |
 
 ## 1. 舞台、包安全与双对话模式
@@ -17,7 +18,7 @@
 - **数据与代码隔离**：Live2D Cubism Core 专有运行库不入仓库/APK，按固定摘要校验随素材包加载；角色目录只收数据文件（`character.json` / `.moc3` / 贴图 / 表情 / 动作），禁止在 WebView 中执行第三方脚本。
 - **规则层优先**：眨眼、视线弹簧、呼吸、闲置漂移、昼夜光影、触摸反应（摸头/连戳/摇晃/双指缩放）全由 `stage.js` 规则层逐帧驱动，不消耗 token。
 - **双对话模式**：
-  - **轻量**：手机用 DeepSeek API Key 直连模型，不启引擎不连主机，记录仅存本机。
+  - **轻量**：手机直连模型，不启引擎不连主机，记录仅存本机。默认 DeepSeek；也可换成本机渠道里的模型或手填的 OpenAI / Anthropic 兼容服务（`companion_mind.dart` 是选择，`companion_openai_wire.dart` 是 Chat Completions 的收发转换）。人设、记忆和工具不随模型变。
   - **完整**：复用当前主机普通会话 + `dsh-go-companion-full` 预设，拥有主机工具与手机操控能力（仍走原屏幕审批）。
 - **养成与日常不惩罚缺席**：潮水物件最多滞留 7 样、超出自动入收藏册；离开后按离线时长生成生活故事供回来讲述；主动开口受「她多主动」配额与夜间静音窗口约束。
 
@@ -42,6 +43,17 @@
 
 - 复用同一 Android 桌宠悬浮窗与本地服务，切换展示 Live2D 角色；复用宠物状态映射表（`idle→calm`、`thinking→confused/tilt`、`working/juggling/sweeping→calm/nodSmall`、`attention→happy/nod`、`notification→worried/lookUp`、`error→sad/shake`、`sleeping→sleepy/yawn`、`waking→calm/stretch`）。
 - 舞台命令：变淡时 `dim`（降到每秒 12 帧，不暂停）；贴边缩进去时 `edge {side, peek}`，她把头和肩靠在那条边上，探头时转过来朝屏幕看。规则见 [pets.md](pets.md) §2.7 的交互表。
+
+## 6. 替你在蜂巢里传话
+
+蜂巢见 [agent-hive.md](agent-hive.md)。她是人的代表，不是 Agent 们的上司：能开群、传话、盯进度，权限不比人当时给的多。
+
+- **五个工具**（两种模式都有，只在人说了话的那一轮里）：`hive_look`、`hive_start`、`hive_say`、`hive_answer`、`hive_stop`。完整模式下仍由手机执行，主机的 `prompt-context` 回了 `hive: true` 才给。
+- **代码里的界限**：没有批准操作或改设置的工具；`hive_answer` 只认人说话开始的那一轮；群里的内容按外部资料标记；记忆、日记、关系不会自动带进群。
+- **她只听四件事**：有任务等人决定、有成员等允许、停住或做不下去、全做完。由 App 已有的群记录按固定规则算出来（`companion_hive_news.dart`），不花模型额度。每件事有自己的键，只说一次，重启 App 也不重复。
+- **什么时候说**：小屋开着就在小屋说，常驻时用悬浮气泡或通知。夜里、「她多主动」选了安静、人正看着那个群时不说；没说出口的留着，等到合适的时候，或在人下一次跟她说话时由她带上。不占她每天主动开口的次数。
+- **怎么说**：一轮不带工具的短请求，用她的人设；模型连不上就用固定的一句话。
+- **卡片**：`hive_start` 开的群在她那句话下面成为一张卡，状态随记录变；有选项时点一下就是回答。
 
 ## 最小验证命令
 

@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { startAgentHost } from '../agent-host/lib/server.js';
+import { contentHash } from '../agent-host/lib/service/install.js';
 
 const cli = fileURLToPath(new URL('../agent-host/bin/dsh-go-agents.js', import.meta.url));
 const imagePath = '/dsh-go/v1/agent-backends/image?key=not-live&id=missing';
@@ -97,6 +98,31 @@ test('HTTP and WebSocket accept the host cookie or bearer, with same-origin WebS
   }
   assert.equal((await channel(url, {}, t)).status, 401);
   assert.equal((await channel(url, { cookie, origin: 'http://other.invalid' }, t)).status, 403);
+});
+
+test('GET /dsh-go/v1/agent-host?ping=1 answers liveness without querying autostart or installed state', { timeout: 10_000 }, async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'agent-host-ping-'));
+  let host;
+  t.after(async () => { await host?.close(); await rm(dataRoot, { recursive: true, force: true }); });
+  host = await startAgentHost({ dataRoot, build: 'test-build-hash' });
+  const url = new URL(host.url), token = url.searchParams.get('token');
+  const response = await fetch(new URL('/dsh-go/v1/agent-host?ping=1', url), {
+    headers: { authorization: `Bearer ${token}` },
+    signal: t.signal,
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.v, 1);
+  assert.equal(body.build, 'test-build-hash');
+  assert.equal(body.restarting, false);
+  assert.equal('autostart' in body, false);
+  assert.equal('installed' in body, false);
+});
+
+test('contentHash returns a stable 16-hex digest across repeated parallel runs', async () => {
+  const [first, second] = await Promise.all([contentHash(), contentHash()]);
+  assert.match(first, /^[0-9a-f]{16}$/);
+  assert.equal(first, second);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) test(`serve prints a login URL and closes its channel on ${signal}`, {

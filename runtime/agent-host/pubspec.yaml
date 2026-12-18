@@ -18,5 +18,7 @@ flutter:
     - bin/
     - lib/
     - lib/agents/
+    - lib/gateway/
+    - lib/hive/
     - lib/service/
     - lib/vendor/agent-backends/

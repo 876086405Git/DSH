@@ -189,12 +189,18 @@ class CompanionLookupDirect {
   CompanionLookupDirect({
     required this.client,
     required this.apiKey,
+    required this.mind,
     required this.nowMilliseconds,
     required this.estimateTokens,
   });
 
   final http.Client Function() client;
+
+  /// DeepSeek's: searching and reading pages are its services, whatever she thinks with.
   final String Function() apiKey;
+
+  /// Writes the answer.
+  final CompanionMind mind;
   final int Function() nowMilliseconds;
   final int Function(String) estimateTokens;
 
@@ -346,7 +352,7 @@ class CompanionLookupDirect {
       observe({'type': 'accepted'});
       await for (final delta in streamCompanionReply(
         client: connection,
-        apiKey: apiKey(),
+        mind: mind,
         system: companionLookupAnswerPrompt,
         lines: [CompanionLine.user(companionLookupAnswerInput(task, sources))],
         maxTokens: 800,
@@ -918,6 +924,8 @@ class _LookupWork {
     if (!canSend) {
       throw const CompanionLookupFailure('not-current', notSent: true);
     }
+    // On the phone DeepSeek searches and reads; what she thinks with answers.
+    final mind = full || kind != 'answer' ? const CompanionMind.deepseek() : direct!.mind;
     final claim = store.claimLookupAttempt(
       taskId: id,
       expectedTaskRev: revision,
@@ -927,8 +935,8 @@ class _LookupWork {
       executorId: executorId,
       executionMode: full ? 'host' : 'phone',
       instanceId: capability?.instanceId,
-      provider: full ? capability!.provider : 'deepseek',
-      model: full ? capability!.model : companionLightModel,
+      provider: full ? capability!.provider : mind.provider,
+      model: full ? capability!.model : mind.model,
       toolUnitPriceMicroCny: full || kind == 'answer' ? null : 5000,
       toolPriceAsOf: full || kind == 'answer' ? null : '2026-11-21',
     );

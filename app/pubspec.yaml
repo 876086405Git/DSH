@@ -20,7 +20,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # dsh-go: only the version name is kept here. `+1` is a placeholder: the
 # versionCode is the build minute, stamped by tooling/build-apk.sh (see
 # docs/release.md「构建号」). Don't bump it by hand.
-version: 2.0.0+1
+version: 2.1.0+1
 
 environment:
   sdk: ^3.13.4
@@ -102,6 +102,15 @@ dependencies:
   # Full image decoding in the pet importer's background isolate. MIT.
   image: 4.12.0
   mobile_scanner: ^7.5.0
+  # Windows desktop only (lib/desktop/window.dart): own title bar and the tray icon. Pinned to
+  # 0.5.x on purpose: from 0.6 / 0.8 they sit on nativeapi, whose build hook compiles C++ into
+  # every platform's build, Android's and HarmonyOS's included. 0.5.x is plain method-channel
+  # plugins with native code only under windows/, linux/ and macos/. MIT.
+  window_manager: 0.5.2
+  tray_manager: 0.5.3
+  screen_retriever: 0.2.2
+  # winmm's PlaySound for the desktop's interface sounds (lib/desktop/native/feel_channel.dart).
+  ffi: ^2.2.0
 
 dev_dependencies:
   flutter_test:

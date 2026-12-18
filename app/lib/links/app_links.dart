@@ -54,6 +54,7 @@ import '../ui/share_hosted/hosted_link_host.dart' show registerHostedLinks;
 import 'link_router.dart';
 import 'page_links.dart' show pageLinkResolverProvider, registerPageLinks;
 import 'plugin_links.dart' show registerPluginLinks;
+import 'computer_links.dart';
 import 'social_invite_links.dart';
 
 export 'link_router.dart';
@@ -74,11 +75,13 @@ class _LinkHostState extends ConsumerState<LinkHost> {
   late final VoidCallback _offPlugins;
   late final VoidCallback _offPages;
   late final VoidCallback _offSocial;
+  late final VoidCallback _offComputers;
 
   @override
   void initState() {
     super.initState();
     _router = ref.read(linkRouterProvider);
+    _offComputers = registerComputerLinks(_router);
     _offSocial = registerSocialInviteLinks(_router, ref.read(pendingSocialInviteProvider.notifier));
     unawaited(resumeExistingSocial(ref));
     // Her room back from 精简模式: the porch syncs again without a restart.
@@ -109,6 +112,7 @@ class _LinkHostState extends ConsumerState<LinkHost> {
   @override
   void dispose() {
     _offSocial();
+    _offComputers();
     _offHosted();
     _offPlugins();
     _offPages();

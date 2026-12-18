@@ -51,7 +51,7 @@ String? _resolve(String from, String uri) {
   return resolved;
 }
 
-bool isUi(String file) => file.startsWith('ui/');
+bool isUi(String file) => file.startsWith('ui/') || file.startsWith('desktop/ui/');
 
 /// Top-level directory of [file] (`state`, `plugins`, …), or the file name for files directly under `lib/`.
 String topLevel(String file) => file.split('/').first;

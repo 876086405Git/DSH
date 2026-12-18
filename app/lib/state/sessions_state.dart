@@ -220,13 +220,23 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     final conn = ref.watch(readListLiveConnectionProvider);
     // Title reads of a connection that went land nowhere, and what it had
     // queued isn't read; a rebuild on the same connection carries them on.
-    if (conn == null || !identical(_titleReads?.client, conn.client)) _retireTitleReads();
+    if (conn == null || !conn.hasDsh || !identical(_titleReads?.client, conn.client)) _retireTitleReads();
     _titleReads?.ref = r;
-    if (conn == null) {
+    if (conn == null || !conn.hasDsh) {
       _buildRead = null;
+      if (conn != null) {
+        _all = const [];
+        _archived = const {};
+        _origin = null;
+      }
       return r.read(readListCacheProvider).stamp(<SessionSummary>[], null, Object());
     }
     final identity = r.watch(readListIdentityProvider);
+    if (_origin != null && _origin!.identity != identity) {
+      _all = const [];
+      _archived = const {};
+      _origin = null;
+    }
     // Only a waiting or sending archive has anything to retire; otherwise a
     // mux state change must not republish the list mid-load.
     final muxChanges = conn.client.mux.states.listen((_) {
@@ -320,8 +330,8 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
       _all = rows.where((s) => !_deleted.contains(s.sessionId)).toList();
       if (filter != SessionArchiveFilter.archived) {
         final cache = r.read(readListCacheProvider);
-        cache.stamp(sessions, identity, client);
-        _origin = cache.origin(sessions);
+        cache.stamp(_all, identity, client);
+        _origin = cache.origin(_all);
         _readTitles(r, client);
       }
     }
@@ -594,7 +604,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   Future<void> _refresh({required bool afterBuild, SessionArchiveFilter? view}) async {
     final r = ref;
     final conn = r.read(readListLiveConnectionProvider);
-    if (conn == null) return;
+    if (conn == null || !conn.hasDsh) return;
     if (state.isLoading && _buildRead != null) {
       try {
         await _buildRead;
@@ -613,7 +623,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   Future<void> _refreshNow({SessionArchiveFilter? view, bool silent = false}) async {
     final r = ref;
     final conn = r.read(readListLiveConnectionProvider);
-    if (conn == null) return;
+    if (conn == null || !conn.hasDsh) return;
     final seq = ++_loadSeq;
     final identity = r.read(readListIdentityProvider);
     final cache = r.read(readListCacheProvider);

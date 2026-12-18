@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:dsh_app/companion/companion_call.dart';
 import 'package:dsh_app/companion/companion_lines.dart';
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_app/companion/companion_reply.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -78,7 +79,7 @@ void main() {
 
     final lines = await companionLinesWrite(
       client: client,
-      apiKey: 'local',
+      mind: const CompanionMind.deepseek(apiKey: 'local'),
       character: 'reader',
       fingerprint: 'rain',
       persona: 'A quiet companion.',

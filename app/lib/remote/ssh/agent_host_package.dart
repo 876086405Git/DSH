@@ -31,8 +31,12 @@ class AgentHostPackage {
   /// By path inside the package, `/`-separated.
   final Map<String, Uint8List> files;
 
+  /// Whether app version [candidate] should replace [installed].
+  static bool isVersionNewer(String candidate, String? installed) =>
+      installed == null || _compare(candidate, installed) > 0;
+
   /// Whether this one should replace [installed], another app's version of it.
-  bool isNewerThan(String? installed) => installed == null || _compare(id, installed) > 0;
+  bool isNewerThan(String? installed) => isVersionNewer(id, installed);
 
   static int _compare(String a, String b) {
     List<int> parts(String version) {

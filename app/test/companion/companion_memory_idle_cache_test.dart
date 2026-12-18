@@ -6,6 +6,7 @@ import 'package:dsh_app/companion/companion_context.dart';
 import 'package:dsh_app/companion/companion_local.dart';
 import 'package:dsh_app/companion/companion_memory.dart';
 import 'package:dsh_app/companion/companion_memory_worker.dart';
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_client/companion.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -126,7 +127,7 @@ void main() {
 
     var transportCalls = 0;
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'test-key',
+      mind: const CompanionMind.deepseek(apiKey: 'test-key'),
       client: () => MockClient((_) async => _reply('Done.')),
     );
     final worker = h.makeWorker(() {
@@ -168,7 +169,7 @@ void main() {
 
     var transportCalls = 0;
     final route = CompanionLightMemoryTransport(
-      apiKey: () => 'test-key',
+      mind: const CompanionMind.deepseek(apiKey: 'test-key'),
       client: () => MockClient((_) async {
         // Simulate request sent_at_ms occurring 15s after claim.created_at_ms.
         h.now += const Duration(seconds: 15).inMilliseconds;

@@ -60,6 +60,8 @@ final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
   switch (host.kind) {
     case HostKind.local:
       return const LocalDshWeb();
+    case HostKind.computer:
+      return NoDshWeb(appL10n.webConnectHostFirst(ref.watch(hostNameProvider(host)) ?? appL10n.commonRemoteHost));
     case HostKind.relay:
       final os = ref.watch(operatingSystemProvider);
       if (os != 'android' && os != 'ios') return NoDshWeb(appL10n.webRelayUnavailable);

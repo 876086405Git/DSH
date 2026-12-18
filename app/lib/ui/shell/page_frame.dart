@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../desktop/platform.dart';
 import '../../l10n/l10n.dart';
 import '../common/ui_trace.dart';
 import '../common/side_insets.dart';
@@ -14,12 +15,7 @@ import '../theme/theme.dart';
 /// Supplies a custom backdrop to descendant [AppPage] widgets in place of the
 /// default [AppBackdrop] (e.g. 伙伴小屋's scene or custom image behind subpages).
 class AppPageBackdrop extends InheritedWidget {
-  const AppPageBackdrop({
-    super.key,
-    required this.token,
-    required this.builder,
-    required super.child,
-  });
+  const AppPageBackdrop({super.key, required this.token, required this.builder, required super.child});
 
   /// Equality key used to rebuild descendant pages when backdrop inputs change.
   final Object? token;
@@ -262,9 +258,8 @@ class _AppPageState extends State<AppPage> {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: featherFade(
-                              color: DshSurfaces.of(context).backdropTop.withValues(
-                                alpha: theme.brightness == Brightness.dark ? 0.86 : 0.88,
-                              ),
+                              color: DshSurfaces.of(context).backdropTop
+                                  .withValues(alpha: theme.brightness == Brightness.dark ? 0.86 : 0.88),
                               height: top + 12,
                               solidUntil: top - 4,
                             ),
@@ -290,11 +285,14 @@ class _AppPageState extends State<AppPage> {
                     widthFactor: 1,
                     child:
                         widget.leading ??
-                        GlassIconButton(
-                          icon: AppIcons.back,
-                          tooltip: l10n.commonBack,
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
+                        // The first page of a part of the desktop window has nowhere to go back to.
+                        (isDesktop && ModalRoute.of(context)?.canPop == false
+                            ? const SizedBox(width: 44)
+                            : GlassIconButton(
+                                icon: AppIcons.back,
+                                tooltip: l10n.commonBack,
+                                onPressed: () => Navigator.of(context).maybePop(),
+                              )),
                   ),
                   middle: ValueListenableBuilder<double>(
                     valueListenable: _offset,

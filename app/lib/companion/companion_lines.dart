@@ -93,7 +93,7 @@ Future<void> _cache(String character, String fingerprint, CompanionLines lines) 
 /// answer can't be used.
 Future<CompanionLines?> companionLinesWrite({
   required http.Client client,
-  required String apiKey,
+  required CompanionMind mind,
   required String character,
   required String fingerprint,
   required String persona,
@@ -119,7 +119,7 @@ Future<CompanionLines?> companionLinesWrite({
   final text = StringBuffer();
   await for (final delta in streamCompanionReply(
     client: client,
-    apiKey: apiKey,
+    mind: mind,
     system: system,
     lines: [CompanionLine.user(request.toString())],
     maxTokens: 1600,

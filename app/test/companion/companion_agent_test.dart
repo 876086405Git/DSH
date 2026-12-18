@@ -75,7 +75,7 @@ void main() {
     final called = <int>[];
     final usage = <CompanionUsage>[];
     final agent = CompanionAgent(
-      apiKey: () => 'synthetic',
+      mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
       client: () => MockClient.streaming((request, body) async {
         requests.add(jsonDecode(await body.bytesToString()) as Map<String, Object?>);
         final events = requests.length == 1
@@ -346,7 +346,7 @@ void main() {
     var phoneClients = 0;
     var phonePosts = 0;
     final hostAgent = CompanionAgent(
-      apiKey: () => '',
+      mind: () => const CompanionMind.deepseek(),
       client: () {
         phoneClients++;
         return MockClient((_) async {
@@ -644,7 +644,7 @@ void main() {
       client: hostClient, capability: capability, isCurrent: () => routeCurrent,
     );
     final p0Agent = CompanionAgent(
-      apiKey: () => key,
+      mind: () => CompanionMind.deepseek(apiKey: key),
       memoryTransport: () => p0Route,
       client: () => MockClient.streaming((request, body) async {
         // This runs only after the old Host attempt has drained and released.
@@ -754,7 +754,7 @@ void main() {
     expect(fallbackRows.where((row) => row['provider'] == provider).map((row) => row['id']).toSet(),
         posts.skip(beforeFallbackPosts).map((post) => post['requestId']).toSet());
     for (final row in fallbackRows.where((row) => row['provider'] == 'deepseek')) {
-      expect(row['model'], companionLightModel);
+      expect(row['model'], companionLightModels.first);
       expect(row['sent_at_ms'], isNotNull);
       expect(row['state'], 'finished');
       expect(row['estimated_cny'], isNotNull);
@@ -927,7 +927,7 @@ void main() {
 
     var posts = 0;
     final agent = CompanionAgent(
-      apiKey: () => 'synthetic',
+      mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
       client: () => MockClient.streaming((request, body) async {
         await body.drain<void>();
         posts++;
@@ -982,7 +982,7 @@ void main() {
       onCancel: () => releaseCancellation.future,
     );
     final agent = CompanionAgent(
-      apiKey: () => 'synthetic',
+      mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
       client: () => MockClient.streaming((request, body) async {
         await body.drain<void>();
         return http.StreamedResponse(wire.stream, 200);
@@ -1053,7 +1053,7 @@ void main() {
         );
         final requests = <Map>[];
         final agent = CompanionAgent(
-          apiKey: () => 'synthetic',
+          mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
           client: () => MockClient((request) async {
             requests.add(jsonDecode(request.body) as Map);
             final events = <Map<String, Object?>>[];
@@ -1187,7 +1187,7 @@ void main() {
       );
       var calls = 0;
       final agent = CompanionAgent(
-        apiKey: () => 'synthetic',
+        mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
         client: () => MockClient((request) async {
           calls++;
           final events = <Map<String, Object?>>[
@@ -1241,7 +1241,7 @@ void main() {
     late final StreamController<List<int>> body;
     body = StreamController(onListen: () => body.add(utf8.encode(_sse([_words('草稿开头')]))));
     final agent = CompanionAgent(
-      apiKey: () => 'synthetic',
+      mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
       client: () => MockClient.streaming((request, stream) async {
         await stream.drain<void>();
         return http.StreamedResponse(body.stream, 200);
@@ -1298,7 +1298,7 @@ void main() {
       final executed = <String>[];
       late List<String> forbidden;
       final agent = CompanionAgent(
-        apiKey: () => 'synthetic',
+        mind: () => const CompanionMind.deepseek(apiKey: 'synthetic'),
         client: () => MockClient.streaming((request, body) async {
           requests.add(jsonDecode(await body.bytesToString()) as Map<String, Object?>);
           final calls = <(String, String, Map<String, Object?>)>[

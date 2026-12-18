@@ -12,6 +12,7 @@ import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import { bundledClaude } from './claude-sdk.js';
 import { AgentError } from './errors.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 
@@ -110,6 +111,13 @@ function commandOf(backend, bundledClaude) {
     if (file) return [file];
     throw error;
   }
+}
+
+/** Whether an agent other than DSH is on this host, from what is on disk. */
+export function anyAgentInstalled(dataRoot) {
+  return ['codex', 'acp:agy', 'claude'].some(backend => {
+    try { return Boolean(commandOf(backend, () => bundledClaude(dataRoot))); } catch { return false; }
+  });
 }
 
 /** Runs a sign-in check; `job` holds its process so a cancel can stop it. */

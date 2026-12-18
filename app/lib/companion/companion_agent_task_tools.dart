@@ -26,6 +26,7 @@ class CompanionAgentTaskTools {
     required this.mapHandoff,
     required this.ui,
     required this.apiKey,
+    required this.mind,
     required this.lightClientFactory,
     required this.requestId,
     this.host,
@@ -39,7 +40,11 @@ class CompanionAgentTaskTools {
 
   final CompanionAgentMemoryTools memoryTools;
   final MemoryRow source;
-  final String roomMode, apiKey;
+  final String roomMode;
+
+  /// What a public lookup on the phone asks with (CompanionLookupDirect).
+  final String apiKey;
+  final CompanionMind mind;
   final CompanionReminders reminders;
   final CompanionMaps maps;
   final CompanionMapHandoff mapHandoff;
@@ -406,6 +411,7 @@ class CompanionAgentTaskTools {
         direct: CompanionLookupDirect(
           client: lightClientFactory,
           apiKey: () => apiKey,
+          mind: mind,
           nowMilliseconds: memoryTools.memory.lookups.nowMilliseconds,
           estimateTokens: estimateCompanionMemoryTokens,
         ),

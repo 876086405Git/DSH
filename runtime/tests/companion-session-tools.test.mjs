@@ -92,6 +92,17 @@ test('authenticated phone is ready before the prompt; only a claimed owner turn 
   assert.equal(await phone.next(), null); assert.equal(f.registered.size, 0);
 });
 
+test('what she does in the hive runs on the phone, in a turn the person started', async t => {
+  const f = await fixture(t);
+  const opened = await f.post('open', { sessionId: 'cabin', requestId: 'u1',
+    tools: ['hive_look', 'hive_start', 'hive_say', 'hive_answer', 'hive_stop'].map(definition) });
+  assert.equal(opened.status, 200);
+  assert.deepEqual([...f.registered.keys()], ['companion_hive_look', 'companion_hive_start', 'companion_hive_say',
+    'companion_hive_answer', 'companion_hive_stop']);
+  assert.throws(() => f.call('hive_answer', 'a1', { room: 'r1', text: '第二个' }), /没有对应/);
+  await opened.body.cancel();
+});
+
 test('late Android result cannot settle a new phone or a new claim; cancellation never replays', async t => {
   const f = await fixture(t), first = await f.open();
   await f.claim();

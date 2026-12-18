@@ -69,7 +69,7 @@ Future<void> main() async {
       final before = await file.readAsString();
       final words = await streamCompanionReply(
         client: client,
-        apiKey: 'synthetic-not-a-key',
+        mind: const CompanionMind.deepseek(apiKey: 'synthetic-not-a-key'),
         system: '固定系统',
         lines: reread.context(),
         context: context,

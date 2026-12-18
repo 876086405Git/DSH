@@ -576,7 +576,7 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
     final memory = _memory!;
     final host = ref.read(activeConnectionProvider).value?.client;
     final hostKey = companionHostKey(ref.read(activeHostProvider));
-    final key = ref.read(settingsProvider).apiKey;
+    final settings = ref.read(settingsProvider);
     final factory = ref.read(companionLightClientProvider);
     final operation = task['cancel_requested'] == 1
         ? memory.lookups.stop(task, executorId: _executorId!, host: host, hostKey: hostKey)
@@ -589,7 +589,8 @@ class _CompanionTasksPageState extends ConsumerState<CompanionTasksPage> {
             hostKey: hostKey,
             direct: CompanionLookupDirect(
               client: factory,
-              apiKey: () => key,
+              apiKey: () => settings.apiKey,
+              mind: settings.companionMind,
               nowMilliseconds: memory.lookups.nowMilliseconds,
               estimateTokens: estimateCompanionMemoryTokens,
             ),

@@ -623,6 +623,11 @@ class ProviderActions {
         headers: draft.headers,
         expectedRevision: before?.revision,
       );
+      if (backend.isLocal) {
+        await _ref
+            .read(settingsProvider.notifier)
+            .followProvider(id, api: draft.api, baseUrl: draft.baseUrl, headers: draft.headers);
+      }
     }
     try {
       if (draft.apiKey.isNotEmpty) {

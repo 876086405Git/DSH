@@ -3171,11 +3171,11 @@ void main() {
       }
       final earlier = reserve(), next = reserve();
       final raw = usage(input: 12, read: 0, write: 0, output: 8);
-      expect(store.deferNoticeUsage(requestId: earlier, model: model, usage: raw), isTrue);
+      expect(store.deferNoticeUsage(requestId: earlier, provider: 'deepseek', model: model, usage: raw), isTrue);
       final journal = File('${store.databasePath}.screen-usage.sqlite');
       damageTable(journal, 'notice_receipts');
-      expect(store.deferNoticeUsage(requestId: next, model: model, usage: raw), isTrue);
-      expect(store.deferNoticeUsage(requestId: next, model: model, usage: raw), isTrue);
+      expect(store.deferNoticeUsage(requestId: next, provider: 'deepseek', model: model, usage: raw), isTrue);
+      expect(store.deferNoticeUsage(requestId: next, provider: 'deepseek', model: model, usage: raw), isTrue);
       final saved = sqlite3.open(journal.path, mode: OpenMode.readOnly);
       try {
         final entries = saved.select('SELECT request_id,model,raw_usage FROM notice_receipts');
@@ -3201,12 +3201,12 @@ void main() {
       expect(store.deferScreenUsage(archiveId: store.archiveId, requestId: screen, provider: 'p', model: 'm',
           usage: {'terminal': 'complete', 'output_tokens': 6}), isTrue);
       final raw = usage(input: 12, read: 0, write: 0, output: 8);
-      expect(store.deferNoticeUsage(requestId: 'old-notice', model: model, usage: raw), isTrue);
+      expect(store.deferNoticeUsage(requestId: 'old-notice', provider: 'deepseek', model: model, usage: raw), isTrue);
       final path = File('${store.databasePath}.screen-usage.sqlite');
       damageTable(path, 'notice_receipts');
       database.execute('PRAGMA query_only=ON');
       try {
-        expect(store.deferNoticeUsage(requestId: notice, model: model, usage: raw), isFalse);
+        expect(store.deferNoticeUsage(requestId: notice, provider: 'deepseek', model: model, usage: raw), isFalse);
         expect(directory.listSync().where((entry) => entry.path.contains('.unreadable-')), isEmpty);
         final readable = sqlite3.open(path.path, mode: OpenMode.readOnly);
         try {
@@ -3234,13 +3234,13 @@ void main() {
         final raw = usage(input: 12, read: 0, write: 0, output: 8);
         if (kind == 'missing terminal' || kind == 'valid after invalid') raw.remove('terminal');
         if (kind == 'invalid usage semantics') raw['usage_semantics'] = false;
-        expect(store.deferNoticeUsage(requestId: id, model: model, usage: raw), isTrue);
+        expect(store.deferNoticeUsage(requestId: id, provider: 'deepseek', model: model, usage: raw), isTrue);
         String? sibling;
         if (kind == 'valid after invalid') {
           sibling = store.reserveRequest(category: 'notice', provider: 'deepseek', model: model,
               inputTokens: 1, outputTokens: 1)!;
           store.markRequestSent(sibling);
-          expect(store.deferNoticeUsage(requestId: sibling, model: model,
+          expect(store.deferNoticeUsage(requestId: sibling, provider: 'deepseek', model: model,
               usage: usage(input: 3, read: 0, write: 0, output: 2)), isTrue);
         }
         final mixed = File('${store.databasePath}.screen-usage.sqlite');

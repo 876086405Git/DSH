@@ -9,6 +9,8 @@
 // Channel frames are JSON. Client requests carry an `id` and get one reply
 // `{id, ok, result | error}`; the host pushes `{op: 'events' | 'closed', key, ...}`,
 // and `{op: 'install-progress', requestId, stage, ...}` while an install it asked for runs.
+// After `link` the same socket also carries frames between the two nodes (hive/node.js):
+// they are arrays, so the two never mix.
 //
 // The hub belongs to the plugin (remote.js), which also serves it over Remote;
 // these routes borrow it, and closing them only closes their sockets.
@@ -101,6 +103,7 @@ export function serve(connection, hub) {
   // attach, detach or close supersedes it.
   const attaching = new Map();
   let closed = false;
+  let link;
   const push = message => { if (!closed) connection.send(JSON.stringify(message)); };
   const cancelled = () => new AgentError('attachment-cancelled', 'the attachment was cancelled or replaced');
   const attach = async key => {
@@ -155,6 +158,12 @@ export function serve(connection, hub) {
 
   const ops = {
     ...createAgentCommands(hub, { attach, push, catalog }),
+    link(message) {
+      const peer = str(message.node, 64);
+      if (!peer) throw new AgentError('bad-request', 'node is required');
+      // The reply names this node before its first frame goes out.
+      return { v: 1, node: hub.node.id, [SNAPSHOT]: { current: () => !closed, release() { link?.down(); link = hub.node.link(peer, push); } } };
+    },
     detach(message) {
       const key = str(message.key, 1024) ?? '';
       attaching.delete(key);
@@ -179,6 +188,7 @@ export function serve(connection, hub) {
       connection.close(1002, 'invalid agents channel message');
       return;
     }
+    if (Array.isArray(message)) return void link?.receive(message);
     const id = message?.id;
     const op = Object.hasOwn(ops, message?.op) ? ops[message.op] : undefined;
     if (op === undefined) {
@@ -197,6 +207,7 @@ export function serve(connection, hub) {
   });
   connection.once('close', () => {
     closed = true;
+    link?.down();
     catalogStop.abort();
     for (const attachment of attached.values()) attachment.detach();
     attached.clear();

@@ -41,7 +41,7 @@ void main() {
     });
     await streamCompanionReply(
       client: client,
-      apiKey: 'test',
+      mind: const CompanionMind.deepseek(apiKey: 'test'),
       system: companionLightSystem(persona: '固定人设'),
       lines: [CompanionLine.user(input)],
       memory: selected,

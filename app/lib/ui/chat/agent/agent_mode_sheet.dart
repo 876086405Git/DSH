@@ -17,14 +17,17 @@
 
 import 'dart:async';
 
+import 'package:dsh_client/dsh_client.dart' show AgentOption;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../desktop/platform.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
 import '../../../state/agent_settings_state.dart';
 import '../../common/app_sheet.dart';
+import '../../common/fluid_bits.dart';
 import '../../common/list_page_row.dart';
 import '../../common/risk_notice.dart';
 import '../../common/sheet_title_bar.dart';
@@ -34,10 +37,28 @@ import '../../theme/theme.dart';
 import '../widgets/permission_pill.dart' show StripRiskChip;
 
 /// The modes that skip approvals: DSH's 「完全权限」 tone, asked before.
-bool agentModeRisky(String mode) => const {'bypassPermissions', 'full-access', 'danger-full-access'}.contains(mode);
+bool agentModeRisky(String mode) => agentModeIsBypass(mode);
 
-/// What a mode does, for Claude's and Codex's own modes when the backend
-/// sent no description.
+/// The safe default mode for [backendId] among [modes], used as fallback display
+/// and when tapping quick-reset on a bypass capsule.
+String agentSafeDefaultMode(String backendId, [List<AgentOption> modes = const []]) {
+  final preferred = backendId == 'codex' ? 'auto' : 'default';
+  if (modes.any((o) => o.id == preferred)) return preferred;
+  final nonBypass = modes.where((o) => !agentModeIsBypass(o.id)).firstOrNull;
+  return nonBypass?.id ?? preferred;
+}
+
+/// Resolves the currently displayed mode option for [view], falling back to the
+/// backend's default option so the permission entry stays visible on new chats.
+AgentOption? agentActiveModeOption(AgentChatView view) {
+  final modes = view.capabilities.modes;
+  if (modes.isEmpty && view.mode == null) return null;
+  final target = view.mode ?? agentSafeDefaultMode(view.backendId, modes);
+  return modes.where((o) => o.id == target).firstOrNull ?? AgentOption(id: target, label: target);
+}
+
+/// What a mode does, for DSH, Claude, Codex, agy and generic ACP backends when
+/// the backend sent no description (or when phone has no sandbox for Codex).
 String? agentModeHint(L10n l10n, String backend, String mode) => switch ((backend, mode)) {
   ('claude', 'default') => l10n.agentControlModeDefault,
   ('claude', 'acceptEdits') => l10n.agentControlModeAcceptEdits,
@@ -46,7 +67,7 @@ String? agentModeHint(L10n l10n, String backend, String mode) => switch ((backen
   ('claude', 'dontAsk') => l10n.agentControlModeDontAsk,
   ('claude', 'bypassPermissions') => l10n.agentControlModeBypass,
   ('codex', 'read-only') => l10n.agentControlModeReadOnly,
-  ('codex', 'auto') => l10n.agentControlModeWorkspace,
+  ('codex', 'auto') => !isDesktop ? l10n.agentControlModeCodexPhone : l10n.agentControlModeWorkspace,
   ('codex', 'full-access' || 'danger-full-access') => l10n.agentControlModeFullAccess,
   ('codex', 'plan') => l10n.agentControlModeCodexPlan,
   ('codex', 'custom') => l10n.agentControlModeCustom,
@@ -55,21 +76,27 @@ String? agentModeHint(L10n l10n, String backend, String mode) => switch ((backen
   ('acp:agy', 'auto') => l10n.agentControlModeAgyAuto,
   ('acp:agy', 'plan') => l10n.agentControlModePlan,
   ('acp:agy', 'bypassPermissions') => l10n.agentControlModeBypass,
+  (_, 'default') => l10n.agentControlModeDefault,
+  (_, 'bypassPermissions') => l10n.agentControlModeBypass,
   _ => null,
 };
 
-/// The capsule shows only off the default (plan, auto-accept, full access),
-/// as DSH's pill does. Codex's default is `auto`; Claude's `auto` is not.
-bool agentShowsMode(AgentChatView view) {
-  final mode = view.mode;
-  if (view.capabilities.modes.isEmpty || mode == null || mode == 'default') return false;
-  return mode != 'auto' || view.backendId == 'claude';
+/// Subtitle for [option] on [backend]: prefers the phone-specific Codex warning
+/// on `auto`, else any backend description, else [agentModeHint].
+String? agentModeSubtitle(L10n l10n, String backend, AgentOption option) {
+  if (!isDesktop && backend == 'codex' && option.id == 'auto') return l10n.agentControlModeCodexPhone;
+  final desc = option.description?.trim();
+  if (desc != null && desc.isNotEmpty) return desc;
+  return agentModeHint(l10n, backend, option.id);
 }
 
-/// The permission mode above the composer: 「⛨ 计划模式 ›」, as high as DSH's
-/// permission pill. Plan mode reads in the accent; the modes that skip
-/// approvals wear the warning tone of DSH's 「⚠ 完全权限 ›」.
-class AgentModeCapsule extends StatelessWidget {
+/// Whether the permission mode entry should appear for [view]: always visible
+/// whenever the backend exposes modes (including default / auto).
+bool agentShowsMode(AgentChatView view) => view.capabilities.modes.isNotEmpty || view.mode != null;
+
+/// The permission mode above the composer: calm and subtle on default, accent
+/// on plan, and warning-tinted with a one-tap reset key on bypass/full-access.
+class AgentModeCapsule extends ConsumerStatefulWidget {
   const AgentModeCapsule({super.key, required this.view});
 
   final AgentChatView view;
@@ -77,67 +104,170 @@ class AgentModeCapsule extends StatelessWidget {
   static const height = 34.0;
 
   @override
+  ConsumerState<AgentModeCapsule> createState() => _AgentModeCapsuleState();
+}
+
+class _AgentModeCapsuleState extends ConsumerState<AgentModeCapsule> {
+  bool _resetting = false;
+
+  Future<void> _resetBypass() async {
+    if (_resetting) return;
+    Feel.tick();
+    final safe = agentSafeDefaultMode(widget.view.backendId, widget.view.capabilities.modes);
+    setState(() => _resetting = true);
+    final error = await pickAgentMode(ref, safe);
+    if (!mounted) return;
+    setState(() => _resetting = false);
+    if (error != null && error.trim().isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(error.trim())));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final option = view.capabilities.modes.where((o) => o.id == view.mode).firstOrNull;
+    final view = widget.view;
+    final option = agentActiveModeOption(view);
     if (option == null) return const SizedBox.shrink();
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dsh = DshColors.of(context);
-    final risky = agentModeRisky(option.id);
+    final risky = agentModeIsBypass(option.id);
+    final calm = option.id == 'default' || (view.backendId == 'codex' && option.id == 'auto');
     final (icon, glyph, text, chevron) = risky
         ? (AppIcons.permissionRisky, dsh.onWarningContainer, dsh.onWarningContainer, dsh.onWarningContainer)
         : option.id == 'plan'
         ? (AppIcons.planMode, scheme.primary, scheme.primary, dsh.textTertiary)
+        : calm
+        ? (AppIcons.permissions, dsh.textTertiary, scheme.onSurfaceVariant, dsh.textTertiary)
         : (AppIcons.permissions, scheme.onSurfaceVariant, scheme.onSurface, dsh.textTertiary);
     void open() => unawaited(showAgentModeSheet(context));
-    final content = SizedBox(
-      height: height,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: glyph),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                option.label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(color: text),
+
+    final Widget capsule;
+    if (risky) {
+      final fg = dsh.onWarningContainer;
+      capsule = Material(
+        color: Color.alphaBlend(dsh.warningContainer.withValues(alpha: 0.94), scheme.surface),
+        shape: StadiumBorder(side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: AgentModeCapsule.height,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Semantics(
+                  button: true,
+                  label: l10n.agentControlModeSemantics(option.label),
+                  onTap: open,
+                  excludeSemantics: true,
+                  child: InkWell(
+                    onTap: open,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 6, 0),
+                      child: SizedBox(
+                        height: AgentModeCapsule.height,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 16, color: glyph),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                option.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(color: text, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            SizedBox.square(dimension: 16, child: Icon(AppIcons.disclosure, size: 14, color: chevron)),
-          ],
+              Tooltip(
+                message: l10n.agentControlModeResetBypass,
+                child: Semantics(
+                  button: true,
+                  label: l10n.agentControlModeResetBypass,
+                  onTap: _resetting ? null : () => unawaited(_resetBypass()),
+                  excludeSemantics: true,
+                  child: InkWell(
+                    key: const ValueKey('agent-mode-quick-reset'),
+                    onTap: _resetting ? null : () => unawaited(_resetBypass()),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(2, 0, 8, 0),
+                      child: SizedBox(
+                        height: AgentModeCapsule.height,
+                        child: Center(
+                          child: Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(color: fg.withValues(alpha: 0.14), shape: BoxShape.circle),
+                            child: Center(
+                              child: _resetting
+                                  ? SizedBox.square(
+                                      dimension: 10,
+                                      child: CircularProgressIndicator(strokeWidth: 1.6, color: fg),
+                                    )
+                                  : Icon(AppIcons.close, size: 11, color: fg),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-    final capsule = risky
-        ? Material(
-            color: Color.alphaBlend(dsh.warningContainer.withValues(alpha: 0.94), scheme.surface),
-            shape: StadiumBorder(side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(onTap: open, child: content),
-          )
-        : GlassSurface(tier: GlassTier.chrome, stadium: true, onTap: open, child: content);
-    return Semantics(
-      button: true,
-      label: l10n.agentControlModeSemantics(option.label),
-      onTap: open,
-      excludeSemantics: true,
-      child: SmoothSize(
-        duration: AppMotion.of(context, AppMotion.standard),
-        curve: AppMotion.std,
-        alignment: Alignment.centerLeft,
-        child: AnimatedSwitcher(
-          duration: AppMotion.of(context, AppMotion.quick),
-          layoutBuilder: (current, previous) =>
-              Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-          child: KeyedSubtree(key: ValueKey(option.id), child: capsule),
+      );
+    } else {
+      final content = SizedBox(
+        height: AgentModeCapsule.height,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: calm ? 15 : 16, color: glyph),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  option.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(color: text),
+                ),
+              ),
+              const SizedBox(width: 4),
+              SizedBox.square(dimension: 16, child: Icon(AppIcons.disclosure, size: 13, color: chevron)),
+            ],
+          ),
         ),
+      );
+      capsule = Semantics(
+        button: true,
+        label: l10n.agentControlModeSemantics(option.label),
+        onTap: open,
+        excludeSemantics: true,
+        child: GlassSurface(tier: GlassTier.chrome, stadium: true, onTap: open, child: content),
+      );
+    }
+
+    return SmoothSize(
+      duration: AppMotion.of(context, AppMotion.standard),
+      curve: AppMotion.std,
+      alignment: Alignment.centerLeft,
+      child: AnimatedSwitcher(
+        duration: AppMotion.of(context, AppMotion.quick),
+        layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+        child: KeyedSubtree(key: ValueKey('${option.id}-$risky'), child: capsule),
       ),
     );
   }
@@ -153,11 +283,11 @@ class AgentModeStripChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final option = view.capabilities.modes.where((o) => o.id == view.mode).firstOrNull;
+    final option = agentActiveModeOption(view);
     if (option == null) return const SizedBox.shrink();
     final l10n = context.l10n;
     void open() => unawaited(showAgentModeSheet(context));
-    if (agentModeRisky(option.id)) {
+    if (agentModeIsBypass(option.id)) {
       return StripRiskChip(
         icon: AppIcons.permissionRisky,
         label: option.label,
@@ -203,14 +333,44 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
   /// Picked here and not yet switched.
   String? _picked;
 
+  /// Inline error from the last live `setMode` attempt.
+  String? _error;
+
+  bool _savingDefault = false;
+
   Future<void> _pick(String mode, String? current) async {
-    if (_picked != null || mode == current) return;
-    if (agentModeRisky(mode) && !await confirmRisk(context, RiskNotices.fullAccess)) return;
+    if (_picked != null) return;
+    if (mode == current) {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (agentModeIsBypass(mode) && !await confirmRisk(context, RiskNotices.fullAccess)) return;
     if (!mounted) return;
     Feel.tick();
-    setState(() => _picked = mode);
-    await pickAgentMode(ref, mode);
-    if (mounted) setState(() => _picked = null);
+    setState(() {
+      _picked = mode;
+      _error = null;
+    });
+    final error = await pickAgentMode(ref, mode);
+    if (!mounted) return;
+    if (error != null && error.trim().isNotEmpty) {
+      setState(() {
+        _picked = null;
+        _error = error.trim();
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _saveAsDefault(String backendId, String mode) async {
+    if (_savingDefault || _picked != null) return;
+    if (agentModeIsBypass(mode) && !await confirmRisk(context, RiskNotices.fullAccess)) return;
+    if (!mounted) return;
+    Feel.tick();
+    setState(() => _savingDefault = true);
+    await ref.read(agentChatDefaultsProvider(backendId).notifier).pick(mode: mode);
+    if (mounted) setState(() => _savingDefault = false);
   }
 
   @override
@@ -218,10 +378,11 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    // Before a session: what new chats start on.
+    // Before a session: what new chats start on (or an asleep chat's own mode).
     final view = ref.watch(agentChatControlsProvider).view;
     final modes = view.capabilities.modes;
-    final current = _picked ?? view.mode;
+    final asleep = !view.started && view.saved != null;
+    final current = _picked ?? view.mode ?? (asleep ? null : agentSafeDefaultMode(view.backendId, modes));
     final agent =
         ref.watch(
           agentBackendsProvider.select(
@@ -235,7 +396,15 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
       final id? => modes.where((o) => o.id == id).firstOrNull?.label ?? id,
       null => l10n.agentSettingsDefaultChoice(agent),
     };
-    final canDefault = current != null && current != defaults.mode && _picked == null;
+    final canDefault =
+        (view.started || asleep) && current != null && current != defaults.mode && _picked == null && !_savingDefault;
+
+    Widget busyGlyph() => AppMotion.fluid(context)
+        ? QuietArc(size: 18, color: theme.colorScheme.primary)
+        : SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
+          );
 
     return SafeArea(
       top: false,
@@ -245,6 +414,45 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SheetTitleBar(l10n.agentControlMode),
+            if (asleep)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(kSheetGutter, 0, kSheetGutter, 10),
+                child: Text(
+                  l10n.agentControlModeAsleepHint,
+                  key: const ValueKey('agent-mode-asleep-hint'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            if (_error case final error?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(kSheetGutter, 0, kSheetGutter, 10),
+                child: DecoratedBox(
+                  key: const ValueKey('agent-mode-error'),
+                  decoration: BoxDecoration(
+                    color: dsh.danger.withValues(alpha: 0.10),
+                    borderRadius: AppShape.radiusSm,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(AppIcons.error, size: 15, color: dsh.danger),
+                        ),
+                        Expanded(
+                          child: Text(
+                            error,
+                            style: theme.textTheme.bodySmall?.copyWith(color: dsh.danger, height: 1.35),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             SheetGroup(
               children: [
                 for (final option in modes)
@@ -253,21 +461,30 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
                     inMutuallyExclusiveGroup: true,
                     child: ListPageRow(
                       title: option.label,
-                      subtitle: switch (option.description?.trim()) {
-                        final text? when text.isNotEmpty => text,
-                        _ => agentModeHint(l10n, view.backendId, option.id),
-                      },
+                      subtitle: agentModeSubtitle(l10n, view.backendId, option),
                       subtitleMaxLines: 2,
                       onTap: _picked == null ? () => unawaited(_pick(option.id, current)) : null,
-                      trailing: option.id == current
+                      trailing: _picked == option.id
+                          ? busyGlyph()
+                          : option.id == current
                           ? Icon(AppIcons.selected, size: 22, color: theme.colorScheme.primary)
-                          : agentModeRisky(option.id)
+                          : agentModeIsBypass(option.id)
                           ? Icon(AppIcons.permissionRisky, size: 18, color: dsh.warning)
                           : const SizedBox.square(dimension: 22),
                     ),
                   ),
               ],
             ),
+            if (view.syntheticBypass)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(kSheetGutter, 10, kSheetGutter, 0),
+                child: Text(
+                  l10n.agentControlModeSyntheticNote,
+                  key: const ValueKey('agent-mode-synthetic-note'),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+                ),
+              ),
             const SizedBox(height: 8),
             Text(
               l10n.nearbyNewChatDefault(startsOn),
@@ -277,10 +494,8 @@ class _ModeSheetState extends ConsumerState<_ModeSheet> {
             if (canDefault)
               Center(
                 child: TextButton(
-                  onPressed: () {
-                    Feel.tick();
-                    unawaited(ref.read(agentChatDefaultsProvider(view.backendId).notifier).pick(mode: current));
-                  },
+                  key: const ValueKey('agent-mode-set-default'),
+                  onPressed: () => unawaited(_saveAsDefault(view.backendId, current)),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

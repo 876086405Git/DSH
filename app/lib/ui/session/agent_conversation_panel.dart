@@ -38,6 +38,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/agent_backend_state.dart';
+import '../../state/agent_settings_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/quick_panel_state.dart';
 import '../../state/session_search.dart' show folderLabel;
@@ -641,8 +642,13 @@ class _Basics extends ConsumerWidget {
       final id? => effortLabel(id, caps.efforts.where((o) => o.id == id).firstOrNull?.label),
       null => null,
     };
-    final mode = switch (view.mode) {
-      final id? => caps.modes.where((o) => o.id == id).firstOrNull?.label ?? id,
+    final controls = ref.watch(agentChatControlsProvider).view;
+    final modeOptions = controls.capabilities.modes;
+    final modeId = controls.mode;
+    final mode = switch (modeId) {
+      final id? => modeOptions.where((o) => o.id == id).firstOrNull?.label ?? id,
+      null when modeOptions.isNotEmpty =>
+        agentActiveModeOption(controls)?.label ?? l10n.commonDefault,
       null => null,
     };
     AgentRateWindow? limit;
@@ -701,13 +707,13 @@ class _Basics extends ConsumerWidget {
                 value: effort,
                 onTap: caps.efforts.isNotEmpty ? sheet(showAgentModelSheet) : null,
               ),
-            if (mode != null)
+            if (mode != null || modeOptions.isNotEmpty)
               setting(
                 key: const ValueKey('agent-overview-mode'),
-                icon: AppIcons.permissions,
+                icon: agentModeIsBypass(modeId) ? AppIcons.permissionRisky : AppIcons.permissions,
                 title: l10n.agentControlMode,
-                value: mode,
-                onTap: caps.modes.isNotEmpty ? sheet(showAgentModeSheet) : null,
+                value: mode ?? l10n.commonDefault,
+                onTap: modeOptions.isNotEmpty ? sheet(showAgentModeSheet) : null,
               ),
             if (limit != null)
               setting(

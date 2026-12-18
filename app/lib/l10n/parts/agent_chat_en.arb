@@ -95,5 +95,7 @@
   "agentHandoffChecks": "Commands run:",
   "agentHandoffExit": "exit code {code}",
   "@agentHandoffExit": {"placeholders": {"code": {"type": "int"}}},
-  "agentHandoffAsk": "First look at where things stand, then tell me how you plan to continue."
+  "agentHandoffAsk": "First look at where things stand, then tell me how you plan to continue.",
+  "agentAlreadyAllowed": "Already allowed on another device",
+  "agentAlreadyRefused": "Already declined on another device"
 }

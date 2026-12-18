@@ -1,5 +1,8 @@
 part of 'companion_agent.dart';
 
+/// The most her look at one photo may say.
+const _photoTokens = 600;
+
 /// Her decoded reading travels with the actual model route, outside model JSON.
 typedef CompanionScreenClassification = ({Map<String, Object?> reading, ModelSelection source});
 
@@ -248,7 +251,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       if (id != null) owner.store.finishRequest(id, terminal: 'not_sent');
       return null;
     }
-    final request = _asideRequest = CompanionAgentModelRequest(id, lightModel: source.model);
+    final request = _asideRequest = CompanionAgentModelRequest(id);
     owner.retainReceipt(request.settled.future);
     var modelAttempted = false;
     var completeReceipt = false;
@@ -424,7 +427,8 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     );
   }
 
-  /// The person asked her to look at one of their photos: it goes to the same
+  /// The person asked her to look at one of their photos: it goes to [mind],
+  /// when what she thinks with reads pictures itself, else to the same
   /// selected picture model as screen images. The 「允许发送屏幕图片」 switch is
   /// about watching on her own and does not apply.
   Future<CompanionPhotoSight> describePhoto({
@@ -432,10 +436,19 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
     required CompanionScreenImage image,
     required String question,
     required bool Function() isCurrent,
+    CompanionMind? mind,
   }) async {
     owner.retryScreenReceipts();
     // Stop on this turn must reach the picture request too.
     final turn = _run;
+    const system =
+        '你在替伙伴看对方相册里的一张照片。照实描述画面：人、地点、物品、文字和氛围，有文字就摘录要点；'
+        '看不清的就说看不清，不编。只输出描述。';
+    final input = jsonEncode({'question': question});
+    CompanionPhotoSight sight(String? text) => text == null || text.trim().isEmpty
+        ? const CompanionPhotoSight.failed()
+        : CompanionPhotoSight.seen(text.trim());
+    if (mind != null) return sight(await _ownLook(owner, mind, image, system, input, turn));
     Object? state;
     try {
       state = await const MethodChannel('dsh/phone').invokeMethod<Object?>('companionScreenState');
@@ -450,17 +463,70 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       owner: owner,
       vision: vision,
       image: image,
-      system:
-          '你在替伙伴看对方相册里的一张照片。照实描述画面：人、地点、物品、文字和氛围，有文字就摘录要点；'
-          '看不清的就说看不清，不编。只输出描述。',
-      input: jsonEncode({'question': question}),
-      maxTokens: 600,
+      system: system,
+      input: input,
+      maxTokens: _photoTokens,
       current: () => isCurrent() && vision.isCurrent() && turn?.cancelled != true,
       turn: turn,
     );
-    return text == null || text.trim().isEmpty
-        ? const CompanionPhotoSight.failed()
-        : CompanionPhotoSight.seen(text.trim());
+    return sight(text);
+  }
+
+  /// One picture request to what she thinks with; that turn's Stop aborts it.
+  Future<String?> _ownLook(
+    CompanionMemoryOwner owner,
+    CompanionMind mind,
+    CompanionScreenImage image,
+    String system,
+    String input,
+    _CompanionAgentRun? turn,
+  ) async {
+    final id = owner.store.reserveRequest(
+      category: 'chat',
+      provider: mind.provider,
+      model: mind.model,
+      inputTokens: estimateTokens('$system$input${jsonEncode(image.toJson())}').ceil(),
+      outputTokens: _photoTokens,
+    )!;
+    final settled = Completer<void>(), stopped = Completer<void>();
+    owner.retainReceipt(settled.future);
+    final stop = stopped.complete;
+    turn?.aborts.add(stop);
+    Map<String, Object?>? usage;
+    try {
+      final reply = await CompanionLightMemoryTransport(mind: mind, client: _client).call(
+        requestId: id,
+        category: 'chat',
+        system: system,
+        input: input,
+        image: image,
+        maxTokens: _photoTokens,
+        cancelled: stopped.future,
+        onDispatchUncertain: () {},
+        onSent: () => owner.store.markRequestSent(id),
+        onUsage: (raw) {
+          usage = raw;
+          final receipt = CompanionUsage.fromReceipt(raw);
+          if (_disposed) return;
+          _onUsage?.call(receipt);
+          _onUsageSettled?.call(receipt.telemetry, partial: !receipt.complete);
+        },
+      );
+      return reply.terminal == 'complete' ? reply.text : null;
+    } on Object {
+      return null;
+    } finally {
+      turn?.aborts.remove(stop);
+      try {
+        owner.settleScreenReceipt(id, () {
+          if (usage case final raw?) owner.store.recordUsage(id, raw);
+          owner.store.finishRequest(id, terminal: usage?['terminal'] as String? ?? 'not_sent');
+          owner.changed();
+        });
+      } finally {
+        settled.complete();
+      }
+    }
   }
 
   /// One picture request on the selected vision route. Without [turn] it is
@@ -510,7 +576,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
       _asideRequest = request;
       _asideAbort = abort;
     }
-    turn?.aborts.add(abort);
+    turn?.aborts.add(abort.abort);
     void cost() {
       if (aside) recordScreenObservationCost(owner.store, id);
     }
@@ -616,7 +682,7 @@ extension CompanionAgentScreenClassifier on CompanionAgent {
         });
       } finally {
         request.settled.complete();
-        turn?.aborts.remove(abort);
+        turn?.aborts.remove(abort.abort);
         if (identical(_asideRequest, request)) _asideRequest = null;
         if (identical(_asideAbort, abort)) _asideAbort = null;
       }

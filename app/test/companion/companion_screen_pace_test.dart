@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dsh_app/companion/companion_agent.dart';
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_app/companion/companion_screen_observer.dart';
 import 'package:dsh_app/companion/companion_screen_pace.dart';
 import 'package:dsh_app/notify/chat_alerts.dart' show companionHostKey;
@@ -750,7 +751,7 @@ void main() {
         }
         return null;
       });
-      final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+      final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
       final observer = CompanionScreenObserver(agent: agent);
       try {
         observer.start();
@@ -822,7 +823,7 @@ void main() {
           if (command == 'configure' || command == 'unmute') generation++;
           return snapshot();
         });
-        final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+        final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
         final observer = CompanionScreenObserver(agent: agent);
         bool quiet() => op == 'pause' ? observer.state.value['enabled'] == false :
             (observer.state.value['muted_until_ms']! as int) > DateTime.now().millisecondsSinceEpoch;
@@ -935,7 +936,7 @@ void main() {
           }
           return snapshot(1);
         });
-        final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+        final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
         final observer = CompanionScreenObserver(agent: agent);
         final retire = agent.onScreenCancelled!;
         var cancellations = 0;
@@ -1071,7 +1072,7 @@ void main() {
         if (operation == op) return command.future;
         return snapshot(1);
       });
-      final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+      final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
       final observer = CompanionScreenObserver(agent: agent);
       bool quiet() => op == 'pause' ? observer.state.value['enabled'] == false :
           (observer.state.value['muted_until_ms']! as num) > DateTime.now().millisecondsSinceEpoch;
@@ -1156,7 +1157,7 @@ void main() {
           if (operation == 'configure') return snapshot(30, enabled: (call.arguments as Map)['enabled'] == true);
           return snapshot(30);
         });
-        final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+        final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
         final observer = CompanionScreenObserver(agent: agent);
         bool quiet(String field) => field == 'pause' ? observer.state.value['enabled'] == false :
             (observer.state.value['muted_until_ms'] as num? ?? 0) > DateTime.now().millisecondsSinceEpoch;
@@ -1259,7 +1260,7 @@ void main() {
       reads.add(read);
       return read.future;
     });
-    final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+    final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
     final observer = CompanionScreenObserver(agent: agent);
     try {
       agent.onScreenUserText!('别看了');
@@ -1330,7 +1331,7 @@ void main() {
     });
     // No widgets, room, Host or model are opened. The real Observer uses fake
     // timer time; its bare Agent makes each vision refresh report unavailable.
-    final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+    final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
     final observer = CompanionScreenObserver(agent: agent);
     observer.state.addListener(() {
       if (observer.state.value['vision_status'] == 'unavailable') visionChecks++;
@@ -1457,7 +1458,7 @@ void main() {
         }
         return null;
       });
-      final agent = CompanionAgent(client: http.Client.new, apiKey: () => '');
+      final agent = CompanionAgent(client: http.Client.new, mind: () => const CompanionMind.deepseek());
       final observer = CompanionScreenObserver(agent: agent);
       // The bare Agent has no live image route. This counts the observable
       // capability preflight, not an HTTP GET or a device capture.
@@ -1904,7 +1905,7 @@ void main() {
 }
 
 class _StillClockAgent extends CompanionAgent {
-  _StillClockAgent({super.ref}) : super(client: http.Client.new, apiKey: () => '');
+  _StillClockAgent({super.ref}) : super(client: http.Client.new, mind: () => const CompanionMind.deepseek());
 
   @override
   int get screenElapsedMs => 0;

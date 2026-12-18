@@ -19,6 +19,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../pets/pet_mood.dart';
 import '../../pets/pet_overlay_bridge.dart';
@@ -188,17 +189,25 @@ class _PetStageState extends ConsumerState<PetStage> {
             if (n is ScrollEndNotification) _scrolling.value = false;
             return false;
           },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _FocusReporter(
-                sessionId: widget.sessionId,
-                child: KeyedSubtree(key: _content, child: widget.child),
+          child: NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              _registry.notifyGeometryChanged();
+              return false;
+            },
+            child: SizeChangedLayoutNotifier(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _FocusReporter(
+                    sessionId: widget.sessionId,
+                    child: KeyedSubtree(key: _content, child: widget.child),
+                  ),
+                  Positioned.fill(
+                    child: PetLayer(registry: _registry, aside: widget.aside, scrolling: _scrolling, onReveal: _reveal),
+                  ),
+                ],
               ),
-              Positioned.fill(
-                child: PetLayer(registry: _registry, aside: widget.aside, scrolling: _scrolling, onReveal: _reveal),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -307,6 +316,14 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   /// Its foot point at the last check, in stage coordinates (a hop starts there).
   Offset? _lastFoot;
   bool _polling = false;
+  int _settleRemaining = 0;
+  static const _settleFrames = 3;
+  bool? _lastPublishedShown;
+  double? _lastPublishedHeadroom;
+
+  /// Number of settled frames remaining in the geometry poll (tests).
+  @visibleForTesting
+  bool get isPolling => _polling;
 
   late final AnimationController _hop = AnimationController(vsync: this, value: 1, duration: PetMetrics.hop)
     ..addListener(_tick);
@@ -390,8 +407,14 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   void _clearPublishedLayerState() {
     if (widget.registry.leading.value) widget.registry.leading.value = false;
     if (widget.registry.occupied.value != null) widget.registry.occupied.value = null;
-    ref.read(petLayerShownProvider.notifier).set(false);
-    ref.read(petHeadroomProvider.notifier).set(0);
+    if (_lastPublishedShown != false) {
+      _lastPublishedShown = false;
+      ref.read(petLayerShownProvider.notifier).set(false);
+    }
+    if (_lastPublishedHeadroom != 0) {
+      _lastPublishedHeadroom = 0;
+      ref.read(petHeadroomProvider.notifier).set(0);
+    }
     _publishedInactive = true;
   }
 
@@ -436,6 +459,11 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     if (_appVisible == visible) return;
     _appVisible = visible;
     _onVisibilityChanged(fromLifecycle: true);
+  }
+
+  @override
+  void didChangeMetrics() {
+    _schedulePoll();
   }
 
   @override
@@ -484,14 +512,18 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
   // ── Geometry ───────────────────────────────────────────────────────────────
 
   void _schedulePoll() {
-    if (_polling || !mounted || !_active) return;
+    if (!mounted || !_active) return;
     final allowed = _layerAllowed(_pack, ref.read(petPrefsProvider), ref.read(uiModeProvider).web);
     final needsClear = !allowed && _bodyFullyHidden && !_publishedInactive;
     if (!allowed && _bodyFullyHidden && _publishedInactive) return;
     if (!needsClear && (!_appVisible || !_tickerEnabled)) return;
+    _settleRemaining = _settleFrames;
+    if (_polling) return;
     _polling = true;
     SchedulerBinding.instance.addPostFrameCallback(_poll);
-    SchedulerBinding.instance.ensureVisualUpdate();
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      SchedulerBinding.instance.ensureVisualUpdate();
+    }
   }
 
   /// After every frame that happens: which perch is topmost, how wide it
@@ -567,13 +599,27 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     if (widget.registry.leading.value != leading) widget.registry.leading.value = leading;
     final occupied = shown ? spot?.kind : null;
     if (widget.registry.occupied.value != occupied) widget.registry.occupied.value = occupied;
-    ref.read(petLayerShownProvider.notifier).set(shown);
-    ref
-        .read(petHeadroomProvider.notifier)
-        .set(shown && pack != null ? (pack.baseline - pack.contentBox.top) * _scale : 0);
-    // Keep watching while frames come (keyboard, strips rising).
-    _polling = true;
-    SchedulerBinding.instance.addPostFrameCallback(_poll);
+    if (_lastPublishedShown != shown) {
+      _lastPublishedShown = shown;
+      ref.read(petLayerShownProvider.notifier).set(shown);
+    }
+    final headroom = shown && pack != null ? (pack.baseline - pack.contentBox.top) * _scale : 0.0;
+    if (_lastPublishedHeadroom != headroom) {
+      _lastPublishedHeadroom = headroom;
+      ref.read(petHeadroomProvider.notifier).set(headroom);
+    }
+    // Keep polling while geometry is still moving or animating, then stop once
+    // settled; perches, avoids, metrics, and stage resizes re-arm _schedulePoll.
+    final moving = changed || spot == null || _hop.isAnimating || _walk.isAnimating || _drop.isAnimating || _dragging;
+    if (moving) {
+      _settleRemaining = _settleFrames;
+    } else if (_settleRemaining > 0) {
+      _settleRemaining--;
+    }
+    if (_settleRemaining > 0) {
+      _polling = true;
+      SchedulerBinding.instance.addPostFrameCallback(_poll);
+    }
   }
 
   static bool _sameRects(List<Rect> a, List<Rect> b) {
@@ -984,7 +1030,7 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
       _ready = false;
     }
     _publishedInactive = false;
-    _schedulePoll();
+    if (_spot == null || !_ready) _schedulePoll();
 
     final spot = _spot;
     if (spot == null) {
@@ -1027,6 +1073,20 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     // Resume before the first visible fade-in frame; a reversed fade keeps running.
     if (shown) _bodyFullyHidden = false;
     final pauseSprite = !visible && (_bodyFullyHidden || fadeDuration == Duration.zero);
+    // On desktop Skia, stride high-rate ambient idle/sleeping loops to preserve exact
+    // real-time cycle duration without presenting 20 full-window frames per second.
+    final ambientIdle =
+        isDesktop &&
+        !_dragging &&
+        !_walking &&
+        _reaction == null &&
+        _variant == null &&
+        (pet.state == PetStateName.idle || pet.state == PetStateName.sleeping);
+    final spriteMinFrameMs = !ambientIdle
+        ? 0
+        : pet.state == PetStateName.sleeping
+        ? 200
+        : 120;
 
     final body = CompositedTransformFollower(
       link: spot.link,
@@ -1072,6 +1132,7 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
                       scale: s,
                       flip: flip,
                       paused: pauseSprite,
+                      minFrameMs: spriteMinFrameMs,
                       onShown: () {
                         if (_ready) return;
                         // Shown during a frame: ready right after it.

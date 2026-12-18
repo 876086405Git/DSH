@@ -67,4 +67,62 @@ for (const [name, Hub] of [['host', HostHub], ['bridge', BridgeHub]]) {
     assert.deepEqual(calls, [], 'shutdown must not launch detections when module loading completes');
     assert.equal(result.error?.code, 'disposed');
   });
+
+  test(`${name} concurrent non-refresh lists coalesce in-flight detection for the same context`, async t => {
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    let codexCalls = 0;
+    const { hub } = fixture(t, Hub, {
+      detect: () => {
+        codexCalls++;
+        entered.resolve();
+        return release.promise;
+      },
+      release: () => release.resolve({ installed: true, version: '1.0.0' }),
+    });
+    const first = hub.list({ cwd: '/work', locale: 'zh', only: ['codex'] });
+    await entered.promise;
+    const second = hub.list({ cwd: '/work', locale: 'zh', only: ['codex'] });
+    await tick();
+    assert.equal(codexCalls, 1, 'concurrent callers with identical context should share one detect call');
+    release.resolve({ installed: true, version: '1.0.0' });
+    const [a, b] = await Promise.all([first, second]);
+    assert.equal(a.find(row => row.id === 'codex').version, '1.0.0');
+    assert.equal(b.find(row => row.id === 'codex').version, '1.0.0');
+  });
+
+  test(`${name} refresh starts a fresh detection and prevents a slower stale probe from overwriting cache`, async t => {
+    const firstEntered = Promise.withResolvers();
+    const firstRelease = Promise.withResolvers();
+    const secondRelease = Promise.withResolvers();
+    let codexCalls = 0;
+    const { hub } = fixture(t, Hub, {
+      detect: () => {
+        codexCalls++;
+        if (codexCalls === 1) {
+          firstEntered.resolve();
+          return firstRelease.promise;
+        }
+        return secondRelease.promise;
+      },
+      release: () => {
+        firstRelease.resolve({ installed: false });
+        secondRelease.resolve({ installed: true, version: '2.0.0' });
+      },
+    });
+    const first = hub.list({ cwd: '/work', locale: 'zh', only: ['codex'] });
+    await firstEntered.promise;
+    const refreshed = hub.list({ cwd: '/work', locale: 'zh', only: ['codex'], refresh: true });
+    await tick();
+    assert.equal(codexCalls, 2, 'explicit refresh must not reuse an older in-flight detection');
+    secondRelease.resolve({ installed: true, version: '2.0.0' });
+    const freshRows = await refreshed;
+    assert.equal(freshRows.find(row => row.id === 'codex').version, '2.0.0');
+    // Stale first probe finishes later and must not clobber the newer cached detection.
+    firstRelease.resolve({ installed: false });
+    await first;
+    const cachedRows = await hub.list({ cwd: '/work', locale: 'zh', only: ['codex'] });
+    assert.equal(codexCalls, 2);
+    assert.equal(cachedRows.find(row => row.id === 'codex').installed, true);
+    assert.equal(cachedRows.find(row => row.id === 'codex').version, '2.0.0');
+  });
 }

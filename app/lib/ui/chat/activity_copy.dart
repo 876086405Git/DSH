@@ -265,13 +265,38 @@ List<String> get ohosTipPhrases => [
   appL10n.activityTipOhosWidget,
 ];
 
-/// 按系统返回可用的技巧池:未指定或其他平台只含通用技巧,三端各自混入专属项。
-List<String> tipPhrasesFor(String? operatingSystem) => switch (operatingSystem) {
-  'android' => [...universalTipPhrases, ...androidTipPhrases],
-  'ios' => [...universalTipPhrases, ...iosTipPhrases],
-  'ohos' => [...universalTipPhrases, ...ohosTipPhrases],
-  _ => universalTipPhrases,
-};
+/// 桌面端实用技巧(右键与快捷键文案,不出现手机专属手势与功能)。
+List<String> get desktopTipPhrases => [
+  appL10n.activityTipTapTrace,
+  appL10n.desktopActivityTipSpeed,
+  appL10n.activityTipSteer,
+  appL10n.desktopActivityTipSendModes,
+  appL10n.activityTipSlash,
+  appL10n.activityTipMention,
+  appL10n.activityTipCompact,
+  appL10n.activityTipPlan,
+  appL10n.activityTipGoal,
+  appL10n.activityTipExport,
+  appL10n.desktopActivityTipFork,
+  appL10n.desktopActivityTipEditResend,
+  appL10n.desktopActivityTipSearch,
+  appL10n.desktopActivityTipShortcuts,
+  appL10n.activityTipShareReplay,
+  appL10n.activityTipArchiveRestore,
+  appL10n.activityTipRemoteHosts,
+  appL10n.activityTipSchedules,
+];
+
+/// 按系统返回可用的技巧池:桌面端用右键/快捷键技巧;手机端按三端各自混入专属项。
+List<String> tipPhrasesFor(String? operatingSystem, {bool desktop = false}) {
+  if (desktop) return desktopTipPhrases;
+  return switch (operatingSystem) {
+    'android' => [...universalTipPhrases, ...androidTipPhrases],
+    'ios' => [...universalTipPhrases, ...iosTipPhrases],
+    'ohos' => [...universalTipPhrases, ...ohosTipPhrases],
+    _ => universalTipPhrases,
+  };
+}
 
 /// 默认(通用)技巧池。
 List<String> get tipPhrases => tipPhrasesFor(null);
@@ -619,7 +644,7 @@ typedef ActivityFlavor = ({String text, FlavorSource source});
 /// 同样的输出。去重不看时区(种子、窗口都按时间戳和经过的时间算);节日、
 /// 周末、深夜照旧按本地时间。[operatingSystem] 为 `'android'` / `'ios'` /
 /// `'ohos'` 时会混入对应平台的专属技巧,缺省只用全平台通用技巧。
-ActivityFlavor? activityFlavor(RunActivity a, DateTime now, {String? operatingSystem}) {
+ActivityFlavor? activityFlavor(RunActivity a, DateTime now, {String? operatingSystem, bool desktop = false}) {
   final hostNow = now.subtract(a.skew);
   final phaseStart = a.since ?? a.turnStart;
   final elapsed = phaseStart == null ? Duration.zero : _nonNegative(hostNow.difference(phaseStart));
@@ -647,7 +672,7 @@ ActivityFlavor? activityFlavor(RunActivity a, DateTime now, {String? operatingSy
     return (text: narration, source: FlavorSource.narration);
   }
 
-  final tips = tipPhrasesFor(operatingSystem);
+  final tips = tipPhrasesFor(operatingSystem, desktop: desktop);
 
   // What window k draws from. The first window may open with an egg; a rare
   // turn rotates through the rare lines; tip slots (1, 4, 7, …) interleave

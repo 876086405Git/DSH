@@ -124,7 +124,7 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(HostsController.prefsKey, jsonEncode([_host.toJson()]));
         final retry = find.byKey(const ValueKey('retry-ssh-host-list'));
-        await tester.ensureVisible(retry);
+        await tester.scrollUntilVisible(retry, 200, scrollable: find.byType(Scrollable).first);
         await tester.tap(retry);
         await pumpFrames(tester);
       } else if (entry.endsWith('shortcut')) {

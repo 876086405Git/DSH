@@ -126,6 +126,11 @@ class ProcessLaunchGuardTest {
         updateJavaOwner,
     )
     private val localHelper = "app/lib/remote/ssh/remote_shell.dart"
+    // Desktop-only Dart launchers (never invoked on Android, so outside API 26 fd-closing scope).
+    private val allowedDesktopDart = setOf(
+        "app/lib/desktop/local_computer.dart",
+        "app/lib/desktop/native/files_channel.dart",
+    )
 
     private fun nativeCalls(source: String, language: String): List<Token> {
         val t = Code(source, language).read()
@@ -284,10 +289,14 @@ class ProcessLaunchGuardTest {
         val directories = listOf(File(root, "app/lib")) + File(root, "packages").listFiles().orEmpty()
             .filter { it.isDirectory }.map { File(it, "lib") }.filter { it.isDirectory }
         assertTrue(File(root, localHelper).isFile)
+        for (allowed in allowedDesktopDart) {
+            assertTrue("The reviewed desktop launcher must be present: $allowed", File(root, allowed).isFile)
+        }
         val sourceFiles = directories.flatMap(::files).filter { it.extension == "dart" }
         assertTrue("Production Dart sources must be present", sourceFiles.isNotEmpty())
         val violations = sourceFiles.flatMap { file ->
             val path = file.relativeTo(root).invariantSeparatorsPath
+            if (path in allowedDesktopDart) return@flatMap emptyList<String>()
             val source = file.readText()
             dartProblems(source, path).map { location(path, source, it) }
         }

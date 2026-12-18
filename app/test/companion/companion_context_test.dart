@@ -6,7 +6,7 @@ void main() {
     const history = [(role: 'assistant', text: 'Hello'), (role: 'user', text: 'When does this train arrive?')];
     final messages = companionRequestMessages(history, assistantPage: 'Train arrives at 9:30');
     expect(messages.first['content'], 'Hello');
-    final blocks = messages.last['content'] as List<Map<String, String>>;
+    final blocks = messages.last['content'] as List<Map<String, Object?>>;
     expect(blocks.first['text'], 'When does this train arrive?');
     expect(blocks.last['text'], contains('"Train arrives at 9:30"'));
     expect(companionRequestMessages(history).last['content'], 'When does this train arrive?');

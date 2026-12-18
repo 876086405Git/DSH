@@ -35,11 +35,12 @@ import '../../state/model_channels_state.dart';
 import '../../state/connection_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
-import '../chat/agent/agent_mode_sheet.dart' show agentModeHint;
+import '../chat/agent/agent_mode_sheet.dart' show agentModeSubtitle;
 import '../chat/agent/agent_model_sheet.dart' show agentShortModel;
 import '../chat/model_sheet.dart' show effortLabel;
 import '../common/list_page_row.dart';
 import '../common/page_hero.dart';
+import '../common/risk_notice.dart';
 import '../common/status_chip.dart';
 import '../common/think_glyph.dart';
 import '../features/feature_widgets.dart';
@@ -316,8 +317,8 @@ class _NewChatDefaults extends ConsumerWidget {
       required List<AgentOption> options,
       required String? current,
       required String Function(AgentOption option) labelOf,
-      String? Function(AgentOption option)? hintOf,
-      required void Function(String? picked) onPicked,
+      String? Function(AgentOption option)? subtitleOf,
+      required FutureOr<void> Function(String? picked) onPicked,
     }) async {
       final picked = await showChoiceSheet<String>(
         context,
@@ -329,16 +330,18 @@ class _NewChatDefaults extends ConsumerWidget {
             Choice(
               option.id,
               labelOf(option),
-              subtitle: switch (option.description) {
-                final description? when description.isNotEmpty => description,
-                _ => hintOf?.call(option),
-              },
+              subtitle: subtitleOf != null
+                  ? subtitleOf(option)
+                  : switch (option.description) {
+                      final description? when description.isNotEmpty => description,
+                      _ => null,
+                    },
             ),
         ],
       );
-      if (picked == null || picked == (current ?? '')) return;
+      if (picked == null || picked == (current ?? '') || !context.mounted) return;
       Feel.tick();
-      onPicked(picked.isEmpty ? null : picked);
+      await onPicked(picked.isEmpty ? null : picked);
     }
 
     String valueOf(String? id, List<AgentOption> options, String Function(String id, String? label) name) =>
@@ -393,13 +396,18 @@ class _NewChatDefaults extends ConsumerWidget {
                   icon: AppIcons.permissions,
                   title: l10n.agentControlMode,
                   value: valueOf(defaults.mode, defaults.modes, (id, name) => name ?? id),
-                  onTap: () => pick(
-                    title: l10n.agentControlMode,
-                    options: defaults.modes,
-                    current: defaults.mode,
-                    labelOf: (o) => o.label,
-                    hintOf: (o) => agentModeHint(l10n, backendId, o.id),
-                    onPicked: (mode) => unawaited(controller.pick(mode: mode)),
+                  onTap: () => unawaited(
+                    pick(
+                      title: l10n.agentControlMode,
+                      options: defaults.modes,
+                      current: defaults.mode,
+                      labelOf: (o) => o.label,
+                      subtitleOf: (o) => agentModeSubtitle(l10n, backendId, o),
+                      onPicked: (mode) async {
+                        if (agentModeIsBypass(mode) && !await confirmRisk(context, RiskNotices.fullAccess)) return;
+                        await controller.pick(mode: mode);
+                      },
+                    ),
                   ),
                 ),
             ],

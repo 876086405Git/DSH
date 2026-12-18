@@ -13,7 +13,7 @@ import '../empty_actions.dart' show quietCardRim, quietChipFill;
 /// the agent has none. A custom agent named Goose gets Goose's.
 ({String asset, bool mono})? agentMarkOf(String id, {String label = ''}) {
   final name = switch (id) {
-    AgentMark.dshId => 'dsh',
+    AgentMark.dshId || 'acp:dsh' => 'dsh',
     'claude' => 'claude',
     'codex' => 'codex',
     'acp:agy' => 'antigravity',

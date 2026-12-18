@@ -337,7 +337,9 @@ void main() {
       await chooseRemote(tester);
       expect(find.byType(RemoteScreen), findsOneWidget);
 
-      await tester.tap(find.text('电脑'));
+      final host = find.text('电脑').last;
+      await tester.scrollUntilVisible(host, 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(host);
       await _frames(tester);
       expect(find.byType(RemoteScreen), findsNothing);
       expect(find.text('要精简一点吗？'), findsOneWidget);

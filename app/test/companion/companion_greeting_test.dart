@@ -326,7 +326,7 @@ class _Room {
           }),
           companionAgentMemoryTransportProvider.overrideWith((ref) {
             if (!fallbackRead.isCompleted) fallbackRead.complete();
-            return CompanionLightMemoryTransport(apiKey: () => '');
+            return CompanionLightMemoryTransport(mind: const CompanionMind.deepseek());
           }),
           activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: client, isLocal: true))),
           settingsProvider.overrideWith(_Settings.new),

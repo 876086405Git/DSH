@@ -71,6 +71,67 @@ class _AgentRemoteChannel {
   Future<void>? _pendingDown;
   Stream<AgentChannelPush> get pushes => _pushes.stream;
 
+  /// The link's frames come as a watch and go out as `frames` calls, one at a
+  /// time so they keep their order; what gathers meanwhile goes together.
+  StreamSubscription<Object?>? _linkWatch;
+  void Function()? _abortLink;
+  void Function()? _onUnlinked;
+
+  /// False from a Host that predates links.
+  Future<bool> link(_AgentFeeds feeds) async {
+    if (_closed) throw const DshClosedException('agent channel closed');
+    final node = feeds.node.id, stream = client.mux.open(agentBackendsWatchEndpoint, {'request': {'node': node}});
+    final answer = Completer<String?>();
+    var outgoing = <List<Object?>>[];
+    var sending = false, open = true;
+    late final StreamSubscription<Object?> watch;
+    void lost(Object error) {
+      if (!open) return;
+      open = false;
+      unawaited(watch.cancel());
+      unawaited(stream.cancel());
+      if (!answer.isCompleted) { answer.completeError(error); return; }
+      _onUnlinked?.call();
+      if (!_closed) _pushes.add(const AgentChannelDown());
+    }
+
+    Future<void> send(List<Object?> frame) async {
+      outgoing.add(frame);
+      if (sending) return;
+      sending = true;
+      try {
+        while (open && outgoing.isNotEmpty) {
+          final frames = outgoing;
+          outgoing = [];
+          await _agentRemoteCall(client, {'op': 'frames', 'node': node, 'frames': frames}, const Duration(seconds: 30));
+        }
+      } catch (error) {
+        lost(error);
+      } finally {
+        sending = false;
+      }
+    }
+
+    watch = stream.items.listen((item) {
+      final frame = asMapOrEmpty(item);
+      if (!answer.isCompleted) return answer.complete(asString(frame['node']));
+      for (final each in asListOrEmpty(frame['frames'])) {
+        if (each is List<Object?>) feeds.receive(each);
+      }
+    }, onError: lost, onDone: () => lost(const DshTransportException('agent link ended')), cancelOnError: true);
+    _linkWatch = watch;
+    _abortLink = () => lost(const DshClosedException('agent channel closed'));
+    final String? host;
+    try {
+      host = await answer.future;
+    } finally {
+      _abortLink = null;
+    }
+    if (host == null) return false;
+    feeds.linked(host, (frame) => unawaited(send(frame)));
+    return true;
+  }
+
   Future<Object?> request(String op, Map<String, Object?> args, {required Duration timeout}) async {
     if (_closed) throw const DshClosedException('agent channel closed');
     final operation = _AgentRemoteOperation();
@@ -99,7 +160,7 @@ class _AgentRemoteChannel {
   Future<Object?> _request(String op, Map<String, Object?> args, Duration timeout, _AgentRemoteOperation operation) async {
     final key = asString(args['key']) ?? '';
     if (op == 'detach') { await _detach(key); return <String, Object?>{}; }
-    if (op == 'attach') return _attach(key, operation);
+    if (op == 'attach' && args['feed'] != true) return _attach(key, operation);
     // Match the channel contract: close removes this observer before the
     // Host broadcasts its terminal event to the remaining observers.
     if (op == 'close') {
@@ -108,7 +169,7 @@ class _AgentRemoteChannel {
     }
     final result = await _agentRemoteCall(client, {'op': op, ...args}, timeout);
     if (_closed || !operation.current) throw const DshClosedException('agent request is no longer current');
-    if (op == 'open') {
+    if (op == 'open' && args['feed'] != true) {
       // The watch snapshot also holds the events between open and watch.
       return _attach(asString(asMap(result)?['key']) ?? '', operation);
     }
@@ -217,6 +278,8 @@ class _AgentRemoteChannel {
       operation.current = false;
       if (!operation.reply.isCompleted) operation.reply.completeError(const DshClosedException('agent channel closed'));
     }
+    _abortLink?.call();
+    await _linkWatch?.cancel();
     await Future.wait(_watches.values.toList().map((watch) => _remove(watch, const DshClosedException('agent channel closed'))));
     await _pushes.close();
   }

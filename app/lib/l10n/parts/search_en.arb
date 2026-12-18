@@ -98,6 +98,7 @@
   "searchKwCommandTimeout": "timeout,time limit",
   "searchKwWebSearchKey": "search key,web search key",
   "searchKwChatLogUpload": "privacy,logs,upload logs,telemetry",
+  "searchKwPairComputer": "computer,desktop,scan,pair,qr,lan",
   "searchKwAddSshHost": "ssh,add host,connect computer",
   "searchKwRemoteAutoConnect": "auto connect,on launch",
   "searchKwPermissionCurrent": "allow for this chat,this chat",

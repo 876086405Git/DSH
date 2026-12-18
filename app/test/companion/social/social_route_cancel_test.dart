@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/companion/companion_memory_worker.dart' show CompanionLightMemoryTransport;
+import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_app/companion/social/social_models.dart';
 import 'package:dsh_app/state/companion_agent_state.dart' show companionSocialRouteProvider;
 import 'package:dsh_app/state/settings_state.dart';
@@ -92,7 +93,7 @@ ProviderContainer _phone({
   required MockClientHandler reply,
 }) {
   final transport = CompanionLightMemoryTransport(
-    apiKey: () => 'fixture-key',
+    mind: const CompanionMind.deepseek(apiKey: 'fixture-key'),
     client: () {
       final client = _Client(reply);
       clients.add(client);

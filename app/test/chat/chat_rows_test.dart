@@ -57,6 +57,33 @@ void main() {
     expect((rows.last as ToolGroupRow).tools.map((t) => t.callId), ['c', 'd', 'e']);
   });
 
+  test('a talk with other agents is one row, and knows what was asked before a pause', () {
+    final rows = deriveRows(
+      items: [
+        user(1, 'hi'),
+        tool('look', 'peers', {}),
+        assistant(2, 'asking'),
+        tool('ask', 'peers_send', {'to': 'codex', 'message': 'review it'}),
+        tool('read', 'read', {'file_path': 'a'}),
+        assistant(3, '', reasoning: 'thinking'),
+        tool('wait', 'peers_wait', {}),
+      ],
+      running: true,
+    );
+    expect(rows.map((r) => r.runtimeType).toList(), [
+      UserRow,
+      ToolCallRow,
+      AssistantRow,
+      PeerTalkRow,
+      ToolCallRow,
+      AssistantRow,
+      PeerTalkRow,
+    ]);
+    final [first, second] = rows.whereType<PeerTalkRow>().toList();
+    expect((first.live, second.live), (false, true));
+    expect(second.earlier.map((t) => t.callId), ['look', 'ask']);
+  });
+
   test('copy action goes on the last text of each finished turn', () {
     final rows = deriveRows(
       items: [

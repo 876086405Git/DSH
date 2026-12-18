@@ -34,7 +34,7 @@ Future<({String words, CompanionLightError? error, List<CompanionUsage> usage, i
   try {
     await for (final word in streamCompanionReply(
       client: client,
-      apiKey: apiKey,
+      mind: CompanionMind.deepseek(apiKey: apiKey),
       system: 'private instruction',
       lines: const [CompanionLine.user('private conversation')],
       onSent: () => sent++,
@@ -67,7 +67,7 @@ void main() {
               if (stopped) {'type': 'message_stop'},
             ]),
           ),
-          apiKey: 'synthetic',
+          mind: const CompanionMind.deepseek(apiKey: 'synthetic'),
           system: 'synthetic',
           lines: const [CompanionLine.user('synthetic')],
           onUsageSettled: (usage, {required partial}) => settlements.add((usage, partial)),
@@ -82,26 +82,6 @@ void main() {
         expect(settlements.single.$2, !stopped);
       }
     });
-    for (final status in [200, 429]) {
-      test('a settled receipt keeps the model that was sent (HTTP $status)', () async {
-        final previous = companionLightModel;
-        addTearDown(() => companionLightModel = previous);
-        companionLightModel = companionLightModels.first;
-        late String requested;
-        final result = await _heard(_answering(
-          status,
-          status == 200 ? _sse([{'type': 'message_stop'}]) : 'busy',
-          seen: (_, body) {
-            requested = (jsonDecode(body) as Map)['model'] as String;
-            companionLightModel = companionLightModels.last;
-          },
-        ));
-        expect(requested, companionLightModels.first);
-        expect(result.usage.single.httpStatus, status);
-        expect(result.usage.single.model, requested);
-      });
-    }
-
     test('asks DeepSeek the way the engine does and streams her words', () async {
       late http.BaseRequest request;
       late Map<String, Object?> body;
@@ -122,7 +102,7 @@ void main() {
       );
       final words = await streamCompanionReply(
         client: client,
-        apiKey: 'sk-test',
+        mind: const CompanionMind.deepseek(apiKey: 'sk-test'),
         system: '你是鲸鱼娘',
         lines: const [CompanionLine.user('你好')],
       ).toList();
@@ -176,7 +156,7 @@ void main() {
       expect(result.sent, 1);
       final usage = result.usage.single;
       expect(usage.provider, 'deepseek');
-      expect(usage.model, companionLightModel);
+      expect(usage.model, companionLightModels.first);
       expect(usage.startUsage, start);
       expect(usage.finalUsage, finalUsage);
       expect(usage.startEvent, 'message_start');
@@ -193,7 +173,7 @@ void main() {
       expect(usage.httpStatus, 200);
       expect(jsonDecode(jsonEncode(usage.toJson())), {
         'provider': 'deepseek',
-        'model': companionLightModel,
+        'model': companionLightModels.first,
         'start_usage': start,
         'final_usage': finalUsage,
         'start_event': 'message_start',
@@ -326,7 +306,7 @@ void main() {
       addTearDown(client.close);
       final stream = streamCompanionReply(
         client: client,
-        apiKey: 'k',
+        mind: const CompanionMind.deepseek(apiKey: 'k'),
         system: 's',
         lines: const [CompanionLine.user('hi')],
         onSent: () => order.add('sent'),
@@ -344,7 +324,7 @@ void main() {
       await expectLater(
         streamCompanionReply(
           client: _answering(200, '', seen: (_, _) => fail('failed reservation must not send')),
-          apiKey: 'k',
+          mind: const CompanionMind.deepseek(apiKey: 'k'),
           system: 's',
           lines: const [CompanionLine.user('hi')],
           onSent: () => throw localFailure,
@@ -378,7 +358,7 @@ void main() {
         try {
           await streamCompanionReply(
             client: client,
-            apiKey: 'k',
+            mind: const CompanionMind.deepseek(apiKey: 'k'),
             system: 's',
             lines: const [CompanionLine.user('hi')],
           ).toList();
@@ -419,7 +399,7 @@ void main() {
       try {
         await for (final word in streamCompanionReply(
           client: client,
-          apiKey: 'k',
+          mind: const CompanionMind.deepseek(apiKey: 'k'),
           system: 's',
           lines: const [CompanionLine.user('hi')],
         )) {
@@ -616,7 +596,7 @@ void main() {
         final stream = agent
             ? streamCompanionAgentReply(
                 client: client,
-                apiKey: 'k',
+                mind: const CompanionMind.deepseek(apiKey: 'k'),
                 system: 's',
                 messages: const [],
                 tools: const [],
@@ -626,7 +606,7 @@ void main() {
               )
             : streamCompanionReply(
                 client: client,
-                apiKey: 'k',
+                mind: const CompanionMind.deepseek(apiKey: 'k'),
                 system: 's',
                 lines: const [CompanionLine.user('hi')],
                 onUsage: receipts.add,
@@ -682,7 +662,7 @@ void main() {
       final usage = <CompanionUsage>[];
       final sub = streamCompanionReply(
         client: client,
-        apiKey: 'k',
+        mind: const CompanionMind.deepseek(apiKey: 'k'),
         system: 's',
         lines: const [CompanionLine.user('hi')],
         onUsage: usage.add,
@@ -716,7 +696,7 @@ void main() {
         final usage = <CompanionUsage>[];
         final sub = streamCompanionReply(
           client: client,
-          apiKey: 'k',
+          mind: const CompanionMind.deepseek(apiKey: 'k'),
           system: 's',
           lines: const [CompanionLine.user('hi')],
           onUsage: usage.add,
@@ -775,9 +755,9 @@ void main() {
         addTearDown(client.close);
         void reserve() => reservations++;
         final reply = agent
-            ? streamCompanionAgentReply(client: client, apiKey: 'k', system: 's', messages: const [],
+            ? streamCompanionAgentReply(client: client, mind: const CompanionMind.deepseek(apiKey: 'k'), system: 's', messages: const [],
                 tools: const [], onMessage: (_) {}, onSent: reserve, onUsage: receipts.add)
-            : streamCompanionReply(client: client, apiKey: 'k', system: 's', lines: const [CompanionLine.user('hi')],
+            : streamCompanionReply(client: client, mind: const CompanionMind.deepseek(apiKey: 'k'), system: 's', lines: const [CompanionLine.user('hi')],
                 onSent: reserve, onUsage: receipts.add);
         await reply.listen((_) {}).cancel();
         expect((reservations, sends, receipts.length), (0, 0, 0));
@@ -794,7 +774,7 @@ void main() {
         final client = MockClient.streaming((_, _) async => http.StreamedResponse(body.stream, status));
         addTearDown(client.close);
         final receipts = <CompanionUsage>[];
-        final sub = streamCompanionReply(client: client, apiKey: 'k', system: 's',
+        final sub = streamCompanionReply(client: client, mind: const CompanionMind.deepseek(apiKey: 'k'), system: 's',
           lines: const [CompanionLine.user('hi')], onUsage: receipts.add).listen((_) {});
         await listening.future;
         final result = sub.cancel().then<Object?>((_) => null, onError: (Object error) => error);
@@ -818,7 +798,7 @@ void main() {
       late StreamSubscription<String> sub;
       sub = streamCompanionReply(
         client: client,
-        apiKey: 'k',
+        mind: const CompanionMind.deepseek(apiKey: 'k'),
         system: 's',
         lines: const [CompanionLine.user('hi')],
         onUsage: usage.add,

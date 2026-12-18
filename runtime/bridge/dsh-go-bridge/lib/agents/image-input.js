@@ -11,7 +11,7 @@ import { AgentError } from './errors.js';
 // The channel's existing 4 MiB JSON frame must also carry text and the
 // base64 expansion. This is a transport limit, not a provider limit.
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+export const MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 export function imageLimits(limits) {
   if (limits === undefined) return null;
@@ -29,7 +29,7 @@ const tooLarge = () => new AgentError('image-too-large', 'image bytes exceed the
 // Header inspection supplies real dimensions without loading an image codec.
 // It does not claim to decode or repair the image; the backend consumes the
 // original bytes. The accepted formats are the formats in current backends.
-function dimensions(bytes) {
+export function dimensions(bytes) {
   const at = (offset, text) => bytes.subarray(offset, offset + text.length).equals(Buffer.from(text, 'latin1'));
   if (bytes.length >= 33 && at(0, '\x89PNG\r\n\x1a\n') && bytes.readUInt32BE(8) === 13 && at(12, 'IHDR')) {
     return { mediaType: 'image/png', width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
