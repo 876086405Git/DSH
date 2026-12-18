@@ -170,4 +170,95 @@ void main() {
     expect(more, 1);
     expect(picked, isEmpty);
   });
+
+  testWidgets('nested desktop pane Overlay anchors the dial on the key instead of shifting off the right edge', (
+    tester,
+  ) async {
+    picked = [];
+    String? selected;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: testTheme(Brightness.light),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: Row(
+            children: [
+              // Desktop sidebar shifts the nested pane Navigator/Overlay right by 280px.
+              const SizedBox(width: 280),
+              Expanded(
+                child: Column(
+                  children: [
+                    // Desktop title/search bar shifts the nested Overlay down by 44px.
+                    const SizedBox(height: 44),
+                    Expanded(
+                      child: Navigator(
+                        onGenerateRoute: (_) => MaterialPageRoute<void>(
+                          builder: (_) => Scaffold(
+                            body: Align(
+                              alignment: Alignment.topRight,
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: StatefulBuilder(
+                                  builder: (context, setState) => HiveDial(
+                                    options: _options,
+                                    selected: selected,
+                                    onChanged: (id) => setState(() {
+                                      picked.add(id);
+                                      selected = id;
+                                    }),
+                                    child: const SizedBox(
+                                      width: 60,
+                                      height: 44,
+                                      child: ColoredBox(color: Colors.black12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final key = tester.getCenter(find.byType(HiveDial));
+    expect(key.dx, greaterThan(1100), reason: 'key sits near the right edge of the 1280px desktop window');
+
+    final finger = await tester.startGesture(key);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final everybody = tester.getCenter(find.bySemanticsLabel('大家'));
+    final last = tester.getCenter(find.bySemanticsLabel('DSH'));
+    // Must anchor at the key inside the nested Overlay, staying fully within the 1280x800 viewport.
+    expect(everybody.dx, lessThan(key.dx - 60));
+    expect(everybody.dx, greaterThan(280));
+    expect((everybody.dy - key.dy).abs(), lessThan(40));
+    expect(last.dy, greaterThan(key.dy + 60));
+    expect((last.dx - key.dx).abs(), lessThan(40));
+    expect(last.dx, lessThan(1280));
+
+    final far = [for (final option in _options) (tester.getCenter(find.bySemanticsLabel(option.name)) - key).distance];
+    expect(far.reduce(math.max) - far.reduce(math.min), lessThan(2));
+
+    await finger.moveTo(tester.getCenter(find.bySemanticsLabel('Codex')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(picked, ['codex']);
+    expect(find.bySemanticsLabel('Codex'), findsNothing);
+  });
 }

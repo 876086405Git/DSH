@@ -163,9 +163,9 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
 
   double _angleOf(int index) => _count == 1 ? (_from + _to) / 2 : _from + _step * index;
 
-  Offset _centre() {
+  Offset _centre({RenderObject? ancestor}) {
     final box = context.findRenderObject()! as RenderBox;
-    return box.localToGlobal(box.size.center(Offset.zero));
+    return box.localToGlobal(box.size.center(Offset.zero), ancestor: ancestor);
   }
 
   void _show() {
@@ -358,19 +358,20 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _dial(BuildContext context) {
-    final theme = Theme.of(context), scheme = theme.colorScheme, tint = HiveTint.of(context);
-    final centre = _centre(), radius = _radius, reach = _reach, size = MediaQuery.sizeOf(context);
+  Widget _dial(BuildContext overlayContext) {
+    final theme = Theme.of(overlayContext), scheme = theme.colorScheme, tint = HiveTint.of(overlayContext);
+    final radius = _radius, reach = _reach;
     if (_stale) {
       _stale = false;
       _forgetGlyphs();
     }
     final fill = tint.dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest;
     // Real glass where the theme blurs; the plain surface where it does not.
-    final glass = DshSurfaces.of(context).blurEnabled && !(MediaQuery.maybeHighContrastOf(context) ?? false);
+    final glass =
+        DshSurfaces.of(overlayContext).blurEnabled && !(MediaQuery.maybeHighContrastOf(overlayContext) ?? false);
     final name = theme.textTheme.labelMedium!.copyWith(
       fontWeight: FontWeight.w600,
-      fontSize: 12 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.2),
+      fontSize: 12 * MediaQuery.textScalerOf(overlayContext).scale(1).clamp(1.0, 1.2),
       letterSpacing: 0,
       height: 1,
     );
@@ -387,128 +388,141 @@ class _HiveDialState extends State<HiveDial> with TickerProviderStateMixin {
           lit: _letters(option.name, name.copyWith(color: scheme.onSurface), room),
         ),
     ];
-    _DialPainter layer(_DialLayer which) => _DialPainter(
-      layer: which,
-      centre: centre,
-      radius: radius,
-      marks: _marks,
-      names: _names,
-      from: _from,
-      to: _to,
-      step: _step,
-      angles: [for (var i = 0; i < _count; i++) _angleOf(i)],
-      letters: names,
-      open: _open.value,
-      focus: _focus.value,
-      fill: fill,
-      rim: Colors.white.withValues(alpha: tint.dark ? 0.16 : 0.7),
-      line: scheme.onSurface.withValues(alpha: tint.dark ? 0.1 : 0.07),
-      thumb: scheme.primary,
-    );
-    return Stack(
-      children: [
-        // The page steps back where the dial is: blurred and dimmed out of the corner, clear again
-        // further off. A tap on a name picks as a tap on its mark does; anywhere else puts the dial away.
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (details) {
-              final at = _hit(details.globalPosition);
-              at == null ? _hide() : _pick(at);
-            },
-            child: AnimatedBuilder(
-              animation: _open,
-              builder: (context, _) {
-                final shown = _open.value.clamp(0.0, 1.0);
-                return Stack(
-                  children: [
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: centre.dy + reach + 110,
-                      child: ProgressiveBlur(
-                        direction: AxisDirection.up,
-                        height: centre.dy + reach + 110,
-                        maxSigma: 12,
-                        intensity: shown,
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: Alignment(centre.dx / size.width * 2 - 1, centre.dy / size.height * 2 - 1),
-                            radius: (reach + 190) / size.shortestSide,
-                            colors: [
-                              Colors.black.withValues(alpha: (tint.dark ? 0.5 : 0.24) * shown),
-                              Colors.black.withValues(alpha: (tint.dark ? 0.26 : 0.1) * shown),
-                              Colors.black.withValues(alpha: 0),
-                            ],
-                            stops: const [0, 0.6, 1],
+    return LayoutBuilder(
+      builder: (layoutContext, constraints) {
+        // OverlayPortal lays out inside the nearest Overlay (a nested pane Navigator on desktop),
+        // so convert the key centre into that Overlay's coordinate space rather than root globals.
+        final overlayBox = Overlay.of(context).context.findRenderObject() as RenderBox?;
+        final hasOverlay = overlayBox != null && overlayBox.hasSize;
+        final centre = _centre(ancestor: hasOverlay ? overlayBox : null);
+        final biggest = constraints.biggest;
+        final size = biggest.isFinite && !biggest.isEmpty
+            ? biggest
+            : (hasOverlay && !overlayBox.size.isEmpty ? overlayBox.size : MediaQuery.sizeOf(layoutContext));
+        _DialPainter layer(_DialLayer which) => _DialPainter(
+          layer: which,
+          centre: centre,
+          radius: radius,
+          marks: _marks,
+          names: _names,
+          from: _from,
+          to: _to,
+          step: _step,
+          angles: [for (var i = 0; i < _count; i++) _angleOf(i)],
+          letters: names,
+          open: _open.value,
+          focus: _focus.value,
+          fill: fill,
+          rim: Colors.white.withValues(alpha: tint.dark ? 0.16 : 0.7),
+          line: scheme.onSurface.withValues(alpha: tint.dark ? 0.1 : 0.07),
+          thumb: scheme.primary,
+        );
+        return Stack(
+          children: [
+            // The page steps back where the dial is: blurred and dimmed out of the corner, clear again
+            // further off. A tap on a name picks as a tap on its mark does; anywhere else puts the dial away.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) {
+                  final at = _hit(details.globalPosition);
+                  at == null ? _hide() : _pick(at);
+                },
+                child: AnimatedBuilder(
+                  animation: _open,
+                  builder: (context, _) {
+                    final shown = _open.value.clamp(0.0, 1.0);
+                    return Stack(
+                      children: [
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: centre.dy + reach + 110,
+                          child: ProgressiveBlur(
+                            direction: AxisDirection.up,
+                            height: centre.dy + reach + 110,
+                            maxSigma: 12,
+                            intensity: shown,
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-        // The dial: its shadow, glass over the blurred page, then its rim, the lit sector and the names.
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedBuilder(
-              animation: Listenable.merge([_open, _focus]),
-              builder: (context, _) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  CustomPaint(painter: layer(_DialLayer.shadow)),
-                  if (glass)
-                    ClipPath(
-                      clipper: _BandClipper(layer(_DialLayer.fill)),
-                      child: BackdropFilter(
-                        filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                        child: ColoredBox(
-                          color: fill.withValues(alpha: (tint.dark ? 0.62 : 0.72) * _open.value.clamp(0.0, 1.0)),
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                center: Alignment(centre.dx / size.width * 2 - 1, centre.dy / size.height * 2 - 1),
+                                radius: (reach + 190) / size.shortestSide,
+                                colors: [
+                                  Colors.black.withValues(alpha: (tint.dark ? 0.5 : 0.24) * shown),
+                                  Colors.black.withValues(alpha: (tint.dark ? 0.26 : 0.1) * shown),
+                                  Colors.black.withValues(alpha: 0),
+                                ],
+                                stops: const [0, 0.6, 1],
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    )
-                  else
-                    CustomPaint(painter: layer(_DialLayer.fill)),
-                  CustomPaint(painter: layer(_DialLayer.over)),
-                ],
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        ),
-        for (final (index, option) in _shown.indexed)
-          AnimatedBuilder(
-            animation: Listenable.merge([_open, _focus]),
-            builder: (context, child) {
-              final out = _DialPainter.outAt(_open.value), focus = _focus.value;
-              // They ride the dial's leading edge out of the key, each stopping at its own place.
-              final angle = math.min(_angleOf(index), _from + (_to - _from) * out.sweep);
-              final near = focus.lit * math.exp(-math.pow((focus.angle - _angleOf(index)) / (_step * 0.6), 2));
-              final spot = centre + Offset(-math.cos(angle), math.sin(angle)) * radius * out.grown;
-              return Positioned(
-                left: spot.dx - _item / 2,
-                top: spot.dy - _item / 2,
-                child: Opacity(
-                  opacity: out.shown,
-                  child: Transform.scale(scale: (0.7 + 0.3 * out.grown) * (1 + 0.16 * near), child: child),
+            // The dial: its shadow, glass over the blurred page, then its rim, the lit sector and the names.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([_open, _focus]),
+                  builder: (context, _) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CustomPaint(painter: layer(_DialLayer.shadow)),
+                      if (glass)
+                        ClipPath(
+                          clipper: _BandClipper(layer(_DialLayer.fill)),
+                          child: BackdropFilter(
+                            filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                            child: ColoredBox(
+                              color: fill.withValues(alpha: (tint.dark ? 0.62 : 0.72) * _open.value.clamp(0.0, 1.0)),
+                            ),
+                          ),
+                        )
+                      else
+                        CustomPaint(painter: layer(_DialLayer.fill)),
+                      CustomPaint(painter: layer(_DialLayer.over)),
+                    ],
+                  ),
                 ),
-              );
-            },
-            child: _Choice(
-              option: option,
-              size: _item,
-              selected: option.id == widget.selected,
-              onTap: () => _pick(index),
+              ),
             ),
-          ),
-      ],
+            for (final (index, option) in _shown.indexed)
+              AnimatedBuilder(
+                animation: Listenable.merge([_open, _focus]),
+                builder: (context, child) {
+                  final out = _DialPainter.outAt(_open.value), focus = _focus.value;
+                  // They ride the dial's leading edge out of the key, each stopping at its own place.
+                  final angle = math.min(_angleOf(index), _from + (_to - _from) * out.sweep);
+                  final near = focus.lit * math.exp(-math.pow((focus.angle - _angleOf(index)) / (_step * 0.6), 2));
+                  final spot = centre + Offset(-math.cos(angle), math.sin(angle)) * radius * out.grown;
+                  return Positioned(
+                    left: spot.dx - _item / 2,
+                    top: spot.dy - _item / 2,
+                    child: Opacity(
+                      opacity: out.shown,
+                      child: Transform.scale(scale: (0.7 + 0.3 * out.grown) * (1 + 0.16 * near), child: child),
+                    ),
+                  );
+                },
+                child: _Choice(
+                  option: option,
+                  size: _item,
+                  selected: option.id == widget.selected,
+                  onTap: () => _pick(index),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

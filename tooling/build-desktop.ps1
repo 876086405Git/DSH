@@ -1,14 +1,20 @@
 # Builds the Windows desktop app into a portable zip and (when Inno Setup 6 is available)
 # a one-click installer:
-#   tooling/build-desktop.ps1 [-Out dist] [-Entry <dart file>] [-NoInstaller] [-NoZip] [-Iscc <path>]
+#   tooling/build-desktop.ps1 [-Out dist] [-Entry <dart file>] [-BuildName <x.y.z>] [-BuildNumber <code>] [-DryRun] [-NoInstaller] [-NoZip] [-Iscc <path>]
 # -Entry builds another entry point (app/integration_test/desktop_real.dart, for tooling/desktop/run-real.ps1 -Exe) and
 # names the zip with -entry; the shipped build is without -Entry.
+# Each build passes --build-name, --build-number, and --dart-define=DSH_APP_VERSION=<name>+<code> (UTC+8 build minute
+# from the same sequence as tooling/build_number.py unless -BuildNumber or a non-placeholder pubspec +N is set) so
+# AppInfo.version matches the build and LocalHost upgrades ~/.dsh-go/host automatically.
 # Both outputs package the release folder plus data/node/node.exe (Node 22 LTS, win-x64, the host's runtime).
 param(
   [string]$Out = (Join-Path $PSScriptRoot '../dist'),
   [string]$Entry = '',
+  [string]$BuildName = '',
+  [string]$BuildNumber = '',
   [string]$Flutter = $(if ($env:FLUTTER_BIN) { $env:FLUTTER_BIN } else { 'flutter' }),
   [string]$Iscc = $(if ($env:ISCC_BIN) { $env:ISCC_BIN } else { '' }),
+  [switch]$DryRun,
   [switch]$NoInstaller,
   [switch]$NoZip
 )
@@ -22,6 +28,44 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $app = Join-Path $repo 'app'
 $release = Join-Path $app 'build/windows/x64/runner/Release'
 
+$pubspecMatch = Select-String -Path (Join-Path $app 'pubspec.yaml') -Pattern '^version:\s*([^\s+]+)(?:\+(\d+))?' | Select-Object -First 1
+if (-not $pubspecMatch) { throw 'version not found in app/pubspec.yaml' }
+$version = if ($BuildName) { $BuildName } else { $pubspecMatch.Matches[0].Groups[1].Value }
+if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') {
+  throw "build name must be X.Y.Z or X.Y.Z-pre: $version"
+}
+if ($BuildNumber) {
+  if ($BuildNumber -notmatch '^\d+$') { throw "build number is a positive integer: $BuildNumber" }
+  $code = [int64]$BuildNumber
+  if ($code -eq 1) { throw 'build number 1 is reserved for the pubspec placeholder; omit -BuildNumber for automatic numbering' }
+  if ($code -lt 1 -or $code -gt 2100000000) { throw "build number must be 2..2100000000: $BuildNumber" }
+} else {
+  $pubspecBuildText = $pubspecMatch.Matches[0].Groups[2].Value
+  $pubspecCode = if ($pubspecBuildText) { [int64]$pubspecBuildText } else { 0 }
+  if ($pubspecCode -gt 1) {
+    if ($pubspecCode -gt 2100000000) { throw "pubspec build number exceeds 2100000000: $pubspecCode" }
+    $code = $pubspecCode
+  } else {
+    $utc8 = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(8))
+    if ($utc8.Year -lt 2026) { throw "build clock is before 2026: $utc8" }
+    $code = ([int64]($utc8.Year - 2026) * 100000000) + ($utc8.Month * 1000000) + ($utc8.Day * 10000) + ($utc8.Hour * 100) + $utc8.Minute
+    if ($code -gt 2100000000) { throw "build number exceeds 2100000000: $code" }
+  }
+}
+$appVersion = "$version+$code"
+$entryArgs = if ($Entry) { @('-t', $Entry) } else { @() }
+$buildArgs = @(
+  'build', 'windows', '--release', '--no-pub',
+  '--build-name', $version,
+  '--build-number', "$code",
+  "--dart-define=DSH_APP_VERSION=$appVersion"
+) + $entryArgs
+
+if ($DryRun) {
+  "$Flutter $($buildArgs -join ' ')"
+  return
+}
+
 # Clean previous Release output so stale binaries, assets or cross-Entry leftovers never leak into the build.
 if (Test-Path -LiteralPath $release) {
   Remove-Item -LiteralPath $release -Recurse -Force
@@ -30,8 +74,7 @@ if (Test-Path -LiteralPath $release) {
 Push-Location $app
 try {
   & (Join-Path $PSScriptRoot 'desktop/prepare-plugins.ps1') -Flutter $Flutter -App $app
-  $entryArgs = if ($Entry) { @('-t', $Entry) } else { @() }
-  & $Flutter build windows --release --no-pub @entryArgs
+  & $Flutter @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'flutter build windows failed' }
 } finally { Pop-Location }
 
@@ -93,9 +136,9 @@ try {
     }
   }
 
-  $version = (Select-String -Path (Join-Path $app 'pubspec.yaml') -Pattern '^version:\s*([\d.]+)').Matches[0].Groups[1].Value
   New-Item -ItemType Directory -Force $Out | Out-Null
   $outAbs = (Resolve-Path $Out).Path
+  "version $appVersion"
 
   if (-not $NoZip) {
     $target = Join-Path $outAbs "dsh-go-windows-x64-$version$(if ($Entry) { '-entry' }).zip"
