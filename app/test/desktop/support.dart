@@ -255,6 +255,7 @@ List<Override> desktopOverrides({
   ThisComputer? computer,
   FakeComputer? fake,
   DesktopLayout layout = const DesktopLayout(loaded: true),
+  bool persistLayout = false,
   bool firstRunDone = true,
   bool panelOpen = true,
   List<AgentBackendInfo> agents = sampleAgents,
@@ -278,7 +279,9 @@ List<Override> desktopOverrides({
               ),
         ),
   ),
-  desktopLayoutProvider.overrideWith(() => FixedDesktopLayout(layout)),
+  desktopLayoutProvider.overrideWith(
+    persistLayout ? DesktopLayoutController.new : () => FixedDesktopLayout(layout),
+  ),
   desktopFirstRunDoneProvider.overrideWith(() => FixedFirstRun(firstRunDone)),
   // On a computer the App's own device is the computer (hive_state.dart names it so).
   hiveSourcesProvider.overrideWith(
