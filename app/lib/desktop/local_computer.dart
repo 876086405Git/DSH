@@ -129,7 +129,7 @@ class LocalHost {
   }
 
   /// Tells this computer's host to stop (and stops `run.mjs` retries), waiting briefly for it to exit.
-  Future<void> stop({Duration timeout = const Duration(seconds: 4)}) async {
+  Future<void> stop({Duration timeout = const Duration(milliseconds: 1500)}) async {
     final deadline = DateTime.now().add(timeout);
     if (await _installed() != null) {
       try {

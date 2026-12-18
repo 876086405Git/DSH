@@ -435,7 +435,7 @@ void main() {
       expect(DesktopWindow.instance.isTrayReady, isTrue);
     });
 
-    test('when tray initialization fails, close quits instead of hiding into an invisible tray', () async {
+    test('when tray initialization fails, close quits immediately instead of staying alive', () async {
       messenger.setMockMethodCallHandler(windowsChannel, (call) async {
         winCalls.add(call);
         if (call.method == 'trayInit') {
@@ -448,18 +448,19 @@ void main() {
 
       DesktopWindow.instance.close();
       await pumpEventQueue();
-      expect(wmCalls.map((c) => c.method), isNot(contains('hide')));
+      expect(wmCalls.map((c) => c.method), containsAllInOrder(['hide', 'setPreventClose', 'destroy']));
       expect(winCalls.where((c) => c.method == 'trayDestroy'), isEmpty);
       expect(exitCodes, [0]);
     });
 
-    test('close-to-tray skips onBeforeQuit; quit runs it once before window destroy', () async {
+    test('close-to-tray skips onBeforeQuit; quit hides first and runs it once before window destroy', () async {
       await DesktopWindow.instance.debugInitTray();
       final events = <String>[];
       var calls = 0;
       DesktopWindow.instance.onBeforeQuit = () async {
         calls++;
         events.add('beforeQuit');
+        expect(wmCalls.map((c) => c.method), contains('hide'));
         expect(winCalls.where((c) => c.method == 'trayDestroy'), hasLength(1));
         expect(wmCalls.where((c) => c.method == 'destroy'), isEmpty);
       };
@@ -468,11 +469,13 @@ void main() {
       await pumpEventQueue();
       expect(calls, 0);
       expect(exitCodes, isEmpty);
+      expect(wmCalls.where((c) => c.method == 'hide'), hasLength(1));
 
       await DesktopWindow.instance.quit();
       await DesktopWindow.instance.quit();
       expect(calls, 1);
       expect(events, ['beforeQuit']);
+      expect(wmCalls.where((c) => c.method == 'hide'), hasLength(2));
       expect(wmCalls.map((c) => c.method), contains('destroy'));
       expect(exitCodes, [0]);
     });

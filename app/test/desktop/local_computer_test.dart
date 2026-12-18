@@ -61,7 +61,7 @@ class _StoppableHost extends LocalHost {
   }
 
   @override
-  Future<void> stop({Duration timeout = const Duration(seconds: 4)}) async {
+  Future<void> stop({Duration timeout = const Duration(milliseconds: 1500)}) async {
     stops++;
   }
 }

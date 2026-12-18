@@ -90,7 +90,12 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project,
       render_diag_path_(std::move(render_diag_path)),
       start_minimized_(start_minimized) {}
 
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() {
+  // Detach COM drop target, tray, and method channel before destroying the engine
+  // outside WndProc (and before Win32Window destroys the HWND and OleUninitialize runs).
+  CleanupBeforeEngineTeardown();
+  flutter_controller_.reset();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -138,7 +143,7 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
-void FlutterWindow::OnDestroy() {
+void FlutterWindow::CleanupBeforeEngineTeardown() {
   alive_->store(false, std::memory_order_release);
   HWND hwnd = GetHandle();
   if (hwnd != nullptr) {
@@ -160,10 +165,12 @@ void FlutterWindow::OnDestroy() {
     windows_channel_->SetMethodCallHandler(nullptr);
     windows_channel_.reset();
   }
-  if (flutter_controller_) {
-    flutter_controller_ = nullptr;
-  }
+}
 
+void FlutterWindow::OnDestroy() {
+  // Defer flutter_controller_.reset() to ~FlutterWindow() so WM_DESTROY never
+  // tears down the Flutter engine re-entrantly inside WndProc.
+  CleanupBeforeEngineTeardown();
   Win32Window::OnDestroy();
 }
 
@@ -622,7 +629,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
-  if (flutter_controller_) {
+  if (alive_->load(std::memory_order_acquire) && flutter_controller_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);
