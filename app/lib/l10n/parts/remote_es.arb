@@ -544,5 +544,9 @@
   "execHostErrConnRefused": "Este equipo rechazó la conexión. Asegúrate de que SSH esté activo",
   "execHostErrNetwork": "No se pudo conectar con este equipo. Revisa la red",
   "execHostErrPrepare": "No se pudo preparar el entorno de ejecución en este equipo",
-  "execHostErrUnavailable": "No se puede conectar con este equipo"
+  "execHostErrUnavailable": "No se puede conectar con este equipo",
+  "remotePrivateKeySavedKeep": "Clave privada guardada (déjala vacía para conservarla)",
+  "remotePasswordSavedKeep": "Contraseña guardada (déjala vacía para conservarla)",
+  "remotePassphraseSavedKeep": "Frase de paso guardada (déjala vacía para conservarla)",
+  "remoteAttachTokenSavedKeep": "Token de acceso guardado (déjalo vacío para conservarlo)"
 }

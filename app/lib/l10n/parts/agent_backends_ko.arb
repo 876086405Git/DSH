@@ -146,6 +146,8 @@
   "agentScanResetAuto": "자동 감지로 복원",
   "agentScanPathSaved": "CLI 경로를 업데이트했습니다",
   "agentScanPathReset": "자동 감지로 복원했습니다",
+  "agentScanManualConfig": "엔진 경로 수동 설정",
+  "agentScanManualConfigHint": "이 호스트에서 Claude, Codex 등의 실행 파일 경로를 직접 지정해요",
   "agentWslTitle": "WSL 환경",
   "agentWslScanToggle": "WSL의 CLI 스캔",
   "agentWslNoAutoWake": "실행 중인 배포판만 스캔합니다. 절전 중인 배포판은 마지막 스냅샷만 표시하며 자동으로 깨우지 않습니다.",

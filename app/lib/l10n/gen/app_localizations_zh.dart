@@ -2337,6 +2337,12 @@ class L10nZh extends L10n {
   String get agentScanPathReset => '已恢复自动检测';
 
   @override
+  String get agentScanManualConfig => '手动配置引擎路径';
+
+  @override
+  String get agentScanManualConfigHint => '为 Claude、Codex 等指定主机上的可执行文件路径';
+
+  @override
   String get agentWslTitle => 'WSL 环境';
 
   @override
@@ -24333,6 +24339,18 @@ class L10nZh extends L10n {
 
   @override
   String get remotePrivateKey => '私钥';
+
+  @override
+  String get remotePrivateKeySavedKeep => '已保存私钥（留空保持不变）';
+
+  @override
+  String get remotePasswordSavedKeep => '已保存密码（留空保持不变）';
+
+  @override
+  String get remotePassphraseSavedKeep => '已保存私钥密码（留空保持不变）';
+
+  @override
+  String get remoteAttachTokenSavedKeep => '已保存登录令牌（留空保持不变）';
 
   @override
   String get remoteShow => '显示';

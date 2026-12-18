@@ -139,11 +139,14 @@ void main() {
     await tester.pumpAndSettle();
     rig.secrets.failedKey = null;
     await rig.open(tester);
-    expect(rig.text(tester, rig.key), _privateKey);
-    expect(rig.text(tester, rig.passphrase), _passphrase);
+    expect(rig.text(tester, rig.key), isEmpty);
+    expect(rig.text(tester, rig.passphrase), isEmpty);
+    expect(find.text('已保存私钥（留空保持不变）'), findsOneWidget);
+    expect(find.text('已保存私钥密码（留空保持不变）'), findsOneWidget);
     await rig.rename(tester, _host.name, 'Renamed host');
     await rig.save(tester);
     expect(rig.returned.last?.name, 'Renamed host');
+    expect(rig.secrets.values[SshSecrets.privateKeyKey(_host.id)], _privateKey);
     expect(rig.secrets.values[SshSecrets.passphraseKey(_host.id)], _passphrase);
     expect(tester.takeException(), isNull);
   });
@@ -189,13 +192,17 @@ void main() {
       rig.secrets.gate.complete();
       await rig.mount(tester);
       await rig.open(tester);
-      expect(rig.text(tester, rig.key), _privateKey);
-      expect(rig.text(tester, rig.passphrase), clear ? _passphrase : '');
+      expect(rig.text(tester, rig.key), isEmpty);
+      expect(rig.text(tester, rig.passphrase), isEmpty);
+      expect(find.text('已保存私钥（留空保持不变）'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ssh-clear-passphrase')), clear ? findsOneWidget : findsNothing);
       await rig.rename(tester, _host.name, 'Renamed host');
       if (clear) {
-        await tester.ensureVisible(rig.passphrase);
+        final clearButton = find.byKey(const ValueKey('ssh-clear-passphrase'));
+        await tester.ensureVisible(clearButton);
         await tester.pumpAndSettle();
-        await tester.enterText(rig.passphrase, '');
+        await tester.tap(clearButton);
+        await tester.pumpAndSettle();
       }
       await rig.save(tester);
       expect(rig.returned.single?.name, 'Renamed host');

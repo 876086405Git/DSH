@@ -2421,6 +2421,12 @@ class L10nEn extends L10n {
   String get agentScanPathReset => 'Restored auto-detection';
 
   @override
+  String get agentScanManualConfig => 'Configure engine path';
+
+  @override
+  String get agentScanManualConfigHint => 'Set the executable path on this host for Claude, Codex, and more';
+
+  @override
   String get agentWslTitle => 'WSL';
 
   @override
@@ -25463,6 +25469,18 @@ class L10nEn extends L10n {
 
   @override
   String get remotePrivateKey => 'Private key';
+
+  @override
+  String get remotePrivateKeySavedKeep => 'Private key saved (leave empty to keep)';
+
+  @override
+  String get remotePasswordSavedKeep => 'Password saved (leave empty to keep)';
+
+  @override
+  String get remotePassphraseSavedKeep => 'Passphrase saved (leave empty to keep)';
+
+  @override
+  String get remoteAttachTokenSavedKeep => 'Launch token saved (leave empty to keep)';
 
   @override
   String get remoteShow => 'Show';

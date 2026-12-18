@@ -544,5 +544,9 @@
   "execHostErrConnRefused": "このパソコンに接続を拒否されました。SSH サービスが起動しているか確認してください",
   "execHostErrNetwork": "このパソコンに接続できません。ネットワークを確認してください",
   "execHostErrPrepare": "このパソコンに実行環境を準備できませんでした",
-  "execHostErrUnavailable": "このパソコンに接続できません"
+  "execHostErrUnavailable": "このパソコンに接続できません",
+  "remotePrivateKeySavedKeep": "秘密鍵を保存済み（空欄で維持）",
+  "remotePasswordSavedKeep": "パスワードを保存済み（空欄で維持）",
+  "remotePassphraseSavedKeep": "パスフレーズを保存済み（空欄で維持）",
+  "remoteAttachTokenSavedKeep": "ログイントークンを保存済み（空欄で維持）"
 }

@@ -2337,6 +2337,12 @@ class L10nJa extends L10n {
   String get agentScanPathReset => '自動検出に戻しました';
 
   @override
+  String get agentScanManualConfig => 'エンジンパスを手動設定';
+
+  @override
+  String get agentScanManualConfigHint => 'このホスト上の Claude や Codex などの実行ファイルパスを指定';
+
+  @override
   String get agentWslTitle => 'WSL 環境';
 
   @override
@@ -24403,6 +24409,18 @@ class L10nJa extends L10n {
 
   @override
   String get remotePrivateKey => '秘密鍵';
+
+  @override
+  String get remotePrivateKeySavedKeep => '秘密鍵を保存済み（空欄で維持）';
+
+  @override
+  String get remotePasswordSavedKeep => 'パスワードを保存済み（空欄で維持）';
+
+  @override
+  String get remotePassphraseSavedKeep => 'パスフレーズを保存済み（空欄で維持）';
+
+  @override
+  String get remoteAttachTokenSavedKeep => 'ログイントークンを保存済み（空欄で維持）';
 
   @override
   String get remoteShow => '表示';

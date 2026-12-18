@@ -90,7 +90,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
     // A computer where agents are off, being set up, or could not be: the switch says it.
     if (connection != null &&
         hostView.supported &&
-        (!hostView.on && backends == null || hostView.service == null && hostView.on)) {
+        (!hostView.on && backends == null && !snapshot.hasError || hostView.service == null && hostView.on)) {
       return AppPage.list(
         title: l10n.agentsTitle,
         subtitle: Text(connection.label, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -106,12 +106,34 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
             const FeatureOffline()
           else if (snapshot.isLoading)
             const FeatureLoading()
-          else if (snapshot.hasError)
-            FeatureMessage.error(
+          else if (snapshot.hasError) ...[
+            FeatureMessage(
+              icon: AppIcons.error,
               title: l10n.agentBackendDetectFailed,
-              error: snapshot.error!,
-              onRetry: () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan()),
-            )
+              body: agentDetectErrorReason(l10n, snapshot.error!),
+              action: (l10n.commonRetry, () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan())),
+            ),
+            ListPageCard(
+              key: const ValueKey('agents-manual-fallback-card'),
+              children: [
+                ListPageRow(
+                  key: const ValueKey('agents-error-manual-path'),
+                  icon: AppIcons.enterPath,
+                  title: l10n.agentScanManualConfig,
+                  subtitle: l10n.agentScanManualConfigHint,
+                  onTap: () => unawaited(showManualAgentPathSheet(context, ref)),
+                ),
+                ListPageRow(
+                  key: const ValueKey('agents-error-custom-agent'),
+                  icon: AppIcons.configure,
+                  title: l10n.agentCustomTitle,
+                  subtitle: l10n.agentCustomEntryHint,
+                  onTap: () => unawaited(Navigator.of(context).push(AgentCustomAgentsPage.route())),
+                ),
+              ],
+            ),
+            if (hostView.supported) AgentHostCard(host: host),
+          ]
           else
             FeatureMessage(icon: AppIcons.unsupported, title: l10n.agentSettingsUnavailable),
         ],

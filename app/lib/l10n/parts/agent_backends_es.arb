@@ -146,6 +146,8 @@
   "agentScanResetAuto": "Restaurar detección automática",
   "agentScanPathSaved": "Ruta de la CLI actualizada",
   "agentScanPathReset": "Detección automática restaurada",
+  "agentScanManualConfig": "Configurar ruta del motor",
+  "agentScanManualConfigHint": "Indica la ruta del ejecutable en este host para Claude, Codex y otros",
   "agentWslTitle": "WSL",
   "agentWslScanToggle": "Escanear CLI en WSL",
   "agentWslNoAutoWake": "Solo se escanean las distribuciones en ejecución. Las suspendidas muestran su último estado sin despertarse.",

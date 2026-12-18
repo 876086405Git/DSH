@@ -21,7 +21,12 @@ import 'sessions_state.dart';
 import 'workspaces_state.dart';
 
 export 'agent_backends_scan_state.dart'
-    show AgentBackendsScanController, AgentBackendsScanState, agentBackendsScanProvider, agentScanClockProvider;
+    show
+        AgentBackendsScanController,
+        AgentBackendsScanState,
+        agentBackendsScanProvider,
+        agentDetectErrorReason,
+        agentScanClockProvider;
 
 String get _lang => appL10n.localeName.startsWith('zh') ? 'zh' : 'en';
 

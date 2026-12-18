@@ -148,12 +148,34 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
             const FeatureOffline()
           else if (snapshot.isLoading)
             const FeatureLoading()
-          else if (snapshot.hasError)
-            FeatureMessage.error(
+          else if (snapshot.hasError) ...[
+            FeatureMessage(
+              icon: AppIcons.error,
               title: l10n.agentBackendDetectFailed,
-              error: snapshot.error!,
-              onRetry: () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan()),
-            )
+              body: agentDetectErrorReason(l10n, snapshot.error!),
+              action: (l10n.commonRetry, () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan())),
+            ),
+            ListPageCard(
+              key: const ValueKey('agent-settings-manual-fallback-card'),
+              children: [
+                if (!_id.startsWith('acp:custom-'))
+                  ListPageRow(
+                    key: const ValueKey('agent-settings-error-manual-path'),
+                    icon: AppIcons.enterPath,
+                    title: l10n.agentScanCustomPath,
+                    subtitle: l10n.agentScanManualConfigHint,
+                    onTap: () => unawaited(showManualAgentPathSheet(context, ref, initialBackendId: _id)),
+                  ),
+                ListPageRow(
+                  key: const ValueKey('agent-settings-error-custom-agent'),
+                  icon: AppIcons.configure,
+                  title: l10n.agentCustomTitle,
+                  subtitle: l10n.agentCustomEntryHint,
+                  onTap: () => push(AgentCustomAgentsPage.route()),
+                ),
+              ],
+            ),
+          ]
           else
             FeatureMessage(
               icon: AppIcons.unsupported,

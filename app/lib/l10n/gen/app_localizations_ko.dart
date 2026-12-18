@@ -2337,6 +2337,12 @@ class L10nKo extends L10n {
   String get agentScanPathReset => '자동 감지로 복원했습니다';
 
   @override
+  String get agentScanManualConfig => '엔진 경로 수동 설정';
+
+  @override
+  String get agentScanManualConfigHint => '이 호스트에서 Claude, Codex 등의 실행 파일 경로를 직접 지정해요';
+
+  @override
   String get agentWslTitle => 'WSL 환경';
 
   @override
@@ -24451,6 +24457,18 @@ class L10nKo extends L10n {
 
   @override
   String get remotePrivateKey => '개인 키';
+
+  @override
+  String get remotePrivateKeySavedKeep => '개인 키가 저장되어 있어요 (비워 두면 유지)';
+
+  @override
+  String get remotePasswordSavedKeep => '비밀번호가 저장되어 있어요 (비워 두면 유지)';
+
+  @override
+  String get remotePassphraseSavedKeep => '개인 키 암호가 저장되어 있어요 (비워 두면 유지)';
+
+  @override
+  String get remoteAttachTokenSavedKeep => '로그인 토큰이 저장되어 있어요 (비워 두면 유지)';
 
   @override
   String get remoteShow => '표시';

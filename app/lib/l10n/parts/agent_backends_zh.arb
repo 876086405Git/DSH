@@ -260,6 +260,8 @@
   "agentScanResetAuto": "恢复自动检测",
   "agentScanPathSaved": "已更新 CLI 路径",
   "agentScanPathReset": "已恢复自动检测",
+  "agentScanManualConfig": "手动配置引擎路径",
+  "agentScanManualConfigHint": "为 Claude、Codex 等指定主机上的可执行文件路径",
   "agentWslTitle": "WSL 环境",
   "agentWslScanToggle": "扫描 WSL 中的 CLI",
   "agentWslNoAutoWake": "仅扫描正在运行的发行版；休眠中的发行版显示上次快照，不会自动唤醒。",

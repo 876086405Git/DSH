@@ -2452,6 +2452,12 @@ class L10nEs extends L10n {
   String get agentScanPathReset => 'Detección automática restaurada';
 
   @override
+  String get agentScanManualConfig => 'Configurar ruta del motor';
+
+  @override
+  String get agentScanManualConfigHint => 'Indica la ruta del ejecutable en este host para Claude, Codex y otros';
+
+  @override
   String get agentWslTitle => 'WSL';
 
   @override
@@ -25779,6 +25785,18 @@ class L10nEs extends L10n {
 
   @override
   String get remotePrivateKey => 'Clave privada';
+
+  @override
+  String get remotePrivateKeySavedKeep => 'Clave privada guardada (déjala vacía para conservarla)';
+
+  @override
+  String get remotePasswordSavedKeep => 'Contraseña guardada (déjala vacía para conservarla)';
+
+  @override
+  String get remotePassphraseSavedKeep => 'Frase de paso guardada (déjala vacía para conservarla)';
+
+  @override
+  String get remoteAttachTokenSavedKeep => 'Token de acceso guardado (déjalo vacío para conservarlo)';
 
   @override
   String get remoteShow => 'Mostrar';

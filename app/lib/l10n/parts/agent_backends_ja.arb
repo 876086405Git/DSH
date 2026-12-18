@@ -146,6 +146,8 @@
   "agentScanResetAuto": "自動検出に戻す",
   "agentScanPathSaved": "CLI パスを更新しました",
   "agentScanPathReset": "自動検出に戻しました",
+  "agentScanManualConfig": "エンジンパスを手動設定",
+  "agentScanManualConfigHint": "このホスト上の Claude や Codex などの実行ファイルパスを指定",
   "agentWslTitle": "WSL 環境",
   "agentWslScanToggle": "WSL 内の CLI をスキャン",
   "agentWslNoAutoWake": "実行中のディストリビューションのみスキャンします。休止中のものは前回のスナップショットを表示し、自動で起動しません。",

@@ -14,7 +14,9 @@ import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
+import '../../state/hosts_state.dart';
 import '../common/app_sheet.dart';
+import '../common/capsule_chip.dart';
 import '../common/list_page_row.dart';
 import '../common/sheet_title_bar.dart';
 import '../features/feature_widgets.dart';
@@ -291,6 +293,18 @@ class AgentCliDetailsSection extends ConsumerWidget {
   }
 }
 
+/// Built-in agent backends that accept a host-side CLI path override via
+/// `backend-path-set` even before automatic detection succeeds.
+const builtInAgentBackends = <(String id, String label, String placeholder)>[
+  ('claude', 'Claude Code', '/opt/homebrew/bin/claude'),
+  ('codex', 'Codex', '/opt/homebrew/bin/codex'),
+  ('acp:agy', 'Antigravity', '/usr/local/bin/agy'),
+  ('acp:gemini', 'Gemini CLI', '/opt/homebrew/bin/gemini'),
+  ('acp:opencode', 'OpenCode', '/opt/homebrew/bin/opencode'),
+  ('acp:qwen', 'Qwen Code', '/opt/homebrew/bin/qwen'),
+  ('acp:pi', 'Pi', '/opt/homebrew/bin/pi'),
+];
+
 /// Modal sheet to configure or clear a built-in agent's custom CLI path override.
 Future<void> showCustomCliPathSheet(BuildContext context, WidgetRef ref, AgentBackendInfo backend) async {
   await showAppSheet<void>(
@@ -298,6 +312,18 @@ Future<void> showCustomCliPathSheet(BuildContext context, WidgetRef ref, AgentBa
     dismissal: SheetDismissal.button,
     isScrollControlled: true,
     builder: (_) => _CustomCliPathSheet(backend: backend),
+  );
+}
+
+/// Modal sheet to manually configure a built-in agent's CLI executable path
+/// on the active Host (used when automatic detection failed or before a scan
+/// snapshot exists).
+Future<void> showManualAgentPathSheet(BuildContext context, WidgetRef ref, {String? initialBackendId}) async {
+  await showAppSheet<void>(
+    context,
+    dismissal: SheetDismissal.button,
+    isScrollControlled: true,
+    builder: (_) => _ManualAgentPathSheet(initialBackendId: initialBackendId),
   );
 }
 
@@ -364,6 +390,8 @@ class _CustomCliPathSheetState extends ConsumerState<_CustomCliPathSheet> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    final host = ref.watch(activeHostProvider);
+    final canBrowseLocal = isDesktop && (host.isLocal || host.isThisComputer);
     final hasOverride = widget.backend.overridePath != null && widget.backend.overridePath!.isNotEmpty;
 
     return Padding(
@@ -394,7 +422,7 @@ class _CustomCliPathSheetState extends ConsumerState<_CustomCliPathSheet> {
                         smartQuotesType: SmartQuotesType.disabled,
                         decoration: InputDecoration(
                           hintText: widget.backend.executablePath ?? widget.backend.id,
-                          suffixIcon: isDesktop
+                          suffixIcon: canBrowseLocal
                               ? IconButton(
                                   key: const ValueKey('custom-cli-path-browse'),
                                   tooltip: l10n.agentScanBrowseFile,
@@ -435,6 +463,218 @@ class _CustomCliPathSheetState extends ConsumerState<_CustomCliPathSheet> {
                   if (hasOverride)
                     TextButton(
                       key: const ValueKey('custom-cli-path-reset'),
+                      onPressed: _saving ? null : () => unawaited(_submit(null)),
+                      child: Text(l10n.agentScanResetAuto),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ManualAgentPathSheet extends ConsumerStatefulWidget {
+  const _ManualAgentPathSheet({this.initialBackendId});
+
+  final String? initialBackendId;
+
+  @override
+  ConsumerState<_ManualAgentPathSheet> createState() => _ManualAgentPathSheetState();
+}
+
+class _ManualAgentPathSheetState extends ConsumerState<_ManualAgentPathSheet> {
+  late String _selectedId = _resolveInitialId(widget.initialBackendId);
+  final _controller = TextEditingController();
+  Map<String, String> _savedPaths = const {};
+  bool _edited = false;
+  bool _saving = false;
+  String? _error;
+
+  static String _resolveInitialId(String? requested) {
+    if (requested != null && builtInAgentBackends.any((b) => b.$1 == requested)) {
+      return requested;
+    }
+    return builtInAgentBackends.first.$1;
+  }
+
+  String get _placeholder =>
+      builtInAgentBackends.where((b) => b.$1 == _selectedId).firstOrNull?.$3 ?? _selectedId;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSavedPaths());
+  }
+
+  Future<void> _loadSavedPaths() async {
+    final loaded = await ref.read(agentBackendsScanProvider.notifier).loadManualPaths();
+    if (!mounted) return;
+    setState(() {
+      _savedPaths = loaded;
+      if (!_edited && _controller.text.isEmpty) {
+        _controller.text = loaded[_selectedId] ?? '';
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _selectBackend(String id) {
+    if (_saving || id == _selectedId) return;
+    setState(() {
+      _selectedId = id;
+      _error = null;
+      _edited = false;
+      _controller.text = _savedPaths[id] ?? '';
+    });
+  }
+
+  Future<void> _browse() async {
+    try {
+      final picked = await FilePicker.pickFile();
+      final path = picked?.path;
+      if (path != null && path.isNotEmpty && mounted) {
+        _controller.text = path;
+        setState(() {
+          _edited = true;
+          _error = null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _submit(String? path) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final trimmed = path?.trim();
+    final clear = trimmed == null || trimmed.isEmpty;
+    final failure = await ref.read(agentBackendsScanProvider.notifier).setBackendPath(
+      _selectedId,
+      clear ? null : trimmed,
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      setState(() {
+        _saving = false;
+        _error = failure.isEmpty ? context.l10n.agentBackendDetectFailed : failure;
+      });
+      return;
+    }
+    Feel.finished();
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Navigator.of(context).pop();
+    messenger?.showSnackBar(SnackBar(content: Text(clear ? l10n.agentScanPathReset : l10n.agentScanPathSaved)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = DshColors.of(context);
+    final host = ref.watch(activeHostProvider);
+    final canBrowseLocal = isDesktop && (host.isLocal || host.isThisComputer);
+    final hasSaved = (_savedPaths[_selectedId]?.isNotEmpty ?? false);
+    final canSubmit = !_saving && (_controller.text.trim().isNotEmpty || hasSaved);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetTitleBar(l10n.agentScanManualConfig),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: SheetTitleBar.inset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FormFieldBlock(
+                      label: l10n.agentBackendGroup,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final (id, label, _) in builtInAgentBackends)
+                            CapsuleChoiceChip(
+                              key: ValueKey('manual-agent-kind-$id'),
+                              label: label,
+                              selected: _selectedId == id,
+                              onSelected: () => _selectBackend(id),
+                            ),
+                        ],
+                      ),
+                    ),
+                    FormFieldBlock(
+                      label: l10n.agentScanExecutablePath,
+                      helper: l10n.agentScanCustomPathHint,
+                      child: TextField(
+                        key: const ValueKey('manual-agent-path-input'),
+                        controller: _controller,
+                        enabled: !_saving,
+                        style: AppType.mono(size: 14, color: scheme.onSurface, height: 1.4),
+                        autocorrect: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        decoration: InputDecoration(
+                          hintText: _placeholder,
+                          suffixIcon: canBrowseLocal
+                              ? IconButton(
+                                  key: const ValueKey('manual-agent-path-browse'),
+                                  tooltip: l10n.agentScanBrowseFile,
+                                  icon: const Icon(AppIcons.folderOpen, size: 18),
+                                  onPressed: _saving ? null : () => unawaited(_browse()),
+                                )
+                              : null,
+                        ),
+                        onChanged: (_) => setState(() {
+                          _edited = true;
+                          _error = null;
+                        }),
+                        onSubmitted: (_) {
+                          if (canSubmit) unawaited(_submit(_controller.text));
+                        },
+                      ),
+                    ),
+                    if (_error case final error?)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: FormFieldLabel.indent),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(error, style: theme.textTheme.bodySmall?.copyWith(color: colors.danger)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 12, SheetTitleBar.inset, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  FilledButton(
+                    key: const ValueKey('manual-agent-path-save'),
+                    onPressed: canSubmit ? () => unawaited(_submit(_controller.text)) : null,
+                    child: Text(_saving ? l10n.agentScanRescanning : l10n.agentScanSaveAndCheck),
+                  ),
+                  if (hasSaved)
+                    TextButton(
+                      key: const ValueKey('manual-agent-path-reset'),
                       onPressed: _saving ? null : () => unawaited(_submit(null)),
                       child: Text(l10n.agentScanResetAuto),
                     ),

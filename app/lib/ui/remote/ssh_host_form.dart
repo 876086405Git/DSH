@@ -69,6 +69,28 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   bool _saving = false;
   bool _secretsLoaded = false;
 
+  /// Saved secrets loaded from secure storage; kept out of TextEditingControllers
+  /// so editing an existing host never exposes stored credentials in plaintext.
+  String? _savedPassword;
+  String? _savedPrivateKey;
+  String? _savedPassphrase;
+  String? _savedAttachToken;
+  bool _clearSavedPrivateKey = false;
+  bool _clearSavedPassphrase = false;
+
+  bool get _hasSavedPassword => _savedPassword != null && _savedPassword!.isNotEmpty;
+  bool get _hasSavedPrivateKey => _savedPrivateKey != null && _savedPrivateKey!.isNotEmpty && !_clearSavedPrivateKey;
+  bool get _hasSavedPassphrase => _savedPassphrase != null && _savedPassphrase!.isNotEmpty && !_clearSavedPassphrase;
+  bool get _hasSavedAttachToken => _savedAttachToken != null && _savedAttachToken!.isNotEmpty;
+
+  String get _effectivePassword => _password.text.isNotEmpty ? _password.text : (_savedPassword ?? '');
+  String get _effectivePrivateKey =>
+      _privateKey.text.trim().isNotEmpty ? _privateKey.text.trim() : (_hasSavedPrivateKey ? _savedPrivateKey! : '');
+  String get _effectivePassphrase =>
+      _passphrase.text.isNotEmpty ? _passphrase.text : (_hasSavedPassphrase ? _savedPassphrase! : '');
+  String get _effectiveAttachToken =>
+      _attachToken.text.trim().isNotEmpty ? _attachToken.text.trim() : (_savedAttachToken ?? '');
+
   /// A problem that isn't about one field (saving failed).
   String? _formError;
 
@@ -110,6 +132,8 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     'password': _password.text,
     'privateKey': _privateKey.text,
     'passphrase': _passphrase.text,
+    'clearPrivateKey': _clearSavedPrivateKey,
+    'clearPassphrase': _clearSavedPassphrase,
     'auth': _auth.name,
     'dshMode': _dshMode.name,
     'remotePort': _remotePort.text,
@@ -138,53 +162,29 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   }
 
   Future<void> _loadSecrets() async {
-    final clean = jsonDecode(_clean) as Map<String, dynamic>;
-    final controllers = [_password, _privateKey, _passphrase, _attachToken];
-    final initial = {for (final controller in controllers) controller: controller.text};
-    final edited = <TextEditingController>{};
-    void trackEdits() {
-      for (final controller in controllers) {
-        if (controller.text != initial[controller]) edited.add(controller);
-      }
-    }
-
-    for (final controller in controllers) {
-      controller.addListener(trackEdits);
-    }
     final SshSecrets secrets;
     try {
       secrets = await ref.read(hostsProvider.notifier).loadSecrets(_id, throwOnReadError: true);
     } catch (e) {
       if (mounted) setState(() => _formError = context.l10n.remoteErrReadKey('$e'));
       return;
-    } finally {
-      for (final controller in controllers) {
-        controller.removeListener(trackEdits);
-      }
     }
     if (!mounted) return;
     setState(() {
       _secretsLoaded = true;
-      // Text edits (including paste and an explicit clear) win over a late
-      // storage read. Selection-only changes still allow the initial load.
-      if (!edited.contains(_password)) _password.text = secrets.password ?? '';
-      if (!edited.contains(_privateKey)) _privateKey.text = secrets.privateKey ?? '';
-      if (!edited.contains(_passphrase)) _passphrase.text = secrets.passphrase ?? '';
-      if (!edited.contains(_attachToken)) _attachToken.text = secrets.attachToken ?? '';
-      // Hydrate only the original secret values in the clean baseline. Other
-      // fields may have been edited while secure storage was being read.
-      _clean = jsonEncode({
-        ...clean,
-        'password': secrets.password ?? '',
-        'privateKey': secrets.privateKey ?? '',
-        'passphrase': secrets.passphrase ?? '',
-        'attachToken': secrets.attachToken ?? '',
-      });
+      _savedPassword = (secrets.password?.isNotEmpty ?? false) ? secrets.password : null;
+      _savedPrivateKey = (secrets.privateKey?.trim().isNotEmpty ?? false) ? secrets.privateKey!.trim() : null;
+      _savedPassphrase = (secrets.passphrase?.isNotEmpty ?? false) ? secrets.passphrase : null;
+      _savedAttachToken = (secrets.attachToken?.trim().isNotEmpty ?? false) ? secrets.attachToken!.trim() : null;
     });
   }
 
   @override
   void dispose() {
+    _savedPassword = null;
+    _savedPrivateKey = null;
+    _savedPassphrase = null;
+    _savedAttachToken = null;
     unawaited(_testSub?.cancel());
     unawaited(_test?.close());
     for (final c in [
@@ -215,13 +215,13 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       if (host.isEmpty) _F.host: context.l10n.remoteSshAddressRequired,
       if (user.isEmpty) _F.user: context.l10n.remoteSshUsernameRequired,
       if (port == null || port <= 0 || port > 65535) _F.port: '1–65535',
-      if (_auth == SshAuthMethod.password && _password.text.isEmpty)
+      if (_auth == SshAuthMethod.password && _effectivePassword.isEmpty)
         _F.password: context.l10n.remoteSshPasswordRequired,
-      if (_auth == SshAuthMethod.privateKey && _privateKey.text.trim().isEmpty)
+      if (_auth == SshAuthMethod.privateKey && _effectivePrivateKey.isEmpty)
         _F.key: context.l10n.remoteSshKeyRequired,
       if (_dshMode == SshDshMode.attachOnly && (remotePort == null || remotePort < 1 || remotePort > 65535))
         _F.remotePort: '1–65535',
-      if (_dshMode == SshDshMode.attachOnly && _attachToken.text.trim().isEmpty)
+      if (_dshMode == SshDshMode.attachOnly && _effectiveAttachToken.isEmpty)
         _F.attachToken: context.l10n.remoteErrAttachSettings,
     };
     setState(() {
@@ -267,11 +267,34 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     if (_errors.containsKey(field)) setState(() => _errors = {..._errors}..remove(field));
   }
 
+  void _editedSecret(_F? field, bool hasSaved) {
+    if ((field != null && _errors.containsKey(field)) || hasSaved) {
+      setState(() {
+        if (field != null) _errors = {..._errors}..remove(field);
+      });
+    }
+  }
+
+  void _clearPrivateKey() {
+    setState(() {
+      _clearSavedPrivateKey = true;
+      _privateKey.clear();
+      _errors = {..._errors}..remove(_F.key);
+    });
+  }
+
+  void _clearPassphrase() {
+    setState(() {
+      _clearSavedPassphrase = true;
+      _passphrase.clear();
+    });
+  }
+
   SshSecrets get _secrets => SshSecrets(
-    password: _password.text,
-    privateKey: _privateKey.text,
-    passphrase: _passphrase.text,
-    attachToken: _attachToken.text.trim(),
+    password: _effectivePassword,
+    privateKey: _effectivePrivateKey,
+    passphrase: _effectivePassphrase,
+    attachToken: _effectiveAttachToken,
   );
 
   Future<void> _runTest({bool restart = false}) async {
@@ -435,7 +458,12 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   Future<void> _pasteKey() async {
     final text = await readClipboard();
     if (!mounted) return;
-    if (text != null && text.trim().isNotEmpty) setState(() => _privateKey.text = text.trim());
+    if (text != null && text.trim().isNotEmpty) {
+      setState(() {
+        _privateKey.text = text.trim();
+        _errors = {..._errors}..remove(_F.key);
+      });
+    }
   }
 
   /// A key file from the phone (Download, a file manager, a cloud drive), for
@@ -458,7 +486,10 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       messenger?.showSnackBar(SnackBar(content: Text(l10n.remoteErrPublicKeyFile)));
       return;
     }
-    setState(() => _privateKey.text = text!.trim());
+    setState(() {
+      _privateKey.text = text!.trim();
+      _errors = {..._errors}..remove(_F.key);
+    });
     messenger?.showBriefNotice(l10n.remotePrivateKeyImported);
   }
 
@@ -588,6 +619,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                         key: _fieldKeys[_F.password],
                         error: _errors[_F.password],
                         label: l10n.remotePassword,
+                        helper: _hasSavedPassword && _password.text.isEmpty ? l10n.remotePasswordSavedKeep : null,
                         child: TextField(
                           controller: _password,
                           obscureText: _obscure,
@@ -596,7 +628,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                           enableSuggestions: false,
                           enableIMEPersonalizedLearning: false,
                           keyboardType: TextInputType.visiblePassword,
-                          onChanged: (_) => _edited(_F.password),
+                          onChanged: (_) => _editedSecret(_F.password, _hasSavedPassword),
                           decoration: InputDecoration(
                             error: _errors[_F.password] == null ? null : const SizedBox.shrink(),
                             suffixIcon: IconButton(
@@ -619,25 +651,71 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                             _SmallTextButton(label: l10n.commonPaste, onPressed: _pasteKey),
                           ],
                         ),
-                        child: TextField(
-                          controller: _privateKey,
-                          minLines: 3,
-                          maxLines: 6,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          enableIMEPersonalizedLearning: false,
-                          keyboardType: TextInputType.multiline,
-                          onChanged: (_) => _edited(_F.key),
-                          style: AppType.mono(size: 12, color: scheme.onSurface, height: 1.45),
-                          decoration: InputDecoration(
-                            hintText: '-----BEGIN OPENSSH PRIVATE KEY-----\n…',
-                            hintStyle: AppType.mono(size: 12, color: colors.textTertiary, height: 1.45),
-                            error: _errors[_F.key] == null ? null : const SizedBox.shrink(),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_hasSavedPrivateKey && _privateKey.text.trim().isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: DecoratedBox(
+                                  key: const ValueKey('ssh-saved-private-key-banner'),
+                                  decoration: BoxDecoration(
+                                    color: colors.success.withValues(
+                                      alpha: theme.brightness == Brightness.dark ? 0.14 : 0.08,
+                                    ),
+                                    borderRadius: AppShape.radiusSm,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                                    child: Row(
+                                      children: [
+                                        Icon(AppIcons.verified, size: 16, color: colors.success),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            l10n.remotePrivateKeySavedKeep,
+                                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
+                                          ),
+                                        ),
+                                        _SmallTextButton(
+                                          key: const ValueKey('ssh-clear-private-key'),
+                                          label: l10n.commonClear,
+                                          onPressed: _clearPrivateKey,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            TextField(
+                              controller: _privateKey,
+                              minLines: 3,
+                              maxLines: 6,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              enableIMEPersonalizedLearning: false,
+                              keyboardType: TextInputType.multiline,
+                              onChanged: (_) => _editedSecret(_F.key, _hasSavedPrivateKey),
+                              style: AppType.mono(size: 12, color: scheme.onSurface, height: 1.45),
+                              decoration: InputDecoration(
+                                hintText: '-----BEGIN OPENSSH PRIVATE KEY-----\n…',
+                                hintStyle: AppType.mono(size: 12, color: colors.textTertiary, height: 1.45),
+                                error: _errors[_F.key] == null ? null : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       FormFieldBlock(
                         label: l10n.remotePrivateKeyPassword,
+                        helper: _hasSavedPassphrase && _passphrase.text.isEmpty ? l10n.remotePassphraseSavedKeep : null,
+                        trailing: _hasSavedPassphrase && _passphrase.text.isEmpty
+                            ? _SmallTextButton(
+                                key: const ValueKey('ssh-clear-passphrase'),
+                                label: l10n.commonClear,
+                                onPressed: _clearPassphrase,
+                              )
+                            : null,
                         child: TextField(
                           controller: _passphrase,
                           obscureText: true,
@@ -645,6 +723,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                           autocorrect: false,
                           enableSuggestions: false,
                           enableIMEPersonalizedLearning: false,
+                          onChanged: (_) => _editedSecret(null, _hasSavedPassphrase),
                         ),
                       ),
                     ],
@@ -707,14 +786,16 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                         key: _fieldKeys[_F.attachToken],
                         error: _errors[_F.attachToken],
                         label: l10n.remoteDshToken,
-                        helper: l10n.remoteDshTokenHelp,
+                        helper: _hasSavedAttachToken && _attachToken.text.trim().isEmpty
+                            ? l10n.remoteAttachTokenSavedKeep
+                            : l10n.remoteDshTokenHelp,
                         child: TextField(
                           controller: _attachToken,
                           obscureText: true,
                           autocorrect: false,
                           enableSuggestions: false,
                           enableIMEPersonalizedLearning: false,
-                          onChanged: (_) => _edited(_F.attachToken),
+                          onChanged: (_) => _editedSecret(_F.attachToken, _hasSavedAttachToken),
                         ),
                       ),
                     ],
@@ -858,7 +939,7 @@ enum _F { host, user, port, password, key, remotePort, attachToken }
 /// A compact text action in a field label row; its label ends flush with the
 /// field's edge.
 class _SmallTextButton extends StatelessWidget {
-  const _SmallTextButton({required this.label, required this.onPressed});
+  const _SmallTextButton({super.key, required this.label, required this.onPressed});
 
   final String label;
   final VoidCallback? onPressed;

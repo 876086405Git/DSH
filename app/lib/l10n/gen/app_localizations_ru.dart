@@ -2507,6 +2507,13 @@ class L10nRu extends L10n {
   String get agentScanPathReset => 'Возвращено автоопределение';
 
   @override
+  String get agentScanManualConfig => 'Указать путь к движку вручную';
+
+  @override
+  String get agentScanManualConfigHint =>
+      'Укажите путь к исполняемому файлу Claude, Codex и других агентов на этом хосте';
+
+  @override
   String get agentWslTitle => 'WSL';
 
   @override
@@ -26559,6 +26566,18 @@ class L10nRu extends L10n {
 
   @override
   String get remotePrivateKey => 'Приватный ключ';
+
+  @override
+  String get remotePrivateKeySavedKeep => 'Закрытый ключ сохранён (оставьте пустым, чтобы сохранить)';
+
+  @override
+  String get remotePasswordSavedKeep => 'Пароль сохранён (оставьте пустым, чтобы сохранить)';
+
+  @override
+  String get remotePassphraseSavedKeep => 'Парольная фраза сохранена (оставьте пустой, чтобы сохранить)';
+
+  @override
+  String get remoteAttachTokenSavedKeep => 'Токен входа сохранён (оставьте пустым, чтобы сохранить)';
 
   @override
   String get remoteShow => 'Показать';

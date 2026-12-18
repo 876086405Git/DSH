@@ -17,9 +17,51 @@ import 'agent_backend_state.dart';
 import 'agent_known_state.dart';
 import 'agent_live_state.dart';
 import 'connection_state.dart';
+import 'engine_error_text.dart';
 import 'hosts_state.dart';
 
 String get _scanLang => appL10n.localeName.startsWith('zh') ? 'zh' : 'en';
+
+/// Human-readable reason why agent detection failed, preserving actionable
+/// host and transport diagnostics instead of collapsing everything into one line.
+String agentDetectErrorReason(L10n l10n, Object error) {
+  String combine(String primary, String detail) {
+    final clean = detail.trim();
+    if (clean.isEmpty || clean == primary) return primary;
+    return l10n.remoteErrorDetail(primary, clean);
+  }
+
+  if (error is TimeoutException) {
+    return combine(l10n.agentOpenTimeout, error.message ?? '');
+  }
+  if (error is DshRemoteException) {
+    final known = engineErrorReason(error);
+    final msg = error.message.trim();
+    if (known != null) return combine(known, msg);
+    return msg.isNotEmpty ? msg : error.code;
+  }
+  if (error is DshHttpException) {
+    final known = engineErrorReason(error);
+    final msg = error.message.trim();
+    if (known != null) return combine(known, msg);
+    return msg.isNotEmpty ? 'HTTP ${error.statusCode}: $msg' : 'HTTP ${error.statusCode}';
+  }
+  if (error is DshTransportException) {
+    final msg = error.message.trim();
+    if (msg.contains('timed out')) return combine(l10n.agentOpenTimeout, msg);
+    return combine(l10n.commonEngineUnreachable, msg);
+  }
+  if (error is DshException) {
+    final known = engineErrorReason(error);
+    final msg = error.message.trim();
+    if (known != null) return combine(known, msg);
+    if (msg.isNotEmpty) return msg;
+  }
+  final known = engineErrorReason(error);
+  if (known != null) return known;
+  final raw = '$error'.trim();
+  return raw.isEmpty ? l10n.agentBackendDetectFailed : raw;
+}
 
 /// Clock used for scan cooldown checks; overridable in tests.
 final agentScanClockProvider = Provider<DateTime Function()>((_) => () => clock.now());
@@ -105,6 +147,7 @@ class AgentBackendsScanController extends Notifier<AgentBackendsScanState> {
   static const _maxProbeConcurrency = 4;
 
   static String swrPrefsKey(HostRef host) => 'agent_backends_swr.${host.kind.name}.${host.id}';
+  static String manualPathsPrefsKey(HostRef host) => 'agent_backend_manual_paths.${host.kind.name}.${host.id}';
   static String _memoryKey(HostRef host) => '${host.kind.name}.${host.id}';
 
   HostConnection? _connection;
@@ -187,19 +230,97 @@ class AgentBackendsScanController extends Notifier<AgentBackendsScanState> {
     await _runScan(force: force, allowSwr: false);
   }
 
-  /// Merges a single freshly detected backend row (e.g. from `backend-path-set`)
-  /// into the current snapshot immediately.
+  /// Loads saved manual CLI path overrides for the active Host (combining
+  /// locally remembered entries with any `overridePath` in the live snapshot).
+  Future<Map<String, String>> loadManualPaths() async {
+    final result = <String, String>{};
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(manualPathsPrefsKey(_host));
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final key = entry.key;
+            final value = entry.value;
+            if (key is String && value is String && value.trim().isNotEmpty) {
+              result[key] = value.trim();
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    if (state.snapshot case final snap?) {
+      for (final backend in snap.backends) {
+        if (backend.overridePath case final path? when path.trim().isNotEmpty) {
+          result[backend.id] = path.trim();
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<void> _persistManualPath(HostRef host, String backendId, String? path) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = manualPathsPrefsKey(host);
+      final map = <String, String>{};
+      final raw = prefs.getString(key);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            if (entry.key is String && entry.value is String && (entry.value as String).trim().isNotEmpty) {
+              map[entry.key as String] = (entry.value as String).trim();
+            }
+          }
+        }
+      }
+      if (path == null || path.isEmpty) {
+        map.remove(backendId);
+      } else {
+        map[backendId] = path;
+      }
+      if (map.isEmpty) {
+        await prefs.remove(key);
+      } else {
+        await prefs.setString(key, jsonEncode(map));
+      }
+    } catch (_) {}
+  }
+
+  /// Merges a single freshly detected backend row (e.g. from `backend-path-set`
+  /// or manual custom agent registration) into the current snapshot immediately,
+  /// creating a snapshot if automatic detection had previously failed.
   void applyBackendUpdate(AgentBackendInfo item) {
     final current = state.snapshot;
-    if (current == null) return;
-    final updated = _replaceBackend(current, item);
+    final updated = current == null
+        ? AgentBackendsSnapshot(backends: [item], live: const [])
+        : _replaceBackend(current, item);
     state = state.copyWith(
       snapshot: updated,
+      supported: true,
+      loading: false,
       probingIds: state.probingIds.where((id) => id != item.id).toSet(),
       fromCache: false,
       clearError: true,
     );
     _rememberSnapshot(updated, persist: !state.isRescanning);
+  }
+
+  /// Records a custom ACP agent added on the active Host immediately so it
+  /// becomes selectable even when automatic detection previously failed.
+  void recordCustomAgent(AgentCustomAgent agent) {
+    applyBackendUpdate(
+      AgentBackendInfo(
+        id: agent.id,
+        label: agent.label,
+        acp: true,
+        installed: true,
+        status: 'ready',
+        executablePath: agent.command,
+        source: 'override',
+      ),
+    );
   }
 
   /// Sets or clears a built-in backend's custom CLI path override on the Host
@@ -208,19 +329,26 @@ class AgentBackendsScanController extends Notifier<AgentBackendsScanState> {
   Future<String?> setBackendPath(String backendId, String? path) async {
     final connection = _connection;
     if (connection == null || !connection.client.canReachAgentBackends) return '';
+    final host = _host;
     final trimmed = path?.trim();
     final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
     try {
       final result = await connection.client.setAgentBackendPath(backendId, normalized);
+      await _persistManualPath(host, backendId, normalized);
       if (!ref.mounted) return null;
+      final wasEmpty = state.snapshot == null;
       if (result.item case final item?) {
         applyBackendUpdate(item);
+        if (wasEmpty) unawaited(rescan(force: true));
       } else {
         unawaited(rescan(force: true));
       }
       return null;
-    } on DshException catch (error) {
-      return error.message;
+    } catch (error) {
+      if (error is DshException && error.message.trim().isNotEmpty) {
+        return error.message.trim();
+      }
+      return agentDetectErrorReason(appL10n, error);
     }
   }
 
@@ -279,7 +407,11 @@ class AgentBackendsScanController extends Notifier<AgentBackendsScanState> {
       final phase1 = await _fetchPhase1(connection, force: force);
       if (!ref.mounted || gen != _generation) return;
       if (phase1 == null) {
-        state = const AgentBackendsScanState(supported: false);
+        if (state.snapshot == null) {
+          state = const AgentBackendsScanState(supported: false);
+        } else {
+          state = state.copyWith(loading: false, rescanning: false, probingIds: const <String>{});
+        }
         return;
       }
 

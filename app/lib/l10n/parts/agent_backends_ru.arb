@@ -146,6 +146,8 @@
   "agentScanResetAuto": "Вернуть автоопределение",
   "agentScanPathSaved": "Путь к CLI обновлён",
   "agentScanPathReset": "Возвращено автоопределение",
+  "agentScanManualConfig": "Указать путь к движку вручную",
+  "agentScanManualConfigHint": "Укажите путь к исполняемому файлу Claude, Codex и других агентов на этом хосте",
   "agentWslTitle": "WSL",
   "agentWslScanToggle": "Сканировать CLI в WSL",
   "agentWslNoAutoWake": "Сканируются только запущенные дистрибутивы. Спящие показывают прошлый снимок и не запускаются автоматически.",
