@@ -111,8 +111,10 @@ final class NativeMediaChannel: NSObject, FlutterStreamHandler, AVAudioPlayerDel
     let oldCaption = storedCaption
     let audio = audio
     IOSAudioMainThreadCleanup {
-      oldPlayer?.delegate = nil
-      oldPlayer?.stop()
+      if let oldPlayer {
+        oldPlayer.delegate = nil
+        _ = DshAudioTryAudioPlayerStop(oldPlayer)
+      }
       audio.release()
       oldCaption?.hide()
     }.perform()
@@ -284,7 +286,7 @@ final class NativeMediaChannel: NSObject, FlutterStreamHandler, AVAudioPlayerDel
     do {
       // Recording outranks media. Other outputs are synchronously stopped by
       // the coordinator before this exclusive configuration is installed.
-      audio.setOutputStop { [clip] in clip.delegate = nil; clip.stop() }
+      audio.setOutputStop { [clip] in clip.delegate = nil; _ = DshAudioTryAudioPlayerStop(clip) }
       try audio.acquire()
     } catch {
       throw MediaFailure(code: (error as? IOSAudioSessionFailure) == .busy ? "busy" : "audio")
@@ -292,7 +294,7 @@ final class NativeMediaChannel: NSObject, FlutterStreamHandler, AVAudioPlayerDel
     clip.delegate = self
     player = clip
     guard wantPlaying else { return }
-    guard clip.play(), player === clip, audio.isValid else { throw MediaFailure(code: "audio") }
+    guard DshAudioTryAudioPlayerPlay(clip) == nil, player === clip, audio.isValid else { throw MediaFailure(code: "audio") }
   }
 
   /// A pause while the clip is still being read holds until it's there.
@@ -304,18 +306,20 @@ final class NativeMediaChannel: NSObject, FlutterStreamHandler, AVAudioPlayerDel
       return false
     }
     if !wanted {
-      player.pause()
+      _ = DshAudioTryAudioPlayerPause(player)
       return true
     }
-    return (player.isPlaying || player.play()) && self.player === player && audio.isValid
+    return (player.isPlaying || DshAudioTryAudioPlayerPlay(player) == nil) && self.player === player && audio.isValid
   }
 
   /// Stop the actual output before releasing our exact coordinator token.
   private func releaseClip() {
     clipGeneration += 1
     clipLoading = false
-    player?.delegate = nil
-    player?.stop()
+    if let player {
+      player.delegate = nil
+      _ = DshAudioTryAudioPlayerStop(player)
+    }
     player = nil
     audio.release()
   }

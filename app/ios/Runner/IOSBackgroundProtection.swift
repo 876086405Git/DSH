@@ -20,6 +20,11 @@ struct IOSBackgroundProtectionPolicy {
 /// Main-thread only. Settings express consent, never a system execution grant.
 /// No location is retained, logged or passed to the engine.
 final class IOSBackgroundProtection: NSObject, CLLocationManagerDelegate, AVAudioPlayerDelegate {
+  // Runner wires these to DshAudioTryAudioPlayer* at launch so ObjC NSExceptions
+  // cannot unwind through Swift, while standalone swiftc/macOS fixtures keep defaults.
+  static var playAudioPlayer: (AVAudioPlayer) -> Bool = { $0.play() }
+  static var stopAudioPlayer: (AVAudioPlayer) -> Void = { $0.stop() }
+
   var onChange: (([String: Any]) -> Void)?
 
   private var policy = IOSBackgroundProtectionPolicy()
@@ -165,10 +170,11 @@ final class IOSBackgroundProtection: NSObject, CLLocationManagerDelegate, AVAudi
       let output = try AVAudioPlayer(data: Self.silence())
       output.numberOfLoops = -1
       output.delegate = self
-      audio.setOutputStop { output.stop() }
+      let stopPlayer = Self.stopAudioPlayer
+      audio.setOutputStop { stopPlayer(output) }
       try audio.acquire()
-      guard output.play(), audio.isValid else {
-        output.stop()
+      guard Self.playAudioPlayer(output), audio.isValid else {
+        Self.stopAudioPlayer(output)
         audio.release()
         audioError = "ios_background_audio_play_failed"
         return
@@ -181,7 +187,7 @@ final class IOSBackgroundProtection: NSObject, CLLocationManagerDelegate, AVAudi
   }
 
   private func stopAudio() {
-    player?.stop()
+    if let player { Self.stopAudioPlayer(player) }
     player = nil
     audio.release()
   }
@@ -251,8 +257,9 @@ final class IOSBackgroundProtection: NSObject, CLLocationManagerDelegate, AVAudi
     let output = player
     let lease = audio
     let manager = location
+    let stopPlayer = Self.stopAudioPlayer
     IOSAudioMainThreadCleanup {
-      output?.stop()
+      if let output { stopPlayer(output) }
       lease.release()
       manager.stopUpdatingLocation()
       manager.allowsBackgroundLocationUpdates = false

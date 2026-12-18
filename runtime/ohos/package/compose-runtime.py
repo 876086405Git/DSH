@@ -478,7 +478,7 @@ def assemble(args):
         if args.python_bundle:
             compose_python(composer, args.python_bundle, source_runtime, repo)
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
-        for name in ('preload.mjs', 'local-web-preload.mjs', 'node-version.json'):
+        for name in ('preload.mjs', 'intl-segmenter.mjs', 'local-web-preload.mjs', 'node-version.json'):
             composer.add(source_runtime / name, repo, 'repository', 'runtime/ohos/' + name)
         local_web = local_web_variant(repo, staging / 'generated/ohos-local-web')
         composer.add(local_web, local_web.parent, 'generated-ohos-local-web', 'runtime/ohos/local-web.mjs')

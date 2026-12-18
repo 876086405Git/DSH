@@ -36,7 +36,7 @@ def main():
         for path in source.glob('*.mjs'):
             if not path.name.startswith(('build-', 'link-')):
                 shutil.copy2(path, runtime / directory / path.name)
-    for name in ('preload.mjs', 'node-version.json'):
+    for name in ('preload.mjs', 'intl-segmenter.mjs', 'node-version.json'):
         shutil.copy2(repo / 'runtime/ohos' / name, runtime / name)
     process = runtime / 'process'
     shutil.copytree(args.process_prefix / 'node_modules', process / 'node_modules', symlinks=True)

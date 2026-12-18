@@ -161,40 +161,66 @@ final class IOSAudioSessionCoordinator: NSObject, @unchecked Sendable {
     if observeSystem { installObservers() }
   }
 
+  /// Adopts an in-category configuration mutation caused by our own call audio
+  /// graph (such as VPIO `setVoiceProcessingEnabled(true)` or port override) so
+  /// `poll()` and `isValid()` do not misclassify it as an external takeover.
+  func adoptSessionConfiguration() {
+    precondition(Thread.isMainThread)
+    guard transition == nil, let current = group,
+      let installed = current.installed,
+      current.members.values.contains(where: { $0.role == .call }),
+      installed.category == session.configuration.category else { return }
+    current.installed = session.configuration
+  }
+
+  private func canJoin(_ role: IOSAudioSessionRole, in current: Group) -> Bool {
+    let roles = current.members.values.map(\.role)
+    if role.shared && roles.allSatisfy(\.shared) { return true }
+    // Companion speech/clips speak assistant replies during an active voice call
+    // without reconfiguring or preempting the call's playAndRecord session.
+    if role == .companion && roles.contains(.call) && roles.allSatisfy({ $0 == .call || $0 == .companion }) {
+      return true
+    }
+    return false
+  }
+
   /// Readiness for a new attempt, not proof that setActive will succeed.
   func blocker(for role: IOSAudioSessionRole) -> IOSAudioSessionFailure? {
     precondition(Thread.isMainThread)
     if recovery.requiresUserAction { return .userActionRequired }
     if recovery.interrupted { return .interrupted }
     if transition != nil { return .busy }
+    adoptSessionConfiguration()
     if let group {
       guard group.installed == session.configuration else { return .replaced }
       let roles = group.members.values.map(\.role)
       // Background silence never joins or takes over another audio client.
       if role == .backgroundProtection { return .busy }
       if roles.allSatisfy({ $0 == .backgroundProtection }) { return nil }
-      if role.shared && roles.allSatisfy(\.shared) { return nil }
+      if canJoin(role, in: group) { return nil }
+      if role == .call && !roles.contains(.call) && !roles.contains(.recording) { return nil }
       if role == .recording && !roles.contains(.recording) { return nil }
       if role == .nativeMedia && roles.allSatisfy(\.shared) { return nil }
       return .busy
     }
     if let residual, residual.installed == session.configuration { return nil }
     let config = session.configuration
-    if config.category == .record || config.category == .playAndRecord {
-      return .busy // Do not take over an uncoordinated microphone owner.
+    if role != .call && role != .recording, config.category == .record || config.category == .playAndRecord {
+      return .busy // Non-mic clients never take over an uncoordinated microphone owner.
     }
-    if role != .recording, config.category == .playback,
+    if role != .recording && role != .call, config.category == .playback,
       config.mode == .spokenAudio || config.mode == .moviePlayback {
       return .busy
     }
-    // A new explicit recording may take over foreign playback/movie/spoken
-    // configuration. It still acquires its own activation and saves the real
-    // predecessor tuple; a matching foreign tuple is never an active lease.
+    // A new explicit recording or call may take over foreign playback/movie/spoken
+    // or an orphaned uncoordinated microphone tuple. It still acquires its own
+    // activation; a matching foreign tuple is never an active lease.
     return nil
   }
 
   func isValid(_ token: Token) -> Bool {
     precondition(Thread.isMainThread)
+    adoptSessionConfiguration()
     // A transition blocks new acquisitions, not a surviving member's use of
     // the still-owned tuple. In particular, route-loss callbacks must not make
     // PiP appear briefly invalid while only companion speech is being retired.
@@ -215,13 +241,17 @@ final class IOSAudioSessionCoordinator: NSObject, @unchecked Sendable {
     if !role.shared { environment = UUID() }
 
     let next: Group
-    if let current = group, role.shared && current.members.values.allSatisfy({ $0.role.shared }) {
+    if let current = group, canJoin(role, in: current) {
       next = current
     } else {
       let old = group
       let current = session.configuration
       let retained = residual.flatMap { $0.installed == current ? $0 : nil }
-      next = Group(baseline: old?.baseline ?? retained?.baseline ?? current)
+      // Never adopt an unowned orphaned microphone category as the restore baseline,
+      // or releasing the new call/recording would leave the session stranded in mic mode.
+      let orphanedMic = current.category == .record || current.category == .playAndRecord
+      let baseline = old?.baseline ?? retained?.baseline ?? (orphanedMic ? .sharedOutput : current)
+      next = Group(baseline: baseline)
       next.installed = old?.installed ?? retained?.installed
       next.mayNeedDeactivation = old?.mayNeedDeactivation ?? retained?.mayNeedDeactivation ?? false
       group = next
@@ -286,6 +316,7 @@ final class IOSAudioSessionCoordinator: NSObject, @unchecked Sendable {
 
   func release(_ token: Token) {
     precondition(Thread.isMainThread)
+    adoptSessionConfiguration()
     guard let current = group, current.generation == token.generation,
       current.members.removeValue(forKey: token.member) != nil else { return }
     guard current.members.isEmpty else { changed(); return }
@@ -310,6 +341,7 @@ final class IOSAudioSessionCoordinator: NSObject, @unchecked Sendable {
   func poll() {
     precondition(Thread.isMainThread)
     guard transition == nil else { return }
+    adoptSessionConfiguration()
     if let current = group, current.installed != session.configuration {
       invalidate(.replaced, restoreConfiguration: false)
     } else { changed() }

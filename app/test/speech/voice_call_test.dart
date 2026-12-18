@@ -469,6 +469,25 @@ void main() {
     await rig.say();
     expect(rig.call.phase, CallPhase.listening);
     expect(rig.call.error, isA<DeepSeekSpeechError>());
+    expect(rig.call.errorListening, isTrue);
+  });
+
+  test('speech output failure marks errorListening false while recognition failure marks it true', () async {
+    final rig = _Rig();
+    addTearDown(rig.call.dispose);
+    await rig.call.start();
+    await rig.say();
+    rig.conversation.reply('北京晴。', done: true);
+    rig.outs.single.emit(const SpeechOutFailed('voice'));
+    expect(rig.call.phase, CallPhase.listening);
+    expect(rig.call.error, 'voice');
+    expect(rig.call.errorListening, isFalse);
+
+    rig.cloud.fail = const DeepSeekSpeechError(DeepSeekSpeechFailure.protocol);
+    await rig.say();
+    expect(rig.call.phase, CallPhase.listening);
+    expect(rig.call.error, isA<DeepSeekSpeechError>());
+    expect(rig.call.errorListening, isTrue);
   });
 
   test('a reply with nothing to say (tools only) returns to listening', () async {

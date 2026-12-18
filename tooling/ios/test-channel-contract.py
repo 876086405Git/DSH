@@ -140,6 +140,33 @@ class IOSProjectSourceContract(unittest.TestCase):
         protection = find('PBXFileReference', 'path', 'IOSBackgroundProtection.swift')
         self.assertIn(protection, app_sources)
         self.assertNotIn(protection, unit_sources)
+        audio_safe = find('PBXFileReference', 'path', 'DshAudioSafe.m')
+        self.assertIn(audio_safe, app_sources)
+        self.assertNotIn(audio_safe, unit_sources)
+
+    def test_audio_safe_objc_wrapper_is_bridged_and_wired_into_voice_channel(self):
+        bridging = (ROOT / 'app/ios/Runner/Runner-Bridging-Header.h').read_text(encoding='utf-8')
+        self.assertIn('#import "DshAudioSafe.h"', bridging)
+        header = (ROOT / 'app/ios/Runner/DshAudioSafe.h').read_text(encoding='utf-8')
+        impl = (ROOT / 'app/ios/Runner/DshAudioSafe.m').read_text(encoding='utf-8')
+        voice = (ROOT / 'app/ios/Runner/VoiceChannel.swift').read_text(encoding='utf-8')
+        for fn in (
+            'DshAudioTryEngineStart', 'DshAudioTryEngineStop', 'DshAudioTryEngineConnect',
+            'DshAudioTryInstallTap', 'DshAudioTryRemoveTap',
+            'DshAudioTryPlayerNodePlay', 'DshAudioTryPlayerNodePause',
+            'DshAudioTryPlayerNodeStop', 'DshAudioTryPlayerNodeScheduleBuffer',
+            'DshAudioTryAudioPlayerPlay', 'DshAudioTryAudioPlayerPause', 'DshAudioTryAudioPlayerStop',
+        ):
+            self.assertIn(fn, header)
+            self.assertIn(fn, impl)
+        voice_code = re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', voice, flags=re.S))
+        self.assertIn('DshAudioTryPlayerNodePlay(', voice_code)
+        self.assertIn('DshAudioTryPlayerNodeScheduleBuffer(', voice_code)
+        self.assertIn('wireCallPlayback(', voice_code)
+        self.assertNotIn('player.play()', voice_code)
+        coordinator = (ROOT / 'app/ios/Runner/IOSAudioSessionCoordinator.swift').read_text(encoding='utf-8')
+        self.assertIn('func adoptSessionConfiguration()', coordinator)
+        self.assertIn('role == .companion && roles.contains(.call)', coordinator)
 
 
 class IOSLiveActivityAndNotifyContract(unittest.TestCase):
