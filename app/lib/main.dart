@@ -6,8 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
-import 'desktop/local_computer.dart' show thisComputerOverrides;
+import 'desktop/local_computer.dart' show LocalComputerController, localHostProvider, thisComputerOverrides;
 import 'desktop/platform.dart';
+import 'desktop/this_computer.dart' show thisComputerProvider;
 import 'desktop/ui/window_controls.dart' show windowControlsProvider;
 import 'desktop/window.dart';
 import 'dev/frame_probe.dart';
@@ -46,18 +47,18 @@ Future<void> _startApp([List<String> args = const []]) async {
   if (isDesktop) {
     // No system bars to colour; the window is set up (frameless, remembered place, tray) first.
     await DesktopWindow.instance.init(startMinimized: args.contains('--minimized'));
+    final container = ProviderContainer(
+      overrides: [...thisComputerOverrides(), windowControlsProvider.overrideWithValue(DesktopWindow.instance)],
+    );
+    DesktopWindow.instance.onBeforeQuit = () => container.exists(thisComputerProvider)
+        ? (container.read(thisComputerProvider.notifier) as LocalComputerController).stopForQuit()
+        : container.read(localHostProvider).stop();
+    runApp(UncontrolledProviderScope(container: container, child: const DshApp()));
   } else {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(dshSystemOverlay(PlatformDispatcher.instance.platformBrightness));
+    runApp(const ProviderScope(child: DshApp()));
   }
-  runApp(
-    ProviderScope(
-      overrides: isDesktop
-          ? [...thisComputerOverrides(), windowControlsProvider.overrideWithValue(DesktopWindow.instance)]
-          : const [],
-      child: const DshApp(),
-    ),
-  );
   _scheduleDeferredWarmup();
 }
 

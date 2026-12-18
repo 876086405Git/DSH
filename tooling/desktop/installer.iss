@@ -46,7 +46,9 @@ OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
 CloseApplications=yes
 RestartApplications=yes
-CloseApplicationsFilter=dsh_go.exe,node.exe
+; Only filter the GUI binary; StopBundledHost shuts down <app>\data\node\node.exe by exact path
+; so Restart Manager never flags unrelated node.exe processes.
+CloseApplicationsFilter=dsh_go.exe
 ShowLanguageDialog=auto
 UsePreviousLanguage=yes
 UsePreviousAppDir=yes
@@ -135,6 +137,72 @@ begin
   end;
 end;
 
+function QuotePs(const Value: String): String;
+begin
+  Result := Value;
+  StringChangeEx(Result, '''', '''''', True);
+  Result := '''' + Result + '''';
+end;
+
+procedure StopBundledHost(const AppDir: String);
+var
+  AppNode: String;
+  PsExe: String;
+  Script: String;
+  ResultCode: Integer;
+begin
+  AppNode := AddBackslash(AppDir) + 'data\node\node.exe';
+  if not FileExists(AppNode) then
+    Exit;
+
+  PsExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  if not FileExists(PsExe) then
+    Exit;
+
+  // Match ExecutablePath exactly so global/system Node processes are never touched.
+  // Avoid double quotes inside -Command so CommandLineToArgvW cannot split or corrupt paths.
+  Script :=
+    '$node = [IO.Path]::GetFullPath(' + QuotePs(AppNode) + '); ' +
+    'function Get-Bundled { Get-CimInstance Win32_Process -Filter ''Name=''''node.exe'''''' -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $node) } }; ' +
+    '$procs = @(Get-Bundled); ' +
+    'if (-not $procs.Count) { exit 0 }; ' +
+    '$hostDir = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ''.dsh-go\host'' } else { $null }; ' +
+    '$statePath = if ($hostDir) { Join-Path $hostDir ''state.json'' } else { $null }; ' +
+    'if ($statePath -and (Test-Path -LiteralPath $statePath)) { ' +
+      'try { [IO.File]::WriteAllText((Join-Path $hostDir ''stop''), '''') } catch {}; ' +
+      'try { $h = (Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json).current.hash } catch { $h = $null }; ' +
+      'if ($h -match ''^[0-9a-f]{16}$'') { ' +
+        '$entry = Join-Path $hostDir (''versions\'' + $h + ''\bin\dsh-go-agents.js''); ' +
+        'if (Test-Path -LiteralPath $entry) { ' +
+          'try { ' +
+            '$psi = New-Object Diagnostics.ProcessStartInfo; ' +
+            '$psi.FileName = $node; ' +
+            '$psi.Arguments = [char]34 + $entry + [char]34 + '' stop''; ' +
+            '$psi.CreateNoWindow = $true; ' +
+            '$psi.UseShellExecute = $false; ' +
+            '$p = [Diagnostics.Process]::Start($psi); ' +
+            'if ($p -and -not $p.WaitForExit(4500)) { try { $p.Kill() } catch {} } ' +
+          '} catch {} ' +
+        '} ' +
+      '} ' +
+    '}; ' +
+    'for ($i = 0; $i -lt 2; $i++) { ' +
+      '$procs = @(Get-Bundled); ' +
+      'if (-not $procs.Count) { break }; ' +
+      '$ids = @($procs | ForEach-Object { $_.ProcessId }); ' +
+      '$procs | Sort-Object { $ids -contains $_.ParentProcessId } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; ' +
+      'if ($i -eq 0) { Start-Sleep -Milliseconds 200 } ' +
+    '}';
+
+  Exec(PsExe, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopBundledHost(ExpandConstant('{app}'));
+  Result := '';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   MarkerPath: String;
@@ -154,6 +222,8 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    StopBundledHost(ExpandConstant('{app}'));
+
     MarkerPath := ExpandConstant('{app}\.installed');
     if FileExists(MarkerPath) then
       DeleteFile(MarkerPath);

@@ -14,7 +14,8 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import '../remote/ssh/agent_host_package.dart';
 import '../state/agent_host_state.dart' show agentHostPackageProvider;
 import '../state/app_info.dart';
-import '../state/connection_state.dart' show thisHostPlaceProvider;
+import '../state/connection_state.dart'
+    show HostConnection, thisHostAgentsConnectionProvider, thisHostPlaceProvider;
 import '../state/hosts_state.dart' show HostRef, defaultHostProvider;
 import 'dsh_presence.dart';
 import 'this_computer.dart';
@@ -124,6 +125,63 @@ class LocalHost {
     }
     _started = (host: started, program: node);
     return started;
+  }
+
+  /// Tells this computer's host to stop (and stops `run.mjs` retries), waiting briefly for it to exit.
+  Future<void> stop({Duration timeout = const Duration(seconds: 4)}) async {
+    final deadline = DateTime.now().add(timeout);
+    if (await _installed() != null) {
+      try {
+        await File('${place.root.path}/host/stop').writeAsString('');
+      } on FileSystemException {
+        // Best-effort marker: quitting must never fail if the host directory is unavailable.
+      }
+    }
+    final hostFile = File('${place.data.path}/host.json');
+    final found = AgentHostPlace.parse(await _read(hostFile));
+    if (found == null) return;
+    final uri = Uri(scheme: 'http', host: '127.0.0.1', port: found.port);
+    Duration left() {
+      final remaining = deadline.difference(DateTime.now());
+      return remaining <= Duration.zero ? Duration.zero : remaining;
+    }
+
+    final connection = found.connection(uri);
+    var wait = false;
+    try {
+      final budget = left();
+      if (budget == Duration.zero) return;
+      final response = await connection.postJson('/dsh-go/v1/agent-host', const {'action': 'stop'}, timeout: budget);
+      wait = response.statusCode == 200 || response.statusCode == 503;
+    } on DshException {
+      return;
+    } finally {
+      // Close the stop request socket immediately so keep-alive never delays server.close().
+      connection.close();
+    }
+    if (!wait) return;
+    while (left() > Duration.zero) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final current = AgentHostPlace.parse(await _read(hostFile));
+      if (current == null || current.port != found.port || current.token != found.token) return;
+      final remaining = left();
+      if (remaining == Duration.zero) return;
+      final probe = found.connection(uri);
+      try {
+        final pingBudget = remaining < const Duration(milliseconds: 500)
+            ? remaining
+            : const Duration(milliseconds: 500);
+        await probe.agentHostPing(timeout: pingBudget);
+      } on DshTransportException {
+        return;
+      } on DshHttpException catch (error) {
+        if (error.statusCode != 503) return;
+      } on DshException {
+        return;
+      } finally {
+        probe.close();
+      }
+    }
   }
 
   List<String> get _data => place.dataRoot == null ? const [] : ['--data', place.dataRoot!.path];
@@ -285,6 +343,7 @@ final localComputerRetryProvider = Provider<Duration>((ref) => const Duration(se
 class LocalComputerController extends ThisComputerController {
   int _round = 0;
   int _ups = 0;
+  Future<void>? _stopping;
   DshConnection? _connection;
   void Function()? _cancelWatch;
   AgentHostPlace? _place;
@@ -311,10 +370,26 @@ class LocalComputerController extends ThisComputerController {
   /// Where the host is, once it is up: for the link of this computer.
   Future<AgentHostPlace> place() => _place != null ? Future.value(_place) : _placed.future;
 
-  bool _current(int round) => ref.mounted && round == _round;
+  bool _current(int round) => ref.mounted && _stopping == null && round == _round;
+
+  /// Stops watching and shuts down this computer's host so quitting leaves no orphan process behind.
+  Future<void> stopForQuit() => _stopping ??= _stopForQuit();
+
+  Future<void> _stopForQuit() async {
+    _round++;
+    _cancelWatch?.call();
+    _cancelWatch = null;
+    _place = null;
+    _connection?.close();
+    _connection = null;
+    if (ref.mounted) {
+      await ref.read(localHostProvider).stop();
+    }
+  }
 
   @override
   Future<void> retry() {
+    if (_stopping != null) return Future.value();
     _cancelWatch?.call();
     _cancelWatch = null;
     state = const ThisComputer();
@@ -480,4 +555,17 @@ List<Override> thisComputerOverrides() => [
     (ref) =>
         () => (ref.read(thisComputerProvider.notifier) as LocalComputerController).place(),
   ),
+  thisHostAgentsConnectionProvider.overrideWith((ref) {
+    final (phase, _) = ref.watch(thisComputerProvider.select((c) => (c.phase, c.hostEpoch)));
+    final controller = ref.read(thisComputerProvider.notifier) as LocalComputerController;
+    final connection = phase == ThisComputerPhase.ready ? controller.connection : null;
+    if (connection == null) return null;
+    // The controller owns and closes `connection`; this wrapper only carries agent-host HTTP/WS calls.
+    return HostConnection(
+      client: DshClient(connection),
+      label: ref.read(thisComputerProvider).gateway?.name ?? 'This computer',
+      isLocal: false,
+      hasDsh: false,
+    );
+  }),
 ];

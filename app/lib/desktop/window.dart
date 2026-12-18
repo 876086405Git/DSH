@@ -72,6 +72,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
   Timer? _saveBounds;
   SharedPreferences? _prefs;
 
+  /// Runs once right before the window is destroyed and the process exits (not when hiding to the tray).
+  Future<void> Function()? onBeforeQuit;
+
   @visibleForTesting
   bool get isTrayReady => _trayReady;
 
@@ -83,6 +86,9 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
 
   @visibleForTesting
   Duration debugQuitGrace = const Duration(milliseconds: 250);
+
+  @visibleForTesting
+  Duration debugBeforeQuitTimeout = const Duration(seconds: 6);
 
   @visibleForTesting
   bool? debugUseNativeWindowsTray;
@@ -230,6 +236,15 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
       // Saving bounds must never block exiting.
     }
     await _destroyTray();
+    // Run before windowManager.destroy() so Win32 WM_QUIT cannot end the process before cleanup finishes.
+    final beforeQuit = onBeforeQuit;
+    if (beforeQuit != null) {
+      try {
+        await beforeQuit().timeout(debugBeforeQuitTimeout);
+      } on Object {
+        // Stopping background work must never block exiting.
+      }
+    }
     windowManager.removeListener(this);
     try {
       await windowManager.setPreventClose(false);
@@ -444,9 +459,11 @@ class DesktopWindow with WindowListener, TrayListener implements WindowControls 
     closeToTray.value = true;
     autoStart.value = false;
     isMaximized.value = false;
+    onBeforeQuit = null;
     debugUseNativeWindowsTray = null;
     debugExit = exit;
     debugQuitGrace = const Duration(milliseconds: 250);
+    debugBeforeQuitTimeout = const Duration(seconds: 6);
     removeWindowsCallHandler('onTrayAction');
   }
 

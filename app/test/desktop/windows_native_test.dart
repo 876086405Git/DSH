@@ -452,6 +452,52 @@ void main() {
       expect(winCalls.where((c) => c.method == 'trayDestroy'), isEmpty);
       expect(exitCodes, [0]);
     });
+
+    test('close-to-tray skips onBeforeQuit; quit runs it once before window destroy', () async {
+      await DesktopWindow.instance.debugInitTray();
+      final events = <String>[];
+      var calls = 0;
+      DesktopWindow.instance.onBeforeQuit = () async {
+        calls++;
+        events.add('beforeQuit');
+        expect(winCalls.where((c) => c.method == 'trayDestroy'), hasLength(1));
+        expect(wmCalls.where((c) => c.method == 'destroy'), isEmpty);
+      };
+
+      DesktopWindow.instance.close();
+      await pumpEventQueue();
+      expect(calls, 0);
+      expect(exitCodes, isEmpty);
+
+      await DesktopWindow.instance.quit();
+      await DesktopWindow.instance.quit();
+      expect(calls, 1);
+      expect(events, ['beforeQuit']);
+      expect(wmCalls.map((c) => c.method), contains('destroy'));
+      expect(exitCodes, [0]);
+    });
+
+    test('failing or hanging onBeforeQuit still destroys the window and exits', () async {
+      await DesktopWindow.instance.debugInitTray();
+      DesktopWindow.instance.onBeforeQuit = () async => throw StateError('boom');
+      await DesktopWindow.instance.quit();
+      expect(wmCalls.map((c) => c.method), contains('destroy'));
+      expect(exitCodes, [0]);
+
+      DesktopWindow.instance.debugReset();
+      DesktopWindow.instance.debugUseNativeWindowsTray = true;
+      DesktopWindow.instance.debugQuitGrace = Duration.zero;
+      DesktopWindow.instance.debugBeforeQuitTimeout = const Duration(milliseconds: 50);
+      wmCalls.clear();
+      exitCodes.clear();
+      DesktopWindow.instance.debugExit = exitCodes.add;
+      await DesktopWindow.instance.debugInitTray();
+      DesktopWindow.instance.onBeforeQuit = () => Future<void>.delayed(const Duration(seconds: 5));
+
+      await DesktopWindow.instance.quit();
+      expect(wmCalls.map((c) => c.method), contains('destroy'));
+      expect(exitCodes, [0]);
+    });
   });
 
   group('winmm feel_channel', () {

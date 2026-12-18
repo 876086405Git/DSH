@@ -136,6 +136,20 @@ class AgentBackendsScanState {
   );
 }
 
+/// Connection used for external agent backend discovery and installs: on this computer's
+/// desktop host it talks straight to the local agent host once ready, without waiting for
+/// `dsh web`. Falls back to [activeConnectionProvider] for remote/mobile hosts and tests.
+final agentBackendsConnectionProvider = Provider<HostConnection?>((ref) {
+  final host = ref.watch(activeHostProvider);
+  final fallback = ref.watch(defaultHostProvider);
+  final onThisComputer = host.isThisComputer || (host.kind == HostKind.local && fallback.isThisComputer);
+  if (onThisComputer) {
+    final direct = ref.watch(thisHostAgentsConnectionProvider);
+    if (direct != null) return direct;
+  }
+  return ref.watch(activeConnectionProvider).value;
+});
+
 /// Manages SWR hydration, two-phase progressive CLI scanning, cooldown-gated
 /// auto-refresh, manual rescan, custom CLI path overrides, and WSL scan toggle.
 ///
@@ -163,7 +177,7 @@ class AgentBackendsScanController extends Notifier<AgentBackendsScanState> {
 
   @override
   AgentBackendsScanState build() {
-    _connection = ref.watch(activeConnectionProvider).value;
+    _connection = ref.watch(agentBackendsConnectionProvider);
     _host = ref.watch(activeHostProvider);
     _generation++;
     _activated = false;

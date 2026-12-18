@@ -218,6 +218,10 @@ final sshLinkFactoryProvider = Provider<SshLinkFactory>(
 /// Where the app reaches this computer's own host (desktop; its app overrides it).
 final thisHostPlaceProvider = Provider<Future<AgentHostPlace> Function()?>((ref) => null);
 
+/// Direct connection to this computer's own agent host (desktop only), so external agent
+/// scanning and installs do not wait for `dsh web` to boot.
+final thisHostAgentsConnectionProvider = Provider<HostConnection?>((ref) => null);
+
 /// The way to a computer: its loopback for this one, its gateway for a paired one; null for one
 /// that is not known.
 final computerRoadProvider = Provider.autoDispose.family<ComputerRoad?, HostRef>((ref, host) {

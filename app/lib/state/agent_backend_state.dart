@@ -24,6 +24,7 @@ export 'agent_backends_scan_state.dart'
     show
         AgentBackendsScanController,
         AgentBackendsScanState,
+        agentBackendsConnectionProvider,
         agentBackendsScanProvider,
         agentDetectErrorReason,
         agentScanClockProvider;
@@ -83,7 +84,7 @@ final agentBackendsRefreshProvider = NotifierProvider<AgentBackendsRefresh, int>
 /// Backed by [agentBackendsScanProvider] for Stale-While-Revalidate instant
 /// display and two-phase progressive per-backend probing.
 final agentBackendsProvider = FutureProvider.autoDispose<AgentBackendsSnapshot?>((ref) {
-  final connection = ref.watch(activeConnectionProvider).value;
+  final connection = ref.watch(agentBackendsConnectionProvider);
   if (connection == null || !connection.client.canReachAgentBackends) return null;
   final controller = ref.read(agentBackendsScanProvider.notifier);
   controller.ensureActivated();

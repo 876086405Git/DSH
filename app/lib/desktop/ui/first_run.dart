@@ -12,6 +12,8 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_known_state.dart' show acpDshBackendId;
+import '../../state/connection_state.dart' show activeConnectionProvider, remoteConnectionProvider;
+import '../../state/hosts_state.dart' show HostKind, activeHostProvider, defaultHostProvider;
 import '../../ui/chat/agent/agent_mark.dart';
 import '../../ui/common/fluid_bits.dart' show DrawnCheck;
 import '../../ui/common/status_dot.dart' show StatusTone;
@@ -368,8 +370,11 @@ class _ScanState extends ConsumerState<_Scan> {
     final theme = Theme.of(context);
     final snapshot = ref.watch(agentBackendsProvider);
     final scanState = ref.watch(agentBackendsScanProvider);
+    final activeConnection = ref.watch(activeConnectionProvider);
+    final backendsConnection = ref.watch(agentBackendsConnectionProvider);
     final dsh = ref.watch(dshPresenceProvider).value;
-    final starting = ref.watch(thisComputerProvider.select((c) => c.phase == ThisComputerPhase.starting));
+    final computerPhase = ref.watch(thisComputerProvider.select((c) => c.phase));
+    final starting = computerPhase == ThisComputerPhase.starting;
     final hideAcpDsh = dsh != null && dsh.installed;
     final backends = [
       for (final backend in snapshot.value?.backends ?? const <AgentBackendInfo>[])
@@ -381,14 +386,30 @@ class _ScanState extends ConsumerState<_Scan> {
       if (dsh != null) _DshRow(dsh: dsh, lit: true),
       for (final backend in backends) _AgentRow(backend: backend, lit: true),
     ];
-    final looking = starting || (snapshot.isLoading && backends.isEmpty);
+    // Wait for a backend connection (direct local agent host on desktop, or activeConnection elsewhere)
+    // before declaring Step 1 done, so DSH-only presence never masks CLIs still loading.
+    final waitingForConnection =
+        backendsConnection == null &&
+        snapshot.value == null &&
+        !snapshot.hasError &&
+        (activeConnection.isLoading ||
+            (computerPhase == ThisComputerPhase.ready && activeConnection.value == null && !activeConnection.hasError));
+    // Riverpod 3 retains hasError while isLoading during invalidation/retry; keep showing loading until settled.
+    final connectionFailed =
+        computerPhase == ThisComputerPhase.failed ||
+        (backendsConnection == null && activeConnection.hasError && !activeConnection.isLoading);
+    final scanFailed = (snapshot.hasError && !snapshot.isLoading) || (scanState.error != null && !scanState.isRescanning);
+    final hasError = backends.isEmpty && (connectionFailed || scanFailed);
+    final looking = starting || (backends.isEmpty && !hasError && (snapshot.isLoading || waitingForConnection));
     final checkingCount = backends.where((b) => b.isChecking).length;
     final totalCount = rows.length;
     final settledCount = totalCount - checkingCount;
-    final rescanning = scanState.isRescanning || checkingCount > 0;
-    final done = !looking && !rescanning && totalCount > 0;
+    final rescanning = !hasError && (scanState.isRescanning || checkingCount > 0);
+    final done = !looking && !rescanning && !hasError && totalCount > 0;
     final double? progress;
-    if (looking || totalCount == 0 || (scanState.isRescanning && checkingCount == 0)) {
+    if (hasError) {
+      progress = 0;
+    } else if (looking || totalCount == 0 || (scanState.isRescanning && checkingCount == 0)) {
       progress = null;
     } else {
       progress = settledCount / totalCount;
@@ -406,16 +427,30 @@ class _ScanState extends ConsumerState<_Scan> {
             .where((b) => !b.installed && !b.isChecking && !(b.isBroken && !b.stale) && !b.stale && b.installVersion != null)
             .length;
     final items = <Widget>[
-      if (looking || rows.isEmpty)
+      if (looking || (rows.isEmpty && !hasError))
         for (var i = 0; i < 3; i++) const _FoundRow(lit: false)
+      else if (hasError && rows.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Icon(AppIcons.error, size: 18, color: scheme.error),
+              const SizedBox(width: 10),
+              Expanded(child: Text(l10n.desktopFailed, style: theme.textTheme.bodyMedium)),
+            ],
+          ),
+        )
       else
         ...rows,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DesktopWizardHeading(title: l10n.desktopScanTitle, text: done ? l10n.desktopScanText : l10n.desktopScanLooking),
-        if (!looking && (readyCount > 0 || signInCount > 0 || installableCount > 0)) ...[
+        DesktopWizardHeading(
+          title: l10n.desktopScanTitle,
+          text: hasError ? l10n.desktopFailedText : (done ? l10n.desktopScanText : l10n.desktopScanLooking),
+        ),
+        if (!looking && !hasError && (readyCount > 0 || signInCount > 0 || installableCount > 0)) ...[
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -472,13 +507,15 @@ class _ScanState extends ConsumerState<_Scan> {
             TextButton.icon(
               key: const ValueKey('first-run-rescan'),
               style: desktopWizardSecondaryButton(theme),
-              onPressed: looking || rescanning
-                  ? null
-                  : () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan()),
+              onPressed: looking || rescanning ? null : () => _retryOrRescan(hasError, computerPhase, connectionFailed),
               icon: rescanning
                   ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 1.8))
                   : const Icon(AppIcons.refresh, size: 16),
-              label: Text(rescanning ? l10n.agentScanRescanning : l10n.agentScanRescan),
+              label: Text(
+                hasError
+                    ? l10n.commonRetry
+                    : (rescanning ? l10n.agentScanRescanning : l10n.agentScanRescan),
+              ),
             ),
             const Spacer(),
             FilledButton(
@@ -490,6 +527,25 @@ class _ScanState extends ConsumerState<_Scan> {
         ),
       ],
     );
+  }
+
+  void _retryOrRescan(bool hasError, ThisComputerPhase computerPhase, bool connectionFailed) {
+    if (computerPhase == ThisComputerPhase.failed) {
+      unawaited(ref.read(thisComputerProvider.notifier).retry());
+      return;
+    }
+    if (hasError && connectionFailed) {
+      final host = ref.read(activeHostProvider);
+      final target = host.kind == HostKind.local ? ref.read(defaultHostProvider) : host;
+      final container = ProviderScope.containerOf(context, listen: false);
+      if (target.kind != HostKind.local && container.exists(remoteConnectionProvider(target))) {
+        ref.read(remoteConnectionProvider(target).notifier).retry();
+      } else {
+        ref.invalidate(activeConnectionProvider);
+      }
+      return;
+    }
+    unawaited(ref.read(agentBackendsScanProvider.notifier).rescan());
   }
 }
 
