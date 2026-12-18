@@ -3,7 +3,7 @@
 // `dsh web --host 127.0.0.1 --port 0 --no-open`, like the app does over SSH (remote_bootstrap.dart).
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,6 +14,11 @@ import { installPackages } from './agents/package-install.js';
 const PACKAGE = '@deepseek-ai/dsh';
 const WINDOWS = process.platform === 'win32';
 const TASKKILL = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+const TASKLIST = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tasklist.exe');
+const WIN_DSH_PROCESS_QUERY =
+  "Get-CimInstance Win32_Process -Filter \"Name='DeepSeek Harness.exe'\" -ErrorAction SilentlyContinue | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
+const ELECTRON_CHILD_FLAG = /(?:^|\s)--type=/i;
+const CLI_WEB_CMD = /\bcli\.[cm]?js\b.*\bweb\b/i;
 const LAUNCH = /https?:\/\/[^\s]*[?&]token=[^\s&]+/g;
 
 function envValue(env, upper) {
@@ -164,11 +169,63 @@ function launchOf(text) {
 
 const redactTokens = text => text.replace(/([?&]token=)[^\s&]+/g, '$1<redacted>');
 
-/** `dataRoot`: where this host keeps what it knows of the DSH it started (`dsh/`). `home`/`env`: for tests. */
-export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 }) {
+/** Classifies Windows `DeepSeek Harness.exe` process rows, excluding our own managed `dsh web` tree and Electron helper subprocesses. */
+export function parseWindowsDshProcesses(stdout, knownPids = new Set()) {
+  const text = String(stdout ?? '').trim();
+  if (!text) return [];
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return []; }
+  const rows = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === 'object' ? [parsed] : []);
+  const external = [];
+  const seen = new Set();
+  for (const row of rows) {
+    const pid = Number(row?.ProcessId);
+    const parentPid = Number(row?.ParentProcessId);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+    if (knownPids.has(pid) || knownPids.has(parentPid)) continue;
+    const cmd = String(row?.CommandLine ?? '');
+    if (CLI_WEB_CMD.test(cmd)) {
+      if (!seen.has(pid)) { seen.add(pid); external.push({ kind: 'web', pid }); }
+      continue;
+    }
+    if (ELECTRON_CHILD_FLAG.test(cmd)) continue;
+    if (!seen.has(pid)) { seen.add(pid); external.push({ kind: 'desktop', pid }); }
+  }
+  return external;
+}
+
+function probeWindowsDshProcesses(knownPids) {
+  return new Promise(resolve => {
+    execFile(TASKLIST, ['/FI', 'IMAGENAME eq DeepSeek Harness.exe', '/FO', 'CSV', '/NH'], { timeout: 2000, windowsHide: true }, (listErr, listOut) => {
+      if (listErr || !String(listOut ?? '').toLowerCase().includes('deepseek harness.exe')) return resolve([]);
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_DSH_PROCESS_QUERY], { timeout: 3000, windowsHide: true }, (psErr, psOut) => {
+        resolve(psErr ? [] : parseWindowsDshProcesses(psOut, knownPids));
+      });
+    });
+  });
+}
+
+async function probePosixDesktopLock(home, effectiveEnv, knownPids) {
+  const candidates = process.platform === 'darwin'
+    ? [join(home, 'Library', 'Application Support', 'DeepSeek Harness', 'SingletonLock')]
+    : [join(envValue(effectiveEnv, 'XDG_CONFIG_HOME') ?? join(home, '.config'), 'DeepSeek Harness', 'SingletonLock')];
+  for (const lockPath of candidates) {
+    const target = await readlink(lockPath).catch(() => '');
+    const pid = Number(/-(\d+)$/.exec(target)?.[1]);
+    if (pid > 0 && pid !== process.pid && !knownPids.has(pid) && alive(pid)) {
+      return [{ kind: 'desktop', pid }];
+    }
+  }
+  return [];
+}
+
+/** `dataRoot`: where this host keeps what it knows of the DSH it started (`dsh/`). `home`/`env`/`detectExternal`: for tests. */
+export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, detectExternal }) {
   const directory = join(dataRoot, 'dsh'), pidFile = join(directory, 'web.pid'), logFile = join(directory, 'web.log');
+  const remotePidFile = join(home, '.dsh-app-remote', 'web.pid'), remoteLogFile = join(home, '.dsh-app-remote', 'web.log');
   const cliEnv = env === undefined ? new CliEnvironmentManager({ home }) : undefined;
-  let installing, starting, versionCache, versionPending;
+  let installing, starting, stopping, restarting, versionCache, versionPending;
+  let ownedPid, ownedExited = true, lifecycle = 0;
 
   async function resolveEnv(refresh = false) {
     if (env !== undefined) return env;
@@ -217,39 +274,110 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     return promise;
   }
 
+  async function probeSlot(pidPath, logPath, managed) {
+    const pid = Number(await readFile(pidPath, 'utf8').catch(() => ''));
+    if (!pid || !alive(pid)) return undefined;
+    const found = launchOf(await readFile(logPath, 'utf8').catch(() => ''));
+    if (found && await answers(found)) return { ...found, pid, managed };
+  }
+
   /** The `dsh web` this host started and is still there, or one the app started over SSH on this computer. */
-  async function running() {
-    for (const [pidPath, log] of [[pidFile, logFile], [join(home, '.dsh-app-remote', 'web.pid'), join(home, '.dsh-app-remote', 'web.log')]]) {
-      const pid = Number(await readFile(pidPath, 'utf8').catch(() => ''));
-      if (!pid || !alive(pid)) continue;
-      const launch = launchOf(await readFile(log, 'utf8').catch(() => ''));
-      if (launch && await answers(launch)) return launch;
+  async function inspectRunning() {
+    const managed = await probeSlot(pidFile, logFile, true);
+    const remote = await probeSlot(remotePidFile, remoteLogFile, false);
+    if (managed) {
+      const otherWeb = remote && remote.pid !== managed.pid ? [{ kind: 'web', pid: remote.pid }] : [];
+      return { primary: managed, otherWeb };
     }
+    return { primary: remote, otherWeb: [] };
+  }
+
+  async function running() {
+    const { primary } = await inspectRunning();
+    return primary ? { port: primary.port, token: primary.token } : undefined;
+  }
+
+  async function externalOf(effectiveEnv, launch, otherWeb) {
+    const knownPids = new Set([launch?.pid, ...otherWeb.map(item => item.pid)].filter(Boolean));
+    let detected = [];
+    if (detectExternal) {
+      detected = await Promise.resolve(detectExternal({ knownPids, home, env: effectiveEnv })).catch(() => []);
+    } else if (WINDOWS) {
+      // Isolated tests pass a synthetic `env`; skip host-wide process scanning there.
+      if (env === undefined) detected = await probeWindowsDshProcesses(knownPids);
+    } else {
+      detected = await probePosixDesktopLock(home, effectiveEnv, knownPids);
+    }
+    const merged = [];
+    const seen = new Set();
+    for (const item of [...otherWeb, ...(Array.isArray(detected) ? detected : [])]) {
+      const pid = Number(item?.pid);
+      if (!item?.kind || !Number.isInteger(pid) || pid <= 0 || seen.has(pid)) continue;
+      seen.add(pid);
+      merged.push({ kind: item.kind, pid });
+    }
+    return merged;
   }
 
   async function status(ready) {
     const effectiveEnv = await resolveEnv(false);
-    const command = findDsh({ home, env: effectiveEnv }), launch = ready ?? await running();
-    let version = null;
-    if (command) {
-      // Leave room in the client's 60s for a cold version probe after web is ready.
-      const probe = versionOf(command, effectiveEnv);
-      if (ready) {
-        const ac = new AbortController();
-        version = await Promise.race([probe, delay(1000, null, { ref: false, signal: ac.signal }).catch(() => null)]);
-        ac.abort();
-      } else version = await probe;
+    const command = findDsh({ home, env: effectiveEnv });
+    let launch = ready, otherWeb = [];
+    if (ready) {
+      if (ready.managed) {
+        const remote = await probeSlot(remotePidFile, remoteLogFile, false);
+        if (remote && remote.pid !== ready.pid) otherWeb = [{ kind: 'web', pid: remote.pid }];
+      }
+    } else {
+      ({ primary: launch, otherWeb } = await inspectRunning());
     }
-    return {
+    const externalProbe = externalOf(effectiveEnv, launch, otherWeb);
+    let version = null, externalInstances = [];
+    if (ready) {
+      // Leave room in the client's 60s for a cold version/process probe after web is ready.
+      const ac = new AbortController();
+      const timeout = delay(1000, undefined, { ref: false, signal: ac.signal }).catch(() => undefined);
+      const [v, ext] = await Promise.all([
+        command ? Promise.race([versionOf(command, effectiveEnv), timeout.then(() => null)]) : Promise.resolve(null),
+        Promise.race([externalProbe, timeout.then(() => otherWeb)]),
+      ]);
+      ac.abort();
+      version = v;
+      externalInstances = ext;
+    } else {
+      [version, externalInstances] = await Promise.all([
+        command ? versionOf(command, effectiveEnv) : Promise.resolve(null),
+        externalProbe,
+      ]);
+    }
+    const result = {
       v: 1, installed: command !== undefined, version,
       running: launch !== undefined, port: launch?.port ?? null, token: launch?.token ?? null,
     };
+    if (launch !== undefined) {
+      result.managed = launch.managed;
+      if (launch.pid) result.pid = launch.pid;
+    }
+    if (externalInstances.length > 0) {
+      result.externalInstances = externalInstances;
+      if (launch !== undefined) result.dualInstance = true;
+    }
+    return result;
   }
 
   async function launch() {
-    const have = await running();
+    const epoch = lifecycle;
+    // Wait for any in-flight stop() teardown before probing or spawning so it cannot
+    // delete the new web.pid or race with an exiting managed process.
+    while (stopping) {
+      await stopping.catch(() => {});
+      if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
+    }
+    const { primary: have } = await inspectRunning();
+    if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     if (have) return have;
     const effectiveEnv = await resolveEnv(false);
+    if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     const command = findDsh({ home, env: effectiveEnv });
     if (!command) throw Object.assign(new Error('DSH is not installed on this computer'), { code: 'not-installed' });
     // The log holds the token of the web page.
@@ -257,6 +385,7 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     await chmod(directory, 0o700);
     await writeFile(logFile, '', { mode: 0o600 });
     await chmod(logFile, 0o600);
+    if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     const log = openSync(logFile, 'a');
     let child;
     try {
@@ -267,18 +396,26 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
       });
     } finally { closeSync(log); }
     let exited = false, spawnError;
-    child.once('exit', () => { exited = true; });
-    child.once('error', failure => { exited = true; spawnError = failure; });
+    if (child.pid) {
+      ownedPid = child.pid;
+      ownedExited = false;
+    }
+    child.once('exit', () => { exited = true; if (ownedPid === child.pid) ownedExited = true; });
+    child.once('error', failure => { exited = true; spawnError = failure; if (ownedPid === child.pid) ownedExited = true; });
     child.unref();
     if (child.pid) await writeFile(pidFile, String(child.pid));
-    for (const stop = Date.now() + startMs; Date.now() < stop;) {
+    for (const deadline = Date.now() + startMs; Date.now() < deadline && epoch === lifecycle;) {
       const found = launchOf(await readFile(logFile, 'utf8').catch(() => ''));
-      if (found && !exited && await answers(found)) return found;
-      if (exited) break;
+      if (found && !exited && epoch === lifecycle && await answers(found) && epoch === lifecycle) {
+        return { ...found, pid: child.pid ?? null, managed: true };
+      }
+      if (exited || epoch !== lifecycle) break;
       await delay(100);
     }
     if (child.pid && !exited) await stopProcess(child.pid);
+    if (ownedPid === child.pid) { ownedPid = undefined; ownedExited = true; }
     await rm(pidFile, { force: true });
+    if (epoch !== lifecycle) throw Object.assign(new Error('DSH start was cancelled'), { code: 'stopped' });
     const tail = redactTokens(await readFile(logFile, 'utf8').catch(() => '')).trim().split(/\r?\n/).slice(-5).join('\n');
     const detail = tail || spawnError?.message || '';
     throw Object.assign(new Error(`DSH did not start${detail ? `: ${detail}` : ''}`), { code: 'start-failed' });
@@ -299,10 +436,53 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     }
   }
 
+  async function stopManaged() {
+    let stopped = false;
+    const inFlight = starting;
+    if (inFlight) {
+      const hadOwned = Boolean(ownedPid && !ownedExited);
+      await inFlight.catch(() => {});
+      if (hadOwned && !ownedPid) stopped = true;
+    }
+    const pid = Number(await readFile(pidFile, 'utf8').catch(() => ''));
+    const targetPid = pid || (ownedPid && !ownedExited ? ownedPid : 0);
+    if (targetPid && targetPid !== process.pid) {
+      // Only stop a process we spawned or whose web.log proves it is our managed `dsh web` (never kill a recycled PID or DSH Desktop).
+      let verified = targetPid === ownedPid && !ownedExited;
+      if (!verified && alive(targetPid)) {
+        const found = launchOf(await readFile(logFile, 'utf8').catch(() => ''));
+        verified = Boolean(found && await answers(found));
+      }
+      if (verified) {
+        await stopProcess(targetPid);
+        stopped = true;
+      }
+    }
+    ownedPid = undefined;
+    ownedExited = true;
+    await rm(pidFile, { force: true });
+    return { stopped };
+  }
+
+  const stopInner = () => stopping ??= stopManaged().finally(() => { stopping = undefined; });
+  const stop = () => {
+    lifecycle += 1;
+    return stopInner();
+  };
+  const start = () => starting ??= launch().then(status).finally(() => { starting = undefined; });
+  const restart = () => restarting ??= (async () => {
+    const afterStop = ++lifecycle;
+    await stopInner();
+    if (lifecycle !== afterStop) throw Object.assign(new Error('DSH restart was cancelled'), { code: 'stopped' });
+    return start();
+  })().finally(() => { restarting = undefined; });
+
   return {
     status,
     /** Started when it is not running; one start at a time. */
-    start: () => starting ??= launch().then(status).finally(() => { starting = undefined; }),
+    start,
+    /** Stops the host-managed `dsh web` (if any) and starts a fresh one. */
+    restart,
     install: async () => {
       installing ??= installPackages([{ name: PACKAGE, version: 'latest' }], { global: true }).finally(() => { installing = undefined; });
       const result = await installing;
@@ -314,10 +494,6 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000 })
     /** For the port a tunnelled `dsh` stream goes to. */
     endpoint: running,
     /** Ends the one this host started (not one that was already there). */
-    async stop() {
-      const pid = Number(await readFile(pidFile, 'utf8').catch(() => ''));
-      if (pid) await stopProcess(pid);
-      await rm(pidFile, { force: true });
-    },
+    stop,
   };
 }

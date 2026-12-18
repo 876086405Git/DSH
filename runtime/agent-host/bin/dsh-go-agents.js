@@ -2,7 +2,8 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cleanAgentDiagnostic } from '../lib/agents/diagnostics.js';
-import { findHost } from '../lib/instance.js';
+import { createDsh } from '../lib/dsh.js';
+import { DEFAULT_DATA_ROOT, findHost } from '../lib/instance.js';
 import { startAgentHost, VERSION } from '../lib/server.js';
 import { setAutostart } from '../lib/service/autostart.js';
 import { contentHash, install, readInstalled, RUNNER, start, stop, uninstall } from '../lib/service/install.js';
@@ -45,7 +46,11 @@ const commands = {
     if (!running) process.exitCode = 1;
   },
 
-  async stop({ dataRoot }) { console.log(await stop(dataRoot) ? 'stopped' : 'not running'); },
+  async stop({ dataRoot }) {
+    const hostStopped = await stop(dataRoot);
+    const { stopped: dshStopped } = await createDsh({ dataRoot: dataRoot ?? DEFAULT_DATA_ROOT }).stop();
+    console.log(hostStopped || dshStopped ? 'stopped' : 'not running');
+  },
 
   async autostart({ rest: [value], dataRoot, id }) {
     if (value !== 'on' && value !== 'off') throw new Error(USAGE);

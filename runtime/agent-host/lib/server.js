@@ -144,9 +144,19 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     if (req.method === 'GET') return send(res, 200, await dsh.status());
     if (req.method !== 'POST') return error(res, 405, 'method-not-allowed', 'method not allowed');
     const { action } = await readJson(req);
-    if (action !== 'start' && action !== 'install') return error(res, 400, 'bad-request', 'action must be start or install');
-    try { send(res, 200, await dsh[action]()); }
-    catch (failure) { error(res, failure.code === 'not-installed' ? 409 : 502, failure.code ?? 'failed', failure.message); }
+    if (action !== 'start' && action !== 'stop' && action !== 'restart' && action !== 'install') {
+      return error(res, 400, 'bad-request', 'action must be start, stop, restart or install');
+    }
+    try {
+      if (action === 'stop') {
+        const { stopped } = await dsh.stop();
+        return send(res, 200, { ...await dsh.status(), stopped });
+      }
+      send(res, 200, await dsh[action]());
+    } catch (failure) {
+      const status = failure.code === 'not-installed' || failure.code === 'stopped' ? 409 : 502;
+      error(res, status, failure.code ?? 'failed', failure.message);
+    }
   }
 
   const restart = () => { void close({ restart: true }).then(onRestart, onRestart); };
@@ -173,9 +183,14 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     routes.dispose();
     gateway?.close();
     const stopped = new Promise((resolve, reject) => server.close(failure => failure ? reject(failure) : resolve()));
-    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped]); }
+    // Stop host-managed `dsh web` only when this host owned the dataRoot and is not handing over on hot-restart.
+    const dshStopped = !restart && release ? dsh.stop() : undefined;
+    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped, dshStopped]); }
     // Left in place for the one that takes over.
-    finally { if (!restart) await release?.(); }
+    finally {
+      if (dshStopped) await dshStopped.catch(() => {});
+      if (!restart) await release?.();
+    }
   })();
 
   const address = server.address();

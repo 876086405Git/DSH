@@ -515,6 +515,63 @@ class DrawerScope {
   final String? workspaceLabel;
 }
 
+/// Matches two absolute directory paths for workspace membership, normalizing
+/// trailing separators and Windows drive/UNC slash & case conventions.
+bool sameWorkspacePath(String a, String b) {
+  final left = _normalizeWorkspacePath(a);
+  final right = _normalizeWorkspacePath(b);
+  return left != null && left == right;
+}
+
+String? _normalizeWorkspacePath(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  final isWindowsDrive =
+      trimmed.length >= 3 &&
+      _isAsciiLetter(trimmed.codeUnitAt(0)) &&
+      trimmed.codeUnitAt(1) == 0x3A && // ':'
+      (trimmed.codeUnitAt(2) == 0x5C || trimmed.codeUnitAt(2) == 0x2F);
+  final isUnc = trimmed.startsWith(r'\\') || trimmed.startsWith('//');
+  if (isWindowsDrive || isUnc) {
+    var normalized = trimmed.replaceAll('/', r'\');
+    if (isWindowsDrive) {
+      while (normalized.length > 3 && normalized.endsWith(r'\')) {
+        normalized = normalized.substring(0, normalized.length - 1);
+      }
+    } else {
+      while (normalized.length > 2 && normalized.endsWith(r'\')) {
+        normalized = normalized.substring(0, normalized.length - 1);
+      }
+    }
+    return normalized.toLowerCase();
+  }
+  if (trimmed.startsWith('/')) {
+    var normalized = trimmed;
+    while (normalized.length > 1 && normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return normalized;
+  }
+  return null;
+}
+
+bool _isAsciiLetter(int code) => (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A);
+
+/// True when `session/list` returned a cold row with no projections at all —
+/// the signature of a session written by another DSH process (such as DSH
+/// Desktop) after this `dsh web` loaded its startup caches.
+bool isExternalColdSession(SessionSummary s) =>
+    !s.agentAvailable && s.projectionsKind == null && s.projections.asOfSeq < 0 && s.raw['projections'] == null;
+
+/// Remembers externally-created cold session ids per connection so opening one
+/// in DSH Go (which activates `sequenced` projections without mutating the
+/// stale `workspace/follow` snapshot) does not make it vanish from its workspace.
+final _externalUnindexedProvider = Provider<Set<String>>((ref) {
+  ref.watch(readListIdentityProvider);
+  ref.watch(readListLiveConnectionProvider);
+  return <String>{};
+});
+
 /// Null until the list (and a selected workspace's members) have arrived.
 final drawerScopeProvider = Provider<DrawerScope?>((ref) {
   final sessions = ref.watch(sessionsProvider);
@@ -563,11 +620,25 @@ final drawerScopeProvider = Provider<DrawerScope?>((ref) {
   }
   // A workspace is selected but its members haven't arrived: wait rather
   // than flash every conversation.
+  final externalUnindexed = ref.watch(_externalUnindexedProvider);
+  for (final s in all) {
+    if (isExternalColdSession(s)) externalUnindexed.add(s.sessionId);
+  }
   final members = workspace?.sessionIds.toSet();
+  final claimed = workspace == null
+      ? const <String>{}
+      : {for (final w in registry.workspaces) ...w.sessionIds};
   final archived = registryCurrent && registry.ready ? registry.archivedSessionIds.toSet() : const <String>{};
   final inScope = [
     for (final s in all)
-      if (!archived.contains(s.sessionId) && (members == null || members.contains(s.sessionId))) s,
+      if (!archived.contains(s.sessionId) &&
+          (members == null ||
+              members.contains(s.sessionId) ||
+              (!claimed.contains(s.sessionId) &&
+                  externalUnindexed.contains(s.sessionId) &&
+                  s.cwd != null &&
+                  sameWorkspacePath(s.cwd!, workspace!.path))))
+        s,
   ];
   final botOwned = ref.watch(dsBotOwnedSessionsProvider);
   final result = DrawerScope(
