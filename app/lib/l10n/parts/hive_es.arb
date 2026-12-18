@@ -180,5 +180,21 @@
   "hiveMsgTaskYours": "en curso",
   "hiveMsgTaskDoneBy": "completada por {who}",
   "hiveMsgTaskDoingBy": "{who} trabajando",
-  "hiveMsgSessionReset": "Se inició una nueva sesión para esta sala"
+  "hiveMsgSessionReset": "Se inició una nueva sesión para esta sala",
+  "roomSeatActions": "Administrar a {name}",
+  "roomSeatRebind": "Vincular a una nueva sesión",
+  "roomSeatRebindAbout": "Borra el enlace de sesión anterior para continuar en una sesión nueva la próxima vez",
+  "roomSeatRebindAgent": "Cambiar a otro agente",
+  "roomSeatRebindAgentAbout": "Mantiene este puesto y su historial, y lo pasa a otro agente conectado",
+  "roomSeatRemove": "Quitar de la sala",
+  "roomSeatRemoveTitle": "¿Quitar a {name}?",
+  "roomSeatRemoveBody": "Las tareas en curso que tenga volverán al tablero para otros miembros. Se conservarán los mensajes anteriores de la sala y su historial propio de chat.",
+  "roomSeatRemoveConfirm": "Quitar",
+  "roomDelete": "Eliminar sala",
+  "roomDeleteTitle": "¿Eliminar «{title}»?",
+  "roomDeleteBody": "Detendrá el trabajo en curso en esta sala y eliminará su registro de mensajes, tablero de tareas y archivos adjuntos. Se conservarán el historial de chat individual de cada agente y los archivos del espacio de trabajo. Esta acción no se puede deshacer.",
+  "roomDeleteConfirm": "Eliminar sala",
+  "hivePairSshNode": "Emparejar como equipo",
+  "hivePairSshNodeAbout": "Empareja directamente con el servicio de agentes de este host para sincronizar entre dispositivos sin SSH",
+  "hivePairSshNodeDone": "{name} emparejado"
 }

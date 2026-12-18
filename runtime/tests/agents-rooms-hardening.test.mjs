@@ -70,20 +70,21 @@ test('shared agent modules match byte for byte between agent-host and bridge', (
   const host = new URL('../agent-host/lib/', import.meta.url);
   const bridge = new URL('../bridge/dsh-go-bridge/lib/', import.meta.url);
   const shared = [
-    'agent-install.js',
-    'file-upload.js',
-    'hub.js',
-    'instruction-files.js',
-    'neighbours.js',
-    'package-install.js',
-    'peer-defaults.js',
-    'peer-server.js',
-    'peers.js',
-    'room-files.js',
-    'rooms.js',
+    'agents/agent-install.js',
+    'agents/commands.js',
+    'agents/file-upload.js',
+    'agents/hub.js',
+    'agents/instruction-files.js',
+    'agents/neighbours.js',
+    'agents/package-install.js',
+    'agents/peer-defaults.js',
+    'agents/peer-server.js',
+    'agents/peers.js',
+    'agents/room-files.js',
+    'agents/rooms.js',
+    'hive/room.js',
   ];
-  for (const name of shared) {
-    const file = `agents/${name}`;
+  for (const file of shared) {
     assert.ok(readFileSync(new URL(file, host)).equals(readFileSync(new URL(file, bridge))), file);
   }
 });

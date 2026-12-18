@@ -518,7 +518,11 @@ export function apply(ctx, config) {
       })
       .catch((error) => { pluginConfigPromise = undefined; throw error; });
     const getSessionDeletion = () => sessionDeletionPromise ??= import("./session-deletion.js")
-      .then(({ createSessionDeletion }) => createSessionDeletion(webCtx, { readBody, send }))
+      .then(({ createSessionDeletion }) => createSessionDeletion(webCtx, {
+        readBody,
+        send,
+        onSessionDeleted: (sessionId) => agentHost.forgetDshSession(sessionId),
+      }))
       .catch((error) => { sessionDeletionPromise = undefined; throw error; });
     const getSpeechRoutes = () => speechRoutesPromise ??= import("./speech.js")
       .then(({ createSpeechRoutes }) => {

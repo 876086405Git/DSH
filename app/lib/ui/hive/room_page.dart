@@ -45,6 +45,7 @@ import 'hive_map.dart' show HiveTint;
 import 'hive_mode_badge.dart';
 import 'hive_page.dart' show HivePage, hiveClockProvider;
 import 'hive_panel.dart' show openHiveSession;
+import 'room_actions.dart';
 import 'room_dock.dart';
 import 'room_live.dart' show roomSpan;
 import 'room_made.dart';
@@ -262,6 +263,13 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                     setState(() => _to = seat);
                     _line.requestFocus();
                   },
+                  onSeatRemoved: (seat) {
+                    if (_to == seat && mounted) setState(() => _to = null);
+                  },
+                  onDeleted: () {
+                    _side.currentState?.close();
+                    if (mounted) Navigator.of(context).maybePop();
+                  },
                 ),
           child: Scaffold(
             backgroundColor: Colors.transparent,
@@ -326,12 +334,13 @@ class _RoomPageState extends ConsumerState<RoomPage> {
   /// Who is in the room and what each is at. A tap goes to that one's conversation; the key at
   /// the end of a row makes the next words that one's.
   Future<void> _members(HiveModel model, HiveRoom room) async {
-    final picked = await showAppSheet<({HiveCell? enter, String? sayTo})>(
+    final picked = await showAppSheet<({HiveCell? enter, String? sayTo, bool deleted})>(
       context,
       isScrollControlled: true,
       builder: (context) => Consumer(
         builder: (context, ref, _) {
           final l10n = context.l10n;
+          final theme = Theme.of(context);
           final liveModel = ref.watch(hiveProvider);
           final liveRoom = liveModel.room(room.id) ?? room;
           final now = ref.read(hiveClockProvider)();
@@ -357,10 +366,10 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                             syntheticBypass: hiveSeatSyntheticBypass(liveRoom, cell),
                             onTap: cell.device < 0
                                 ? null
-                                : () => Navigator.of(context).pop((enter: cell, sayTo: null)),
+                                : () => Navigator.of(context).pop((enter: cell, sayTo: null, deleted: false)),
                             onSayTo: liveRoom.source.watch == null
                                 ? null
-                                : () => Navigator.of(context).pop((enter: null, sayTo: seat.id)),
+                                : () => Navigator.of(context).pop((enter: null, sayTo: seat.id, deleted: false)),
                             onModeTap: liveRoom.source.watch == null || cell.device < 0 || cell.isYou
                                 ? null
                                 : () => unawaited(
@@ -373,7 +382,48 @@ class _RoomPageState extends ConsumerState<RoomPage> {
                                       onApply: (next) => setHiveSeatMode(liveRoom, seat.id, next),
                                     ),
                                   ),
+                            onManage: liveRoom.source.watch == null || cell.isYou
+                                ? null
+                                : () => unawaited(
+                                    showHiveSeatActionsSheet(
+                                      context,
+                                      room: liveRoom,
+                                      model: liveModel,
+                                      seat: seat,
+                                      cell: cell,
+                                    ).then((removed) {
+                                      if (removed && _to == seat.id && mounted) setState(() => _to = null);
+                                    }),
+                                  ),
                           ),
+                      if (liveRoom.source.watch != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          child: HivePane(
+                            key: const ValueKey('room-members-delete-button'),
+                            onTap: () => unawaited(
+                              confirmDeleteHiveRoom(context, liveRoom).then((deleted) {
+                                if (deleted && context.mounted) {
+                                  Navigator.of(context).pop((enter: null, sayTo: null, deleted: true));
+                                }
+                              }),
+                            ),
+                            label: l10n.roomDelete,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              child: Row(
+                                spacing: 10,
+                                children: [
+                                  Icon(AppIcons.delete, size: 15, color: theme.colorScheme.error),
+                                  Text(
+                                    l10n.roomDelete,
+                                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -384,6 +434,10 @@ class _RoomPageState extends ConsumerState<RoomPage> {
       ),
     );
     if (picked == null || !mounted) return;
+    if (picked.deleted) {
+      unawaited(Navigator.of(context).maybePop());
+      return;
+    }
     if (picked.enter case final cell?) return _enter(model, room, cell);
     setState(() => _to = picked.sayTo);
     _line.requestFocus();

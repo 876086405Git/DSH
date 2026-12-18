@@ -11,6 +11,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agents_state.dart' show selectConversation;
+import '../../state/computers_state.dart';
 import '../../state/hive_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
@@ -103,6 +104,7 @@ class HivePanel extends ConsumerStatefulWidget {
 class _HivePanelState extends ConsumerState<HivePanel> {
   /// What it showed last, while it slides away.
   (String?, HostRef?) _last = (null, null);
+  bool _pairingSsh = false;
 
   bool get _open => widget.cell != null || widget.device != null;
 
@@ -415,9 +417,30 @@ class _HivePanelState extends ConsumerState<HivePanel> {
     );
   }
 
+  Future<void> _pairSsh(HiveSource device) async {
+    if (_pairingSsh) return;
+    Feel.tap();
+    setState(() => _pairingSsh = true);
+    try {
+      PairedComputer? paired;
+      final ok = await hiveTry(context, () async {
+        paired = await pairSshHiveSource(ref, device);
+      });
+      if (ok && paired != null && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(context.l10n.hivePairSshNodeDone(paired!.name))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pairingSsh = false);
+    }
+  }
+
   Widget _device(BuildContext context, int index) {
     final l10n = context.l10n, theme = Theme.of(context), device = widget.model.devices[index];
     final cells = widget.model.cells.values.where((cell) => cell.device == index);
+    final hasCrossDevice = ref.watch(hiveHasCrossDeviceHostsProvider);
+    final canPairSsh = device.host.kind == HostKind.ssh && device.client?.agentHost != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -474,7 +497,44 @@ class _HivePanelState extends ConsumerState<HivePanel> {
             ),
           ),
         ),
-        if (widget.model.devices.length > 1) ...[
+        if (canPairSsh) ...[
+          const SizedBox(height: 8),
+          Material(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.04),
+            shape: AppShape.card,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const ValueKey('hive-pair-ssh-node'),
+              onTap: _pairingSsh ? null : () => unawaited(_pairSsh(device)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    Icon(AppIcons.link, size: 17, color: theme.colorScheme.primary),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l10n.hivePairSshNode, style: theme.textTheme.bodyMedium),
+                          Text(
+                            l10n.hivePairSshNodeAbout,
+                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_pairingSsh)
+                      const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    else
+                      Icon(AppIcons.disclosure, size: 14, color: DshColors.of(context).textTertiary),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (widget.model.devices.length > 1 || hasCrossDevice) ...[
           const SizedBox(height: 8),
           const _Across(),
         ] else

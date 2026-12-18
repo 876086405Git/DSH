@@ -576,4 +576,56 @@ void main() {
     }
     expect((reversed.view().finished, reversed.view().allFinished, reversed.view().settled), (1, true, true));
   });
+
+  test('RoomView applies seatRemove, seatRebind, formerSeats, and deleted deterministically', () {
+    final rawRecords = <Map<String, Object?>>[
+      {
+        'id': '1.pc.a',
+        'at': [1, 'pc'],
+        'time': 1000,
+        'by': 'you',
+        'open': {'title': 'seat ops', 'cwd': '/w'},
+      },
+      {
+        'id': '2.pc.a',
+        'at': [2, 'pc'],
+        'time': 2000,
+        'by': 'you',
+        'seat': {'id': 'claude', 'agent': 'claude', 'node': 'pc', 'label': 'Claude', 'cwd': '/w'},
+      },
+      {
+        'id': '3.pc.a',
+        'at': [3, 'pc'],
+        'time': 3000,
+        'by': 'you',
+        'seat': {'id': 'codex', 'agent': 'codex', 'node': 'pc', 'label': 'Codex', 'cwd': '/w'},
+      },
+      {
+        'id': '4.pc.a',
+        'at': [4, 'pc'],
+        'time': 4000,
+        'by': 'you',
+        'seatRebind': {'seat': 'codex', 'agent': 'dsh', 'node': 'srv', 'label': 'DSH', 'mode': 'bypass'},
+      },
+      {'id': '5.pc.a', 'at': [5, 'pc'], 'time': 5000, 'by': 'you', 'seatRemove': 'claude'},
+      {'id': '6.pc.a', 'at': [6, 'pc'], 'time': 6000, 'by': 'you', 'deleted': true},
+    ];
+    final fwd = RoomLog();
+    final rev = RoomLog();
+    for (final raw in rawRecords) {
+      fwd.know(RoomRecord.fromJson(raw)!);
+    }
+    for (final raw in rawRecords.reversed) {
+      rev.know(RoomRecord.fromJson(raw)!);
+    }
+    for (final log in [fwd, rev]) {
+      final view = log.view();
+      expect(view.deleted, isTrue);
+      expect(view.seats.keys, ['codex']);
+      final codex = view.seats['codex']!;
+      expect((codex.agent, codex.node, codex.label, codex.mode), ('dsh', 'srv', 'DSH', 'bypass'));
+      expect(view.formerSeats.keys, ['claude']);
+      expect(view.formerSeats['claude']!.agent, 'claude');
+    }
+  });
 }

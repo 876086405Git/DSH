@@ -1,5 +1,6 @@
 // Formal Typert endpoints, registered independently of webServer. One plugin
 // lifetime owns the lazy hub shared by Remote, HTTP and WebSocket observers.
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AgentError, AgentHub } from './hub.js';
@@ -89,5 +90,10 @@ export function mountAgentHost(ctx, { hub: injected, skips } = {}) {
     disposed = true;
     await hub?.dispose();
   }, 'dsh-go-bridge: agent sessions');
-  return { getHub };
+  const forgetDshSession = async sessionId => {
+    if (disposed || !sessionId) return 0;
+    if (!hub && !existsSync(join(dataRoot, 'hive', 'rooms.jsonl'))) return 0;
+    return getHub().rooms.forgetSession(`dsh/${sessionId}`);
+  };
+  return { getHub, forgetDshSession };
 }

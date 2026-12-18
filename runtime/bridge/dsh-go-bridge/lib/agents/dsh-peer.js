@@ -103,8 +103,14 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   const driver = {
     owns: key => key.startsWith(PREFIX),
     agents: async () => (controller() ? [{ id: 'dsh', label: 'DSH, the DeepSeek agent of this host' }] : []),
-    // A session that is not loaded is loaded by the prompt it gets.
+    // A session that is not loaded is verified before reuse so a deleted handle opens afresh.
     open: async (_agent, cwd, sessionId, { mode } = {}) => {
+      if (sessionId && !liveAgent(PREFIX + sessionId) && typeof controller()?.resolveAgent === 'function') {
+        const found = await controller().resolveAgent(sessionId);
+        if (!found?.agent && !found?.session && (!found?.error || /not[-_ ]?found/i.test(String(found.error.code ?? found.error.message ?? '')))) {
+          throw new Error(`session "${sessionId}" not found`);
+        }
+      }
       const key = PREFIX + (sessionId ?? (await controller().create({ cwd })).sessionId);
       const targetMode = mode ?? (!sessionId ? (await defaultsOf()?.of?.('dsh'))?.mode : undefined);
       if (targetMode) {

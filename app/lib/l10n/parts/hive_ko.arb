@@ -180,5 +180,21 @@
   "hiveMsgTaskYours": "진행 중",
   "hiveMsgTaskDoneBy": "{who} 완료",
   "hiveMsgTaskDoingBy": "{who} 진행 중",
-  "hiveMsgSessionReset": "기존 세션을 복구하지 못해 새 세션에서 이어가요"
+  "hiveMsgSessionReset": "기존 세션을 복구하지 못해 새 세션에서 이어가요",
+  "roomSeatActions": "{name} 관리",
+  "roomSeatRebind": "새 세션으로 다시 연결",
+  "roomSeatRebindAbout": "이전 세션 연결을 해제하고 다음 메시지부터 새 세션으로 이어가요",
+  "roomSeatRebindAgent": "다른 에이전트로 변경",
+  "roomSeatRebindAgentAbout": "자리와 기록은 유지한 채 다른 온라인 에이전트에게 넘겨요",
+  "roomSeatRemove": "룸에서 제거",
+  "roomSeatRemoveTitle": "{name}을(를) 제거할까요?",
+  "roomSeatRemoveBody": "진행 중이던 작업은 다른 멤버가 맡을 수 있게 보드로 돌아가요. 이전 룸 대화 기록과 개별 채팅 내역은 그대로 유지돼요.",
+  "roomSeatRemoveConfirm": "제거",
+  "roomDelete": "룸 삭제",
+  "roomDeleteTitle": "'{title}' 룸을 삭제할까요?",
+  "roomDeleteBody": "이 룸에서 진행 중인 작업을 멈추고 대화 로그, 작업 보드, 첨부 파일을 삭제해요. 각 에이전트의 개별 채팅 기록과 작업 공간 파일은 그대로 남아 있어요. 삭제 후에는 되돌릴 수 없어요.",
+  "roomDeleteConfirm": "룸 삭제",
+  "hivePairSshNode": "컴퓨터 노드로 페어링",
+  "hivePairSshNodeAbout": "이 호스트의 Agent 서비스와 직접 페어링해 SSH 없이도 기기 간 연동해요",
+  "hivePairSshNodeDone": "{name} 페어링 완료"
 }

@@ -180,5 +180,21 @@
   "hiveMsgTaskYours": "ваша",
   "hiveMsgTaskDoneBy": "выполнено: {who}",
   "hiveMsgTaskDoingBy": "в работе: {who}",
-  "hiveMsgSessionReset": "Для этой комнаты начата новая сессия"
+  "hiveMsgSessionReset": "Для этой комнаты начата новая сессия",
+  "roomSeatActions": "Управление: {name}",
+  "roomSeatRebind": "Привязать к новой сессии",
+  "roomSeatRebindAbout": "Сбрасывает старую привязку сессии и продолжает в новой при следующем обращении",
+  "roomSeatRebindAgent": "Заменить другим агентом",
+  "roomSeatRebindAgentAbout": "Сохраняет место и историю комнаты, передавая его другому онлайн-агенту",
+  "roomSeatRemove": "Убрать из комнаты",
+  "roomSeatRemoveTitle": "Убрать {name}?",
+  "roomSeatRemoveBody": "Его текущие задачи вернутся на доску для других участников. Прежние сообщения в комнате и его собственный чат сохранятся.",
+  "roomSeatRemoveConfirm": "Убрать",
+  "roomDelete": "Удалить комнату",
+  "roomDeleteTitle": "Удалить «{title}»?",
+  "roomDeleteBody": "Текущая работа в комнате остановится, а её история обсуждения, доска задач и вложения будут удалены. Собственные чаты агентов и файлы в рабочей папке сохранятся. Это действие нельзя отменить.",
+  "roomDeleteConfirm": "Удалить комнату",
+  "hivePairSshNode": "Связать как компьютер",
+  "hivePairSshNodeAbout": "Прямое сопряжение со службой агентов этого хоста для межустройственного обмена без SSH",
+  "hivePairSshNodeDone": "Связано: {name}"
 }

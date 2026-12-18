@@ -161,6 +161,28 @@ export function createAgentCommands(hub, {
       await hub.rooms.setSeatMode({ room, seat, mode: mode.trim() });
       return {};
     },
+    async 'room-seat-remove'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat) throw bad('room and seat are required');
+      await hub.rooms.removeSeat({ room, seat });
+      return {};
+    },
+    async 'room-seat-rebind'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat) throw bad('room and seat are required');
+      const agent = str(message.agent, 128)?.trim() || undefined;
+      const session = str(message.session, 1024)?.trim() || undefined;
+      const cwd = folderOf(str(message.cwd))?.trim() || undefined;
+      const mode = str(message.mode, 128)?.trim() || undefined;
+      await hub.rooms.rebindSeat({ room, seat, agent, session, cwd, mode });
+      return {};
+    },
+    async 'room-delete'(message) {
+      const room = str(message.room, 64);
+      if (!room) throw bad('room is required');
+      await hub.rooms.delete({ room });
+      return {};
+    },
     // What a session waits for the person to decide (asks.js): `ask` is the id the hive showed.
     async 'ask-answer'(message) {
       const key = str(message.key, 1024), ask = str(message.ask, 1024), option = str(message.option, 512), text = str(message.text, 100_000);

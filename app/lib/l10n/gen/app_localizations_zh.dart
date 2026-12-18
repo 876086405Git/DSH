@@ -14968,6 +14968,62 @@ class L10nZh extends L10n {
   String get hiveMsgSessionReset => '原会话未恢复，已在新会话继续';
 
   @override
+  String roomSeatActions(String name) {
+    return '管理成员 $name';
+  }
+
+  @override
+  String get roomSeatRebind => '重绑新会话';
+
+  @override
+  String get roomSeatRebindAbout => '清除旧会话绑定，下次发言时开新会话接着做';
+
+  @override
+  String get roomSeatRebindAgent => '更换为其他 Agent';
+
+  @override
+  String get roomSeatRebindAgentAbout => '保留席位与历史记录，换另一个在线 Agent 接手';
+
+  @override
+  String get roomSeatRemove => '移出群聊';
+
+  @override
+  String roomSeatRemoveTitle(String name) {
+    return '移出 $name？';
+  }
+
+  @override
+  String get roomSeatRemoveBody => '它正在处理的任务会放回看板给其他成员；之前的群内发言记录与它的独立对话都会保留。';
+
+  @override
+  String get roomSeatRemoveConfirm => '移出';
+
+  @override
+  String get roomDelete => '删除群';
+
+  @override
+  String roomDeleteTitle(String title) {
+    return '删除群「$title」？';
+  }
+
+  @override
+  String get roomDeleteBody => '会停止群内正在进行的工作，并删除这个群的讨论记录、任务看板和群内附件；各 Agent 各自的独立对话与工作区文件都会保留。删除后无法恢复。';
+
+  @override
+  String get roomDeleteConfirm => '删除群';
+
+  @override
+  String get hivePairSshNode => '配对为电脑节点';
+
+  @override
+  String get hivePairSshNodeAbout => '直接配对该主机上的 Agent 服务，无须经过 SSH 也能跨设备互通';
+
+  @override
+  String hivePairSshNodeDone(String name) {
+    return '已配对 $name';
+  }
+
+  @override
   String get hostDetailsConnectionType => '连接方式';
 
   @override

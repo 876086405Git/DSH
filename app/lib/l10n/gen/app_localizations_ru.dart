@@ -16360,6 +16360,65 @@ class L10nRu extends L10n {
   String get hiveMsgSessionReset => 'Для этой комнаты начата новая сессия';
 
   @override
+  String roomSeatActions(String name) {
+    return 'Управление: $name';
+  }
+
+  @override
+  String get roomSeatRebind => 'Привязать к новой сессии';
+
+  @override
+  String get roomSeatRebindAbout => 'Сбрасывает старую привязку сессии и продолжает в новой при следующем обращении';
+
+  @override
+  String get roomSeatRebindAgent => 'Заменить другим агентом';
+
+  @override
+  String get roomSeatRebindAgentAbout => 'Сохраняет место и историю комнаты, передавая его другому онлайн-агенту';
+
+  @override
+  String get roomSeatRemove => 'Убрать из комнаты';
+
+  @override
+  String roomSeatRemoveTitle(String name) {
+    return 'Убрать $name?';
+  }
+
+  @override
+  String get roomSeatRemoveBody =>
+      'Его текущие задачи вернутся на доску для других участников. Прежние сообщения в комнате и его собственный чат сохранятся.';
+
+  @override
+  String get roomSeatRemoveConfirm => 'Убрать';
+
+  @override
+  String get roomDelete => 'Удалить комнату';
+
+  @override
+  String roomDeleteTitle(String title) {
+    return 'Удалить «$title»?';
+  }
+
+  @override
+  String get roomDeleteBody =>
+      'Текущая работа в комнате остановится, а её история обсуждения, доска задач и вложения будут удалены. Собственные чаты агентов и файлы в рабочей папке сохранятся. Это действие нельзя отменить.';
+
+  @override
+  String get roomDeleteConfirm => 'Удалить комнату';
+
+  @override
+  String get hivePairSshNode => 'Связать как компьютер';
+
+  @override
+  String get hivePairSshNodeAbout =>
+      'Прямое сопряжение со службой агентов этого хоста для межустройственного обмена без SSH';
+
+  @override
+  String hivePairSshNodeDone(String name) {
+    return 'Связано: $name';
+  }
+
+  @override
   String get hostDetailsConnectionType => 'Тип подключения';
 
   @override

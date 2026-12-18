@@ -13,10 +13,11 @@ const { createSessionDeletion } = await import(
 const CAP = '/dsh-go/v1/sessions/deletion';
 const DEL = '/dsh-go/v1/sessions/delete';
 
-function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2, deletionSupported = true } = {}) {
+function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2, deletionSupported = true, onSessionDeleted } = {}) {
   const calls = [];
   const lifecycleChecks = [];
   const logs = [];
+  const warnings = [];
   const related = () => Object.assign(new Error('tasks'), { code: 'session-related' });
   const services = {
     sessionPersistence: {
@@ -67,11 +68,12 @@ function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk =
       calls.push(['activity', args.sessionId]);
       return active.includes(args.sessionId) ? ['turn'] : await initial();
     },
-    logger: { warn: () => {} },
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
   };
   const routes = createSessionDeletion(ctx, {
     readBody: async (req) => Buffer.from(await read(req)),
     send: (res, status, body) => logs.push([status, body]),
+    onSessionDeleted,
   });
   const read = async (req) => {
     const chunks = [];
@@ -89,7 +91,7 @@ function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk =
     };
     return routes.handle(req, {}, path).then((handled) => ({ handled, last: logs.at(-1) }));
   };
-  return { request, calls, logs, services, lifecycleChecks };
+  return { request, calls, logs, services, lifecycleChecks, warnings };
 }
 
 test('unknown paths are not handled', async () => {
@@ -272,4 +274,20 @@ test('an OH seam without a support getter is not advertised as usable', async ()
   // POST still delegates to the seam, so valid-marker cleanup is not preempted.
   assert.deepEqual((await h.request('POST', DEL, { body: '{"sessionId":"s1"}' })).last,
     [200, { deleted: true, sessionId: 's1' }]);
+});
+
+test('onSessionDeleted runs during cleanup for deleted sessions and tolerates hook errors', async () => {
+  const cleaned = [];
+  const h = harness({
+    tree: ['child-1'],
+    onSessionDeleted: async (id) => {
+      cleaned.push(id);
+      if (id === 'child-1') throw new Error('hive store busy');
+    },
+  });
+  const { last } = await h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  assert.deepEqual(last, [200, { deleted: true, sessionId: 's1' }]);
+  assert.deepEqual(cleaned, ['child-1', 's1']);
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.warnings[0], /hive cleanup failed.*hive store busy/);
 });

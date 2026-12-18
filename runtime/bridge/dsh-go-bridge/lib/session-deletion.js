@@ -12,7 +12,7 @@ export function sessionDeletionUnavailable(req) {
   } catch {}
 }
 
-export function createSessionDeletion(ctx, { readBody, send }) {
+export function createSessionDeletion(ctx, { readBody, send, onSessionDeleted }) {
   const seam = async () => {
     const persistence = ctx.get("sessionPersistence");
     const lifecycle = ctx.get("agentLoop");
@@ -45,6 +45,13 @@ export function createSessionDeletion(ctx, { readBody, send }) {
       await services.cache.dshGoForget(sessionId);
       await services.query.dshGoForget(sessionId);
       await services.workspace.dshGoForget(sessionId);
+      if (typeof onSessionDeleted === "function") {
+        try {
+          await onSessionDeleted(sessionId);
+        } catch (error) {
+          ctx.logger?.warn?.(`session deletion: hive cleanup failed (${error?.message ?? error})`);
+        }
+      }
     },
   });
   return {

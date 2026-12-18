@@ -532,4 +532,37 @@ void main() {
     expect(viewB.neighbours.map((n) => n.id), ['host-c']);
     expect(watchA.view.neighbours, isEmpty);
   });
+
+  test('removeSeat, rebindSeat, and deleteRoom send expected ops and hide deleted rooms from feeds', () async {
+    host
+      ..here(false)
+      ..room('r1')
+      ..room('r2');
+    expect(await watch.start(), isTrue);
+    await until((v) => v.rooms.containsKey('r1') && v.rooms.containsKey('r2'));
+
+    await watch.removeSeat('r1', 'codex');
+    await watch.rebindSeat('r1', 'codex', agent: 'dsh', session: 'dsh/9', cwd: '/alt', mode: 'bypass');
+    await watch.deleteRoom('r2');
+
+    expect(
+      host.asked.map((req) => (req['op'], req['room'], req['seat'], req['agent'], req['session'], req['cwd'], req['mode'])),
+      [
+        ('room-seat-remove', 'r1', 'codex', null, null, null, null),
+        ('room-seat-rebind', 'r1', 'codex', 'dsh', 'dsh/9', '/alt', 'bypass'),
+        ('room-delete', 'r2', null, null, null, null, null),
+      ],
+    );
+
+    // Tombstone on hive index drops r2 and records it in deletedRooms.
+    host.node.append('hive', {'room': 'r2', 'deleted': true}, {'k': 'r/r2', 'x': 'r/r2'});
+    var view = await until((v) => !v.rooms.containsKey('r2') && v.deletedRooms.contains('r2'));
+    expect(view.rooms.keys, ['r1']);
+
+    // Tombstone record on t/r1 drops r1 as well.
+    host.record('r1', 2, {'by': 'you', 'deleted': true});
+    view = await until((v) => !v.rooms.containsKey('r1') && v.deletedRooms.contains('r1'));
+    expect(view.rooms, isEmpty);
+    expect(view.deletedRooms, containsAll(['r1', 'r2']));
+  });
 }

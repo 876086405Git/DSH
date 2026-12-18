@@ -15869,6 +15869,66 @@ class L10nEs extends L10n {
   String get hiveMsgSessionReset => 'Se inició una nueva sesión para esta sala';
 
   @override
+  String roomSeatActions(String name) {
+    return 'Administrar a $name';
+  }
+
+  @override
+  String get roomSeatRebind => 'Vincular a una nueva sesión';
+
+  @override
+  String get roomSeatRebindAbout =>
+      'Borra el enlace de sesión anterior para continuar en una sesión nueva la próxima vez';
+
+  @override
+  String get roomSeatRebindAgent => 'Cambiar a otro agente';
+
+  @override
+  String get roomSeatRebindAgentAbout => 'Mantiene este puesto y su historial, y lo pasa a otro agente conectado';
+
+  @override
+  String get roomSeatRemove => 'Quitar de la sala';
+
+  @override
+  String roomSeatRemoveTitle(String name) {
+    return '¿Quitar a $name?';
+  }
+
+  @override
+  String get roomSeatRemoveBody =>
+      'Las tareas en curso que tenga volverán al tablero para otros miembros. Se conservarán los mensajes anteriores de la sala y su historial propio de chat.';
+
+  @override
+  String get roomSeatRemoveConfirm => 'Quitar';
+
+  @override
+  String get roomDelete => 'Eliminar sala';
+
+  @override
+  String roomDeleteTitle(String title) {
+    return '¿Eliminar «$title»?';
+  }
+
+  @override
+  String get roomDeleteBody =>
+      'Detendrá el trabajo en curso en esta sala y eliminará su registro de mensajes, tablero de tareas y archivos adjuntos. Se conservarán el historial de chat individual de cada agente y los archivos del espacio de trabajo. Esta acción no se puede deshacer.';
+
+  @override
+  String get roomDeleteConfirm => 'Eliminar sala';
+
+  @override
+  String get hivePairSshNode => 'Emparejar como equipo';
+
+  @override
+  String get hivePairSshNodeAbout =>
+      'Empareja directamente con el servicio de agentes de este host para sincronizar entre dispositivos sin SSH';
+
+  @override
+  String hivePairSshNodeDone(String name) {
+    return '$name emparejado';
+  }
+
+  @override
   String get hostDetailsConnectionType => 'Tipo de conexión';
 
   @override

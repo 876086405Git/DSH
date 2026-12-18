@@ -1,10 +1,16 @@
 // Agents on one host doing a job together in a room: by hand, across a restart, then at random.
 import assert from 'node:assert/strict';
-import { appendFile, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { KINDS } from '../agent-host/lib/agents/room-names.js';
 import { nextTaskId } from '../agent-host/lib/agents/rooms.js';
+import { createAgentCommands, runAgentCommand } from '../agent-host/lib/agents/commands.js';
+import { RoomLog } from '../agent-host/lib/hive/room.js';
+import { mountDshPeer } from '../bridge/dsh-go-bridge/lib/agents/dsh-peer.js';
+import { mountAgentHost } from '../bridge/dsh-go-bridge/lib/agents/remote.js';
+import { createSessionDeletion } from '../bridge/dsh-go-bridge/lib/session-deletion.js';
 import { idOf, offered, stage, tick } from './fixtures/room-stage.mjs';
 
 async function until(check, timeout = 3000) {
@@ -969,4 +975,372 @@ test('at random: no task is left in idle hands, and nothing runs on for ever', a
   }
   assert.equal(total.done, total.tasks);
   console.log(JSON.stringify(total));
+});
+
+function linkStages(a, b) {
+  let endA, endB;
+  endA = a.node.link(b.node.id, frame => setImmediate(() => endB.receive(structuredClone(frame))));
+  endB = b.node.link(a.node.id, frame => setImmediate(() => endA.receive(structuredClone(frame))));
+  return () => { endA.down(); endB.down(); };
+}
+
+test('RoomLog seatRemove/seatRebind/deleted are order-independent and monotonic (#3873, #3905)', () => {
+  const records = [
+    { id: '1.a.1', at: [1, 'a'], time: 1, by: 'you', open: { title: 'demo', cwd: '/w' } },
+    { id: '2.a.2', at: [2, 'a'], time: 2, by: 'you', seat: { id: 'claude', agent: 'claude', node: 'a', label: 'Claude', cwd: '/w' } },
+    { id: '3.a.3', at: [3, 'a'], time: 3, by: 'you', seat: { id: 'codex', agent: 'codex', node: 'a', label: 'Codex', cwd: '/w' } },
+    { id: '4.a.4', at: [4, 'a'], time: 4, by: 'you', seatRebind: { seat: 'codex', agent: 'dsh', node: 'b', label: 'DSH', cwd: '/alt', mode: 'bypass' } },
+    { id: '5.a.5', at: [5, 'a'], time: 5, by: 'you', seatRemove: 'claude' },
+    { id: '6.a.6', at: [6, 'a'], time: 6, by: 'you', deleted: true },
+  ];
+  const fwd = new RoomLog('r'), rev = new RoomLog('r');
+  for (const rec of records) fwd.know(rec);
+  for (const rec of [...records].reverse()) rev.know(rec);
+
+  for (const log of [fwd, rev]) {
+    assert.equal(log.deleted, true);
+    assert.deepEqual([...log.seats().keys()], ['codex']);
+    assert.deepEqual(log.seats().get('codex'), {
+      id: 'codex', agent: 'dsh', node: 'b', label: 'DSH', cwd: '/alt', mode: 'bypass',
+    });
+  }
+});
+
+test('removeSeat frees held tasks, halts work, persists without resurrection, and syncs across hosts (#3873)', async t => {
+  let releaseA, releaseB;
+  const play = async ({ agent, text, call }) => {
+    if (/opened a room/.test(text)) {
+      const view = await call('work', { add: [{ title: 't1' }, { title: 't2' }] });
+      await call('work', { take: idOf(view, 't1') });
+      await new Promise(resolve => { releaseA = resolve; });
+      await call('work', { done: 'a did t1' });
+      return 'PASS';
+    }
+    if (agent === 'b' && offered(text)) {
+      await call('work', { take: offered(text) });
+      await new Promise(resolve => { releaseB = resolve; });
+      return 'PASS';
+    }
+    if (agent === 'a' && offered(text)) {
+      await call('work', { take: offered(text) });
+      await call('work', { done: 'a took over t2' });
+      return 'PASS';
+    }
+    return 'PASS';
+  };
+  const hostA = await stage(undefined, ['a'], play, undefined, 'host-a');
+  const hostB = await stage(t, ['b'], play, undefined, 'host-b');
+  const cut = linkStages(hostA, hostB);
+  t.after(cut);
+  await until(() => (hostA.peers.others?.agents() ?? []).some(entry => entry.id === `b@${hostB.rooms.self}`));
+
+  const id = await hostA.rooms.open({ agents: ['a', `b@${hostB.rooms.self}`], cwd: '/work', text: 'split work' });
+  await until(() => Boolean(releaseA && releaseB));
+
+  // Remove b while b holds t2 in `doing` state.
+  const cmds = createAgentCommands({ rooms: hostA.rooms });
+  const res = await runAgentCommand(cmds, { op: 'room-seat-remove', room: id, seat: 'b' });
+  assert.equal(res.ok, true);
+  releaseB();
+  releaseA();
+  await hostA.settle();
+  await hostB.settle();
+
+  assert.deepEqual([...hostA.room(id).seats().keys()], ['a']);
+  assert.deepEqual([...hostB.room(id).seats().keys()], ['a']);
+  assert.deepEqual(hostA.tasks(id), ['t1 done a a did t1', 't2 done a a took over t2']);
+  await assert.rejects(hostA.rooms.removeSeat({ room: id, seat: 'b' }), /there is no b in this room/);
+
+  // Restart hostA: removed seat stays removed and cannot be resurrected.
+  await hostA.rooms.dispose();
+  const againA = await stage(t, ['a'], play, hostA.dataRoot, 'host-a');
+  assert.deepEqual([...againA.room(id).seats().keys()], ['a']);
+});
+
+test('rebindSeat resets dead handle, switches agent, persists across restart, and syncs across hosts (#3873)', async t => {
+  const seen = [];
+  const play = async ({ agent, key, text }) => {
+    seen.push(`${agent}:${key}:${text.split('\n')[0]}`);
+    return `${agent} ok`;
+  };
+  const hostA = await stage(undefined, ['a', 'c'], play, undefined, 'host-a');
+  const hostB = await stage(t, ['b'], play, undefined, 'host-b');
+  const cut = linkStages(hostA, hostB);
+  t.after(cut);
+  await until(() => (hostA.peers.others?.agents() ?? []).some(entry => entry.id === `b@${hostB.rooms.self}`));
+
+  const id = await hostA.rooms.open({ agents: ['a', `b@${hostB.rooms.self}`], cwd: '/work', text: 'hello' });
+  await hostA.settle();
+  await hostB.settle();
+  const oldAKey = [...hostA.sessions.keys()].find(k => k.startsWith('a/'));
+  assert.ok(oldAKey);
+
+  // Rebind seat `a` to a fresh session (no explicit session/agent).
+  const cmds = createAgentCommands({ rooms: hostA.rooms });
+  const freshRes = await runAgentCommand(cmds, { op: 'room-seat-rebind', room: id, seat: 'a' });
+  assert.equal(freshRes.ok, true);
+  await hostA.rooms.say({ room: id, to: 'a', text: 'after fresh rebind' });
+  await hostA.settle();
+  const newAKey = [...hostA.sessions.keys()].filter(k => k.startsWith('a/')).find(k => k !== oldAKey);
+  assert.ok(newAKey, 'rebind without session opens a brand new session');
+  assert.ok(hostA.room(id).all().some(r => r.by === 'a' && r.afresh === true), 'afresh marker recorded');
+
+  // Rebind seat `b` from host-b/b to local agent `c`.
+  const switchRes = await runAgentCommand(cmds, { op: 'room-seat-rebind', room: id, seat: 'b', agent: 'c' });
+  assert.equal(switchRes.ok, true);
+  assert.equal(hostA.room(id).seats().get('b').agent, 'c');
+  assert.equal(hostA.room(id).seats().get('b').node, hostA.rooms.self);
+  await hostA.rooms.say({ room: id, to: 'b', text: 'now handled by c' });
+  await hostA.settle();
+  await hostB.settle();
+  assert.equal(hostA.room(id).seats().get('b').agent, 'c');
+  assert.equal(hostB.room(id).seats().get('b').agent, 'c');
+  assert.ok(seen.some(entry => entry.startsWith('c:c/')), 'new local agent c handles the rebound seat');
+
+  // Survives restart.
+  await hostA.rooms.dispose();
+  const againA = await stage(t, ['a', 'c'], play, hostA.dataRoot, 'host-a');
+  assert.equal(againA.room(id).seats().get('b').agent, 'c');
+});
+
+test('dead session handle during delivery auto-recovers in a fresh session instead of permanent trouble (#3873)', async t => {
+  const s = await stage(t, ['dsh'], async ({ key, text }) => {
+    if (/recover me/.test(text)) return `recovered in ${key}`;
+    return 'initial';
+  });
+  const id = await s.rooms.open({ agents: ['dsh'], cwd: '/work', text: 'start' });
+  await s.settle();
+  const deadKey = [...s.sessions.keys()].find(k => k.startsWith('dsh/'));
+  assert.ok(deadKey);
+  // Simulate the underlying DSH session being deleted on disk while the handle is still bound.
+  s.sessions.get(deadKey).refuses = `session "${deadKey.slice(4)}" not found`;
+
+  await s.rooms.say({ room: id, to: 'dsh', text: 'recover me' });
+  await s.settle();
+
+  const keys = [...s.sessions.keys()].filter(k => k.startsWith('dsh/'));
+  assert.equal(keys.length, 2, 'opened a fresh session after dead-handle refusal');
+  const freshKey = keys.find(k => k !== deadKey);
+  assert.ok(s.said(id).includes(`dsh: recovered in ${freshKey}`), 'seat replied in fresh session');
+  assert.equal(s.room(id).all().filter(r => r.by === 'dsh' && r.afresh === true).length, 1, 'exactly one afresh recorded on recovery');
+  assert.equal(s.room(id).all().some(r => r.trouble && /not found/.test(r.trouble)), false, 'not stuck in trouble');
+
+  // Persisted rooms.jsonl no longer points to the dead handle.
+  const rows = (await readFile(join(s.dataRoot, 'hive', 'rooms.jsonl'), 'utf8')).trim().split('\n').map(l => JSON.parse(l));
+  const lastBinding = rows.filter(r => !r.record && r.room === id && r.seat === 'dsh').at(-1);
+  assert.equal(lastBinding?.handle, freshKey);
+});
+
+test('dsh-peer open verifies persisted session via resolveAgent before reusing (#3873)', async () => {
+  const listeners = new Map();
+  let created = 0;
+  let resolveResult = { error: { code: 'session/not-found' } };
+  const ctx = {
+    on(name, fn) { listeners.set(name, fn); },
+    get(name) {
+      if (name === 'agents') return { get: () => undefined, list: () => [] };
+      if (name === 'sessionController') {
+        return {
+          resolveAgent: async () => resolveResult,
+          create: async () => ({ sessionId: `fresh-${++created}` }),
+        };
+      }
+      return undefined;
+    },
+  };
+  const { driver } = mountDshPeer(ctx, { getPeers: () => ({}), wanted: () => false });
+  await assert.rejects(driver.open('dsh', '/work', 'deleted-s1'), /session "deleted-s1" not found/);
+  assert.equal(await driver.open('dsh', '/work', undefined), 'dsh/fresh-1');
+
+  // Non-not-found errors (e.g. writer-held) must not falsely discard the persisted handle.
+  resolveResult = { error: { code: 'session/writer-held' } };
+  assert.equal(await driver.open('dsh', '/work', 'locked-s2'), 'dsh/locked-s2');
+
+  // Resolvable existing session reuses the handle.
+  resolveResult = { agent: { id: 'existing-s3' } };
+  assert.equal(await driver.open('dsh', '/work', 'existing-s3'), 'dsh/existing-s3');
+});
+
+test('session deletion hook and forgetDshSession clear hive seat handles in memory and on disk (#3873)', async t => {
+  const s = await stage(undefined, ['dsh'], async ({ key }) => `hi from ${key}`);
+  const id = await s.rooms.open({ agents: ['dsh'], cwd: '/work', text: 'first' });
+  await s.settle();
+  const oldKey = [...s.sessions.keys()].find(k => k.startsWith('dsh/'));
+  assert.ok(oldKey);
+  const oldSessionId = oldKey.slice(4);
+
+  // Wire createSessionDeletion with onSessionDeleted -> rooms.forgetSession (testing across platforms).
+  const origPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+  t.after(() => Object.defineProperty(process, 'platform', { value: origPlatform, configurable: true }));
+  const logs = [];
+  const services = {
+    sessionPersistence: {
+      dshGoDeletion: {
+        version: 2, supported: true,
+        async delete(sid, hooks) {
+          await hooks.validate(sid, { cascade: false });
+          await hooks.dispose(sid, { cascade: false });
+          await hooks.cleanup(sid);
+        },
+      },
+    },
+    agentLoop: { dshGoDeletionVersion: 2, dshGoValidateForDeletion() {}, async dshGoDisposeForDeletion() {} },
+    sessionProjectionCache: { dshGoDeletionVersion: 1, async dshGoForget() {} },
+    sessionQuery: { dshGoDeletionVersion: 1, async dshGoForget() {} },
+    schedule: { dshGoDeletionVersion: 1, async dshGoCanDelete() { return true; }, async dshGoInspectDeletion() { return false; } },
+    workspaceRegistry: { dshGoDeletionVersion: 1, async dshGoForget() {} },
+  };
+  const deletion = createSessionDeletion(
+    { get: k => services[k], waterfall: async (_n, _a, init) => init(), logger: { warn() {} } },
+    {
+      readBody: async () => Buffer.from(JSON.stringify({ sessionId: oldSessionId })),
+      send: (_res, status, body) => logs.push([status, body]),
+      onSessionDeleted: sid => s.rooms.forgetSession(`dsh/${sid}`),
+    },
+  );
+  await deletion.handle({ method: 'POST', headers: { 'content-type': 'application/json' }, resume() {} }, {}, '/dsh-go/v1/sessions/delete');
+  assert.deepEqual(logs.at(-1), [200, { deleted: true, sessionId: oldSessionId }]);
+
+  // Next message opens a fresh session cleanly without hitting the deleted handle.
+  s.forgotten.add(oldKey);
+  await s.rooms.say({ room: id, to: 'dsh', text: 'second' });
+  await s.settle();
+  const newKey = [...s.sessions.keys()].find(k => k.startsWith('dsh/') && k !== oldKey);
+  assert.ok(newKey, 'new DSH session opened after safe deletion cleared the handle');
+  assert.ok(s.said(id).includes(`dsh: hi from ${newKey}`));
+  await s.rooms.dispose();
+
+  // Also verify mountAgentHost.forgetDshSession skips lazy AgentHub init when no rooms.jsonl exists.
+  const emptyHome = join(s.dataRoot, 'empty-home');
+  await mkdir(emptyHome, { recursive: true });
+  const prevHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = emptyHome;
+  t.after(async () => {
+    if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome;
+    await rm(s.dataRoot, { recursive: true, force: true });
+  });
+  const fakeCtx = { on() {}, get() {}, provide() {}, inject() {}, effect() {}, logger: { warn() {} } };
+  const host = mountAgentHost(fakeCtx);
+  assert.equal(await host.forgetDshSession('any-session'), 0);
+  assert.equal(existsSync(join(emptyHome, 'dsh-go', 'agents', 'hive', 'rooms.jsonl')), false);
+});
+
+test('room-delete halts work, removes attachments, compacts without ghost resurrection, and syncs across hosts (#3905)', async t => {
+  let releaseB;
+  const play = async ({ agent, text, call }) => {
+    if (/opened a room/.test(text)) {
+      const view = await call('work', { add: [{ title: 'slow' }] });
+      await call('work', { take: idOf(view, 'slow') });
+      return 'PASS';
+    }
+    if (agent === 'b' && /start b/.test(text)) {
+      await new Promise(resolve => { releaseB = resolve; });
+      return 'PASS';
+    }
+    return 'PASS';
+  };
+  const hostA = await stage(undefined, ['a'], play, undefined, 'host-a');
+  const hostB = await stage(undefined, ['b'], play, undefined, 'host-b');
+  const cut = linkStages(hostA, hostB);
+  t.after(cut);
+  await until(() => (hostA.peers.others?.agents() ?? []).some(entry => entry.id === `b@${hostB.rooms.self}`));
+
+  const id = await hostA.rooms.open({ agents: ['a', `b@${hostB.rooms.self}`], cwd: '/work', text: 'doomed room' });
+  await hostA.settle();
+  // Seed an attachment file under dataRoot/rooms/<roomId>/files to verify cleanup.
+  const roomFilesDir = join(hostA.dataRoot, 'rooms', id, 'files');
+  await mkdir(roomFilesDir, { recursive: true });
+  await writeFile(join(roomFilesDir, 'note.txt'), 'secret');
+
+  const cmds = createAgentCommands({ rooms: hostA.rooms });
+  const delRes = await runAgentCommand(cmds, { op: 'room-delete', room: id });
+  assert.equal(delRes.ok, true);
+  await hostA.settle();
+  await hostB.settle();
+
+  // Room is marked deleted on both hosts and attachments are gone.
+  assert.equal(hostA.room(id).deleted, true);
+  assert.equal(hostB.room(id).deleted, true);
+  assert.equal(existsSync(roomFilesDir), false, 'room attachment directory removed on delete');
+  const hiveEntriesA = [...hostA.rooms.feedOf('hive').entries.values()].map(([, b]) => b);
+  assert.ok(hiveEntriesA.some(b => b.room === id && b.deleted === true), 'hive index marks room deleted');
+  await assert.rejects(hostA.rooms.say({ room: id, text: 'ghost' }), /there is no room/);
+  await assert.rejects(hostA.rooms.removeSeat({ room: id, seat: 'a' }), /there is no room/);
+
+  // Restart BOTH hosts: deleted room compacts to tombstone and never resurrects.
+  cut();
+  await hostA.rooms.dispose();
+  await hostB.rooms.dispose();
+  const againA = await stage(t, ['a'], play, hostA.dataRoot, 'host-a');
+  const againB = await stage(t, ['b'], play, hostB.dataRoot, 'host-b');
+  const cut2 = linkStages(againA, againB);
+  t.after(cut2);
+  await againA.settle();
+  await againB.settle();
+
+  assert.equal(againA.room(id).deleted, true);
+  assert.equal(againB.room(id).deleted, true);
+  const diskRows = (await readFile(join(hostA.dataRoot, 'hive', 'rooms.jsonl'), 'utf8'))
+    .trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
+    .filter(r => r.room === id);
+  assert.equal(diskRows.length, 1, 'deleted room compacts to a single tombstone on disk');
+  assert.equal(diskRows[0].record.deleted, true);
+  assert.equal(existsSync(roomFilesDir), false);
+});
+
+test('offline host learns room-delete tombstone after creator deletes, restarts/compacts, and reconnects (#3905)', async t => {
+  const play = async () => 'PASS';
+  const hostA = await stage(undefined, ['a'], play, undefined, 'host-a1');
+  const hostB = await stage(undefined, ['b'], play, undefined, 'host-b1');
+  const cut1 = linkStages(hostA, hostB);
+  await until(() => (hostA.peers.others?.agents() ?? []).some(entry => entry.id === `b@${hostB.rooms.self}`));
+
+  const id = await hostA.rooms.open({ agents: ['a', `b@${hostB.rooms.self}`], cwd: '/work', text: 'offline delete test' });
+  await hostA.settle();
+  await hostB.settle();
+  assert.equal(hostB.room(id).deleted, false);
+  const bFilesDir = join(hostB.dataRoot, 'rooms', id, 'files');
+  await mkdir(bFilesDir, { recursive: true });
+  await writeFile(join(bFilesDir, 'keep.txt'), 'temp');
+
+  // Disconnect Host B, then Host A deletes the room and restarts (compacting to a tombstone without `nodes`).
+  cut1();
+  await hostA.rooms.delete({ room: id });
+  await hostA.rooms.dispose();
+  const againA = await stage(t, ['a'], play, hostA.dataRoot, 'host-a2');
+
+  // Reconnect Host B (still unaware of deletion): Host B must pull the tombstone via joinIfKnown and clean up.
+  const cut2 = linkStages(againA, hostB);
+  await until(() => hostB.room(id).deleted === true);
+  await until(() => !existsSync(bFilesDir));
+  const hiveEntriesB = [...hostB.rooms.feedOf('hive').entries.values()].map(([, b]) => b);
+  assert.ok(hiveEntriesB.some(b => b.room === id && b.deleted === true), 'Host B re-indexes room as deleted');
+
+  // Restart Host B: deleted room stays deleted and compacts without resurrection.
+  cut2();
+  await hostB.rooms.dispose();
+  const againB = await stage(t, ['b'], play, hostB.dataRoot, 'host-b2');
+  assert.equal(againB.room(id).deleted, true);
+  await assert.rejects(againB.rooms.say({ room: id, text: 'ghost' }), /there is no room/);
+});
+
+test('rebindSeat rejects empty session id and loads an unloaded historical session via open() on next wake (#3873)', async t => {
+  const s = await stage(t, ['a'], async ({ key, text }) => (/after hist rebind/.test(text) ? `resumed ${key}` : 'PASS'));
+  const id = await s.rooms.open({ agents: ['a'], cwd: '/work', text: 'start' });
+  await s.settle();
+
+  await assert.rejects(s.rooms.rebindSeat({ room: id, seat: 'a', session: 'a/' }), /does not belong to a/);
+  await assert.rejects(s.rooms.rebindSeat({ room: id, seat: 'a', session: 'a/   ' }), /does not belong to a/);
+
+  // Bind to a historical session not currently loaded in s.sessions (so describe() is undefined and idle() is false).
+  assert.equal(s.peers.describe('a/hist-99'), undefined);
+  await s.rooms.rebindSeat({ room: id, seat: 'a', session: 'a/hist-99' });
+
+  await s.rooms.say({ room: id, to: 'a', text: 'after hist rebind' });
+  await s.settle();
+
+  assert.ok(s.sessions.has('a/hist-99'), 'historical session was opened via driver.open');
+  assert.equal(s.sessions.get('a/hist-99').resumed, true, 'driver.open received the historical session id');
+  assert.ok(s.said(id).includes('a: resumed a/hist-99'), 'seat replied instead of stalling in inbox');
 });
