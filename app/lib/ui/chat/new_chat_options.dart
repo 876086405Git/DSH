@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../remote/agent_engine_bar.dart' show showAgentEngineSheet;
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_state.dart';
+import '../../state/agent_backend_state.dart' show agentBackendsConnectionProvider;
 import '../../state/connection_state.dart';
 import '../../state/features_state.dart';
 import '../../state/models_state.dart' show modelSelectionScopeProvider;
@@ -138,7 +139,7 @@ class NewChatOptions extends ConsumerWidget {
     final items = <Widget>[
       // Which engine the chat runs on, where this Host can run agents. Asked
       // of the connection, not the Host: looking for agents starts them.
-      if (ref.watch(activeConnectionProvider.select((c) => c.value?.client.canReachAgentBackends ?? false)))
+      if (ref.watch(agentBackendsConnectionProvider.select((c) => c?.client.canReachAgentBackends ?? false)))
         item(
           const ValueKey('new-chat-engine'),
           AppIcons.engine,

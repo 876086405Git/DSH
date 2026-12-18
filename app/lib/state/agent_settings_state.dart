@@ -16,13 +16,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'agent_backend_state.dart';
-import 'connection_state.dart';
 import 'hosts_state.dart';
 
 /// [backend]'s saved API keys on the active Host; null without a connection,
 /// or from a Host that predates API keys.
 final agentApiKeysProvider = FutureProvider.autoDispose.family<AgentApiKeys?, String>((ref, backend) async {
-  final connection = ref.watch(activeConnectionProvider.select((connection) => connection.value));
+  final connection = ref.watch(agentBackendsConnectionProvider);
   if (connection == null) return null;
   final channel = connection.client.openAgentChannel();
   try {

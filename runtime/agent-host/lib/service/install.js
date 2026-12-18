@@ -64,6 +64,18 @@ export async function install({ id, dataRoot }) {
   finally { await release(); }
 }
 
+const AUTOSTART_REFRESH_MS = 2_000;
+
+async function refreshAutostartBounded(script) {
+  const ac = new AbortController();
+  const timeout = delay(AUTOSTART_REFRESH_MS, undefined, { ref: false, signal: ac.signal }).catch(() => {});
+  try {
+    await Promise.race([refreshAutostart(script, { timeoutMs: AUTOSTART_REFRESH_MS }).catch(() => {}), timeout]);
+  } finally {
+    ac.abort();
+  }
+}
+
 async function publish(id, dataRoot) {
   const hash = await contentHash(), state = await readInstalled(), target = join(versions, hash);
   const present = name => stat(join(target, name)).then(info => info.isFile(), absent);
@@ -79,8 +91,8 @@ async function publish(id, dataRoot) {
   const runner = await readFile(new URL('./run.mjs', import.meta.url), 'utf8');
   if (await readFile(RUNNER, 'utf8').catch(absent) !== runner) await replace(RUNNER, runner);
   await replace(stateFile, JSON.stringify({ current: { id, hash }, ...(previous ? { previous } : {}) }));
-  // Best-effort refresh: a restricted registry/cron policy must not block installation.
-  await refreshAutostart(RUNNER).catch(() => {});
+  // Best-effort bounded refresh: a slow/restricted registry or cron policy must not block installation.
+  await refreshAutostartBounded(RUNNER);
   const running = await findHost(dataRoot);
   if (running && running.build !== hash) await ask(running, 'restart-idle');
   // Only published versions: a staging directory is not ours to remove.
@@ -101,8 +113,8 @@ async function publish(id, dataRoot) {
 export async function start(dataRoot, args = []) {
   let running = await findHost(dataRoot);
   if (running) return running;
-  // Best-effort refresh: a restricted registry/cron policy must never prevent cold-starting the host.
-  await refreshAutostart(RUNNER).catch(() => {});
+  // Best-effort bounded refresh: a slow/restricted registry or cron policy must never stall cold-start.
+  await refreshAutostartBounded(RUNNER);
   const child = spawn(process.execPath, [RUNNER, ...args], { detached: true, stdio: 'ignore', windowsHide: true, cwd: homedir() });
   let ended;
   child.once('error', failure => { ended = failure.message; });

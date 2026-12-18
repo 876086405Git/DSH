@@ -681,6 +681,10 @@ export class AgentLogin {
     return piProviders(await this.#piRun(entry, ['list']));
   }
 
+  get busy() {
+    return this.#checks.size > 0 || [...this.#jobs.values()].some(unfinished);
+  }
+
   async dispose() {
     const jobs = [...this.#jobs.values()];
     for (const job of jobs) job.cancelled = true;

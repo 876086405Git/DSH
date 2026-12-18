@@ -8,7 +8,7 @@ import 'dart:async';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'connection_state.dart';
+import 'agent_backend_state.dart' show agentBackendsConnectionProvider;
 import 'model_channel_presets.dart';
 import 'providers_state.dart';
 
@@ -18,7 +18,7 @@ export 'model_channel_presets.dart';
 /// null without a connection that reaches agents, or from a Host that
 /// predates channels.
 final modelChannelsProvider = FutureProvider.autoDispose<ModelChannels?>((ref) async {
-  final connection = ref.watch(activeConnectionProvider.select((connection) => connection.value));
+  final connection = ref.watch(agentBackendsConnectionProvider);
   if (connection == null || !connection.client.canReachAgentBackends) return null;
   final channel = connection.client.openAgentChannel();
   try {
@@ -59,7 +59,7 @@ class ModelChannelActions {
   final Ref _ref;
 
   Future<T> _ask<T>(Future<T> Function(AgentChannel channel) run, {bool changes = true}) async {
-    final connection = _ref.read(activeConnectionProvider).value;
+    final connection = _ref.read(agentBackendsConnectionProvider);
     if (connection == null) throw const DshTransportException('not connected');
     final channel = connection.client.openAgentChannel();
     try {

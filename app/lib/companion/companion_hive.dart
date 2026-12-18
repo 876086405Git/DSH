@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
-import '../state/connection_state.dart';
+import '../state/agent_backend_state.dart' show agentBackendsConnectionProvider;
 import '../state/hive_front_state.dart';
 import '../state/hive_state.dart';
 import '../state/hosts_state.dart';
@@ -437,7 +437,7 @@ class CompanionHive extends Notifier<CompanionHiveState> {
   // ── for her tools ──────────────────────────────────────────────────────────
 
   /// Whether the Host in use could have agents.
-  bool get reachable => ref.read(activeConnectionProvider).value?.client.canReachAgentBackends ?? false;
+  bool get reachable => ref.read(agentBackendsConnectionProvider)?.client.canReachAgentBackends ?? false;
 
   /// The hive as it is now, once the devices have said who is there.
   Future<HiveModel> look() async {

@@ -607,7 +607,7 @@ export class AgentHub {
       if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     }
 
-    const shouldRefreshWsl = refresh && (only === undefined || wsl === true) && !fast;
+    const shouldRefreshWsl = refresh && (only === undefined || wsl === true);
     const wslPromise = includeWsl
       ? this.#wslScanner.scan({ enabled: this.#scanWsl, refresh: shouldRefreshWsl, fast }).catch(() => ({
         available: false,
@@ -1113,7 +1113,9 @@ export class AgentHub {
   }
 
   async #installBackend(backend, module, job) {
+    const envSnapshot = await this.#cliEnv.resolve().catch(() => undefined);
     const result = await installAgent(backend.id, module, this.#dataRoot, {
+      env: envSnapshot?.env,
       signal: this.#stopInstall.signal,
       installTimeoutMs: this.#installTimeoutMs,
       verify: async () => {
@@ -1428,6 +1430,11 @@ export class AgentHub {
       .sort((a, b) => b.lastActive - a.lastActive)
       .map(live => ({ key: live.key, ...this.#describe(live),
         lastActive: live.lastActive, clients: live.clients.size + live.feed.readers.size, startedAt: live.startedAt }));
+  }
+
+  /** Whether an install or host sign-in is actively running and should not be interrupted by restart-idle. */
+  busy() {
+    return this.#installing.size > 0 || this.#login.busy;
   }
 
   async settings(update) {
@@ -1842,6 +1849,9 @@ export class AgentHub {
   /** Signs a backend's CLI in on this host, before any session (login.js). */
   async authBackend(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    if (!this.#cliEnv.lastResolvedAt && (process.env[pathKeyOf(process.env)] ?? '') !== '') {
+      await this.#cliEnv.resolve().catch(() => {});
+    }
     const result = await this.#login.auth(backend, action, loginId, force, code, provider, type);
     if (backend === 'acp:agy' && action === 'status' && loginId === undefined
       && (result?.auth === 'ok' || result?.auth === 'missing')) {
@@ -1882,7 +1892,15 @@ export class AgentHub {
     clearInterval(this.#reaper);
     this.#neighbours?.dispose();
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    const probes = [...this.#detecting, ...this.#querying];
+    let probeTimer;
+    const probeGrace = probes.length > 0
+      ? Promise.race([
+          Promise.all(probes),
+          new Promise(resolve => { probeTimer = setTimeout(resolve, 5_000); probeTimer.unref?.(); }),
+        ]).finally(() => clearTimeout(probeTimer))
+      : undefined;
+    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, probeGrace, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     await this.#gateway?.close().catch(() => {});
     await this.#peerServer?.close();
@@ -2174,10 +2192,11 @@ export class AgentHub {
   /** This hub's sessions as peers. */
   #driver() {
     const live = key => this.#live.get(key);
-    const agents = async () => {
+    const agents = async ({ passive = false } = {}) => {
       // Detecting an agent may start it, so what was last seen is good enough.
+      // Passive presence refreshes (`rooms.look()` -> `peers.around()`) never trigger a cold scan.
       let rows = await this.list({ only: [] });
-      if (rows.every(row => row.installed === undefined)) rows = await this.list();
+      if (!passive && rows.every(row => row.installed === undefined)) rows = await this.list();
       return rows.filter(row => row.installed && row.auth !== 'missing').map(({ id, label }) => ({ id, label }));
     };
     const resting = ({ session, activeTurn, queue, cancellation }) => session.status === 'idle' && !activeTurn && queue.length === 0 && !cancellation;

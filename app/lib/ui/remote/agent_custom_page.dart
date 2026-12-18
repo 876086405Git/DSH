@@ -32,7 +32,7 @@ const _presets = [('Goose', 'goose acp')];
 
 /// The active Host's custom agents; null without a connection.
 final _customAgentsProvider = FutureProvider.autoDispose<List<AgentCustomAgent>?>((ref) async {
-  final connection = ref.watch(activeConnectionProvider.select((connection) => connection.value));
+  final connection = ref.watch(agentBackendsConnectionProvider);
   if (connection == null) return null;
   return _withChannel(connection, (channel) => channel.customAgents());
 }, retry: (_, _) => null);
@@ -103,7 +103,7 @@ class _AgentCustomAgentsPageState extends ConsumerState<AgentCustomAgentsPage> {
   }
 
   Future<void> _add() async {
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null) return;
     final added = await showAppSheet<AgentCustomAgent>(
       context,
@@ -125,7 +125,7 @@ class _AgentCustomAgentsPageState extends ConsumerState<AgentCustomAgentsPage> {
 
   Future<void> _remove(AgentCustomAgent agent) async {
     final l10n = context.l10n;
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null) return;
     final sure = await confirmDelete(
       context,

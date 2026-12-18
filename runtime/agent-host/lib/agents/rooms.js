@@ -140,6 +140,7 @@ export class Rooms {
   #phone;
   #here = '';
   #looking;
+  #discover = false;
   #again;
 
   constructor({ node, peers, dataRoot, logger, phone = false }) {
@@ -231,7 +232,7 @@ export class Rooms {
       await replace(join(this.#dir, 'rooms.jsonl'), lines(compacted.flatMap(([, list]) => list)));
       if (savedState.rooms && Object.keys(savedState.rooms).length > 0) this.#saveState();
     }
-    this.look();
+    if (liveIds.size > 0) this.look();
   }
 
   #store(name, rows) {
@@ -811,20 +812,23 @@ export class Rooms {
   // ── who is here ────────────────────────────────────────────────────────────
 
   /** Somebody came, went, started or stopped: tell whoever follows `hive`, once it settles. */
-  look() {
+  look({ discover = false } = {}) {
     if (this.#disposed) return;
+    if (discover) this.#discover = true;
     this.#looking ??= setTimeout(() => {
+      const runDiscover = this.#discover;
+      this.#discover = false;
       this.#looking = undefined;
       if (this.#disposed) return;
-      void this.#tellHere().catch(error => this.#logger?.debug?.(`rooms: ${error.message}`));
+      void this.#tellHere(runDiscover).catch(error => this.#logger?.debug?.(`rooms: ${error.message}`));
     }, 120);
     this.#looking.unref?.();
   }
 
-  async #tellHere() {
+  async #tellHere(discover = false) {
     await this.#loaded;
     if (this.#disposed) return;
-    const { agents, sessions } = await this.#peers.around();
+    const { agents, sessions } = await this.#peers.around({ passive: !discover });
     if (this.#disposed) return;
     // A seat's session is its own while it sleeps too: closed to make room, or not opened since the host came back.
     const seats = [...this.#rooms.values()].filter(room => !room.log.deleted).flatMap(room => [...room.seats.values()].filter(seat => seat.node === this.#self && (seat.key ?? seat.handle)).map(seat => ({ key: seat.key ?? seat.handle, room, seat })));

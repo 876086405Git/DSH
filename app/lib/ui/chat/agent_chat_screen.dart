@@ -775,7 +775,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       _switchDraft(_keyOf(view.backendId, view.conversationKey));
     });
     _listenFeel();
-    final connection = ref.watch(activeConnectionProvider).value;
+    final connection = ref.watch(agentBackendsConnectionProvider);
     final host = ref.watch(activeHostProvider);
     final label = ref.watch(
       agentBackendsProvider.select(

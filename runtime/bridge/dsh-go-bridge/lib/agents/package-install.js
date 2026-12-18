@@ -165,12 +165,12 @@ async function canUseMirror(manager, packages, options) {
 }
 
 /** Completion is reported by the caller after checking its installed component. */
-export async function installPackages(packages, { directory, global = false, signal, onProgress } = {}) {
-  const manager = managerCommand('npm') ?? (global ? undefined : managerCommand('pnpm'));
+export async function installPackages(packages, { directory, global = false, signal, onProgress, env = process.env } = {}) {
+  const manager = managerCommand('npm', { env }) ?? (global ? undefined : managerCommand('pnpm', { env }));
   if (!manager) return { code: null, tail: [global ? 'npm was not found on this host.' : 'Neither npm nor pnpm was found on this host.'] };
   const progress = (stage, details = {}) => onProgress?.({ stage, manager: manager.name, ...details });
   progress('starting');
-  const options = { cwd: directory, signal };
+  const options = { cwd: directory, signal, env };
   const mirror = await canUseMirror(manager, packages, options);
   const specs = packages.map(pkg => `${pkg.name}@${pkg.version}`);
   const args = global

@@ -82,7 +82,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colors = DshColors.of(context);
-    final connection = ref.watch(activeConnectionProvider).value;
+    final connection = ref.watch(agentBackendsConnectionProvider);
     final snapshot = ref.watch(agentBackendsProvider);
     final backends = snapshot.value?.backends;
     final host = ref.watch(activeHostProvider);
@@ -142,7 +142,9 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
 
     final choice = ref.watch(agentBackendChoiceProvider);
     final installs = ref.watch(agentInstallsProvider);
-    final hasNativeDsh = hostHasNativeDsh(connectionHasDsh: connection.hasDsh);
+    final hasNativeDsh = hostHasNativeDsh(
+      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
+    );
     final acpDshInstalled = backends.any((b) => b.id == acpDshBackendId && b.installed);
     final showNativeDsh = hasNativeDsh || !acpDshInstalled;
     final visibleBackends = [

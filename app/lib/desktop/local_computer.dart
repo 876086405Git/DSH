@@ -11,12 +11,13 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../l10n/l10n.dart' show appL10n;
 import '../remote/ssh/agent_host_package.dart';
 import '../state/agent_host_state.dart' show agentHostPackageProvider;
 import '../state/app_info.dart';
 import '../state/connection_state.dart'
     show HostConnection, thisHostAgentsConnectionProvider, thisHostPlaceProvider;
-import '../state/hosts_state.dart' show HostRef, defaultHostProvider;
+import '../state/hosts_state.dart' show HostKind, HostRef, defaultHostProvider;
 import 'dsh_presence.dart';
 import 'this_computer.dart';
 import 'windows_firewall.dart';
@@ -563,7 +564,9 @@ List<Override> thisComputerOverrides() => [
     // The controller owns and closes `connection`; this wrapper only carries agent-host HTTP/WS calls.
     return HostConnection(
       client: DshClient(connection),
-      label: ref.read(thisComputerProvider).gateway?.name ?? 'This computer',
+      label: ref.read(thisComputerProvider).gateway?.name ?? appL10n.desktopThisComputer,
+      kind: HostKind.computer,
+      hostId: HostRef.thisComputer.id,
       isLocal: false,
       hasDsh: false,
     );

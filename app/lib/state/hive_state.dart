@@ -349,9 +349,8 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
   final here = isDesktop ? const HostRef.computer('this') : HostRef.local;
   final own = !isDesktop
       ? ref.watch(localConnectionProvider).value
-      : active == here
-      ? connection
-      : ref.watch(remoteConnectionProvider(here)).value;
+      : (ref.watch(thisHostAgentsConnectionProvider) ??
+            (active == here ? connection : ref.watch(remoteConnectionProvider(here)).value));
   final remote = active != here && active.kind != HostKind.local && connection != null && !connection.isLocal;
   final near = [source(here, own, phone: true), if (remote) source(active, connection, phone: false)];
   if (!across) return near;

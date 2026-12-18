@@ -18,7 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/connection_state.dart';
+import '../../state/agent_backend_state.dart' show agentBackendsConnectionProvider;
 import '../../state/model_channels_state.dart';
 import '../common/capsule_chip.dart';
 import '../features/feature_widgets.dart';
@@ -47,7 +47,7 @@ class _ModelChannelsPageState extends ConsumerState<ModelChannelsPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final async = ref.watch(modelChannelsProvider);
-    final connected = ref.watch(activeConnectionProvider.select((c) => c.value != null));
+    final connected = ref.watch(agentBackendsConnectionProvider.select((c) => c != null));
     final target = async.value?.targets.where((t) => t.backend == _backend).firstOrNull;
     return AppPage.list(
       title: target == null ? l10n.modelChannelsTitle : l10n.modelChannelsOf(target.label),

@@ -19,7 +19,11 @@ class _Host {
   Map<String, Object?> dsh = {'v': 1, 'installed': false};
   Map<String, Object?> started = {'v': 1, 'installed': true, 'running': true, 'port': 4000, 'token': 'dsh-token'};
   int hostAnswers = 200;
+  int dshMuxStatus = 404;
+  Completer<void>? blockDshStart;
+  bool dropDshStartSocket = false;
   final seen = <String>[];
+  final dshStartEntered = Completer<void>();
 
   static Future<_Host> start() async {
     final host = _Host._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
@@ -33,10 +37,20 @@ class _Host {
         status = host.hostAnswers;
         body = {'v': 1, 'version': '2.1.0', 'build': 'abc'};
       } else if (path == '/dsh-go/v1/dsh') {
-        if (request.method == 'POST') host.dsh = host.started;
+        if (request.method == 'POST') {
+          if (!host.dshStartEntered.isCompleted) host.dshStartEntered.complete();
+          if (host.dropDshStartSocket) {
+            final socket = await request.response.detachSocket(writeHeaders: false);
+            socket.destroy();
+            return;
+          }
+          if (host.blockDshStart case final gate?) await gate.future;
+          host.dsh = host.started;
+        }
         body = host.dsh;
       } else {
-        status = 404;
+        status = host.dshMuxStatus;
+        if (status == 401) host.dshMuxStatus = 404;
       }
       request.response
         ..statusCode = status
@@ -56,7 +70,8 @@ class _Road implements ComputerRoad {
   final _Host host;
   final failures = <Object>[];
   var connects = 0;
-  var drops = 0;
+  var agentDrops = 0;
+  var dshDrops = 0;
   var closed = false;
 
   @override
@@ -73,7 +88,10 @@ class _Road implements ComputerRoad {
   Future<Uri> dshAddress(int port) async => host.uri;
 
   @override
-  void dropConnections() => drops++;
+  void dropAgents() => agentDrops++;
+
+  @override
+  void dropDsh() => dshDrops++;
 
   @override
   Future<void> close() async => closed = true;
@@ -187,7 +205,95 @@ void main() {
     road.onBroken!(const GatewayException('closed'));
     await _until(() => phases.contains(HostLinkPhase.reconnecting) && l.status.isConnected);
     expect(road.connects, 2);
-    expect(road.drops, greaterThan(0));
+    expect(road.agentDrops, greaterThan(0));
+    expect(road.dshDrops, greaterThan(0));
+  });
+
+  test('agents are reachable while DSH is still starting', () async {
+    host.dsh = {'v': 1, 'installed': true, 'running': false};
+    host.blockDshStart = Completer<void>();
+    final l = link();
+    final opening = l.open();
+    await host.dshStartEntered.future.timeout(const Duration(seconds: 5));
+    expect(l.agents, isNotNull);
+    expect(await l.agentHost(), same(l.agents));
+    expect(l.status.phase, HostLinkPhase.connecting);
+    host.blockDshStart!.complete();
+    await opening;
+    expect(l.hasDsh, isTrue);
+    expect(l.status.isConnected, isTrue);
+  });
+
+  test('DSH start transport failure falls back to agents-only and keeps dshInstalled', () async {
+    host.dsh = {'v': 1, 'installed': true, 'running': false};
+    host.dropDshStartSocket = true;
+    final l = link();
+    await l.open();
+    expect(l.status.isConnected, isTrue);
+    expect(l.agents, isNotNull);
+    expect(l.hasDsh, isFalse);
+    expect(l.dshInstalled, isTrue);
+    expect(road.agentDrops, 0);
+  });
+
+  test('DSH login 401 falls back to agents-only without dropping agents', () async {
+    host.dsh = host.started;
+    final l = ComputerLink(
+      road: road,
+      name: 'Desk',
+      retryFirstOpen: false,
+      connectClient: ({required baseUri, required token, required hostHeader}) async {
+        throw const DshHttpException(401, 'stale');
+      },
+    );
+    links.add(l);
+    await l.open();
+    expect(l.status.isConnected, isTrue);
+    expect(l.agents, isNotNull);
+    expect(l.hasDsh, isFalse);
+    expect(l.dshInstalled, isTrue);
+    expect(road.dshDrops, 1);
+    expect(road.agentDrops, 0);
+  });
+
+  test('stopped DSH restarts alone without dropping healthy agents', () async {
+    host.dsh = host.started;
+    final l = link();
+    final original = await l.open();
+    final agentsBefore = l.agents;
+    final replaced = l.clients.first;
+    host.started = {'v': 1, 'installed': true, 'running': true, 'port': 4001, 'token': 'dsh-token-2'};
+    host.dsh = {'v': 1, 'installed': true, 'running': false};
+    original.mux.ready().ignore();
+    final next = await replaced.timeout(const Duration(seconds: 5));
+    expect(next, isNot(same(original)));
+    expect(l.hasDsh, isTrue);
+    expect(l.status.isConnected, isTrue);
+    expect(l.agents, same(agentsBefore));
+    expect(road.connects, 1);
+    expect(road.agentDrops, 0);
+    expect(road.dshDrops, greaterThan(0));
+    expect(clients.last, 'dsh-token-2 127.0.0.1:4001');
+  });
+
+  test('unauthorized DSH mux re-logs in alone without dropping healthy agents', () async {
+    host.dsh = host.started;
+    host.dshMuxStatus = 401;
+    final l = link();
+    final original = await l.open();
+    final agentsBefore = l.agents;
+    final replaced = l.clients.first;
+    host.dsh = host.started = {'v': 1, 'installed': true, 'running': true, 'port': 4002, 'token': 'dsh-token-fresh'};
+    original.mux.ready().ignore();
+    final next = await replaced.timeout(const Duration(seconds: 5));
+    expect(next, isNot(same(original)));
+    expect(l.hasDsh, isTrue);
+    expect(l.status.isConnected, isTrue);
+    expect(l.agents, same(agentsBefore));
+    expect(road.connects, 1);
+    expect(road.agentDrops, 0);
+    expect(road.dshDrops, greaterThan(0));
+    expect(clients.last, 'dsh-token-fresh 127.0.0.1:4002');
   });
 
   test('an unreachable computer is retried until it answers', () async {

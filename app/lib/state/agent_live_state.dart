@@ -8,13 +8,12 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'agent_backend_state.dart';
-import 'connection_state.dart';
 
 /// The agent sessions alive on the active Host. Read without detecting any
 /// agent (detecting one may start it), so it is cheap to ask again; watched
 /// only by what is on screen.
 final agentLiveProvider = FutureProvider.autoDispose<List<AgentLiveSession>>((ref) async {
-  final connection = ref.watch(activeConnectionProvider).value;
+  final connection = ref.watch(agentBackendsConnectionProvider);
   if (connection == null || !connection.client.canReachAgentBackends) return const [];
   // A turn starting or ending here changes a row.
   ref.watch(agentChatProvider.select((v) => (v.session?.key, v.running)));
@@ -24,7 +23,7 @@ final agentLiveProvider = FutureProvider.autoDispose<List<AgentLiveSession>>((re
 /// The Host's own limits on sessions; null where it has none to set (an
 /// older Host).
 final agentHostSettingsProvider = FutureProvider.autoDispose<AgentHostSettings?>((ref) async {
-  final connection = ref.watch(activeConnectionProvider).value;
+  final connection = ref.watch(agentBackendsConnectionProvider);
   if (connection == null || !connection.client.canReachAgentBackends) return null;
   final channel = connection.client.openAgentChannel();
   try {
@@ -38,7 +37,7 @@ final agentHostSettingsProvider = FutureProvider.autoDispose<AgentHostSettings?>
 
 /// Sets one of the Host's limits or scan toggles. Null when set, else what went wrong.
 Future<String?> setAgentHostSettings(WidgetRef ref, {int? idleMinutes, int? maxLive, bool? scanWsl}) async {
-  final connection = ref.read(activeConnectionProvider).value;
+  final connection = ref.read(agentBackendsConnectionProvider);
   if (connection == null) return '';
   final channel = connection.client.openAgentChannel();
   try {
@@ -56,7 +55,7 @@ Future<String?> setAgentHostSettings(WidgetRef ref, {int? idleMinutes, int? maxL
 /// process stops; what was said stays, and a later message picks it up
 /// again). Null when they ended, else the first failure in a line.
 Future<String?> endAgentSessions(WidgetRef ref, Iterable<String> keys, {bool all = false}) async {
-  final connection = ref.read(activeConnectionProvider).value;
+  final connection = ref.read(agentBackendsConnectionProvider);
   if (connection == null) return '';
   final channel = connection.client.openAgentChannel();
   String? failure;

@@ -16,13 +16,21 @@ import 'package:dsh_app/desktop/ui/first_run.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
 import 'package:dsh_app/state/agent_host_state.dart';
+import 'package:dsh_app/state/agent_live_state.dart';
+import 'package:dsh_app/state/attachments.dart' show DraftAttachment;
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/engine_settings_state.dart' show EngineSettings, EngineSettingsController, engineSettingsProvider;
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/model_channels_state.dart';
+import 'package:dsh_app/state/sessions_state.dart' show sessionsProvider;
+import 'package:dsh_app/state/settings_state.dart' show settingsProvider;
+import 'package:dsh_app/ui/chat/agent_chat_screen.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/remote/agent_scan_widgets.dart';
 import 'package:dsh_app/ui/remote/agent_settings_page.dart';
 import 'package:dsh_app/ui/remote/agent_sign_in_page.dart' show AgentRowSpinner;
 import 'package:dsh_app/ui/remote/agents_page.dart';
+import 'package:dsh_app/ui/shell/drawer/agent_session_list.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -31,7 +39,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../chat/support/harness.dart' show testTheme;
+import '../chat/support/harness.dart' show FakeSessions, NoLocalEngine, TestSettings, testTheme;
 import 'support.dart';
 
 class _FakeScanCarrier extends DshCarrier {
@@ -890,5 +898,249 @@ void main() {
       expect(find.text('更新'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('AgentsPage, AgentSettingsPage, and agentLiveProvider use direct local agent host while dsh web loads', (
+      tester,
+    ) async {
+      final carrier = _FakeScanCarrier((endpoint, request) async {
+        if (endpoint == agentBackendsCallEndpoint) {
+          final only = request['only'];
+          if (only is List && only.isEmpty) {
+            return const RpcOk({
+              'v': 1,
+              'backends': <Object?>[],
+              'live': [
+                {'key': 'codex:1', 'backend': 'codex', 'status': 'idle', 'cwd': '/work', 'startedAt': 1},
+              ],
+            });
+          }
+          return const RpcOk({
+            'v': 1,
+            'backends': [
+              {
+                'id': 'codex',
+                'label': 'Codex',
+                'acp': false,
+                'installed': true,
+                'cliFound': true,
+                'status': 'ready',
+                'auth': 'ok',
+                'version': '0.174.0',
+              },
+            ],
+            'live': [
+              {'key': 'codex:1', 'backend': 'codex', 'status': 'idle', 'cwd': '/work', 'startedAt': 1},
+            ],
+          });
+        }
+        return const RpcError(DshRemoteException('unsupported', 'unsupported'));
+      });
+      final direct = HostConnection(
+        client: DshClient.withCarrier(carrier),
+        label: 'Desk',
+        kind: HostKind.computer,
+        hostId: HostRef.thisComputer.id,
+        isLocal: false,
+        hasDsh: false,
+      );
+      final overrides = <Override>[
+        activeHostProvider.overrideWith(_FixedThisComputerHost.new),
+        defaultHostProvider.overrideWithValue(HostRef.thisComputer),
+        thisHostAgentsConnectionProvider.overrideWithValue(direct),
+        // Simulate `dsh web` still booting indefinitely.
+        activeConnectionProvider.overrideWith((ref) => const AsyncLoading()),
+        agentHostProvider(HostRef.thisComputer).overrideWith(() => _UnsupportedAgentHost(HostRef.thisComputer)),
+        modelChannelsProvider.overrideWith((ref) async => null),
+      ];
+
+      await tester.pumpWidget(_wrapApp(const AgentsPage(), overrides));
+      await tester.pumpAndSettle();
+      expect(find.text('Codex'), findsOneWidget);
+      expect(find.textContaining('0.174.0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final container = ProviderScope.containerOf(tester.element(find.byType(AgentsPage)));
+      expect(container.read(agentBackendsConnectionProvider)?.isThisComputer, isTrue);
+      final live = await container.read(agentLiveProvider.future);
+      expect(live.map((s) => s.key), ['codex:1']);
+      await container.read(agentBackendChoiceProvider.notifier).select('codex');
+      expect(container.read(activeAgentBackendProvider), 'codex');
+
+      await tester.pumpWidget(_wrapApp(const AgentSettingsPage(backendId: 'codex'), overrides));
+      await tester.pumpAndSettle();
+      expect(find.text('Codex'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('0.174.0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AgentsPage keeps native DSH row when activeConnection hasDsh is true despite direct wrapper hasDsh false', (
+      tester,
+    ) async {
+      final carrier = _FakeScanCarrier((endpoint, request) async {
+        if (endpoint == agentBackendsCallEndpoint) {
+          return const RpcOk({
+            'v': 1,
+            'backends': [
+              {
+                'id': 'codex',
+                'label': 'Codex',
+                'acp': false,
+                'installed': true,
+                'cliFound': true,
+                'status': 'ready',
+                'auth': 'ok',
+                'version': '0.174.0',
+              },
+              {
+                'id': 'acp:dsh',
+                'label': 'DSH ACP Wrapper',
+                'acp': true,
+                'installed': true,
+                'cliFound': true,
+                'status': 'ready',
+              },
+            ],
+            'live': <Object?>[],
+          });
+        }
+        return const RpcError(DshRemoteException('unsupported', 'unsupported'));
+      });
+      final direct = HostConnection(
+        client: DshClient.withCarrier(carrier),
+        label: 'Desk',
+        kind: HostKind.computer,
+        hostId: HostRef.thisComputer.id,
+        isLocal: false,
+        hasDsh: false,
+      );
+      final dshConnection = HostConnection(
+        client: DshClient.withCarrier(carrier),
+        label: 'Desk',
+        kind: HostKind.computer,
+        hostId: HostRef.thisComputer.id,
+        isLocal: false,
+        hasDsh: true,
+      );
+      await tester.pumpWidget(
+        _wrapApp(const AgentsPage(), [
+          activeHostProvider.overrideWith(_FixedThisComputerHost.new),
+          defaultHostProvider.overrideWithValue(HostRef.thisComputer),
+          thisHostAgentsConnectionProvider.overrideWithValue(direct),
+          activeConnectionProvider.overrideWithValue(AsyncData<HostConnection?>(dshConnection)),
+          agentBackendChoiceProvider.overrideWith(() => _FixedBackendChoice('codex')),
+          agentHostProvider(HostRef.thisComputer).overrideWith(() => _UnsupportedAgentHost(HostRef.thisComputer)),
+          modelChannelsProvider.overrideWith((ref) async => null),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('agent-use-dsh')), findsOneWidget);
+      expect(find.text('DSH ACP Wrapper'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AgentSessionDrawerList and AgentChatScreen stay online via direct local agent host while dsh web loads', (
+      tester,
+    ) async {
+      final carrier = _FakeScanCarrier((endpoint, request) async {
+        if (endpoint == agentBackendsCallEndpoint) {
+          if (request['op'] == 'sessions') {
+            return const RpcOk({
+              'sessions': [
+                {'id': 's1', 'title': 'Saved Codex Chat', 'cwd': '/work', 'updatedAt': 1700000000000},
+              ],
+            });
+          }
+          return const RpcOk({
+            'v': 1,
+            'backends': [
+              {
+                'id': 'codex',
+                'label': 'Codex',
+                'acp': false,
+                'installed': true,
+                'cliFound': true,
+                'status': 'ready',
+                'auth': 'ok',
+              },
+            ],
+            'live': <Object?>[],
+          });
+        }
+        return const RpcError(DshRemoteException('unsupported', 'unsupported'));
+      });
+      final direct = HostConnection(
+        client: DshClient.withCarrier(carrier),
+        label: 'Desk',
+        kind: HostKind.computer,
+        hostId: HostRef.thisComputer.id,
+        isLocal: false,
+        hasDsh: false,
+      );
+      final chat = _RecordingAgentChat();
+      final overrides = <Override>[
+        activeHostProvider.overrideWith(_FixedThisComputerHost.new),
+        defaultHostProvider.overrideWithValue(HostRef.thisComputer),
+        thisHostAgentsConnectionProvider.overrideWithValue(direct),
+        activeConnectionProvider.overrideWith((ref) => const AsyncLoading()),
+        localConnectionProvider.overrideWith(NoLocalEngine.new),
+        sessionsProvider.overrideWith(() => FakeSessions()),
+        engineSettingsProvider.overrideWith(_NoEngineSettings.new),
+        settingsProvider.overrideWith(() => TestSettings()),
+        agentBackendChoiceProvider.overrideWith(() => _FixedBackendChoice('codex')),
+        agentChatProvider.overrideWith(() => chat),
+      ];
+
+      await tester.pumpWidget(_wrapApp(AgentSessionDrawerList(onClose: () {}), overrides));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved Codex Chat'), findsOneWidget);
+      expect(carrier.calls.any((c) => c.$2['op'] == 'sessions'), isTrue);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(_wrapApp(const AgentChatScreen(), overrides));
+      await tester.pumpAndSettle();
+      final composer = tester.widget<Composer>(find.byType(Composer));
+      expect(composer.connected, isTrue);
+      await tester.enterText(find.byType(TextField), 'hello from direct host');
+      await tester.pump();
+      composer.onSend();
+      await tester.pump();
+      expect(chat.sent, ['hello from direct host']);
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+class _FixedBackendChoice extends AgentBackendChoiceController {
+  _FixedBackendChoice(this._backend);
+  final String? _backend;
+
+  @override
+  String? build() => _backend;
+}
+
+class _NoEngineSettings extends EngineSettingsController {
+  @override
+  Future<EngineSettings?> build() async => null;
+}
+
+class _RecordingAgentChat extends AgentChatController {
+  final sent = <String>[];
+
+  @override
+  AgentChatView build() {
+    ref.keepAlive();
+    return AgentChatView(backendId: 'codex', connected: true);
+  }
+
+  @override
+  Future<bool> send(String text, {bool steer = false, List<DraftAttachment> images = const []}) async {
+    sent.add(text);
+    return true;
+  }
+}
+
+class _FixedThisComputerHost extends ActiveHostController {
+  @override
+  HostRef build() => HostRef.thisComputer;
 }

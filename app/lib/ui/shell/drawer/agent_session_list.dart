@@ -11,7 +11,6 @@ import '../../../desktop/ui/desktop_bits.dart' show desktopHoverFill;
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
-import '../../../state/connection_state.dart';
 import '../../../state/hosts_state.dart';
 import '../../../state/session_search.dart' show folderLabel;
 import '../../../state/workspaces_state.dart';
@@ -85,7 +84,7 @@ class AgentSessionsController extends Notifier<AgentSessionsState> {
 
   @override
   AgentSessionsState build() {
-    final connection = ref.watch(activeConnectionProvider).value;
+    final connection = ref.watch(agentBackendsConnectionProvider);
     final backend = ref.watch(activeAgentBackendProvider);
     final host = ref.watch(activeHostProvider);
     ref.onDispose(() => _soon?.cancel());
@@ -301,7 +300,7 @@ class _AgentSessionDrawerListState extends ConsumerState<AgentSessionDrawerList>
     // Opened, reconnected, or on another list while open: what changed on the Host
     // meanwhile is asked for behind the rows. Closed, nothing is asked.
     final shown = TickerMode.valuesOf(context).enabled && ModalRoute.isCurrentOf(context) != false;
-    final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+    final client = ref.watch(agentBackendsConnectionProvider.select((c) => c?.client));
     final which = (ref.watch(activeHostProvider), client, backend, cwd);
     final needsInitialLoad = client != null && !list.loaded && !list.refreshing && !list.failed;
     if (shown && (!_shown || which != _list || needsInitialLoad)) {

@@ -47,6 +47,7 @@ export class Neighbours {
       const entry = { node: id, reached: false };
       this.#seen.set(id, entry);
       entry.feed = this.#node.subscribe(`${id}/hive`, {}, entries => this.#told(entry, entries), { onGone: () => { entry.feed = undefined; } });
+      this.#rooms.look?.({ discover: true });
     }
     for (const entry of this.#seen.values()) {
       const reached = this.#node.reaches(entry.node);

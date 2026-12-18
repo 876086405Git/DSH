@@ -34,8 +34,11 @@ abstract interface class ComputerRoad {
   /// Where the DSH of that computer, at [port] on its loopback, answers on this device.
   Future<Uri> dshAddress(int port);
 
-  /// Cuts what runs over the way now, so its readers notice and try again.
-  void dropConnections();
+  /// Cuts what runs over the way to the host now, so its readers notice and try again.
+  void dropAgents();
+
+  /// Cuts what runs over the way to DSH now, leaving the agent host untouched.
+  void dropDsh();
 
   Future<void> close();
 }
@@ -59,7 +62,10 @@ class LoopbackRoad implements ComputerRoad {
   Future<Uri> dshAddress(int port) async => _loopback(port);
 
   @override
-  void dropConnections() {}
+  void dropAgents() {}
+
+  @override
+  void dropDsh() {}
 
   @override
   Future<void> close() async {}
@@ -114,7 +120,8 @@ class GatewayRoad implements ComputerRoad {
     if (!identical(_session, session) || _closed) return;
     _session = null;
     _ready = Completer<GatewaySession>();
-    dropConnections();
+    dropAgents();
+    dropDsh();
     onBroken?.call(reason);
   }
 
@@ -126,10 +133,10 @@ class GatewayRoad implements ComputerRoad {
   }
 
   @override
-  void dropConnections() {
-    _agents?.dropConnections();
-    _dsh?.dropConnections();
-  }
+  void dropAgents() => _agents?.dropConnections();
+
+  @override
+  void dropDsh() => _dsh?.dropConnections();
 
   @override
   Future<void> close() async {

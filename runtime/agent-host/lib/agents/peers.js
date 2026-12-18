@@ -112,8 +112,8 @@ export class Peers {
 
   // ── for rooms ──────────────────────────────────────────────────────────────
 
-  async around() {
-    const agents = (await Promise.all(this.#drivers.map(driver => driver.agents().catch(() => [])))).flat();
+  async around({ passive = false } = {}) {
+    const agents = (await Promise.all(this.#drivers.map(driver => driver.agents({ passive }).catch(() => [])))).flat();
     const sessions = this.#drivers.flatMap(driver => driver.sessions()).map(session => {
       const { doing, heard } = this.#parties.get(session.key)?.turn ?? {}, still = session.busy && !session.waiting && Date.now() - heard > STILL;
       return { ...session, ...(doing ? { doing } : {}), ...(still ? { still: heard } : {}) };

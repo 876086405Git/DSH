@@ -219,12 +219,12 @@ async function probePosixDesktopLock(home, effectiveEnv, knownPids) {
   return [];
 }
 
-/** `dataRoot`: where this host keeps what it knows of the DSH it started (`dsh/`). `home`/`env`/`detectExternal`: for tests. */
-export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, detectExternal }) {
+/** `dataRoot`: where this host keeps what it knows of the DSH it started (`dsh/`). `home`/`env`/`cliEnv`/`detectExternal`: for tests and shared env caching. */
+export function createDsh({ dataRoot, home = homedir(), env, cliEnv: sharedCliEnv, startMs = 55_000, detectExternal }) {
   const directory = join(dataRoot, 'dsh'), pidFile = join(directory, 'web.pid'), logFile = join(directory, 'web.log');
   const remotePidFile = join(home, '.dsh-app-remote', 'web.pid'), remoteLogFile = join(home, '.dsh-app-remote', 'web.log');
-  const cliEnv = env === undefined ? new CliEnvironmentManager({ home }) : undefined;
-  let installing, starting, stopping, restarting, versionCache, versionPending;
+  const cliEnv = env === undefined ? (sharedCliEnv ?? new CliEnvironmentManager({ home })) : undefined;
+  let installing, starting, stopping, restarting, versionCache, versionPending, externalCache, externalPending;
   let ownedPid, ownedExited = true, lifecycle = 0;
 
   async function resolveEnv(refresh = false) {
@@ -304,7 +304,23 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, d
       detected = await Promise.resolve(detectExternal({ knownPids, home, env: effectiveEnv })).catch(() => []);
     } else if (WINDOWS) {
       // Isolated tests pass a synthetic `env`; skip host-wide process scanning there.
-      if (env === undefined) detected = await probeWindowsDshProcesses(knownPids);
+      if (env === undefined) {
+        const key = [...knownPids].sort((a, b) => a - b).join(',');
+        if (externalCache && externalCache.key === key && Date.now() - externalCache.at < 3_000) {
+          detected = externalCache.value;
+        } else if (externalPending?.key === key) {
+          detected = await externalPending.promise;
+        } else {
+          const promise = probeWindowsDshProcesses(knownPids).then(value => {
+            externalCache = { key, at: Date.now(), value };
+            return value;
+          }).finally(() => {
+            if (externalPending?.promise === promise) externalPending = undefined;
+          });
+          externalPending = { key, promise };
+          detected = await promise;
+        }
+      }
     } else {
       detected = await probePosixDesktopLock(home, effectiveEnv, knownPids);
     }
@@ -319,7 +335,7 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, d
     return merged;
   }
 
-  async function status(ready) {
+  async function status(ready, { maxProbeMs } = {}) {
     const effectiveEnv = await resolveEnv(false);
     const command = findDsh({ home, env: effectiveEnv });
     let launch = ready, otherWeb = [];
@@ -333,10 +349,11 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, d
     }
     const externalProbe = externalOf(effectiveEnv, launch, otherWeb);
     let version = null, externalInstances = [];
-    if (ready) {
-      // Leave room in the client's 60s for a cold version/process probe after web is ready.
+    const probeBudgetMs = maxProbeMs ?? (ready ? 1000 : undefined);
+    if (probeBudgetMs !== undefined) {
+      // Leave room for slow cold version/process probes; pending promises stay warm for subsequent polls.
       const ac = new AbortController();
-      const timeout = delay(1000, undefined, { ref: false, signal: ac.signal }).catch(() => undefined);
+      const timeout = delay(probeBudgetMs, undefined, { ref: false, signal: ac.signal }).catch(() => undefined);
       const [v, ext] = await Promise.all([
         command ? Promise.race([versionOf(command, effectiveEnv), timeout.then(() => null)]) : Promise.resolve(null),
         Promise.race([externalProbe, timeout.then(() => otherWeb)]),
@@ -424,7 +441,7 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, d
   async function stopProcess(pid) {
     if (WINDOWS) {
       const stopped = await new Promise(resolve => {
-        execFile(TASKKILL, ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, failure => resolve(!failure));
+        execFile(TASKKILL, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 }, failure => resolve(!failure));
       });
       if (stopped) return;
     }
@@ -484,7 +501,8 @@ export function createDsh({ dataRoot, home = homedir(), env, startMs = 55_000, d
     /** Stops the host-managed `dsh web` (if any) and starts a fresh one. */
     restart,
     install: async () => {
-      installing ??= installPackages([{ name: PACKAGE, version: 'latest' }], { global: true }).finally(() => { installing = undefined; });
+      const effectiveEnv = await resolveEnv(false);
+      installing ??= installPackages([{ name: PACKAGE, version: 'latest' }], { global: true, env: effectiveEnv }).finally(() => { installing = undefined; });
       const result = await installing;
       if (result.code !== 0) throw Object.assign(new Error(`installing DSH failed: ${result.tail.slice(-3).join(' ')}`), { code: 'install-failed' });
       versionCache = undefined;

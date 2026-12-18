@@ -33,7 +33,6 @@ import '../../state/agent_backend_state.dart';
 import '../../state/agent_channel_switch.dart';
 import '../../state/agent_settings_state.dart';
 import '../../state/android_features.dart';
-import '../../state/connection_state.dart';
 import '../../state/model_channels_state.dart';
 import '../common/app_dialog.dart';
 import '../common/expand_reveal.dart';
@@ -158,7 +157,7 @@ class _AgentSignInPageState extends ConsumerState<AgentSignInPage> {
   @override
   void initState() {
     super.initState();
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null) {
       _checking = false;
     } else {

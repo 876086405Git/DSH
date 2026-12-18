@@ -32,7 +32,6 @@ import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_settings_state.dart';
 import '../../state/model_channels_state.dart';
-import '../../state/connection_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
 import '../chat/agent/agent_mode_sheet.dart' show agentModeSubtitle;
@@ -136,7 +135,7 @@ class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
     final l10n = context.l10n;
     final colors = DshColors.of(context);
     void push(Route<void> route) => unawaited(Navigator.of(context).push(route));
-    final connection = ref.watch(activeConnectionProvider).value;
+    final connection = ref.watch(agentBackendsConnectionProvider);
     final snapshot = ref.watch(agentBackendsProvider);
     final backend = snapshot.value?.backends.where((b) => b.id == _id).firstOrNull;
     if (backend == null) {
