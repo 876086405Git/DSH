@@ -2,6 +2,54 @@
 
 每个版本先中文、后英文。发版时把对应版本的正文（不含版本标题）作为 Release 正文，见 `docs/release.md`。
 
+## 2.1.2 · 2026-12-19
+
+### 中文
+
+这是 `2.1.1` 之后的一次体验精修与底层解耦更新：为 Windows 桌面端补齐一键安装器、四步首启向导与应用内自更新，彻底将 Agent 扫描与连接控制面从 `dsh web` 解耦，带来手机与桌面双端一致的默认启动项与蜂巢群管改名能力，并全新升级了单环水晶成员轮盘。
+
+如果 DSH Go 帮到了你，欢迎去 [GitHub 给仓库点一颗 Star](https://github.com/ccch1mneyyy/dsh-go) 支持一下！
+
+#### 新功能
+
+- **Windows 桌面端一键安装器、首启向导与应用内自更新（`dsh-go-windows-x64-2.1.2-setup.exe` / 便携 `.zip`）。**
+  - 新增 Inno Setup 一键安装包（支持免管理员静默覆盖升级与自动更新校验），同时继续提供解压即用的便携版压缩包。
+  - 首启提供 4 步图形化引导向导（本机 Agent 扫描、偏好设置、手机配对与就绪），并接入桌面端侧栏与托盘应用内更新检查和一键安装重启。
+- **双端默认启动项与按需拉起 DSH。**
+  - 手机端与桌面端现均可在「设置 → Agent」中为每台主机单独指定默认启动引擎（跟随上次 / DSH / Antigravity / Codex / Claude / 自定义 ACP），冷启动首帧直达目标引擎且临时切聊不覆盖默认项。
+  - 桌面端默认启动外部 Agent 时不再强制拉起 `dsh web`，SSH 远程主机新增「仅使用外部 Agent（不装 DSH）」模式，启动与切换更轻快。
+- **蜂巢（Agent Hive）群管升级与全新 v2 单环水晶成员轮盘。**
+  - 双端补齐蜂巢解散房间、移出成员与成员自定义改名能力（不中断当前会话、跨设备 CRDT 同步，完整支持中文昵称与多词 `@提及`）。
+  - 全新升级单环水晶弯月成员轮盘 + 底侧一体化正排焦点名片：浅色模式消除右上角暗角，支持桌面右键秒开、停驻悬停高亮、向左下拖拽零延迟拉出、滚轮切人与 `Esc` 独立收起，并将模糊与图标动画隔离至纯合成层。
+
+#### 修复
+
+- **桌面端退出与生命周期根治。** 退出时立即隐藏窗口并优雅清理本机托管 `agent-host` 与 `dsh web`（不再残留后台 `node.exe`），同步修复 Windows Win32 析构顺序导致的偶发崩溃（`0xc0000005`/`0xc000041d`）；升级或卸载安装器前自动精确停机。
+- **解耦 `dsh web` 绑定与打包构建号透传。** 解除首次向导扫描、UI 状态与远程 SSH 路径对 `dsh web` 的强绑定；修复桌面构建脚本未透传 `DSH_APP_VERSION` 导致升级后本机 `~/.dsh-go/host` 跳过热更新的问题；修复宽屏嵌套 `Overlay` 下轮盘偏移与侧栏拖动热区。
+
+### English
+
+This release follows `2.1.1` with major Desktop ergonomics, DSH decoupling, Hive management upgrades, and a redesigned radial member picker: a one-click Windows installer with a 4-step setup wizard and in-app auto-updater, per-host default startup agents across mobile and desktop, Hive room/member management with live custom renaming, and a crisp v2 single-ring Liquid Glass member dial.
+
+If DSH Go helps your workflow, please consider [giving the repository a Star on GitHub](https://github.com/ccch1mneyyy/dsh-go)!
+
+#### New Features
+
+- **Windows Desktop one-click installer, setup wizard & in-app auto-updater (`dsh-go-windows-x64-2.1.2-setup.exe` / portable `.zip`).**
+  - Ships an Inno Setup one-click installer alongside the portable zip, supporting non-admin upgrades and SHA-256 verified in-app updates from the sidebar and system tray.
+  - Adds a 4-step onboarding wizard covering local Agent discovery, preferences, and phone pairing.
+- **Cross-platform default startup agent & lazy DSH startup.**
+  - Both mobile and desktop now let you choose a per-host default startup engine under Settings → Agents (Follow last used, DSH, Antigravity, Codex, Claude, or custom ACP), preloaded before first frame without temporary chat switches overwriting your default.
+  - Desktop no longer forces `dsh web` to start when launching directly into external agents, and SSH hosts now support an Agents-only mode (`SshDshMode.none`) without installing DSH.
+- **Agent Hive management parity & v2 Liquid Glass member dial.**
+  - Added room deletion, member removal, and live custom seat renaming across desktop and mobile without interrupting running sessions, synced via CRDT with full CJK and multi-word `@mention` support.
+  - Redesigned `HiveDial` into a clean single-ring crystal crescent with an integrated upright nameplate pill, airy light-mode backdrop, instant drag-to-open, desktop right-click/hover/scroll/`Esc` controls, and zero-`saveLayer` compositor-only animations.
+
+#### Fixes
+
+- **Clean Desktop shutdown & Win32 crash fix.** Desktop now hides immediately on quit, gracefully stops the bundled `agent-host` and `dsh web` with zero orphaned `node.exe` processes, stops exact-path bundled hosts during installer upgrades/uninstalls, and fixes Win32 teardown order crashes on Windows.
+- **Decoupled `agent-host` paths & Desktop build version propagation.** Removed unnecessary `dsh web` coupling from wizard scanning, connection state, and non-DSH UI paths; passed UTC+8 `DSH_APP_VERSION` in `build-desktop.ps1` so `~/.dsh-go/host` upgrades cleanly on every release; fixed wide-screen nested-`Overlay` dial anchoring and sidebar drag hotzones.
+
 ## 2.1.1 · 2026-12-18
 
 ### 中文
