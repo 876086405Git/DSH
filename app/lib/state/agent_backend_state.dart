@@ -875,6 +875,7 @@ class AgentChatController extends Notifier<AgentChatView> {
       _touched = false;
       _unsaved = true;
     }
+    _reconcileRunning(attachment.events);
     _events = List.of(attachment.events);
     _settledAt = _events.length;
     _key = session.key;
@@ -913,9 +914,34 @@ class AgentChatController extends Notifier<AgentChatView> {
 
   /// A conversation shown without its session does not run.
   void _rest() {
-    if (!_transcript.running) return;
+    if (_transcript.status == 'idle') return;
     _transcript.status = 'idle';
     _touched = true;
+  }
+
+  /// When a trimmed log lost `turn.start` while the Host still reports an
+  /// active turn (and the tail did not end or idle the turn), keep running.
+  void _reconcileRunning(List<AgentEvent> events) {
+    if (_turn == null || _transcript.running || _explicitlyStopped(events)) return;
+    _transcript.status = 'running';
+    _touched = true;
+  }
+
+  static bool _explicitlyStopped(List<AgentEvent> events) {
+    for (var i = events.length - 1; i >= 0; i--) {
+      final event = events[i];
+      if (event['parentCallId'] != null) continue;
+      switch (event['type']) {
+        case 'turn.end':
+          return true;
+        case 'session.status':
+          final status = event['status'];
+          return status != 'running' && status != 'requires-action';
+        case 'turn.start' || 'assistant.attempt.start' || 'assistant.delta' || 'tool.call' || 'tool.output':
+          return false;
+      }
+    }
+    return false;
   }
 
   /// The session is gone from the Host (it ended there, or was closed to make
@@ -1034,9 +1060,12 @@ class AgentChatController extends Notifier<AgentChatView> {
   void _onPush(AgentChannelPush push) {
     switch (push) {
       case AgentEventsPush(:final key, :final events, :final turn, :final reset) when key == state.session?.key:
+        final wasRunning = _transcript.running;
         _turn = turn;
         if (reset) {
           _transcript.reset(events);
+          _touched = false;
+          _reconcileRunning(events);
           _events = List.of(events);
           _settledAt = _events.length;
         } else {
@@ -1061,6 +1090,7 @@ class AgentChatController extends Notifier<AgentChatView> {
             !reset &&
             events.isNotEmpty &&
             events.every(_isStreamDelta) &&
+            wasRunning == _transcript.running &&
             _transcript.running &&
             !pendingSettled &&
             !hasToast &&

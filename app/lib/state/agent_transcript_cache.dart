@@ -26,6 +26,9 @@ List<AgentEvent> settleAgentEvents(List<AgentEvent> events) {
     switch (event['type']) {
       case 'assistant.attempt.end':
         ended.add(event['attemptId']);
+      case 'assistant.message'
+          when event['parentCallId'] == null && event['attemptId'] != null && event['canonical'] != false:
+        ended.add(event['attemptId']);
       case 'tool.result':
         resulted.add((event['callId'], event['parentCallId']));
     }

@@ -439,7 +439,7 @@ class AgentTranscript {
         final number = asInt(event['turn']) ?? (_turns.keys.lastOrNull ?? 0) + 1;
         _openTurn = number;
         _turns[number] = _Turn(number, ++_cursor, _time(event));
-        if (status == 'idle') status = 'running';
+        if (status != 'requires-action') status = 'running';
       case 'turn.end':
         _turnEnd(event);
       case 'user.message':
@@ -467,6 +467,7 @@ class AgentTranscript {
         ];
       case 'assistant.attempt.start':
         _draft(asString(event['attemptId']) ?? '');
+        _markRunning();
       case 'assistant.delta':
         _delta(event);
       case 'assistant.message':
@@ -713,6 +714,10 @@ class AgentTranscript {
     return key;
   }
 
+  void _markRunning() {
+    if (status == 'idle') status = 'running';
+  }
+
   void _delta(JsonMap event) {
     final delta = asMapOrEmpty(event['delta']);
     final kind = asString(delta['kind']);
@@ -724,6 +729,7 @@ class AgentTranscript {
     final key = _draft(asString(event['attemptId']) ?? '');
     final item = _items[key]! as AssistantChatItem;
     if (!item.streaming) return;
+    _markRunning();
     final text = asString(delta['text']) ?? '';
     _put(
       key,
@@ -772,6 +778,7 @@ class AgentTranscript {
     final key = 'tool:$callId';
     final existing = _items[key] as ToolChatItem?;
     if (existing != null && existing.status != ToolStatus.streaming) return;
+    _markRunning();
     final normal = _normalize(name, partial ?? '{}', null);
     if (normal.hidden) return;
     _toolRow[callId] = key;
@@ -789,6 +796,7 @@ class AgentTranscript {
   }
 
   void _toolCall(JsonMap event) {
+    _markRunning();
     final callId = asString(event['callId']) ?? '';
     final seq = _at(event['seq']);
     final key = 'tool:$callId';
@@ -827,6 +835,7 @@ class AgentTranscript {
   void _toolOutput(JsonMap event) {
     _setTool(asString(event['callId']), (tool) {
       if (tool.status != ToolStatus.running) return tool;
+      _markRunning();
       return _tool(tool, parts: [TextPart(_tail(tool.resultText + (asString(event['text']) ?? ''), 4096))]);
     });
   }

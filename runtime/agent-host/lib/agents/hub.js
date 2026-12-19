@@ -84,6 +84,10 @@ const CONTEXT_MOVES = new Set(['turn.end', 'compaction.end', 'model.changed']);
 const notesOf = event => {
   switch (event.type) {
     case 'assistant.delta': return { k: `a/${event.attemptId}` };
+    case 'assistant.message':
+      return event.parentCallId === undefined && event.attemptId !== undefined && event.canonical !== false
+        ? { x: `a/${event.attemptId}` }
+        : undefined;
     case 'assistant.attempt.end': return { x: `a/${event.attemptId}` };
     case 'tool.output': return { k: `o/${event.parentCallId ?? ''}/${event.callId}` };
     case 'tool.result': return { x: `o/${event.parentCallId ?? ''}/${event.callId}` };
@@ -1337,7 +1341,8 @@ export class AgentHub {
     for (const lease of leases) this.#notifyLease(lease, 'bind', key);
     const startedAt = Date.now();
     const live = {
-      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, leases, endLeases, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
+      // Reserve one feed slot for the single compacted host.state entry so logOf(live) still retains MAX_LOG events.
+      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG + 1 }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, leases, endLeases, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(), asks: new Asks(() => this.#peers?.asking()),
       instructionFiles: new Map(),
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
@@ -2190,10 +2195,11 @@ export class AgentHub {
     live.feed.append(event, notesOf(event));
   }
 
-  /** What clients get beside the events goes to feed readers as an entry of its own, when it changed. */
+  /** What clients get beside the events goes to feed readers as an entry of its own, when it changed or was trimmed out. */
   #tellState(live, { instanceId, activeTurn, cost }) {
     const state = { type: 'host.state', instanceId, activeTurn, cost }, text = JSON.stringify(state);
-    if (text === live.state) return;
+    const pos = live.feed.keys.get('host.state')?.at(-1);
+    if (text === live.state && pos !== undefined && live.feed.entries.has(pos)) return;
     live.state = text;
     this.#log(live, state);
   }
@@ -2390,6 +2396,7 @@ export class AgentHub {
 
   #updateTurns(live, batch, { notify = true } = {}) {
     for (const event of batch) {
+      if (event.parentCallId !== undefined) continue;
       if (event.type === 'turn.start') {
         const previous = live.openTurns.get(event.turn);
         if (previous) previous.ambiguous = true;

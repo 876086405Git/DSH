@@ -601,4 +601,159 @@ void main() {
     transcript.reset(const []);
     expect((transcript.mode, transcript.syntheticBypass), (null, false));
   });
+
+  test('turn.start enters running from disposed and non-idle statuses while preserving requires-action', () {
+    final transcript = AgentTranscript()
+      ..reset([
+        {'type': 'session.status', 'status': 'disposed'},
+      ]);
+    expect(transcript.running, isFalse);
+
+    transcript.apply([turnStart(1)]);
+    expect((transcript.status, transcript.running), ('running', true));
+
+    transcript.apply([
+      {'type': 'session.status', 'status': 'requires-action'},
+      turnStart(2),
+    ]);
+    expect((transcript.status, transcript.running), ('requires-action', true));
+
+    transcript.apply([turnEnd('completed', 2)]);
+    expect((transcript.status, transcript.running), ('idle', false));
+  });
+
+  test('active streaming and tool events recover running after trimmed turn.start or out-of-order idle', () {
+    // Mid-turn reset whose log was trimmed past turn.start: streaming draft restores running.
+    final trimmed = AgentTranscript()
+      ..reset([
+        {'type': 'assistant.attempt.start', 'attemptId': 'a1', 'turn': 1, 'step': 2, 'time': 2},
+        {
+          'type': 'assistant.delta',
+          'attemptId': 'a1',
+          'index': 0,
+          'time': 3,
+          'delta': {'kind': 'reasoning', 'text': 'thinking...'},
+        },
+      ]);
+    expect((trimmed.status, trimmed.running), ('running', true));
+    trimmed.apply([turnEnd('completed', 1)]);
+    expect((trimmed.status, trimmed.running), ('idle', false));
+
+    // Out-of-order session.status: idle while turn keeps streaming deltas / tools recovers immediately.
+    final transcript = AgentTranscript()
+      ..reset([
+        turnStart(1),
+        {'type': 'session.status', 'status': 'idle'},
+      ]);
+    expect(transcript.running, isFalse);
+
+    transcript.apply([
+      {
+        'type': 'assistant.delta',
+        'attemptId': 'a2',
+        'index': 0,
+        'time': 4,
+        'delta': {'kind': 'reasoning', 'text': 'still going'},
+      },
+    ]);
+    expect((transcript.status, transcript.running), ('running', true));
+
+    transcript.apply([
+      {'type': 'session.status', 'status': 'idle'},
+      call(5, 't1', 'Bash', {'command': 'ls'}),
+    ]);
+    expect((transcript.status, transcript.running), ('running', true));
+
+    transcript.apply([
+      {'type': 'session.status', 'status': 'idle'},
+      {'type': 'tool.output', 'callId': 't1', 'text': 'out'},
+    ]);
+    expect((transcript.status, transcript.running), ('running', true));
+
+    transcript.apply([
+      {'type': 'session.status', 'status': 'idle'},
+      {
+        'type': 'assistant.delta',
+        'attemptId': 'a3',
+        'index': 0,
+        'time': 6,
+        'delta': {'kind': 'tool-args', 'callId': 't2', 'name': 'Write', 'partialJson': '{"file_path":"a.dart"'},
+      },
+    ]);
+    expect((transcript.status, transcript.running), ('running', true));
+
+    transcript.apply([turnEnd('completed', 1)]);
+    expect((transcript.status, transcript.running), ('idle', false));
+  });
+
+  test('settled, late, background, subagent, and disposed events never cause false running', () {
+    final transcript = AgentTranscript()
+      ..reset([
+        turnStart(1),
+        {'type': 'assistant.attempt.start', 'attemptId': 'a1', 'turn': 1, 'step': 1, 'time': 2},
+        {
+          'type': 'assistant.message',
+          'seq': 1,
+          'attemptId': 'a1',
+          'time': 3,
+          'canonical': true,
+          'blocks': [
+            {'type': 'text', 'text': 'done'},
+          ],
+        },
+        call(2, 't1', 'Bash', {'command': 'echo ok'}),
+        result(3, 't1', text: 'ok'),
+        turnEnd('completed', 1),
+      ]);
+    expect(transcript.running, isFalse);
+
+    // Late deltas/output on settled rows, background task output, and subagent lane calls stay idle.
+    transcript.apply([
+      {
+        'type': 'assistant.delta',
+        'attemptId': 'a1',
+        'index': 0,
+        'time': 4,
+        'delta': {'kind': 'text', 'text': 'late'},
+      },
+      {
+        'type': 'assistant.delta',
+        'attemptId': 'a1',
+        'index': 0,
+        'time': 5,
+        'delta': {'kind': 'tool-args', 'callId': 't1', 'name': 'Bash', 'partialJson': '{}'},
+      },
+      {'type': 'tool.output', 'callId': 't1', 'text': 'late output'},
+      {'type': 'task.start', 'taskId': 'bg1', 'kind': 'shell', 'description': 'watch', 'time': 6},
+      {'type': 'task.output', 'taskId': 'bg1', 'text': 'tick', 'time': 7},
+      call(4, 'sub1', 'Read', {'file_path': 'a.dart'}, parent: 'lane1'),
+    ]);
+    expect((transcript.status, transcript.running), ('idle', false));
+
+    // Explicit session.status: idle without turn.end (e.g. backend systemError) settles to idle.
+    transcript.apply([
+      turnStart(2),
+      {'type': 'session.status', 'status': 'idle'},
+    ]);
+    expect((transcript.status, transcript.running), ('idle', false));
+
+    // requires-action and disposed are not clobbered by streaming deltas.
+    transcript.apply([
+      {'type': 'session.status', 'status': 'requires-action'},
+      {'type': 'assistant.attempt.start', 'attemptId': 'a2', 'turn': 2, 'step': 1, 'time': 8},
+    ]);
+    expect(transcript.status, 'requires-action');
+
+    transcript.apply([
+      {'type': 'session.status', 'status': 'disposed'},
+      {
+        'type': 'assistant.delta',
+        'attemptId': 'a2',
+        'index': 0,
+        'time': 9,
+        'delta': {'kind': 'text', 'text': 'late after dispose'},
+      },
+    ]);
+    expect((transcript.status, transcript.running), ('disposed', false));
+  });
 }
