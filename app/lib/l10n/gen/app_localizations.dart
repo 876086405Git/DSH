@@ -33779,6 +33779,444 @@ abstract class L10n {
   /// **'启动时进入'**
   String get modeStartup;
 
+  /// No description provided for @plugslotsSurfaceSettingsItems.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置项'**
+  String get plugslotsSurfaceSettingsItems;
+
+  /// No description provided for @plugslotsSurfaceChatHeaderActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'对话顶栏按钮'**
+  String get plugslotsSurfaceChatHeaderActions;
+
+  /// No description provided for @plugslotsSurfaceEmptyStateStarters.
+  ///
+  /// In zh, this message translates to:
+  /// **'新对话推荐'**
+  String get plugslotsSurfaceEmptyStateStarters;
+
+  /// No description provided for @plugslotsSurfaceQuickPanelEntries.
+  ///
+  /// In zh, this message translates to:
+  /// **'快捷面板入口'**
+  String get plugslotsSurfaceQuickPanelEntries;
+
+  /// No description provided for @plugslotsSurfaceDrawerShortcuts.
+  ///
+  /// In zh, this message translates to:
+  /// **'抽屉快捷入口'**
+  String get plugslotsSurfaceDrawerShortcuts;
+
+  /// No description provided for @plugslotsSurfaceDrawerSessionBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'会话列表徽标'**
+  String get plugslotsSurfaceDrawerSessionBadge;
+
+  /// No description provided for @plugslotsSurfaceOverviewCards.
+  ///
+  /// In zh, this message translates to:
+  /// **'对话总览卡片'**
+  String get plugslotsSurfaceOverviewCards;
+
+  /// No description provided for @plugslotsSurfaceFilesActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件操作'**
+  String get plugslotsSurfaceFilesActions;
+
+  /// No description provided for @plugslotsSurfaceDiffActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'代码差异操作'**
+  String get plugslotsSurfaceDiffActions;
+
+  /// No description provided for @plugslotsSurfaceArtifactsActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'产物操作'**
+  String get plugslotsSurfaceArtifactsActions;
+
+  /// No description provided for @plugslotsSurfaceTerminalToolbar.
+  ///
+  /// In zh, this message translates to:
+  /// **'终端工具栏'**
+  String get plugslotsSurfaceTerminalToolbar;
+
+  /// No description provided for @plugslotsSurfaceComposerCommands.
+  ///
+  /// In zh, this message translates to:
+  /// **'斜杠命令'**
+  String get plugslotsSurfaceComposerCommands;
+
+  /// No description provided for @plugslotsSurfaceComposerMentions.
+  ///
+  /// In zh, this message translates to:
+  /// **'@ 提及来源'**
+  String get plugslotsSurfaceComposerMentions;
+
+  /// No description provided for @plugslotsSurfaceMessageFences.
+  ///
+  /// In zh, this message translates to:
+  /// **'消息视图块'**
+  String get plugslotsSurfaceMessageFences;
+
+  /// No description provided for @plugslotsSurfaceComposerDocks.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入框停靠条'**
+  String get plugslotsSurfaceComposerDocks;
+
+  /// No description provided for @plugslotsSurfaceThemes.
+  ///
+  /// In zh, this message translates to:
+  /// **'外观主题'**
+  String get plugslotsSurfaceThemes;
+
+  /// No description provided for @plugslotsSurfaceCanvases.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线画布'**
+  String get plugslotsSurfaceCanvases;
+
+  /// No description provided for @plugslotsPluginSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'来自「{plugin}」'**
+  String plugslotsPluginSource(String plugin);
+
+  /// No description provided for @plugslotsMoreSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多插件设置'**
+  String get plugslotsMoreSettings;
+
+  /// No description provided for @plugslotsHeaderMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多插件操作'**
+  String get plugslotsHeaderMore;
+
+  /// No description provided for @plugslotsQuickPanelSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件快捷入口'**
+  String get plugslotsQuickPanelSection;
+
+  /// No description provided for @plugslotsDrawerShortcuts.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件快捷方式'**
+  String get plugslotsDrawerShortcuts;
+
+  /// No description provided for @plugslotsTerminalToolbar.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件命令'**
+  String get plugslotsTerminalToolbar;
+
+  /// No description provided for @plugslotsTerminalRunConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在终端执行命令？'**
+  String get plugslotsTerminalRunConfirmTitle;
+
+  /// No description provided for @plugslotsTerminalRunConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{plugin}」想在 {cwd} 执行：\n{command}'**
+  String plugslotsTerminalRunConfirmBody(String plugin, String cwd, String command);
+
+  /// No description provided for @plugslotsTerminalRunAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行'**
+  String get plugslotsTerminalRunAction;
+
+  /// No description provided for @plugslotsFilesActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件文件操作'**
+  String get plugslotsFilesActions;
+
+  /// No description provided for @plugslotsDiffActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件差异操作'**
+  String get plugslotsDiffActions;
+
+  /// No description provided for @plugslotsArtifactsActions.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件产物操作'**
+  String get plugslotsArtifactsActions;
+
+  /// No description provided for @plugslotsWantsDiff.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{plugin}」要读取这段差异'**
+  String plugslotsWantsDiff(String plugin);
+
+  /// No description provided for @plugslotsFenceExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开「{plugin}」视图'**
+  String plugslotsFenceExpand(String plugin);
+
+  /// No description provided for @plugslotsFenceSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看源码'**
+  String get plugslotsFenceSource;
+
+  /// No description provided for @plugslotsFenceLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在载入插件视图…'**
+  String get plugslotsFenceLoading;
+
+  /// No description provided for @plugslotsDockPin.
+  ///
+  /// In zh, this message translates to:
+  /// **'置顶停靠条'**
+  String get plugslotsDockPin;
+
+  /// No description provided for @plugslotsHeaderPin.
+  ///
+  /// In zh, this message translates to:
+  /// **'置顶顶栏按钮'**
+  String get plugslotsHeaderPin;
+
+  /// No description provided for @plugslotsDrawerPin.
+  ///
+  /// In zh, this message translates to:
+  /// **'置顶抽屉快捷入口'**
+  String get plugslotsDrawerPin;
+
+  /// No description provided for @plugslotsPinLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'该位置最多置顶 {max} 项'**
+  String plugslotsPinLimit(int max);
+
+  /// No description provided for @plugslotsExternalAgentHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用当前主机桥接提供的插件'**
+  String get plugslotsExternalAgentHint;
+
+  /// No description provided for @plugslotsAttachFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能附加来自「{plugin}」的文件'**
+  String plugslotsAttachFailed(String plugin);
+
+  /// No description provided for @plugslotsAttachLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'一次最多附加 {count} 个文件，单个不超过 8 MiB'**
+  String plugslotsAttachLimit(int count);
+
+  /// No description provided for @plugslotsPromptSubmit.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定'**
+  String get plugslotsPromptSubmit;
+
+  /// No description provided for @plugslotsPromptCancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消'**
+  String get plugslotsPromptCancel;
+
+  /// No description provided for @plugslotsBeforeSendSwitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送前检查消息'**
+  String get plugslotsBeforeSendSwitch;
+
+  /// No description provided for @plugslotsBeforeSendSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许在发送前审阅或提醒草稿，默认关闭'**
+  String get plugslotsBeforeSendSubtitle;
+
+  /// No description provided for @plugslotsBeforeSendBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{plugin}」拦截了发送：{warning}'**
+  String plugslotsBeforeSendBlocked(String plugin, String warning);
+
+  /// No description provided for @plugslotsBeforeSendSendAnyway.
+  ///
+  /// In zh, this message translates to:
+  /// **'忽略并直接发送'**
+  String get plugslotsBeforeSendSendAnyway;
+
+  /// No description provided for @plugslotsBeforeSendConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{plugin}」的发送前提醒'**
+  String plugslotsBeforeSendConfirmTitle(String plugin);
+
+  /// No description provided for @plugslotsBeforeSendUseModified.
+  ///
+  /// In zh, this message translates to:
+  /// **'采用修改并发送'**
+  String get plugslotsBeforeSendUseModified;
+
+  /// No description provided for @plugslotsBeforeSendSendOriginal.
+  ///
+  /// In zh, this message translates to:
+  /// **'发原文'**
+  String get plugslotsBeforeSendSendOriginal;
+
+  /// No description provided for @plugslotsBeforeSendModifiedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{plugin}」已修改草稿，请确认后再发'**
+  String plugslotsBeforeSendModifiedToast(String plugin);
+
+  /// No description provided for @plugslotsClearData.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除插件数据'**
+  String get plugslotsClearData;
+
+  /// No description provided for @plugslotsClearDataDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清除插件数据'**
+  String get plugslotsClearDataDone;
+
+  /// No description provided for @plugslotsThemesSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件主题'**
+  String get plugslotsThemesSection;
+
+  /// No description provided for @plugslotsThemesEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无插件提供的主题'**
+  String get plugslotsThemesEmpty;
+
+  /// No description provided for @plugslotsThemePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览'**
+  String get plugslotsThemePreview;
+
+  /// No description provided for @plugslotsThemeApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用主题'**
+  String get plugslotsThemeApply;
+
+  /// No description provided for @plugslotsThemeSafeModeFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'安全模式下已暂时停用插件主题'**
+  String get plugslotsThemeSafeModeFallback;
+
+  /// No description provided for @plugslotsThemeUnavailableFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件主题不可用，已恢复默认外观'**
+  String get plugslotsThemeUnavailableFallback;
+
+  /// No description provided for @plugslotsCanvasLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在载入插件画布…'**
+  String get plugslotsCanvasLoading;
+
+  /// No description provided for @plugslotsCanvasUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'此平台暂不支持插件画布'**
+  String get plugslotsCanvasUnavailable;
+
+  /// No description provided for @plugslotsCanvasFallbackAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'改用原生面板'**
+  String get plugslotsCanvasFallbackAction;
+
+  /// No description provided for @plugslotsCanvasCrashed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件画布已停止响应'**
+  String get plugslotsCanvasCrashed;
+
+  /// No description provided for @plugslotsCanvasCircuitOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{plugin}」画布多次异常，已暂时停用'**
+  String plugslotsCanvasCircuitOpen(String plugin);
+
+  /// No description provided for @plugslotsCanvasOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无法加载插件画布资源'**
+  String get plugslotsCanvasOffline;
+
+  /// No description provided for @plugslotsCanvasOpenLinkTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开外部链接 {host}？'**
+  String plugslotsCanvasOpenLinkTitle(String host);
+
+  /// No description provided for @plugslotsCanvasRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新载入'**
+  String get plugslotsCanvasRetry;
+
+  /// No description provided for @marketFlagBeforeSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送前检查消息'**
+  String get marketFlagBeforeSend;
+
+  /// No description provided for @marketFlagBeforeSendBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'声明了发送前拦截钩子，需你手动授权后才能读取或修改待发草稿'**
+  String get marketFlagBeforeSendBody;
+
+  /// No description provided for @marketFlagCanvas.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线沙箱画布'**
+  String get marketFlagCanvas;
+
+  /// No description provided for @marketFlagCanvasBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'包含仅加载本地静态资源、无外网权限的自定义画布视图'**
+  String get marketFlagCanvasBody;
+
+  /// No description provided for @marketFeatureNativeCanvas.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线画布'**
+  String get marketFeatureNativeCanvas;
+
+  /// No description provided for @marketFeatureNativeTheme.
+  ///
+  /// In zh, this message translates to:
+  /// **'外观主题'**
+  String get marketFeatureNativeTheme;
+
+  /// No description provided for @marketFeatureNativeHooks.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件钩子'**
+  String get marketFeatureNativeHooks;
+
   /// No description provided for @nearbyThisChat.
   ///
   /// In zh, this message translates to:

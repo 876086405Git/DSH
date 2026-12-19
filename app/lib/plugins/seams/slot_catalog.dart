@@ -4,6 +4,8 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../native/native_model.dart' show NativeSurface;
+
 /// DSH release the table was extracted from.
 const slotCatalogRelease = '0.3.0-rc.2';
 
@@ -232,6 +234,53 @@ abstract final class Slots {
   ];
 }
 
+/// Official web slots covered natively when a plugin ships the corresponding
+/// enabled NA v1.5 surface. Never includes [SeatPolicy.never] replacement
+/// points, `wraps-owner-content` HOC slots, or `plugins.item.control`.
+const Map<String, Set<NativeSurface>> nativeCoveredSlots = {
+  // Settings items
+  'settings.general.item': {NativeSurface.settingsItems},
+  'settings.general.group.data.item': {NativeSurface.settingsItems},
+  'settings.general.group.display.item': {NativeSurface.settingsItems},
+  'settings.general.group.interaction.item': {NativeSurface.settingsItems},
+  'settings.general.group.notifications.item': {NativeSurface.settingsItems},
+  'settings.general.group.updates.item': {NativeSurface.settingsItems},
+  // Chat header actions
+  'conversation.session.header.actions': {NativeSurface.chatHeaderActions},
+  'conversation.session.header.utilities': {NativeSurface.chatHeaderActions},
+  // Composer dock & input controls
+  'conversation.composer.dock': {NativeSurface.composerDocks, NativeSurface.composerStrip},
+  'conversation.input.dock': {NativeSurface.composerDocks, NativeSurface.composerStrip},
+  'conversation.input.left': {NativeSurface.composerActions, NativeSurface.composerTools},
+  'conversation.input.right': {NativeSurface.composerActions, NativeSurface.composerTools},
+  // Empty state starters
+  'conversation.hero.options': {NativeSurface.emptyStateStarters},
+  // Sidebar / drawer entries & session badges
+  'sidebar.panellist': {NativeSurface.quickPanelEntries},
+  'sidebar.footer.action': {NativeSurface.drawerShortcuts},
+  'sidebar.session.row.leading': {NativeSurface.drawerSessionBadge},
+  'sidebar.session.row.trailing': {NativeSurface.drawerSessionBadge},
+  // Session overview cards
+  'conversation.session.panel.section': {NativeSurface.overviewCards},
+  // Files & deliverables actions
+  'deliverables.file.actions': {NativeSurface.filesActions, NativeSurface.artifactsActions},
+  'deliverables.review.file.actions': {NativeSurface.filesActions, NativeSurface.artifactsActions},
+  'sidebar.right.tab.files.actions': {NativeSurface.filesActions, NativeSurface.artifactsActions},
+  // Diff / forge actions
+  'forge.changes.file.menu': {NativeSurface.diffActions},
+  'forge.changes.toolbar': {NativeSurface.diffActions},
+  'forge.diff.comment.actions': {NativeSurface.diffActions},
+  // Message actions & turn footnotes
+  'conversation.chat.assistant-actions': {NativeSurface.messageActions},
+  'conversation.chat.user-actions': {NativeSurface.messageActions},
+  'conversation.chat.selection-actions': {NativeSurface.messageActions},
+  'conversation.chat.turnTail': {NativeSurface.turnNote},
+  // Plugin detail actions / badges / sections
+  'plugins.detail.actions': {NativeSurface.panel, NativeSurface.canvases},
+  'plugins.detail.badge': {NativeSurface.panel, NativeSurface.canvases},
+  'plugins.detail.section': {NativeSurface.panel, NativeSurface.canvases},
+};
+
 /// Current and retained remote-host slots; presence does not imply occupancy.
 SlotInfo? slotInfo(String key) => slotCatalog[key] ?? _legacySlotCatalog[key];
 
@@ -317,6 +366,7 @@ const Map<String, SlotInfo> slotCatalog = {
     'conversation.chat.selection-actions',
     SlotKind.list,
     SlotScope.session,
+    policy: SeatPolicy.message,
   ),
   'conversation.chat.text-interaction': SlotInfo(
     'conversation.chat.text-interaction',
@@ -330,7 +380,12 @@ const Map<String, SlotInfo> slotCatalog = {
     SlotScope.session,
     policy: SeatPolicy.message,
   ),
-  'conversation.chat.user-actions': SlotInfo('conversation.chat.user-actions', SlotKind.list, SlotScope.session),
+  'conversation.chat.user-actions': SlotInfo(
+    'conversation.chat.user-actions',
+    SlotKind.list,
+    SlotScope.session,
+    policy: SeatPolicy.message,
+  ),
   'conversation.chat.user.before': SlotInfo('conversation.chat.user.before', SlotKind.chain, SlotScope.session),
   'conversation.chat.user.images': SlotInfo(
     'conversation.chat.user.images',

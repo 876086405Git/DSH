@@ -25,8 +25,21 @@ const marketRiskFlagLevels = <String, MarketRisk>{
   'shell': MarketRisk.medium,
   'filesystem': MarketRisk.medium,
   'obfuscated': MarketRisk.medium,
+  'before-send': MarketRisk.medium,
   'network': MarketRisk.low,
+  'canvas': MarketRisk.low,
   'not-adapted': MarketRisk.low,
+};
+
+/// Known `dshGo.features` labels advertised by the official market sidecar.
+const marketKnownFeatures = <String>{
+  'native-slots',
+  'native-cards',
+  'media',
+  'settings-page',
+  'native-canvas',
+  'native-theme',
+  'native-hooks',
 };
 
 /// At most this many screenshots are shown.

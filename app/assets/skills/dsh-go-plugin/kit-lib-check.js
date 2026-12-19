@@ -9,8 +9,8 @@
 //
 // Exit codes: 0 nothing that stops anything (notes allowed), 1 some items do not
 // apply, 2 the plugin's native part or the view does not apply at all, 3 cannot read.
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { delimiter, dirname, join, relative, resolve } from 'node:path'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ICON, LIMITS, SEMVER } from './bridge/limits.js'
 import { checkManifest as bridgeCheckManifest, insidePackage } from './bridge/manifest.js'
@@ -37,6 +37,23 @@ const WORDS = {
       c['composer.tools'] && `加号工具 ${c['composer.tools']}`,
       c['session.actions'] && `对话操作 ${c['session.actions']}`,
       c['turn.note'] && `回合尾注 ${c['turn.note']}`,
+      c['settings.items'] && `设置项 ${c['settings.items']}`,
+      c['chat.header.actions'] && `顶栏按钮 ${c['chat.header.actions']}`,
+      c['emptyState.starters'] && `空态卡片 ${c['emptyState.starters']}`,
+      c['quickPanel.entries'] && `快捷入口 ${c['quickPanel.entries']}`,
+      c['drawer.shortcuts'] && `抽屉快捷 ${c['drawer.shortcuts']}`,
+      c['drawer.sessionBadge'] && `会话徽章 ${c['drawer.sessionBadge']}`,
+      c['overview.cards'] && `概览卡 ${c['overview.cards']}`,
+      c['files.actions'] && `文件操作 ${c['files.actions']}`,
+      c['diff.actions'] && `Diff 操作 ${c['diff.actions']}`,
+      c['artifacts.actions'] && `产物操作 ${c['artifacts.actions']}`,
+      c['terminal.toolbar'] && `终端按键 ${c['terminal.toolbar']}`,
+      c['composer.commands'] && `斜杠命令 ${c['composer.commands']}`,
+      c['composer.mentions'] && `@ 提及源 ${c['composer.mentions']}`,
+      c['message.fences'] && `围栏渲染 ${c['message.fences']}`,
+      c['composer.docks'] && `停靠面板 ${c['composer.docks']}`,
+      c.themes && `主题 ${c.themes}`,
+      c.canvases && `离线画布 ${c.canvases}`,
     ].filter(Boolean).join(' · '),
     view: (where, budget) => `视图 ${where}（${{ toolCard: '工具卡', panel: '面板', strip: '状态条' }[budget]}）`,
     viewOk: '能显示', viewFatal: '整块无法显示：', viewProblems: (n) => `，${n} 处问题`,
@@ -78,6 +95,23 @@ const WORDS = {
       c['composer.tools'] && `${c['composer.tools']} plus-panel tool(s)`,
       c['session.actions'] && `${c['session.actions']} chat action(s)`,
       c['turn.note'] && `${c['turn.note']} turn note`,
+      c['settings.items'] && `${c['settings.items']} setting(s)`,
+      c['chat.header.actions'] && `${c['chat.header.actions']} header action`,
+      c['emptyState.starters'] && `${c['emptyState.starters']} starter(s)`,
+      c['quickPanel.entries'] && `${c['quickPanel.entries']} quick entry(s)`,
+      c['drawer.shortcuts'] && `${c['drawer.shortcuts']} drawer shortcut`,
+      c['drawer.sessionBadge'] && `${c['drawer.sessionBadge']} session badge`,
+      c['overview.cards'] && `${c['overview.cards']} overview card`,
+      c['files.actions'] && `${c['files.actions']} file action(s)`,
+      c['diff.actions'] && `${c['diff.actions']} diff action(s)`,
+      c['artifacts.actions'] && `${c['artifacts.actions']} artifact action(s)`,
+      c['terminal.toolbar'] && `${c['terminal.toolbar']} terminal key(s)`,
+      c['composer.commands'] && `${c['composer.commands']} slash command(s)`,
+      c['composer.mentions'] && `${c['composer.mentions']} mention source(s)`,
+      c['message.fences'] && `${c['message.fences']} fence renderer(s)`,
+      c['composer.docks'] && `${c['composer.docks']} dock`,
+      c.themes && `${c.themes} theme(s)`,
+      c.canvases && `${c.canvases} canvas(es)`,
     ].filter(Boolean).join(' · '),
     view: (where, budget) => `View ${where} (${{ toolCard: 'tool card', panel: 'panel', strip: 'strip' }[budget]})`,
     viewOk: 'renders', viewFatal: 'does not render: ', viewProblems: (n) => `, ${n} problem(s)`,
@@ -136,6 +170,104 @@ function iconIssues(pkgJson, w) {
  * language. `registrations`: what the host half registered (from --load); without
  * it every handler is assumed present, so only static problems show.
  */
+const CANVAS_EXTS = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.woff2'])
+const MAX_CANVAS_SCAN_ENTRIES = 500
+const MAX_CANVAS_SCAN_DEPTH = 8
+
+function canvasTargetSegments(realRoot, targetReal) {
+  if (!targetReal.startsWith(realRoot + sep)) return undefined
+  const rel = relative(realRoot, targetReal)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined
+  const segs = rel.split(sep)
+  if (segs.some((s) => s === '' || s === '.' || s === '..' || s.startsWith('.') || s.includes('/') || s.includes('\\') || s.includes('\0'))) {
+    return undefined
+  }
+  return segs
+}
+
+/** Static file-count, byte-budget and symlink-containment checks for declared offline canvases. */
+function canvasBudgetIssues(pkgJson, dir) {
+  const out = []
+  const list = pkgJson.dshGo?.contributes?.canvases
+  if (!Array.isArray(list)) return out
+  list.forEach((c, idx) => {
+    if (typeof c?.root !== 'string') return
+    const rootDir = insidePackage(dir, c.root)
+    if (rootDir === undefined) return
+    let realRoot
+    try {
+      realRoot = realpathSync(rootDir)
+      if (!statSync(realRoot).isDirectory()) return
+    } catch { return }
+    let count = 0
+    let totalBytes = 0
+    let scannedEntries = 0
+    const ptr = `/dshGo/contributes/canvases/${idx}/root`
+    const walk = (cur, depth) => {
+      for (const name of readdirSync(cur).sort()) {
+        scannedEntries++
+        if (scannedEntries > MAX_CANVAS_SCAN_ENTRIES) {
+          out.push({ path: ptr, code: 'too-many', severity: 'error', message: `canvas exceeds ${MAX_CANVAS_SCAN_ENTRIES} scanned entries` })
+          return false
+        }
+        if (name.startsWith('.') || name.includes('\\') || name.includes('\0')) continue
+        const full = join(cur, name)
+        const lst = lstatSync(full)
+        let targetReal
+        try { targetReal = realpathSync(full) } catch {
+          out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas contains a broken link (${name})` })
+          return false
+        }
+        if (targetReal !== realRoot && !targetReal.startsWith(realRoot + sep)) {
+          out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas link escapes declared root (${name})` })
+          return false
+        }
+        const st = lst.isSymbolicLink() ? statSync(targetReal) : lst
+        if (st.isDirectory()) {
+          if (lst.isSymbolicLink()) {
+            out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas directory symlinks are not allowed (${name})` })
+            return false
+          }
+          if (depth >= MAX_CANVAS_SCAN_DEPTH) {
+            out.push({ path: ptr, code: 'too-many', severity: 'error', message: `canvas directory depth exceeds ${MAX_CANVAS_SCAN_DEPTH}` })
+            return false
+          }
+          if (!walk(full, depth + 1)) return false
+          continue
+        }
+        if (!st.isFile()) continue
+        const realSegs = canvasTargetSegments(realRoot, targetReal)
+        if (lst.isSymbolicLink() && realSegs === undefined) {
+          out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas link targets hidden or forbidden path (${name})` })
+          return false
+        }
+        if (!CANVAS_EXTS.has(extname(name).toLowerCase())) continue
+        if (realSegs === undefined || !CANVAS_EXTS.has(extname(realSegs[realSegs.length - 1]).toLowerCase())) {
+          out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas link targets hidden or unsupported file (${name})` })
+          return false
+        }
+        count++
+        if (count > LIMITS.canvasMaxFiles) {
+          out.push({ path: ptr, code: 'too-many', severity: 'error', message: `canvas exceeds ${LIMITS.canvasMaxFiles} static files` })
+          return false
+        }
+        if (st.size > LIMITS.canvasFileBytes) {
+          out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas file ${name} exceeds ${LIMITS.canvasFileBytes} bytes` })
+          return false
+        }
+        totalBytes += st.size
+        if (totalBytes > LIMITS.canvasTotalBytes) {
+          out.push({ path: ptr, code: 'invalid-field', severity: 'error', message: `canvas total size exceeds ${LIMITS.canvasTotalBytes} bytes` })
+          return false
+        }
+      }
+      return true
+    }
+    walk(realRoot, 0)
+  })
+  return out
+}
+
 export function checkManifest(pkgJson, options = {}) {
   const w = words(options.lang)
   const dir = resolve(options.dir ?? '.')
@@ -147,7 +279,20 @@ export function checkManifest(pkgJson, options = {}) {
     const r = bridgeCheckManifest(pkgJson, dir, {
       locale,
       app: options.app,
-      ...(regs === undefined ? { handlers: 'assume' } : { handlers: [...regs.handlers, ...regs.panels], panels: regs.panels, strips: regs.strips, notes: regs.notes, dataPanels: regs.dataPanels }),
+      ...(regs === undefined ? { handlers: 'assume' } : {
+        handlers: [...regs.handlers, ...regs.panels, ...(regs.overviewCards ?? []), ...(regs.docks ?? []), ...(regs.canvases ?? [])],
+        panels: regs.panels,
+        strips: regs.strips,
+        notes: regs.notes,
+        overviewCards: regs.overviewCards,
+        docks: regs.docks,
+        canvases: regs.canvases,
+        sessionBadges: regs.sessionBadges,
+        mentions: regs.mentions,
+        fences: regs.fences,
+        settings: regs.settings,
+        dataPanels: regs.dataPanels,
+      }),
     })
     first ??= r
     for (const i of r.issues) {
@@ -159,12 +304,16 @@ export function checkManifest(pkgJson, options = {}) {
     }
   }
   if (first.state === 'absent') return null
-  issues.push(...iconIssues(pkgJson, w))
+  issues.push(...iconIssues(pkgJson, w), ...canvasBudgetIssues(pkgJson, dir))
   const row = first.plugin
   const counts = Object.fromEntries(Object.entries(row.contributes).map(([k, v]) => [k, v.length]))
-  const rawPanels = pkgJson.dshGo?.contributes?.panels
-  const panels = Array.isArray(rawPanels) ? rawPanels : []
-  return { state: row.state, title: row.title, counts, contributes: row.contributes, issues, panels }
+  const rawList = (k) => (Array.isArray(pkgJson.dshGo?.contributes?.[k]) ? pkgJson.dshGo.contributes[k] : [])
+  const staticViews = [
+    ...rawList('panels').map((item) => ({ item, maxBytes: LIMITS.viewBytes })),
+    ...rawList('overview.cards').map((item) => ({ item, maxBytes: LIMITS.cardBytes })),
+    ...rawList('composer.docks').map((item) => ({ item, maxBytes: LIMITS.dockBytes })),
+  ]
+  return { state: row.state, title: row.title, counts, contributes: row.contributes, issues, panels: staticViews }
 }
 
 // ── package basics ────────────────────────────────────────────────────────
@@ -311,8 +460,24 @@ async function loadIn(pkgJson, dir, w) {
       }
     }
   }
-  const feeds = [...host.parsed.items['composer.strip'], ...(host.parsed.items['turn.note'] ?? [])]
-    .map((item) => host.subscribe(item.id, { sessionId: 'check-session' }))
+  for (const item of [...(host.parsed.items['overview.cards'] ?? []), ...(host.parsed.items['composer.docks'] ?? [])]) {
+    for (const locale of LOCALES) {
+      try {
+        const r = await host.view(item.id, { sessionId: 'check-session' }, { locale })
+        if (r.source === 'file') break
+        views.push({ where: `${item.id} · ${locale}`, view: r.view, budget: 'panel' })
+      } catch (error) {
+        if (error?.code === 'no-handler') continue
+        notes.push({ path: `/runtime/${item.id}`, code: 'load', severity: 'error', message: w.viewFailed(item.id, String(error?.message ?? error)) })
+      }
+    }
+  }
+  const feeds = [
+    ...host.parsed.items['composer.strip'],
+    ...(host.parsed.items['turn.note'] ?? []),
+    ...(host.parsed.items['drawer.sessionBadge'] ?? []),
+  ].map((item) => host.subscribe(item.id, { sessionId: 'check-session' }))
+  if (host.registrations().settings) feeds.push(host.subscribe('settings.items', {}))
   // A data function may be async: wait for it to finish starting, but not for one that never does.
   let timer
   await Promise.race([
@@ -360,7 +525,9 @@ export async function checkPlugin(dirOrFile, options = {}) {
       for (const v of loaded.views) report.views.push({ where: v.where, ...checkView(v.view, { budget: v.budget, lang: options.lang }) })
     }
     // Static view files: the bridge checked size and JSON; the app checks the rest.
-    for (const panel of report.manifest.panels) {
+    for (const entry of report.manifest.panels) {
+      const panel = entry?.item ?? entry
+      const maxBytes = entry?.maxBytes ?? LIMITS.viewBytes
       if (typeof panel?.view !== 'string') continue
       // Use the bridge's path policy, including real-path containment. A raw
       // string prefix accepts sibling directories and follows rejected symlinks.
@@ -369,7 +536,7 @@ export async function checkPlugin(dirOrFile, options = {}) {
       const where = relative(dir, file)
       try {
         const st = statSync(file)
-        if (!st.isFile() || st.size > LIMITS.viewBytes) continue
+        if (!st.isFile() || st.size > maxBytes) continue
         report.views.push({ where, ...checkView(readFileSync(file, 'utf8'), { budget: 'panel', lang: options.lang }) })
       } catch (error) {
         report.views.push({ where, unreadable: w.readFailed(where, error.message) })

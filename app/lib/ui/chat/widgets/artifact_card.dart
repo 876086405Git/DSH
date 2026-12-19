@@ -7,16 +7,19 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:dsh_client/dsh_client.dart' show DshGoScope;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../plugins/native/native_model.dart' show NativeSurface;
 import '../../../state/android_features.dart';
 import '../../../state/artifact_files.dart';
 import '../../../state/artifacts.dart';
 import '../../common/app_sheet.dart';
 import '../../common/sheet_title_bar.dart';
+import '../../plugins/native/native_context_actions.dart' show NativeContextActionGroups, nativeArtifactId;
 import '../../session/workspace_files.dart' show formatBytes;
 import '../../settings/settings_widgets.dart' show SettingsTile;
 import '../../share/share_entry.dart' show shareArtifact;
@@ -222,6 +225,19 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       artifact: _artifact,
       canFetch: files.canFetch,
       officeToPdf: files.canConvertOffice,
+      extraBuilder: (sheet) => NativeContextActionGroups(
+        surface: NativeSurface.artifactsActions,
+        scope: DshGoScope(
+          sessionId: widget.sessionId,
+          path: _artifact.path,
+          artifactId: nativeArtifactId(_artifact),
+          backend: 'dsh',
+        ),
+        pathForFilter: _artifact.path,
+        hostContext: context,
+        hostRef: ref,
+        onBeforeRun: () => Navigator.pop(sheet),
+      ),
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -529,6 +545,7 @@ Future<ArtifactAction?> showArtifactMenu(
   required Artifact artifact,
   required bool canFetch,
   bool officeToPdf = false,
+  WidgetBuilder? extraBuilder,
 }) {
   final l10n = context.l10n;
   final harmony = ProviderScope.containerOf(context, listen: false).read(operatingSystemProvider) == 'ohos';
@@ -605,6 +622,7 @@ Future<ArtifactAction?> showArtifactMenu(
                     ),
                 ],
               ),
+              if (extraBuilder case final build?) build(sheet),
               const SizedBox(height: 12),
             ],
           ),

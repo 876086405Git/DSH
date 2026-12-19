@@ -7,7 +7,16 @@ import 'package:dsh_client/dsh_client.dart';
 import '../../../l10n/l10n.dart';
 
 /// What a reference points at.
-enum MentionKind { file, folder, session }
+enum MentionKind { file, folder, session, plugin }
+
+/// Canonical inline plugin mention token: `@[Label](dsh-plugin:<ref>)`.
+final RegExp pluginMentionPattern = RegExp(r'@\[((?:\\.|[^\]\\\n])+)\]\(dsh-plugin:([^)\s]+)\)');
+
+/// Formats a plugin mention as an inline chip token.
+String formatPluginMention(String ref, String label) {
+  final escaped = label.replaceAll(r'\', r'\\').replaceAll(']', r'\]').replaceAll('\n', ' ');
+  return '@[$escaped](dsh-plugin:$ref)';
+}
 
 /// One reference span `[start, end)` of a text, and how it reads.
 class MentionToken {
@@ -23,6 +32,15 @@ class MentionToken {
         end: start + raw.length,
         kind: MentionKind.session,
         label: unescapeMentionLabel(session[1]!),
+      );
+    }
+    final plugin = pluginMentionPattern.matchAsPrefix(raw);
+    if (plugin != null && plugin.end == raw.length) {
+      return MentionToken(
+        start: start,
+        end: start + raw.length,
+        kind: MentionKind.plugin,
+        label: unescapeMentionLabel(plugin[1]!),
       );
     }
     if (raw.length < 2 || !raw.startsWith('@')) return null;
@@ -101,6 +119,9 @@ List<MentionToken> parseMessageMentions(String text, {Iterable<String> labels = 
   final tokens = <MentionToken>[];
   for (final m in sessionMentionPattern.allMatches(text)) {
     tokens.add(MentionToken(start: m.start, end: m.end, kind: MentionKind.session, label: unescapeMentionLabel(m[1]!)));
+  }
+  for (final m in pluginMentionPattern.allMatches(text)) {
+    tokens.add(MentionToken(start: m.start, end: m.end, kind: MentionKind.plugin, label: unescapeMentionLabel(m[1]!)));
   }
   bool free(int start, int end) => !tokens.any((t) => t.start < end && start < t.end);
 

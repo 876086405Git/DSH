@@ -21,6 +21,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../l10n/l10n.dart';
 import '../../media/gallery.dart' show imageProviderBytes, mediaChannelProvider;
 import '../../media/video.dart';
+import '../../plugins/native/native_model.dart' show NativeSurface;
 import '../../state/artifact_files.dart';
 import '../../state/artifacts.dart';
 import '../../state/image_snapshots.dart';
@@ -33,6 +34,7 @@ import '../../feel/feel.dart';
 import '../files/file_glyph.dart';
 import '../files/table_view.dart';
 import '../files/workspace_browser.dart' show WorkspaceCardSliver, WorkspaceSearchField;
+import '../plugins/native/native_context_actions.dart' show NativeContextActionGroups, nativeArtifactId;
 import '../session/workspace_files.dart' show formatBytes;
 import '../share/share_entry.dart' show shareArtifact;
 import '../shell/page_frame.dart';
@@ -440,11 +442,25 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
   Future<void> _menu() async {
     final epoch = _selectionEpoch;
     final files = ref.read(artifactFilesProvider);
+    final artifact = _artifact;
     final action = await showArtifactMenu(
       context,
-      artifact: _artifact,
+      artifact: artifact,
       canFetch: files.canFetch,
       officeToPdf: files.canConvertOffice,
+      extraBuilder: (sheet) => NativeContextActionGroups(
+        surface: NativeSurface.artifactsActions,
+        scope: DshGoScope(
+          sessionId: widget.sessionId,
+          path: artifact.path,
+          artifactId: nativeArtifactId(artifact),
+          backend: 'dsh',
+        ),
+        pathForFilter: artifact.path,
+        hostContext: context,
+        hostRef: ref,
+        onBeforeRun: () => Navigator.pop(sheet),
+      ),
     );
     if (action != null && mounted && epoch == _selectionEpoch) await _act(action);
   }

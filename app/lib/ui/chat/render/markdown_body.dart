@@ -18,6 +18,8 @@ import '../../../state/workspace_state.dart';
 import '../../common/edge_fade.dart';
 import '../../common/streaming_cursor.dart';
 import '../../theme/app_icons.dart';
+import '../../plugins/native/native_fence_block.dart';
+import '../../plugins/native/native_message_scope.dart';
 import '../../plugins/native/native_taps.dart' show openConfirmedLink;
 import '../../theme/theme.dart';
 import '../artifact_preview.dart';
@@ -556,6 +558,22 @@ class MarkdownBody extends StatefulWidget {
         trailing: code.contains(_cursorSentinel) ? _cursorSpan(style) : null,
       );
     }
+    // Plugin `message.fences` only apply to chat replies inside a NativeMessageScope
+    // (never theme previews, release notes, forum posts or standalone markdown).
+    final messageScope = NativeMessageScope.maybeOf(context);
+    if (messageScope != null && language != null && language.isNotEmpty && _hasProviderScope(context)) {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final fence = matchNativeFence(container, language: language, backend: messageScope.backend);
+      if (fence != null) {
+        return NativeFenceBlock(
+          fence: fence,
+          language: language,
+          source: code.replaceAll(_cursorSentinel, ''),
+          streaming: !closed && (code.contains(_cursorSentinel) || _RevealStreaming.of(context)),
+          closed: closed,
+        );
+      }
+    }
     return CodeBlock(
       code: code.replaceAll(_cursorSentinel, ''),
       // 围栏信息串可能带属性(```json title="…"),只取第一个 token。
@@ -680,6 +698,9 @@ class _MarkdownBodyState extends State<MarkdownBody> {
   /// Finished code blocks of a revealed reply: see [_RevealStreaming.blocks].
   final _blocks = <String, Widget>{};
 
+  /// Per-message auto-expand budget for `message.fences` plugin views.
+  final _fenceBudget = NativeFenceBudgetController();
+
   /// Drawn in blocks ([MarkdownBody.blockLength]). Decided once and kept: a
   /// streamed reply keeps its tree when it finishes.
   late bool _blocked = _wantsBlocks();
@@ -713,6 +734,7 @@ class _MarkdownBodyState extends State<MarkdownBody> {
         oldWidget.repairBareViews != widget.repairBareViews;
     if (modeChanged) _preparation = null;
     if (oldWidget.text != widget.text || modeChanged) {
+      if (!widget.text.startsWith(oldWidget.text)) _fenceBudget.reset();
       _source = _prepare();
     }
     _blocked = _blocked || _wantsBlocks();
@@ -849,9 +871,12 @@ class _MarkdownBodyState extends State<MarkdownBody> {
     }
     if (widget.reveal) markdown = _RevealStreaming(streaming: widget.streaming, blocks: _blocks, child: markdown);
     if (widget.selectable) markdown = SelectionArea(selectionControls: glassSelectionControls, child: markdown);
-    return MarkdownImageFont(
-      size: body.fontSize!,
-      child: MarkdownGalleryScope(child: markdown),
+    return NativeFenceBudget(
+      controller: _fenceBudget,
+      child: MarkdownImageFont(
+        size: body.fontSize!,
+        child: MarkdownGalleryScope(child: markdown),
+      ),
     );
   }
 }

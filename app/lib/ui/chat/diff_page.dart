@@ -7,10 +7,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/native/native_model.dart' show NativeAction;
+import '../../plugins/native/native_state.dart' show nativeContributionsProvider, nativeDiffActionsProvider;
+import '../../state/connection_state.dart' show activeConnectionProvider;
+import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../common/side_insets.dart';
+import '../plugins/native/native_context_actions.dart' show filterNativeActionsForPath, showNativeDiffActionsSheet;
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -26,22 +32,38 @@ bool _wrapPreference = true;
 
 /// 一组文件的改动:顶上一排文件胶囊,左右滑切换文件;每个文件是带行号的
 /// 统一 diff。右上角:换行开关、复制补丁。
-class ChangeDiffPage extends StatefulWidget {
-  const ChangeDiffPage({super.key, required this.files, this.initialIndex = 0, this.title});
+class ChangeDiffPage extends ConsumerStatefulWidget {
+  const ChangeDiffPage({
+    super.key,
+    required this.files,
+    this.initialIndex = 0,
+    this.title,
+    this.sessionId,
+    this.backend = 'dsh',
+  });
 
   final List<FileChange> files;
   final int initialIndex;
   final String? title;
+  final String? sessionId;
+  final String backend;
 
-  static Route<void> route(List<FileChange> files, {int initialIndex = 0, String? title}) => MaterialPageRoute<void>(
-    builder: (_) => ChangeDiffPage(files: files, initialIndex: initialIndex, title: title),
+  static Route<void> route(
+    List<FileChange> files, {
+    int initialIndex = 0,
+    String? title,
+    String? sessionId,
+    String backend = 'dsh',
+  }) => MaterialPageRoute<void>(
+    builder: (_) =>
+        ChangeDiffPage(files: files, initialIndex: initialIndex, title: title, sessionId: sessionId, backend: backend),
   );
 
   @override
-  State<ChangeDiffPage> createState() => _ChangeDiffPageState();
+  ConsumerState<ChangeDiffPage> createState() => _ChangeDiffPageState();
 }
 
-class _ChangeDiffPageState extends State<ChangeDiffPage> {
+class _ChangeDiffPageState extends ConsumerState<ChangeDiffPage> {
   late final PageController _pages = PageController(initialPage: widget.initialIndex);
   late int _index = widget.initialIndex.clamp(0, widget.files.length - 1);
   bool _wrap = _wrapPreference;
@@ -101,6 +123,16 @@ class _ChangeDiffPageState extends State<ChangeDiffPage> {
     const barHeight = 56.0;
     final added = files.fold(0, (sum, f) => sum + f.added);
     final removed = files.fold(0, (sum, f) => sum + f.removed);
+    final sessionId = widget.sessionId ?? (widget.backend == 'dsh' ? ref.watch(currentSessionProvider) : null);
+    // Standalone previews/tests without an active session or connection stay
+    // decoupled from activeConnectionProvider so they never boot local runtime.
+    final watchPlugins =
+        sessionId != null || ref.exists(nativeContributionsProvider) || ref.exists(activeConnectionProvider);
+    final diffActions = watchPlugins
+        ? ref.watch(nativeDiffActionsProvider(widget.backend))
+        : const <NativeAction>[];
+    final currentFile = files[_index];
+    final hasFileActions = filterNativeActionsForPath(diffActions, currentFile.path).isNotEmpty;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dshSystemOverlay(theme.brightness),
@@ -160,6 +192,23 @@ class _ChangeDiffPageState extends State<ChangeDiffPage> {
                           ),
                           const SizedBox(width: 8),
                           GlassIconButton(icon: AppIcons.copy, tooltip: l10n.activityDiffCopy, onPressed: _copyPatch),
+                          if (hasFileActions) ...[
+                            const SizedBox(width: 8),
+                            GlassIconButton(
+                              key: const ValueKey('diff-plugin-actions'),
+                              icon: AppIcons.more,
+                              tooltip: l10n.plugslotsDiffActions,
+                              onPressed: () => unawaited(
+                                showNativeDiffActionsSheet(
+                                  context,
+                                  ref,
+                                  file: currentFile,
+                                  sessionId: sessionId,
+                                  backend: widget.backend,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -188,12 +237,30 @@ class _ChangeDiffPageState extends State<ChangeDiffPage> {
                     controller: _pages,
                     itemCount: files.length,
                     onPageChanged: _onPage,
-                    itemBuilder: (context, i) => FileDiffPane(
-                      key: ValueKey(files[i].path),
-                      file: files[i],
-                      wrap: _wrap,
-                      bottomInset: padding.bottom,
-                    ),
+                    itemBuilder: (context, i) {
+                      final file = files[i];
+                      final hasPluginActions = filterNativeActionsForPath(diffActions, file.path).isNotEmpty;
+                      return FileDiffPane(
+                        key: ValueKey(file.path),
+                        file: file,
+                        wrap: _wrap,
+                        bottomInset: padding.bottom,
+                        onHunkActions: !hasPluginActions
+                            ? null
+                            : (hunk, hunkIndex, label) => unawaited(
+                                showNativeDiffActionsSheet(
+                                  context,
+                                  ref,
+                                  file: file,
+                                  hunk: hunk,
+                                  hunkIndex: hunkIndex,
+                                  hunkLabel: label,
+                                  sessionId: sessionId,
+                                  backend: widget.backend,
+                                ),
+                              ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -303,8 +370,10 @@ sealed class _Row {
 }
 
 final class _HunkRow extends _Row {
-  const _HunkRow(this.text);
+  const _HunkRow(this.text, {this.hunk, this.hunkIndex});
   final String text;
+  final DiffHunk? hunk;
+  final int? hunkIndex;
 }
 
 final class _LineRow extends _Row {
@@ -315,7 +384,7 @@ final class _LineRow extends _Row {
   final int? newNo;
 }
 
-List<_Row> _rowsOf(FileChange file) {
+List<_Row> _rowsOf(FileChange file, {bool ensureHunkHeaders = false}) {
   final rows = <_Row>[];
   final hunks = file.hunks;
   if (hunks.isEmpty) {
@@ -341,9 +410,11 @@ List<_Row> _rowsOf(FileChange file) {
       if (hunk.newStart case final at? when !file.created) appL10n.activityDiffFromLine(at),
     ];
     if (parts.isNotEmpty) {
-      rows.add(_HunkRow(parts.join(' · ')));
+      rows.add(_HunkRow(parts.join(' · '), hunk: hunk, hunkIndex: i));
     } else if (i > 0) {
-      rows.add(const _HunkRow('…'));
+      rows.add(_HunkRow('…', hunk: hunk, hunkIndex: i));
+    } else if (ensureHunkHeaders) {
+      rows.add(_HunkRow(appL10n.activityDiffHunkNumber(nth), hunk: hunk, hunkIndex: i));
     }
     var oldNo = hunk.oldStart;
     var newNo = hunk.newStart;
@@ -371,17 +442,24 @@ String _body(String text) => text.isEmpty ? '' : text.substring(1);
 /// 一个文件的整页 diff:文件头(目录、事实、复制路径)+ 行号栏 + 代码。
 /// 不换行时整块横向滚动(行号跟着走,手机上留给代码的宽度更多)。
 class FileDiffPane extends StatelessWidget {
-  const FileDiffPane({super.key, required this.file, required this.wrap, this.bottomInset = 0});
+  const FileDiffPane({
+    super.key,
+    required this.file,
+    required this.wrap,
+    this.bottomInset = 0,
+    this.onHunkActions,
+  });
 
   final FileChange file;
   final bool wrap;
   final double bottomInset;
+  final void Function(DiffHunk hunk, int hunkIndex, String label)? onHunkActions;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final dsh = DshColors.of(context);
-    final rows = _rowsOf(file);
+    final rows = _rowsOf(file, ensureHunkHeaders: onHunkActions != null);
     final lines = rows.whereType<_LineRow>();
     final hasOld = lines.any((l) => l.oldNo != null);
     final hasNew = lines.any((l) => l.newNo != null);
@@ -404,6 +482,31 @@ class FileDiffPane extends StatelessWidget {
         Widget row(int i) {
           final r = rows[i];
           return switch (r) {
+            _HunkRow(:final text, :final hunk, :final hunkIndex) when onHunkActions != null && hunk != null && hunkIndex != null =>
+              Container(
+                color: dsh.codeWellHeader,
+                padding: EdgeInsets.fromLTRB(gutter - 4, 2, 8, 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(text, style: AppType.mono(size: 11.5, color: dsh.diffHunkFg, height: 1.4)),
+                    ),
+                    Tooltip(
+                      message: l10n.plugslotsDiffActions,
+                      child: InkResponse(
+                        key: ValueKey('diff-hunk-actions-$hunkIndex'),
+                        onTap: () => onHunkActions!(hunk, hunkIndex, text),
+                        radius: 16,
+                        child: SizedBox(
+                          width: 28,
+                          height: 24,
+                          child: Icon(AppIcons.more, size: 16, color: dsh.diffHunkFg),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             _HunkRow(:final text) => Container(
               color: dsh.codeWellHeader,
               padding: EdgeInsets.fromLTRB(gutter - 4, 4, 16, 4),

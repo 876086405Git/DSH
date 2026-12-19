@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 export const BRIDGE_DIR = join(here, '..', '..', '..', 'runtime', 'bridge', 'dsh-go-bridge', 'lib', 'native')
 export const VENDOR_DIR = join(here, '..', 'lib', 'bridge')
-export const VENDORED = ['limits.js', 'util.js', 'effects.js', 'manifest.js', 'capabilities.js']
+export const VENDORED = ['limits.js', 'util.js', 'effects.js', 'manifest.js', 'capabilities.js', 'surfaces-v15.js', 'themes.js']
 
 export function staleFiles() {
   return VENDORED.filter((f) => {

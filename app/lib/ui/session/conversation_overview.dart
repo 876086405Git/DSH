@@ -41,6 +41,7 @@ import '../common/page_hero.dart' show HeroStat;
 import '../common/think_glyph.dart';
 import '../features/feature_format.dart' show agentPresetName, permissionName;
 import '../features/jobs_page.dart' show JobRow, openJobOutput;
+import '../plugins/native/native_context_actions.dart' show NativeOverviewCards;
 import '../plugins/native/native_taps.dart' show runNativeAction;
 import '../shell/adaptive/adaptive_layout.dart' show DetailPresentation;
 import '../theme/app_icons.dart';
@@ -69,6 +70,7 @@ class ConversationOverview extends ConsumerWidget {
         _Title(sessionId: sessionId, listed: summary?.title),
         _Figures(sessionId: sessionId),
         _Basics(sessionId: sessionId, cwd: summary?.cwd),
+        NativeOverviewCards(sessionId: sessionId),
         _Progress(sessionId: sessionId),
         _Jobs(sessionId: sessionId),
         _Subagents(sessionId: sessionId),

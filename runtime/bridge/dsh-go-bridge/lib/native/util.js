@@ -1,6 +1,6 @@
 // Small pure helpers shared by the native-plugin modules. Node built-ins only.
 import { createHash } from "node:crypto";
-import { LIMITS, SCOPE_KEYS, SEMVER, TONES } from "./limits.js";
+import { BACKEND_ID, ICON, ID, LIMITS, SCOPE_KEYS, SEMVER, TONES } from "./limits.js";
 
 export const isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
   && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
@@ -156,6 +156,16 @@ export function withoutNulls(v) {
 }
 
 const SCOPE_VALUE = /^[^\u0000-\u001f\u007f]{1,256}$/;
+const SCOPE_PATH_VALUE = /^[^\u0000-\u001f\u007f]{1,512}$/;
+const SCOPE_HUNK_VALUE = /^[^\u0000-\u001f\u007f]{1,64}$/;
+
+function validScopeValue(key, v) {
+  if (typeof v !== "string") return false;
+  if (key === "backend") return BACKEND_ID.test(v);
+  if (key === "hunk") return SCOPE_HUNK_VALUE.test(v);
+  if (key === "path" || key === "artifactId" || key === "cwd") return SCOPE_PATH_VALUE.test(v);
+  return SCOPE_VALUE.test(v);
+}
 
 /** Canonical scope: known keys with valid string values, sorted. Invalid values -> undefined. */
 export function normalizeScope(raw) {
@@ -165,10 +175,76 @@ export function normalizeScope(raw) {
   for (const k of SCOPE_KEYS) {
     const v = raw[k];
     if (v === undefined || v === null || v === "") continue;
-    if (typeof v !== "string" || !SCOPE_VALUE.test(v)) return undefined;
+    if (!validScopeValue(k, v)) return undefined;
     scope[k] = v;
   }
   return { scope, key: JSON.stringify(scope) };
+}
+
+/** Parses optional slot `backends` filter. Absent -> undefined (omitted on wire, defaults to ["dsh"]). */
+export function parseBackends(raw, push, at) {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 16) {
+    push(at("backends"), "invalid-field", "error", "backends must be a non-empty array of at most 16 backend targets");
+    return undefined;
+  }
+  const out = [];
+  raw.forEach((entry, i) => {
+    if (typeof entry !== "string" || (entry !== "*" && entry !== "dsh" && entry !== "external" && !BACKEND_ID.test(entry))) {
+      push(at("backends", i), "invalid-field", "error", "backend target must be dsh, external, * or a backend id");
+      return;
+    }
+    if (!out.includes(entry)) out.push(entry);
+  });
+  return out.length > 0 ? out : undefined;
+}
+
+/** Whether a contribution's `backends` filter matches a concrete session backend id. */
+export function matchesBackend(backends, backend) {
+  const allowed = Array.isArray(backends) && backends.length > 0 ? backends : ["dsh"];
+  const target = typeof backend === "string" && backend !== "" ? backend : "dsh";
+  if (allowed.includes("*")) return true;
+  if (target === "dsh") return allowed.includes("dsh");
+  return allowed.includes("external") || allowed.includes(target);
+}
+
+/** Host-level session badge feed `{ sessionId: { text, tone?, icon? } }`, newest entries kept. */
+export function sanitizeSessionBadges(d) {
+  if (d === null || d === undefined) return null;
+  if (!isPlainObject(d)) return undefined;
+  const out = {};
+  for (const [sid, badge] of Object.entries(d).slice(-LIMITS.sessionBadgesPerFeed)) {
+    if (!isPlainObject(badge) || typeof badge.text !== "string" || sid.length === 0 || sid.length > 256) continue;
+    const text = cleanLine(badge.text);
+    if (text === "") continue;
+    const entry = { text: chars(text) > LIMITS.textChars.sessionBadge ? truncateChars(text, LIMITS.textChars.sessionBadge) : text };
+    if (typeof badge.icon === "string" && ICON.test(badge.icon)) entry.icon = badge.icon;
+    if (TONES.includes(badge.tone)) entry.tone = badge.tone;
+    out[sid] = entry;
+  }
+  const json = toJson(out);
+  return json && json.bytes <= LIMITS.sessionBadgeBytes ? json.value : undefined;
+}
+
+/** Host-level settings state `{ itemId: { checked?, value?, subtitle?, disabled? } }`. */
+export function sanitizeSettingsState(d, declaredIds) {
+  if (d === null || d === undefined) return null;
+  if (!isPlainObject(d)) return undefined;
+  const out = {};
+  for (const [id, state] of Object.entries(d)) {
+    if (!ID.test(id) || (declaredIds && !declaredIds.has(id)) || !isPlainObject(state)) continue;
+    const entry = {};
+    if (typeof state.checked === "boolean") entry.checked = state.checked;
+    if (typeof state.value === "string" && state.value.length <= 64) entry.value = cleanLine(state.value);
+    if (typeof state.subtitle === "string") {
+      const sub = cleanLine(state.subtitle);
+      if (sub !== "") entry.subtitle = chars(sub) > LIMITS.textChars.settingsSubtitle ? truncateChars(sub, LIMITS.textChars.settingsSubtitle) : sub;
+    }
+    if (typeof state.disabled === "boolean") entry.disabled = state.disabled;
+    if (Object.keys(entry).length > 0) out[id] = entry;
+  }
+  const json = toJson(out);
+  return json && json.bytes <= LIMITS.settingsStateBytes ? json.value : undefined;
 }
 
 export const scopeMatches = (scope, partial) => Object.entries(partial).every(([k, v]) => scope[k] === v);

@@ -16,6 +16,7 @@ import 'pets/pet_sheets.dart';
 import 'l10n/l10n.dart';
 import 'performance/performance_state.dart';
 import 'performance/refresh_rate.dart';
+import 'plugins/native/native_state.dart' show emitNativeLifecycleEvent;
 import 'remote/remote_background.dart';
 import 'state/app_info.dart';
 import 'state/exec_host_bridge_state.dart' show execHostBridgeStatusProvider;
@@ -28,6 +29,7 @@ import 'state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
 import 'state/talk_days_state.dart' show talkDaysProvider;
 import 'state/tile_style_state.dart';
 import 'state/visit_days_state.dart' show visitDaysProvider;
+import 'themes/plugin_theme_mapper.dart' show isPluginThemeId;
 import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent;
 import 'ui/chat/run_info.dart' show runActivityProvider;
 import 'ui/common/keyboard_motion.dart';
@@ -38,6 +40,21 @@ import 'ui/shell/root_gate.dart';
 import 'ui/theme/theme.dart';
 import 'ui_config/ui_config_state.dart';
 import 'usage/usage_stats.dart';
+
+/// Unified theme-pack resolution across preview, `ui.json`, and user/plugin selection:
+/// 1. In-memory preview ([themePreviewOverrideProvider]) always wins.
+/// 2. Explicit `ui.json` `theme.accent` / `theme.accentPreset` pauses any active theme pack.
+/// 3. Otherwise the active built-in, local, or plugin theme pack applies ([activeThemePackProvider]).
+final effectiveThemePackProvider = Provider<ThemePack?>((ref) {
+  final preview = ref.watch(themePreviewOverrideProvider);
+  if (preview != null) return preview.pack;
+  if (ref.watch(uiAccentProvider.select((v) => v.fromUiJson))) return null;
+  return ref.watch(activeThemePackProvider);
+});
+
+final _appForegroundHooksProvider = Provider<void Function()>((ref) {
+  return () => emitNativeLifecycleEvent(ref, 'app.foreground');
+});
 
 class DshApp extends ConsumerStatefulWidget {
   const DshApp({super.key, this.home});
@@ -135,6 +152,13 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   /// lazily build the opposite brightness theme on demand.
   @override
   void didChangePlatformBrightness() => setState(() {});
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(_appForegroundHooksProvider)();
+    }
+  }
 
   void _themesFor(
     AppAccent accent,
@@ -252,6 +276,9 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     unawaited(RefreshRateService.instance.setMode(ref.watch(performancePrefsProvider.select((p) => p.refreshRate))));
     final themeMode = ref.watch(uiThemeModeProvider.select((s) => s.value));
     final appearance = ref.watch(appearanceProvider);
+    if (isPluginThemeId(appearance.themePackId)) {
+      ref.watch(pluginThemeCacheSyncProvider);
+    }
     final waiting =
         !appearance.loaded ||
         (appearance.source == AccentSource.wallpaper && ref.watch(wallpaperAccentProvider).isLoading);
@@ -277,14 +304,20 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         MediaQuery.maybePlatformBrightnessOf(context) ?? WidgetsBinding.instance.platformDispatcher.platformBrightness;
     final needDark =
         themeMode == ThemeMode.dark || (themeMode == ThemeMode.system && platformBrightness == Brightness.dark);
+    final preview = ref.watch(themePreviewOverrideProvider);
+    final effectivePack = ref.watch(effectiveThemePackProvider);
+    final effectiveAccent = preview != null
+        ? AppAccent.fromThemePack(preview.pack)
+        : ref.watch(uiAccentProvider.select((v) => v.value));
+    final effectiveFonts = effectivePack == null ? const <String, String>{} : ref.watch(activeThemeFontsProvider);
     _themesFor(
-      ref.watch(accentProvider),
+      effectiveAccent,
       locale,
       performance.blur,
       reduced,
       fluid,
-      ref.watch(activeThemePackProvider),
-      ref.watch(activeThemeFontsProvider),
+      effectivePack,
+      effectiveFonts,
       needDark: needDark,
     );
     if (!waiting && !_settled) {

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petHeadroomProvider;
+import '../../plugins/native/native_state.dart' show nativeMessageFencesProvider;
 import '../../plugins/native/native_surface.dart' show nativeTurnNoteProvider;
 import '../../state/agents_state.dart' show hostSessionsProvider, selectConversation;
 import '../../state/app_notes.dart';
@@ -42,6 +43,7 @@ import '../common/smooth_size.dart';
 import '../common/ui_trace.dart';
 import '../features/feature_format.dart' show formatWhen;
 import '../pets/pet_perch.dart';
+import '../plugins/native/native_message_scope.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../update/update_sheet.dart' show checkForUpdates;
@@ -251,6 +253,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   Duration? _builtMotion;
   Locale? _builtLocale;
   ThemeShapeSpec _builtShapes = const ThemeShapeSpec();
+  String _builtFenceKey = '';
 
   /// The pack's mark between turns and its colour (null without one), which
   /// [_rowFrame] paints into the gap above a turn's first message.
@@ -304,7 +307,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     super.initState();
     widget.toTop?.onTap = _goToTop;
     final reveal = ref.read(chatRevealProvider);
-    if (reveal != null && reveal.sessionId == widget.sessionId && reveal.promptSeq != null) {
+    if (reveal != null && reveal.sessionId == widget.sessionId && (reveal.promptSeq != null || reveal.messageId != null)) {
       if (reveal.host == ref.read(activeHostProvider)) _openingVersion = reveal;
       _afterFrame(() => ref.read(chatRevealProvider.notifier).consumeVersion(reveal));
     }
@@ -777,7 +780,10 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     // advance the log. Once it passes the prompt, older pages cannot help.
     final cursor = chat.events.firstOrNull?.seq;
     final previous = _versionReadCursor;
-    if (!s.hasMoreHistory || cursor == null || cursor <= reveal.promptSeq! || previous != null && cursor >= previous) {
+    if (!s.hasMoreHistory ||
+        cursor == null ||
+        (reveal.promptSeq != null && cursor <= reveal.promptSeq!) ||
+        previous != null && cursor >= previous) {
       // Leave the ordinary initial split in place and suppress prefetch for
       // this frame too, so a stalled version request is not retried at once.
       _afterFrame(() {
@@ -798,6 +804,23 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   }
 
   String? _openingVersionKey(ChatReveal reveal) {
+    if (reveal.messageId case final targetId?) {
+      for (final row in _rows) {
+        switch (row) {
+          case AssistantRow(:final item)
+              when item.id == targetId || item.rowKey == targetId || '${item.seq}' == targetId:
+            return row.key;
+          case UserRow(:final item)
+              when item.requestId == targetId || 'u${item.seq}' == targetId || '${item.seq}' == targetId:
+            return row.key;
+          case ToolCallRow(:final item) when item.callId == targetId || '${item.seq}' == targetId:
+            return row.key;
+          default:
+            break;
+        }
+      }
+      return null;
+    }
     String? key;
     for (final row in _rows) {
       if (row case UserRow(:final item)) {
@@ -950,16 +973,23 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     final shapes = themeStyle.shapes;
     final divider = themeStyle.components.turnDivider;
     final dividerColor = divider == ThemeTurnDivider.none ? null : Theme.of(context).colorScheme.outlineVariant;
+    final fenceKey = ref.watch(
+      nativeMessageFencesProvider('dsh').select(
+        (fences) => fences.map((f) => '${f.package}/${f.id}:${f.languages.join('+')}').join(','),
+      ),
+    );
     if (motion != _builtMotion ||
         locale != _builtLocale ||
         shapes != _builtShapes ||
         divider != _builtDivider ||
-        dividerColor != _builtDividerColor) {
+        dividerColor != _builtDividerColor ||
+        fenceKey != _builtFenceKey) {
       _builtMotion = motion;
       _builtLocale = locale;
       _builtShapes = shapes;
       _builtDivider = divider;
       _builtDividerColor = dividerColor;
+      _builtFenceKey = fenceKey;
       _forgetBuiltRows();
     }
 
@@ -973,7 +1003,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     // pages if it must) on the next build, then landed on.
     ref.listen(chatRevealProvider, (_, reveal) {
       if (reveal == null || reveal.sessionId != widget.sessionId) return;
-      if (reveal.promptSeq == null) return jumpToBottom();
+      if (reveal.promptSeq == null && reveal.messageId == null) return jumpToBottom();
       if (reveal.toTurn && reveal.host == ref.read(activeHostProvider)) {
         setState(() => _openingVersion = reveal);
         _afterFrame(() => ref.read(chatRevealProvider.notifier).consumeVersion(reveal));
@@ -1279,6 +1309,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         : null;
     final stamp = replyStampOf(item);
     final message = AssistantMessage(
+      key: _builtFenceKey.isEmpty ? null : ValueKey('dsh-reply|${item.id}|$_builtFenceKey'),
       item: item,
       showActions: showActions,
       onBranch: branchable ? () => _branch(item) : null,
@@ -1297,28 +1328,33 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     // State; only replies that carry one pay for working out whether it can
     // still be answered.
     final s = ref.read(chatProvider(widget.sessionId));
-    return DshUiScope(
+    return NativeMessageScope(
       sessionId: widget.sessionId,
       messageId: item.id,
-      state: !item.text.contains('dsh-ui') && !item.text.contains('dsh-app') && !item.text.contains('{')
-          ? DshUiState.expired
-          : dshUiStateFor(
-              items: s.items,
-              messageId: item.id,
-              running: s.running,
-              pending: [for (final p in s.pending) p.text],
-            ),
-      onReply: chat.send,
-      onAskResend: chat.send,
-      child: showActions && _hasVersions && item.seq != null
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                message,
-                _VersionNavigation(sessionId: widget.sessionId, seq: item.seq!, afterReply: true),
-              ],
-            )
-          : message,
+      backend: 'dsh',
+      child: DshUiScope(
+        sessionId: widget.sessionId,
+        messageId: item.id,
+        state: !item.text.contains('dsh-ui') && !item.text.contains('dsh-app') && !item.text.contains('{')
+            ? DshUiState.expired
+            : dshUiStateFor(
+                items: s.items,
+                messageId: item.id,
+                running: s.running,
+                pending: [for (final p in s.pending) p.text],
+              ),
+        onReply: chat.send,
+        onAskResend: chat.send,
+        child: showActions && _hasVersions && item.seq != null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  message,
+                  _VersionNavigation(sessionId: widget.sessionId, seq: item.seq!, afterReply: true),
+                ],
+              )
+            : message,
+      ),
     );
   }
 
@@ -1725,7 +1761,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         gapBefore: (r, prev) => _gapBefore(r, prev, _builtShapes),
       ),
       NoticeRowData(:final item) => _notice(item),
-      ChangeCardRow(:final files) => ChangeCard(files: files),
+      ChangeCardRow(:final files) => ChangeCard(files: files, sessionId: widget.sessionId, backend: 'dsh'),
       ArtifactCardRow(:final group) => ArtifactCard(sessionId: widget.sessionId, group: group),
       CommandNoticeRow(:final notice) => CommandRow(notice: notice),
       ApprovalRow(:final request) => ApprovalCard(request: request, onRespond: _respond, onAllowAll: _allowAll),

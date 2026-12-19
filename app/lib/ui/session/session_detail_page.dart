@@ -1158,7 +1158,13 @@ class _ChangesTabState extends ConsumerState<ChangesTab> {
     if (files.isEmpty) {
       return _Empty(l10n.hubSessionNoChanges, icon: AppIcons.diff, message: l10n.hubSessionShellChangesHint);
     }
-    return ChangesList(files: files, lastTurn: _lastTurn, padding: _listPadding(context));
+    return ChangesList(
+      files: files,
+      lastTurn: _lastTurn,
+      padding: _listPadding(context),
+      sessionId: widget.sessionId,
+      backend: 'dsh',
+    );
   }
 }
 
@@ -1176,11 +1182,20 @@ Map<String, int> changesLastTurn(List<FileChange> files, List<TurnTrace> turns) 
 /// file opening its merged diff, tagged with the round that last changed it
 /// ([lastTurn]), and where the figures come from.
 class ChangesList extends StatelessWidget {
-  const ChangesList({super.key, required this.files, required this.lastTurn, required this.padding});
+  const ChangesList({
+    super.key,
+    required this.files,
+    required this.lastTurn,
+    required this.padding,
+    this.sessionId,
+    this.backend = 'dsh',
+  });
 
   final List<FileChange> files;
   final Map<String, int> lastTurn;
   final EdgeInsetsGeometry padding;
+  final String? sessionId;
+  final String backend;
 
   @override
   Widget build(BuildContext context) {
@@ -1221,9 +1236,15 @@ class ChangesList extends StatelessWidget {
                   ].join(' · '),
                   trailing: DiffCounts(added: file.added, removed: file.removed),
                   chevron: true,
-                  onTap: () =>
-                      Navigator.of(context)
-                          .push(ChangeDiffPage.route(files, initialIndex: i, title: l10n.hubSessionChanges)),
+                  onTap: () => Navigator.of(context).push(
+                    ChangeDiffPage.route(
+                      files,
+                      initialIndex: i,
+                      title: l10n.hubSessionChanges,
+                      sessionId: sessionId,
+                      backend: backend,
+                    ),
+                  ),
                 ),
               ),
           ],

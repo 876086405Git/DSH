@@ -2,28 +2,74 @@
 // (`sidebar.right.pane.tab`) and plugin views (`conversation.view`). One fills
 // the page under its name; several are a list, each opening a page of its own.
 
+import 'dart:async';
+
+import 'package:dsh_client/dsh_client.dart' show DshGoPanel;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../plugins/native/native_icons.dart';
+import '../../../plugins/native/native_model.dart';
 import '../../../plugins/native/native_state.dart';
 import '../../../plugins/seams/seams.dart';
 import '../../../state/plugins_state.dart';
 import '../../common/app_sheet.dart' show groupTitleStyle;
 import '../../common/list_page_row.dart';
 import '../../theme/app_icons.dart';
+import '../canvas/canvas_view.dart' show NativeCanvasView;
+import '../native/native_taps.dart' show openNativeCanvas;
 import 'plugin_seat_page.dart';
 import 'seat_links.dart';
 
+/// Offline plugin canvases mounted in 对话详情 › 插件 (`placement: "session.tab"`).
+final sessionNativeCanvasesProvider = Provider.autoDispose<List<NativeCanvas>>(
+  (ref) => [
+    for (final c in ref.watch(nativeCanvasesProvider('dsh')))
+      if (c.placement.contains(DshGoPanel.sessionTab)) c,
+  ],
+);
+
+class _NativeCanvasSeatAdapter implements NativeSlotAdapter {
+  const _NativeCanvasSeatAdapter(this.canvas);
+
+  final NativeCanvas canvas;
+
+  @override
+  String get id => 'dsh-go-canvas:${canvas.package}:${canvas.id}';
+
+  @override
+  Set<String> get slots => const {Slots.rightPaneTab};
+
+  @override
+  bool canRender(SlotOccupant o, PluginClientInfo info) => o.cell == 'dsh-go-canvas:${canvas.id}';
+
+  @override
+  NativeCoverage coverage(SlotOccupant o) => NativeCoverage.full;
+
+  @override
+  Widget build(BuildContext context, SeatContext seat, SlotOccupant o) =>
+      NativeCanvasView(canvas: canvas, sessionId: seat.sessionId, embedded: true);
+}
+
 /// The detail tab and its contents share one plan: the conversation's plugin
-/// tabs, then its plugin views. Without conversation tabs, global panels
-/// remain alongside those views; they keep their root scope even though
-/// this entry lives inside a conversation.
+/// tabs (including offline `session.tab` canvases), then its plugin views.
+/// Without conversation tabs, global panels remain alongside those views; they
+/// keep their root scope even though this entry lives inside a conversation.
 final sessionPluginPlanProvider = Provider.autoDispose.family<SeatPlan, String>((ref, sessionId) {
   final tabs = ref.watch(seatPlanProvider(SessionPluginsTab.requestFor(sessionId)));
   final views = ref.watch(seatPlanProvider(SessionPluginsTab.viewsFor(sessionId)));
-  if (!tabs.isEmpty) {
-    return views.isEmpty ? tabs : SeatPlan(tabs.seat, [...tabs.items, ...views.items]);
+  final canvases = ref.watch(sessionNativeCanvasesProvider);
+  final canvasItems = [
+    for (final c in canvases)
+      SeatItem.native(
+        SlotOccupant(slot: Slots.rightPaneTab, package: c.package, cell: 'dsh-go-canvas:${c.id}', label: c.title),
+        _NativeCanvasSeatAdapter(c),
+      ),
+  ];
+  final sessionItems = [...tabs.items, ...canvasItems];
+  if (sessionItems.any((i) => i.mode != SeatMode.hidden)) {
+    return SeatPlan(tabs.seat, [...sessionItems, ...views.items]);
   }
   final panels = ref.watch(seatPlanProvider(const SeatRequest(slot: Slots.main, placement: SeatPlacement.page)));
   return views.isEmpty ? panels : SeatPlan(views.seat, [...views.items, ...panels.items]);
@@ -81,15 +127,27 @@ class SessionPluginsTab extends ConsumerWidget {
                 key: ValueKey('${item.occupant.slot}|${item.occupant.package}|${item.occupant.cell}'),
                 builder: (context) {
                   final o = item.occupant;
-                  final title = name(o);
+                  final canvasAdapter = item.adapter is _NativeCanvasSeatAdapter
+                      ? item.adapter as _NativeCanvasSeatAdapter
+                      : null;
+                  final title = canvasAdapter?.canvas.title ?? name(o);
                   final web = item.mode == SeatMode.webLink;
                   return ListPageRow(
-                    icon: AppIcons.plugin,
+                    icon: canvasAdapter != null
+                        ? (nativeIcon(canvasAdapter.canvas.icon) ?? AppIcons.browser)
+                        : AppIcons.plugin,
                     title: title,
                     meta: web ? l10n.commonWeb : null,
                     chevron: true,
                     onTap: () {
-                      if (web) {
+                      if (canvasAdapter != null) {
+                        final plugin = ref.read(nativeContributionsProvider).plugin(canvasAdapter.canvas.package);
+                        if (plugin != null) {
+                          unawaited(
+                            openNativeCanvas(context, ref, plugin, canvasAdapter.canvas, sessionId: seat.sessionId),
+                          );
+                        }
+                      } else if (web) {
                         final target = seatWebTarget(
                           o,
                           sessionId: o.slot == Slots.main ? null : seat.sessionId,
@@ -130,6 +188,24 @@ class _SingleTabState extends ConsumerState<_SingleTab> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    if (item.adapter case final _NativeCanvasSeatAdapter canvasAdapter) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _TabName(canvasAdapter.canvas.title),
+          Expanded(
+            child: KeyedSubtree(
+              key: ValueKey('session-canvas|${canvasAdapter.canvas.package}|${canvasAdapter.canvas.id}'),
+              child: NativeCanvasView(
+                canvas: canvasAdapter.canvas,
+                sessionId: widget.seat.sessionId,
+                embedded: true,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     // A native panel: under the tab's name, scrolling like the page. Its
     // card is signed with the plugin's name; when that is the tab's name
     // too, the card alone says it.

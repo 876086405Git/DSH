@@ -9,6 +9,11 @@
 //   POST invoke, accepted (200)   request: invoke.schema.json (root); response: #/$defs/response
 //   POST files/*/upload (200)    response: invoke.schema.json#/$defs/fileUploadResponse
 //   POST files/*/complete (200)  request/response: #/$defs/fileCompletion / fileCompletionResponse
+//   POST mentions/query (200)    request/response: #/$defs/mentionsQuery / mentionsResponse
+//   POST fence/render (200)      request/response: #/$defs/fenceRenderRequest / fenceRenderResponse
+//   POST hooks/before-send (200) request/response: #/$defs/beforeSendRequest / beforeSendResponse
+//   POST hooks/event (200/204)   request: #/$defs/lifecycleEventRequest
+//   GET  canvas/*/*/_manifest    response: contributions.schema.json#/$defs/canvasManifest
 //   any route, JSON error body    contributions.schema.json#/$defs/error
 //   WS down (bridge → app)        stream.schema.json#/$defs/down
 //   WS up (app → bridge)          stream.schema.json#/$defs/up — tests send malformed frames on
@@ -71,6 +76,19 @@ for (const file of files) {
       } else if (/^\/dsh-go\/v1\/files\/[A-Za-z0-9_-]{32}\/complete$/.test(route) && r.status === 200) {
         if (r.req !== undefined) run('file completion request', r.req, 'invoke.schema.json', '/$defs/fileCompletion', where)
         run('file completion response', r.res, 'invoke.schema.json', '/$defs/fileCompletionResponse', where)
+      } else if (route === '/dsh-go/v1/mentions/query' && r.status === 200) {
+        if (r.req !== undefined) run('mentions query', r.req, 'invoke.schema.json', '/$defs/mentionsQuery', where)
+        run('mentions response', r.res, 'invoke.schema.json', '/$defs/mentionsResponse', where)
+      } else if (route === '/dsh-go/v1/fence/render' && r.status === 200) {
+        if (r.req !== undefined) run('fence render request', r.req, 'invoke.schema.json', '/$defs/fenceRenderRequest', where)
+        run('fence render response', r.res, 'invoke.schema.json', '/$defs/fenceRenderResponse', where)
+      } else if (route === '/dsh-go/v1/hooks/before-send' && r.status === 200) {
+        if (r.req !== undefined) run('beforeSend request', r.req, 'invoke.schema.json', '/$defs/beforeSendRequest', where)
+        run('beforeSend response', r.res, 'invoke.schema.json', '/$defs/beforeSendResponse', where)
+      } else if (route === '/dsh-go/v1/hooks/event' && (r.status === 200 || r.status === 204)) {
+        if (r.req !== undefined) run('lifecycle event request', r.req, 'invoke.schema.json', '/$defs/lifecycleEventRequest', where)
+      } else if (route.startsWith('/dsh-go/v1/canvas/') && route.endsWith('/_manifest') && r.status === 200) {
+        run('canvas manifest', r.res, 'contributions.schema.json', '/$defs/canvasManifest', where)
       }
     } else if (r.kind === 'ws') {
       let msg

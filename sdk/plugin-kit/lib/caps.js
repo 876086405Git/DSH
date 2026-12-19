@@ -7,7 +7,13 @@ import { V1_COMPONENTS, isBinding } from './view.js'
 /** Surfaces of protocol v1. */
 export const SURFACES = Object.freeze(['composer.actions', 'message.actions', 'composer.strip', 'panels'])
 /** Newer than v1: an app that draws them lists them in `caps.surfaces`. */
-export const NEWER_SURFACES = Object.freeze(['composer.tools', 'session.actions', 'turn.note', 'plugin'])
+export const NEWER_SURFACES = Object.freeze([
+  'composer.tools', 'session.actions', 'turn.note', 'plugin',
+  'settings.items', 'chat.header.actions', 'emptyState.starters', 'quickPanel.entries',
+  'drawer.shortcuts', 'drawer.sessionBadge', 'overview.cards', 'files.actions',
+  'diff.actions', 'artifacts.actions', 'terminal.toolbar', 'composer.commands',
+  'composer.mentions', 'message.fences', 'composer.docks', 'themes', 'canvases',
+])
 
 const list = (v) => (Array.isArray(v) ? v : undefined)
 

@@ -213,6 +213,7 @@ export class AgentHub {
   #agyOauthStatus;
   #mcpServers;
   #mcpLenders;
+  #onSessionEvent;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
   #channels;
   #channelOps = Promise.resolve(); // one channel change at a time: each reads, then writes, several stores
@@ -239,7 +240,7 @@ export class AgentHub {
    * `mcpLenders`: optional per-session MCP lenders with lifecycle hooks (`lend(cwd, mcpKey)` -> `{ servers, bind?, onTurnStart?, onTurnEnd?, onCancel?, end? }`).
    * `peers`: its sessions may talk to each other, and to those of these further drivers (peers.js).
    */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, mcpLenders, peers, cliEnv, wslScanner } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, mcpLenders, onSessionEvent, peers, cliEnv, wslScanner } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     // Phone launchers run inside the OS app sandbox, even when parent Node has a non-root UID
@@ -266,6 +267,7 @@ export class AgentHub {
     this.#gatewayFactory = gatewayFactory ?? (() => import('./gateway.js'));
     this.#mcpServers = mcpServers;
     this.#mcpLenders = Array.isArray(mcpLenders) ? mcpLenders.filter(lender => typeof lender?.lend === 'function') : [];
+    this.#onSessionEvent = typeof onSessionEvent === 'function' ? onSessionEvent : undefined;
     if (peers) {
       this.#peers = new Peers([this.#driver(), ...peers], { logger });
       this.#peerDefaults = new PeerDefaults(dataRoot);
@@ -2008,6 +2010,12 @@ export class AgentHub {
     if (batch.length > 0) {
       this.#publish(live, this.#withContext(live, batch));
       if (this.#peers) this.#tellPeers(live, batch);
+      if (this.#onSessionEvent) {
+        const info = { key: live.key, backendId: live.backendId, cwd: live.session?.cwd };
+        for (const event of batch) {
+          try { this.#onSessionEvent(info, event); } catch {}
+        }
+      }
       if (batch.some(event => CONTEXT_MOVES.has(event.type))) this.#readContext(live);
       if (this.#idle(live) || this.#parkable(live)) this.#notifySlot();
     }

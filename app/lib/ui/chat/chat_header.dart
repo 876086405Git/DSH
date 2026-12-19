@@ -27,6 +27,7 @@ import '../shell/adaptive/adaptive_scaffold.dart' show AdaptiveChrome;
 import '../shell/adaptive/detail_panel_keys.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import '../plugins/native/native_header_actions.dart';
 import 'header_schedule.dart';
 import 'model_sheet.dart' show ModelChip;
 
@@ -69,6 +70,8 @@ class ChatHeader extends ConsumerStatefulWidget {
     this.onCall,
     this.scrolledUnder,
     this.dshSession = true,
+    this.sessionId,
+    this.backend = 'dsh',
   });
 
   final String title;
@@ -103,6 +106,12 @@ class ChatHeader extends ConsumerStatefulWidget {
   /// Over a DSH conversation: its schedules and its parent agent show. An
   /// external agent's chat (Claude Code, Codex…) has neither.
   final bool dshSession;
+
+  /// Active conversation id for `chat.header.actions` and `ui.json` header buttons.
+  final String? sessionId;
+
+  /// Active chat backend (`'dsh'` or an external agent backend id).
+  final String backend;
 
   /// 顶栏的高度(不含状态栏),与二级页面的返回键栏一致。列表顶部留白按它算。
   static const barHeight = 56.0;
@@ -360,6 +369,12 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                     children: [
                       // 蜂巢, always here once there is one: the way back to everybody from any conversation.
                       HeaderHiveKey(style: headerButtonStyle, gap: HeaderTrailingSlot.gap),
+                      NativeHeaderActions(
+                        sessionId: widget.sessionId ?? (widget.dshSession ? ref.watch(currentSessionProvider) : null),
+                        backend: widget.backend,
+                        style: headerButtonStyle,
+                        gap: HeaderTrailingSlot.gap,
+                      ),
                       SmoothSize(
                         duration: AppMotion.of(context, AppMotion.quick),
                         child: widget.onCall == null

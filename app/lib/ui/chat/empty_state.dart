@@ -19,17 +19,27 @@ import 'empty_actions.dart';
 import 'widgets/stream_row.dart' show StreamChevron;
 import 'widgets/whale_tail.dart';
 
-/// 一条建议:一枚带色底的线性小图标 + 标题 + 一行说明,点了把 [prompt] 填进输入条。
+/// 一条建议:一枚带色底的线性小图标 + 标题 + 一行说明,点了把 [prompt] 填进输入条
+/// 或执行自定义 [onTap]（ui.json / 插件 starter）。
 class ChatSuggestion {
-  const ChatSuggestion(this.icon, String label, String prompt, {this._detail, this.tint = SuggestionTint.blue})
-    : _label = label,
-      _prompt = prompt,
-      _defaultIndex = null;
+  const ChatSuggestion(
+    this.icon,
+    String label,
+    String prompt, {
+    this._detail,
+    this.tint = SuggestionTint.blue,
+    this.source,
+    this.onTap,
+  }) : _label = label,
+       _prompt = prompt,
+       _defaultIndex = null;
 
   const ChatSuggestion._default(this.icon, this._defaultIndex, this.tint)
     : _label = null,
       _prompt = null,
-      _detail = null;
+      _detail = null,
+      source = null,
+      onTap = null;
 
   final IconData icon;
   final SuggestionTint tint;
@@ -37,6 +47,12 @@ class ChatSuggestion {
   final String? _prompt;
   final String? _detail;
   final int? _defaultIndex;
+
+  /// Optional plugin title shown as a quiet provenance line on starter cards.
+  final String? source;
+
+  /// Optional custom action (ui.json / plugin starter); null fills [prompt].
+  final VoidCallback? onTap;
 
   String get label =>
       _label ??

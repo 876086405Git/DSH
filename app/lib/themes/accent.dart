@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import 'theme_contrast_guard.dart';
 import 'theme_pack.dart';
 import 'oklch.dart';
 import 'palette.dart';
@@ -274,39 +275,41 @@ class AppAccent {
 
   /// 由 [ThemePack] 构造配色:支持细粒度主色、气泡色、光晕与中性色相覆盖。
   factory AppAccent.fromThemePack(ThemePack pack, {String? label}) {
-    final displayLabel = label ?? pack.displayName(AppLocale.current.languageCode);
+    final safePack = sanitizeThemePackContrast(pack);
+    final displayLabel = label ?? safePack.displayName(AppLocale.current.languageCode);
     // Keyed on the seeds, not the id: a pack that extends or forks Paper & Ink keeps its hand-tuned tones.
-    if (pack.palette.seed == ThemePack.paper.palette.seed && pack.palette.seedDark == ThemePack.paper.palette.seedDark) {
+    if (safePack.palette.seed == ThemePack.paper.palette.seed &&
+        safePack.palette.seedDark == ThemePack.paper.palette.seedDark) {
       return AppAccent(
-        id: pack.id,
+        id: safePack.id,
         label: displayLabel,
-        seed: Color(pack.palette.seed),
+        seed: Color(safePack.palette.seed),
         pressed: const Color(0xFF873927),
-        container: Color(pack.palette.light.primaryContainer ?? 0xFFF5E4DA),
-        onContainer: Color(pack.palette.light.onPrimaryContainer ?? 0xFF52271D),
-        bubble: Color(pack.palette.light.userBubble ?? 0xFFECE8E2),
-        glow: Color(pack.palette.light.glowPrimary ?? 0xFFD7A790),
-        seedDark: Color(pack.palette.seedDark ?? 0xFFE4A58C),
+        container: Color(safePack.palette.light.primaryContainer ?? 0xFFF5E4DA),
+        onContainer: Color(safePack.palette.light.onPrimaryContainer ?? 0xFF52271D),
+        bubble: Color(safePack.palette.light.userBubble ?? 0xFFECE8E2),
+        glow: Color(safePack.palette.light.glowPrimary ?? 0xFFD7A790),
+        seedDark: Color(safePack.palette.seedDark ?? 0xFFE4A58C),
         pressedDark: const Color(0xFFD39178),
         onSeedDark: const Color(0xFF321C16),
-        containerDark: Color(pack.palette.dark.primaryContainer ?? 0xFF4F352C),
-        onContainerDark: Color(pack.palette.dark.onPrimaryContainer ?? 0xFFF1DFD5),
-        bubbleDark: Color(pack.palette.dark.userBubble ?? 0xFF36322E),
-        glowDark: Color(pack.palette.dark.glowPrimary ?? 0xFF845442),
-        tintHue: pack.palette.tintHue ?? 74,
-        tintChroma: pack.palette.tintChroma,
-        haze: Color(pack.palette.light.glowSecondary ?? 0xFFECD4A9),
-        hazeDark: Color(pack.palette.dark.glowSecondary ?? 0xFF624939),
+        containerDark: Color(safePack.palette.dark.primaryContainer ?? 0xFF4F352C),
+        onContainerDark: Color(safePack.palette.dark.onPrimaryContainer ?? 0xFFF1DFD5),
+        bubbleDark: Color(safePack.palette.dark.userBubble ?? 0xFF36322E),
+        glowDark: Color(safePack.palette.dark.glowPrimary ?? 0xFF845442),
+        tintHue: safePack.palette.tintHue ?? 74,
+        tintChroma: safePack.palette.tintChroma,
+        haze: Color(safePack.palette.light.glowSecondary ?? 0xFFECD4A9),
+        hazeDark: Color(safePack.palette.dark.glowSecondary ?? 0xFF624939),
       );
     }
     final derived = AppAccent.derive(
-      Color(pack.palette.seed),
-      id: pack.id,
+      Color(safePack.palette.seed),
+      id: safePack.id,
       label: displayLabel,
     );
-    final p = pack.palette;
+    final p = safePack.palette;
     return AppAccent(
-      id: pack.id,
+      id: safePack.id,
       label: displayLabel,
       seed: p.light.primary != null ? Color(p.light.primary!) : derived.seed,
       pressed: derived.pressed,

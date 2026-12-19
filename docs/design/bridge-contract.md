@@ -7,10 +7,12 @@
 ```json
 {
   "v": 1,
-  "bridge": "0.4.0",
+  "bridge": "0.5.0",
   "capabilities": [
     "inventory", "occupancy", "native-ui", "native-stream",
-    "native-media", "native-files", "plugin-config", "session-deletion",
+    "native-media", "native-files", "native-mentions", "native-fences",
+    "native-hooks", "native-storage", "native-canvas", "native-attachments",
+    "plugin-config", "session-deletion",
     "companion", "companion-prompt-context", "companion-recall", "companion-signals",
     "speech", "exec-hosts", "agent-backends"
   ]
@@ -27,6 +29,12 @@
 | `native-stream` | WS `/stream`；仍需当前连接 hello/welcome 协商 |
 | `native-media` | `/media/...`；仍需有效媒体 lease |
 | `native-files` | `/files/{request}/upload`、`/complete`；仍需当前文件选择请求 |
+| `native-mentions` | POST `/mentions/query`（聚合只读 `@` 提及源） |
+| `native-fences` | POST `/fence/render`（自定义代码围栏声明式视图） |
+| `native-hooks` | POST `/hooks/before-send`、POST `/hooks/event` 及流 `lifecycle.event` 帧 |
+| `native-storage` | DELETE `/storage/{pkg}` 及插件私有 KV 存储运行时 |
+| `native-canvas` | GET/HEAD `/canvas/{pkg}/{id}/_manifest` 及 `/canvas/{pkg}/{id}/{path}` |
+| `native-attachments` | GET `/attachments/{pkg}/{token}?stream={conn}`（单次消费暂存附件，`{conn}` 为持有该附件的流连接 ID） |
 | `plugin-config` | `/plugin-config`、`/plugin-config/{entryId}` |
 | `session-deletion` | `/sessions/deletion`、`/sessions/delete` |
 | `companion` | companion 状态、events、memories、context、export、screen-lines |

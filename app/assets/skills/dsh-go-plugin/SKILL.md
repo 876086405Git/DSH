@@ -241,6 +241,26 @@ presentationMeta: (args, value) => {
 - 效果：`effects.hostRoot('authorize' | 'terminal' | 'settings')`（即 `{ type: 'hostRoot', op }`），只在显式点按（`userGesture: true`）的即时 invoke 结果中有效，静态 `effect`、延后结果与文件选择回调一律禁止，额外字段会被剥离。
 - 共享 stdio MCP 给外部 Agent 后端：在 `ctx.inject(['dshGo'], ...)` 中调用 `ctx.dshGo.mcpServer(id, { name, args, command?, capability?, available? })`。`args[0]` 必须解析为包目录内的真实文件，`command` 只能省略或为 `process.execPath`，禁止保留名（`phone` / `peers` / `dsh` / `ask_dsh` / `dsh-go`），**严禁传 `env`**，且一律强制 `trusted: false`；生命周期随插件卸载/停用/重载自动注销。
 
+## 扩展插槽、多后端、钩子、存储、主题与离线画布（NA v1.5，可选）
+
+`dshGo.v` 仍为 `1`，全部新能力按协商自动降级，老版 App 忽略未知表面与能力。
+
+- **新增声明式插槽**：
+  - 设置与导航：`settings.items`（受控分组 `ai|appearance|general|phone|host|plugins`，控件 `toggle|select|action|panel`，配合 `ctx.dshGo.settings(dataFn)`）、`chat.header.actions`（必填 `icon`，≤ 1）、`emptyState.starters`（≤ 2）、`quickPanel.entries`（≤ 2）、`drawer.shortcuts`（≤ 1）、`drawer.sessionBadge`（≤ 1，配合 `ctx.dshGo.sessionBadge(id, dataFn)`）、`overview.cards`（≤ 1，≤ 16 KiB，配合 `ctx.dshGo.overviewCard`）。
+  - 工作台与输入：`files.actions` / `artifacts.actions`（可按 `extensions` 过滤）、`diff.actions`（可配合 `wants: ["diff"]`）、`terminal.toolbar`、`composer.commands`（自定义 `/cmd`，避开内置保留名）、`composer.mentions`（自定义 `@prefix`，配合 `ctx.dshGo.mention(id, fn)`）、`message.fences`（自定义代码块围栏渲染为 v2 视图，配合 `ctx.dshGo.fence(id, fn)`）、`composer.docks`（可折叠停靠视图，≤ 12 KiB，配合 `ctx.dshGo.dock`）。
+- **多后端过滤**：所有交互插槽均支持可选 `backends`（如 `["dsh"]`、`["external"]`、`["*"]` 或 `["claude"]` 等具体后端 id 数组）；省略时默认仅在 `dsh` 后端显示。
+- **扩展 Effects**：
+  - `effects.open(page, params)`：白名单页面支持结构化 `params`（`terminal` 含 `cwd`/`initialInput` 且禁换行/控制符；`session` 含 `sessionId`/`messageId`；`session-detail`、`files`/`artifacts`、`settings`、`panel:<id>`、`canvas:<id>`），需协商 `open-params`。
+  - `effects.attach(src, name, mediaType?)`：需声明 `"attach"` 能力，挂入待发送附件（`asset:<path>` 或 `ctx.dshGo.stageAttachment({ name, body, mediaType })` 生成的一次性 `stage:<token>`），绝不自动发送。
+  - `effects.prompt({ action, title, fields, description?, submitLabel? })`：需显式点按且协商 `prompt`，收集 1–3 个字段（`text|number|toggle|select`）后通过带 `promptId` 的 `invoke` 续调，禁止嵌套弹层。
+- **生命周期钩子与私有存储**：
+  - 只读异步事件：声明 `"hooks"`，通过 `ctx.dshGo.onEvent('session.opened' | 'turn.completed' | 'agent.toolDone' | 'app.foreground', fn)` 订阅，失败隔离计入熔断。
+  - 发送前拦截：声明 `"before-send"` 并经用户显式授权后，通过 `ctx.dshGo.onBeforeSend(fn)` 返回 `{ allow, modifiedText?, warning?, confirmPrompt? }`；300 ms 硬超时 fail-open，禁止将普通文本改写为 `/` 斜杠命令。
+  - 私有轻量 KV：`ctx.dshGo.storage` 提供全局与 `.session(sessionId)` 两级 `get/set/delete/list/clear`（单插件 1 MiB 配额，物理隔离于 `plugin-config`，卸载/删会话自动清理）。
+- **声明式主题与离线画布**：
+  - `contributes.themes`（≤ 2）：零代码纯 Token 主题包（`extends`、`seed`、`light`/`dark` 48 色键、`surface`、`bubble`），无需 JS 与资源文件。
+  - `contributes.canvases`（≤ 2）：需声明 `"canvas"` 能力，指定包内静态子目录 `root` 与 `.html` `entry`（≤ 50 文件、单文件 ≤ 2 MiB、总计 ≤ 4 MiB，禁外链网络与 `eval`，建议配 `fallbackPanel` 供不支持画布的客户端降级），可用 `ctx.dshGo.canvas(id, { data, actions })` 互通数据与动作。
+
 ## 声音与字幕（v1.2，可选）
 
 清单加 `"capabilities": ["audio", "voice", "micro", "overlay"]`（用哪几样写哪几样），`contributes` 加 `media: [{ id }]`、`micro: [{ id }]`、`overlays: [{ id, channel }]`（各 ≤ 2，id 和其他贡献不重复）；要用声音的按钮加 `"requires": ["audio"]`。

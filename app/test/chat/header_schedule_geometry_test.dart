@@ -4,6 +4,7 @@
 // 12 from the edges, every piece centred on one line), and the model chip
 // gives up the room, so a five-character status still fits where it did.
 
+import 'package:dsh_app/plugins/native/native_state.dart' show nativeBridgeProvider;
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/header_schedule_state.dart';
 import 'package:dsh_app/state/models_state.dart';
@@ -72,6 +73,7 @@ Future<void> _pump(
       ),
       overrides: [
         activeConnectionProvider.overrideWithValue(AsyncData<HostConnection?>(fakeConnection)),
+        nativeBridgeProvider.overrideWithValue(null),
         sessionsProvider.overrideWith(FakeSessions.new),
         currentSessionProvider.overrideWith(() => FixedSession('s1')),
         modelCatalogProvider.overrideWith((ref) async => testCatalog),

@@ -97,20 +97,53 @@ class SessionArtifactsSection extends ConsumerWidget {
 }
 
 /// Every file the conversation delivered, grouped by round, newest first.
-class SessionArtifactsPage extends ConsumerWidget {
-  const SessionArtifactsPage({super.key, required this.sessionId});
+class SessionArtifactsPage extends ConsumerStatefulWidget {
+  const SessionArtifactsPage({super.key, required this.sessionId, this.initialPath});
 
   final String sessionId;
 
-  static Route<void> route(String sessionId) =>
-      MaterialPageRoute<void>(builder: (_) => SessionArtifactsPage(sessionId: sessionId));
+  /// Optional artifact path (`open.params.path`) to focus and highlight on open.
+  final String? initialPath;
+
+  static Route<void> route(String sessionId, {String? initialPath}) => MaterialPageRoute<void>(
+    builder: (_) => SessionArtifactsPage(sessionId: sessionId, initialPath: initialPath),
+  );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SessionArtifactsPage> createState() => _SessionArtifactsPageState();
+}
+
+class _SessionArtifactsPageState extends ConsumerState<SessionArtifactsPage> {
+  final _focusKey = GlobalKey();
+  bool _scrolled = false;
+
+  static bool _matchesPath(String filePath, String? target) {
+    if (target == null || target.isEmpty) return false;
+    final normFile = filePath.replaceAll('\\', '/');
+    final normTarget = target.replaceAll('\\', '/');
+    return normFile == normTarget || normFile.endsWith('/$normTarget');
+  }
+
+  void _scrollToFocused() {
+    if (_scrolled) return;
+    final targetContext = _focusKey.currentContext;
+    if (targetContext == null) return;
+    _scrolled = true;
+    Scrollable.ensureVisible(targetContext, alignment: 0.25, duration: Duration.zero);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final groups = ref.watch(sessionArtifactsProvider(sessionId));
+    final groups = ref.watch(sessionArtifactsProvider(widget.sessionId));
     final total = latestArtifacts(groups).length;
     final theme = Theme.of(context);
+    var focusAssigned = false;
+    if (!_scrolled && widget.initialPath != null && widget.initialPath!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToFocused();
+      });
+    }
     return AppPage(
       title: l10n.featuresArtifactsTitle,
       subtitle: Text(
@@ -137,11 +170,25 @@ class SessionArtifactsPage extends ConsumerWidget {
                     : l10n.featuresArtifactsGeneratedTurn(group.turn),
                 children: [
                   for (final file in group.files)
-                    ArtifactTile(
+                    Builder(
                       key: ValueKey('${group.endSeq}:${file.path}'),
-                      sessionId: sessionId,
-                      artifact: file.withImageSnapshot(),
-                      dense: true,
+                      builder: (context) {
+                        final focused = !focusAssigned && _matchesPath(file.path, widget.initialPath);
+                        if (focused) focusAssigned = true;
+                        final tile = ArtifactTile(
+                          sessionId: widget.sessionId,
+                          artifact: file.withImageSnapshot(),
+                          dense: true,
+                        );
+                        if (!focused) return tile;
+                        return DecoratedBox(
+                          key: _focusKey,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+                          ),
+                          child: KeyedSubtree(key: ValueKey('artifact-focused|${file.path}'), child: tile),
+                        );
+                      },
                     ),
                 ],
               ),

@@ -5,6 +5,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:dsh_remote/dsh_remote.dart' show GatewayException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../desktop/dsh_presence.dart' show dshPresenceProvider;
 import '../l10n/l10n.dart';
 import '../remote/computer/computer_link.dart';
 import '../remote/computer/computer_road.dart';
@@ -721,6 +722,28 @@ final activeConnectionProvider = Provider<AsyncValue<HostConnection?>>((ref) {
   ref.read(connectionDiagnosticsProvider)._observe(ref, host, connection);
   // Rebuilds can retain the previous value after its client has been disposed.
   return connection;
+});
+
+/// Passively follows [activeConnectionProvider] without cold-booting `dsh web`
+/// on pure agent-host desktop sessions (`HostRef.thisComputer` with an external
+/// agent selected). Automatically refreshes once `dsh web` starts
+/// (`dshPresenceProvider`) or another caller opens [activeConnectionProvider].
+final passiveActiveConnectionProvider = Provider<HostConnection?>((ref) {
+  final host = ref.watch(activeHostProvider);
+  final fallback = ref.watch(defaultHostProvider);
+  final onThisComputer = host.isThisComputer || (host.kind == HostKind.local && fallback.isThisComputer);
+  if (onThisComputer && ref.watch(agentBackendChoiceProvider) != null) {
+    final dshRunning = ref.watch(dshPresenceProvider.select((s) => s.value?.running == true));
+    if (!dshRunning && !ref.exists(activeConnectionProvider)) {
+      final diag = ref.read(connectionDiagnosticsProvider);
+      final sub = diag.changes.listen((_) {
+        if (ref.mounted && ref.exists(activeConnectionProvider)) ref.invalidateSelf();
+      });
+      ref.onDispose(() => unawaited(sub.cancel()));
+      return null;
+    }
+  }
+  return ref.watch(activeConnectionProvider.select((c) => c.value));
 });
 
 AsyncValue<HostConnection?> _connectionForHost(Ref ref, HostRef host) {

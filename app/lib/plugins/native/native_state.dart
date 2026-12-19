@@ -94,6 +94,48 @@ abstract interface class NativeBridge {
   /// A plugin image (`asset:<path>` in a view) from the bridge's assets
   /// route, with the session's credentials; null when there is no route.
   ImageProvider? asset(String pkg, String path);
+
+  /// NA v1.5: fetches `@` mention candidates from matching plugins.
+  Future<DshGoMentionResult> queryMentions({
+    required String query,
+    String? prefix,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+  });
+
+  /// NA v1.5: renders a closed code fence into a declarative v2 view.
+  Future<DshGoFenceResult> renderFence({
+    required String pkg,
+    required String id,
+    required String language,
+    required String content,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+  });
+
+  /// NA v1.5: runs authorized before-send hooks (300 ms fail-open).
+  Future<DshGoBeforeSendResult> beforeSend({
+    required List<String> plugins,
+    required String text,
+    DshGoScope scope = DshGoScope.none,
+    List<DshGoAttachmentMeta> attachments = const [],
+    String? locale,
+  });
+
+  /// NA v1.5: HTTP fallback for read-only app lifecycle events.
+  Future<bool> lifecycleEvent(String event, {DshGoScope scope = DshGoScope.none});
+
+  /// NA v1.5: downloads a staged (`stage:`) or bundled (`asset:`) attachment.
+  Future<DshGoBinary> readAttachment(String pkg, {required String src, String? stream});
+
+  /// NA v1.5: reads an offline canvas's static file manifest.
+  Future<DshGoCanvasManifest> fetchCanvasManifest(String pkg, String id);
+
+  /// NA v1.5: downloads one static asset of an offline canvas.
+  Future<DshGoBinary> fetchCanvasAsset(String pkg, String id, String relPath);
+
+  /// NA v1.5: clears a plugin's private KV storage on the host.
+  Future<bool> deleteStorage(String pkg);
 }
 
 /// [NativeBridge] over a connected [DshClient].
@@ -128,14 +170,72 @@ class ClientNativeBridge implements NativeBridge {
       headers: {'cookie': ?connection.cookie?.header, 'host': ?connection.hostHeader},
     );
   }
+
+  @override
+  Future<DshGoMentionResult> queryMentions({
+    required String query,
+    String? prefix,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+  }) => client.queryDshGoMentions(query: query, prefix: prefix, scope: scope, locale: locale);
+
+  @override
+  Future<DshGoFenceResult> renderFence({
+    required String pkg,
+    required String id,
+    required String language,
+    required String content,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+  }) => client.renderDshGoFence(
+    pkg: pkg,
+    id: id,
+    language: language,
+    content: content,
+    scope: scope,
+    locale: locale,
+  );
+
+  @override
+  Future<DshGoBeforeSendResult> beforeSend({
+    required List<String> plugins,
+    required String text,
+    DshGoScope scope = DshGoScope.none,
+    List<DshGoAttachmentMeta> attachments = const [],
+    String? locale,
+  }) => client.runDshGoBeforeSend(
+    plugins: plugins,
+    text: text,
+    scope: scope,
+    attachments: attachments,
+    locale: locale,
+  );
+
+  @override
+  Future<bool> lifecycleEvent(String event, {DshGoScope scope = DshGoScope.none}) =>
+      client.sendDshGoLifecycleEvent(event, scope: scope);
+
+  @override
+  Future<DshGoBinary> readAttachment(String pkg, {required String src, String? stream}) =>
+      client.readDshGoAttachment(pkg, src: src, stream: stream);
+
+  @override
+  Future<DshGoCanvasManifest> fetchCanvasManifest(String pkg, String id) => client.fetchCanvasManifest(pkg, id);
+
+  @override
+  Future<DshGoBinary> fetchCanvasAsset(String pkg, String id, String relPath) =>
+      client.fetchCanvasAsset(pkg, id, relPath);
+
+  @override
+  Future<bool> deleteStorage(String pkg) => client.deleteDshGoStorage(pkg);
 }
 
-/// The active host's bridge when its routes are reachable (not over the
-/// relay); null otherwise.
+/// The active host's bridge when its routes are reachable (not over the relay,
+/// and never cold-booting `dsh web` on a pure agent-host desktop session).
 final nativeBridgeProvider = Provider<NativeBridge?>((ref) {
-  final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
-  if (client == null || !client.canReachDshGo) return null;
-  return ClientNativeBridge(client);
+  final conn = ref.watch(passiveActiveConnectionProvider);
+  if (conn == null || !conn.hasDsh || !conn.client.canReachDshGo) return null;
+  return ClientNativeBridge(conn.client);
 });
 
 /// The last answer per client, for `If-None-Match`.
@@ -262,6 +362,33 @@ final nativeStreamProvider = Provider<DshGoStream?>((ref) {
   return stream;
 });
 
+/// Emits a read-only app lifecycle event (`session.opened` / `app.foreground`)
+/// only when at least one active plugin declares `hooks`. Zero network cost otherwise.
+void emitNativeLifecycleEvent(Ref ref, String event, {DshGoScope scope = DshGoScope.none}) {
+  if (!dshGoLifecycleEvents.contains(event)) return;
+  final hasHooks = ref.read(nativeContributionsProvider).plugins.any(
+    (p) => p.native && p.capabilities.contains('hooks'),
+  );
+  if (!hasHooks) return;
+  final stream = ref.read(nativeStreamProvider);
+  if (stream != null && stream.lifecycleEvent(event, scope: scope)) return;
+  final bridge = ref.read(nativeBridgeProvider);
+  if (bridge != null) unawaited(bridge.lifecycleEvent(event, scope: scope).catchError((Object _) => false));
+}
+
+/// Widget-side helper to emit `session.opened` when entering a conversation.
+void emitNativeSessionOpened(WidgetRef ref, {required String sessionId, String backend = 'dsh'}) {
+  final hasHooks = ref.read(nativeContributionsProvider).plugins.any(
+    (p) => p.native && p.capabilities.contains('hooks'),
+  );
+  if (!hasHooks) return;
+  final scope = DshGoScope(sessionId: sessionId, backend: backend);
+  final stream = ref.read(nativeStreamProvider);
+  if (stream != null && stream.lifecycleEvent('session.opened', scope: scope)) return;
+  final bridge = ref.read(nativeBridgeProvider);
+  if (bridge != null) unawaited(bridge.lifecycleEvent('session.opened', scope: scope).catchError((Object _) => false));
+}
+
 // ── What the person decided ──────────────────────────────────────────────────
 
 String _pluginKey(HostRef host, String package) => '${uiHostKey(host)}|$package';
@@ -331,6 +458,137 @@ final nativeSurfaceOnProvider = Provider.family<bool, (String, NativeSurface)>((
   return !(off?.contains(key.$2) ?? false);
 });
 
+String _pinKey(HostRef host, NativeSurface surface) => '${uiHostKey(host)}|${surface.wire}';
+
+/// Pinned plugin order for high-visibility surfaces (`composer.docks`,
+/// `chat.header.actions`, `drawer.shortcuts`), per host. Persisted under
+/// `native_plugins.pins`; enforces each surface's [NativeSurface.maxPins].
+class NativeSurfacePins extends Notifier<Map<String, List<String>>> {
+  static const prefsKey = 'native_plugins.pins';
+
+  @override
+  Map<String, List<String>> build() {
+    unawaited(_load());
+    return const {};
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(prefsKey);
+      if (raw == null) return;
+      final map = jsonDecode(raw);
+      if (map is! Map) return;
+      final restored = <String, List<String>>{
+        for (final MapEntry(:key, :value) in map.entries)
+          if (value is List)
+            '$key': List.unmodifiable([
+              for (final item in value)
+                if (item is String && item.isNotEmpty) item,
+            ]),
+      };
+      state = {...restored, ...state};
+    } catch (_) {}
+  }
+
+  List<String> pinned(HostRef host, NativeSurface surface) => state[_pinKey(host, surface)] ?? const [];
+
+  bool isPinned(HostRef host, String package, NativeSurface surface) => pinned(host, surface).contains(package);
+
+  /// Pins or unpins [package] on [surface]. Returns false when pinning would
+  /// exceed [NativeSurface.maxPins].
+  Future<bool> setPinned(HostRef host, String package, NativeSurface surface, bool pin) async {
+    if (!surface.pinnable) return false;
+    final key = _pinKey(host, surface);
+    final list = [...?state[key]];
+    if (pin) {
+      if (list.contains(package)) return true;
+      if (list.length >= surface.maxPins) return false;
+      list.add(package);
+    } else {
+      list.remove(package);
+    }
+    state = {...state, key: List.unmodifiable(list)}..removeWhere((_, v) => v.isEmpty);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(prefsKey, jsonEncode(state));
+    } catch (_) {}
+    return true;
+  }
+}
+
+final nativeSurfacePinsProvider = NotifierProvider<NativeSurfacePins, Map<String, List<String>>>(
+  NativeSurfacePins.new,
+);
+
+/// Whether [package] is pinned on [surface] for the active host.
+final nativeSurfacePinnedProvider = Provider.family<bool, (String, NativeSurface)>((ref, key) {
+  final host = ref.watch(activeHostProvider);
+  final list = ref.watch(nativeSurfacePinsProvider.select((s) => s[_pinKey(host, key.$2)]));
+  return list?.contains(key.$1) ?? false;
+});
+
+/// Explicit per-host, per-plugin opt-in for `composer.beforeSend` (default OFF).
+/// Without opt-in, sending incurs zero before-send network traffic.
+class NativeBeforeSendConsents extends Notifier<Set<String>> {
+  static const prefsKey = 'native_plugins.before_send';
+
+  @override
+  Set<String> build() {
+    unawaited(_load());
+    return const {};
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(prefsKey);
+      if (list != null) state = {...list, ...state};
+    } catch (_) {}
+  }
+
+  bool isAllowed(HostRef host, String package) => state.contains(_pluginKey(host, package));
+
+  Future<void> setAllowed(HostRef host, String package, bool allowed) async {
+    final key = _pluginKey(host, package);
+    final next = {...state};
+    allowed ? next.add(key) : next.remove(key);
+    state = Set.unmodifiable(next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(prefsKey, [...state]);
+    } catch (_) {}
+  }
+}
+
+final nativeBeforeSendConsentProvider = NotifierProvider<NativeBeforeSendConsents, Set<String>>(
+  NativeBeforeSendConsents.new,
+);
+
+/// Whether [package] is explicitly authorized to run `beforeSend` on the active host.
+final nativeBeforeSendAllowedProvider = Provider.family<bool, String>((ref, package) {
+  final host = ref.watch(activeHostProvider);
+  return ref.watch(nativeBeforeSendConsentProvider.select((s) => s.contains(_pluginKey(host, package))));
+});
+
+/// Packages currently authorized to run `composer.beforeSend` on [backend] for the active host.
+final nativeAuthorizedBeforeSendPluginsForBackendProvider = Provider.family<List<String>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (p.native &&
+          p.capabilities.contains('before-send') &&
+          p.supportsBackend(backend) &&
+          ref.watch(nativeBeforeSendAllowedProvider(p.package)))
+        p.package,
+  ].take(4).toList(growable: false);
+});
+
+/// Packages currently authorized to run `composer.beforeSend` on DSH for the active host.
+final nativeAuthorizedBeforeSendPluginsProvider = Provider<List<String>>(
+  (ref) => ref.watch(nativeAuthorizedBeforeSendPluginsForBackendProvider('dsh')),
+);
+
 /// Plugins the person let read the draft / clipboard (`host|package|wants`).
 /// Persisted; asked once per plugin and set of wants.
 class NativeWantsAcks extends Notifier<Set<String>> {
@@ -369,59 +627,310 @@ final nativeWantsAcksProvider = NotifierProvider<NativeWantsAcks, Set<String>>(N
 
 // ── Slots ────────────────────────────────────────────────────────────────────
 
-/// Plugin capsules for the composer, switched-on ones, in plugin order
-/// (2 a plugin; the row caps the total with ui.json's).
-final nativeComposerActionsProvider = Provider<List<NativeAction>>((ref) {
+/// Plugin capsules for the composer on [backend], switched-on ones.
+final nativeComposerActionsForBackendProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
   final plugins = ref.watch(nativeContributionsProvider).plugins;
   return [
     for (final p in plugins)
-      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerActions)))) ...p.composerActions,
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerActions))))
+        for (final a in p.composerActions)
+          if (a.supportsBackend(backend)) a,
   ];
 });
 
-/// Message-menu groups: one per plugin with items.
-final nativeMessageActionsProvider = Provider<List<NativePlugin>>((ref) {
+/// Plugin capsules for the DSH composer, switched-on ones, in plugin order
+/// (2 a plugin; the row caps the total with ui.json's).
+final nativeComposerActionsProvider = Provider<List<NativeAction>>(
+  (ref) => ref.watch(nativeComposerActionsForBackendProvider('dsh')),
+);
+
+/// Message-menu groups for [backend]: one per plugin with matching items.
+final nativeMessageActionsForBackendProvider = Provider.family<List<NativePlugin>, String>((ref, backend) {
   final plugins = ref.watch(nativeContributionsProvider).plugins;
   return [
     for (final p in plugins)
-      if (p.messageActions.isNotEmpty && ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.messageActions))))
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.messageActions))) &&
+          p.messageActions.any((a) => a.supportsBackend(backend)))
         p,
   ];
 });
 
-/// Status lines, switched-on ones, in plugin order (shown one at a time).
-final nativeStripsProvider = Provider<List<NativeStrip>>((ref) {
+/// Message-menu groups for DSH chats: one per plugin with items.
+final nativeMessageActionsProvider = Provider<List<NativePlugin>>(
+  (ref) => ref.watch(nativeMessageActionsForBackendProvider('dsh')),
+);
+
+/// Status lines for [backend], switched-on ones, in plugin order.
+final nativeStripsForBackendProvider = Provider.family<List<NativeStrip>, String>((ref, backend) {
   final plugins = ref.watch(nativeContributionsProvider).plugins;
   return [
     for (final p in plugins)
-      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerStrip)))) ...p.strips,
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerStrip))))
+        for (final s in p.strips)
+          if (s.supportsBackend(backend)) s,
   ];
 });
 
-/// The ＋ panel's tools, switched-on ones, every plugin's, up to what the panel holds.
-final nativeComposerToolsProvider = Provider<List<NativeAction>>((ref) {
+/// Status lines for DSH chats, switched-on ones, in plugin order (shown one at a time).
+final nativeStripsProvider = Provider<List<NativeStrip>>((ref) => ref.watch(nativeStripsForBackendProvider('dsh')));
+
+/// The ＋ panel's tools for [backend], switched-on ones, up to what the panel holds.
+final nativeComposerToolsForBackendProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
   final plugins = ref.watch(nativeContributionsProvider).plugins;
   return [
     for (final p in plugins)
-      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerTools)))) ...p.composerTools,
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerTools))))
+        for (final a in p.composerTools)
+          if (a.supportsBackend(backend)) a,
   ].take(NativeLimits.toolsTotal).toList();
 });
 
-/// What plugins can do to a whole conversation, switched-on ones.
-final nativeSessionActionsProvider = Provider<List<NativeAction>>((ref) {
+/// The ＋ panel's tools for DSH chats, switched-on ones, every plugin's, up to what the panel holds.
+final nativeComposerToolsProvider = Provider<List<NativeAction>>(
+  (ref) => ref.watch(nativeComposerToolsForBackendProvider('dsh')),
+);
+
+/// Conversation actions for [backend], switched-on ones.
+final nativeSessionActionsForBackendProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
   final plugins = ref.watch(nativeContributionsProvider).plugins;
   return [
     for (final p in plugins)
-      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.sessionActions)))) ...p.sessionActions,
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.sessionActions))))
+        for (final a in p.sessionActions)
+          if (a.supportsBackend(backend)) a,
   ];
 });
 
-/// Native panels, switched-on ones: what the seat planner seats natively.
-final nativePanelsProvider = Provider<List<NativePanel>>((ref) {
+/// What plugins can do to a whole DSH conversation, switched-on ones.
+final nativeSessionActionsProvider = Provider<List<NativeAction>>(
+  (ref) => ref.watch(nativeSessionActionsForBackendProvider('dsh')),
+);
+
+/// Native panels for [backend], switched-on ones.
+final nativePanelsForBackendProvider = Provider.family<List<NativePanel>, String>((ref, backend) {
   final plugins = ref.watch(nativeContributionsProvider).plugins;
   return [
     for (final p in plugins)
-      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.panel)))) ...p.panels,
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.panel))))
+        for (final panel in p.panels)
+          if (panel.supportsBackend(backend)) panel,
+  ];
+});
+
+/// Native panels for DSH, switched-on ones: what the seat planner seats natively.
+final nativePanelsProvider = Provider<List<NativePanel>>((ref) => ref.watch(nativePanelsForBackendProvider('dsh')));
+
+/// Settings items contributed by plugins across all groups, switched-on ones.
+final nativeSettingsItemsProvider = Provider<List<NativeSettingsItem>>((ref) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.settingsItems)))) ...p.settingsItems,
+  ];
+});
+
+/// Settings items in one [group] (`ai|appearance|general|phone|host|plugins`).
+final nativeSettingsItemsInGroupProvider = Provider.family<List<NativeSettingsItem>, String>(
+  (ref, group) => [
+    for (final item in ref.watch(nativeSettingsItemsProvider))
+      if (item.group == group) item,
+  ],
+);
+
+/// Chat header actions for [backend], pinned plugins sorted first.
+final nativeChatHeaderActionsProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
+  final host = ref.watch(activeHostProvider);
+  final pins = ref.watch(nativeSurfacePinsProvider.select((s) => s[_pinKey(host, NativeSurface.chatHeaderActions)]));
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  final items = [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.chatHeaderActions))))
+        for (final a in p.chatHeaderActions)
+          if (a.supportsBackend(backend)) a,
+  ];
+  if (pins == null || pins.isEmpty) return items;
+  items.sort((a, b) {
+    final ia = pins.indexOf(a.package);
+    final ib = pins.indexOf(b.package);
+    if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return 0;
+  });
+  return items;
+});
+
+/// Empty-state starter cards for [backend].
+final nativeEmptyStateStartersProvider = Provider.family<List<NativeStarter>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.emptyStateStarters))))
+        for (final s in p.emptyStateStarters)
+          if (s.supportsBackend(backend)) s,
+  ].take(NativeLimits.startersTotal).toList();
+});
+
+/// Quick-panel entries, switched-on ones.
+final nativeQuickPanelEntriesProvider = Provider<List<NativeAction>>((ref) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.quickPanelEntries)))) ...p.quickPanelEntries,
+  ].take(NativeLimits.quickEntriesTotal).toList();
+});
+
+/// Drawer shortcuts, pinned plugins first, capped at [NativeLimits.drawerShortcutsTotal].
+final nativeDrawerShortcutsProvider = Provider<List<NativeAction>>((ref) {
+  final host = ref.watch(activeHostProvider);
+  final pins = ref.watch(nativeSurfacePinsProvider.select((s) => s[_pinKey(host, NativeSurface.drawerShortcuts)]));
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  final items = [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.drawerShortcuts)))) ...p.drawerShortcuts,
+  ];
+  if (pins != null && pins.isNotEmpty) {
+    items.sort((a, b) {
+      final ia = pins.indexOf(a.package);
+      final ib = pins.indexOf(b.package);
+      if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return 0;
+    });
+  }
+  return items.take(NativeLimits.drawerShortcutsTotal).toList();
+});
+
+/// Overview cards for [backend], capped at [NativeLimits.overviewCardsTotal].
+final nativeOverviewCardsProvider = Provider.family<List<NativeOverviewCard>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.overviewCards))))
+        for (final c in p.overviewCards)
+          if (c.supportsBackend(backend)) c,
+  ].take(NativeLimits.overviewCardsTotal).toList();
+});
+
+/// File context menu actions for [backend].
+final nativeFilesActionsProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.filesActions))))
+        for (final a in p.filesActions)
+          if (a.supportsBackend(backend)) a,
+  ];
+});
+
+/// Diff actions for [backend].
+final nativeDiffActionsProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.diffActions))))
+        for (final a in p.diffActions)
+          if (a.supportsBackend(backend)) a,
+  ];
+});
+
+/// Artifact context menu actions for [backend].
+final nativeArtifactsActionsProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.artifactsActions))))
+        for (final a in p.artifactsActions)
+          if (a.supportsBackend(backend)) a,
+  ];
+});
+
+/// Terminal toolbar items for [backend], capped at [NativeLimits.terminalToolbarTotal].
+final nativeTerminalToolbarProvider = Provider.family<List<NativeAction>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.terminalToolbar))))
+        for (final a in p.terminalToolbar)
+          if (a.supportsBackend(backend)) a,
+  ].take(NativeLimits.terminalToolbarTotal).toList();
+});
+
+/// Composer slash commands for [backend].
+final nativeComposerCommandsProvider = Provider.family<List<NativeCommand>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerCommands))))
+        for (final c in p.composerCommands)
+          if (c.supportsBackend(backend)) c,
+  ];
+});
+
+/// Composer `@` mention sources for [backend].
+final nativeComposerMentionsProvider = Provider.family<List<NativeMentionSource>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerMentions))))
+        for (final m in p.composerMentions)
+          if (m.supportsBackend(backend)) m,
+  ];
+});
+
+/// Declarative message fence renderers for [backend].
+final nativeMessageFencesProvider = Provider.family<List<NativeFence>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.messageFences))))
+        for (final f in p.messageFences)
+          if (f.supportsBackend(backend)) f,
+  ];
+});
+
+/// Composer docks for [backend]: pinned plugins win (at most [NativeLimits.docksPinnedMax]).
+final nativeComposerDocksProvider = Provider.family<List<NativeDock>, String>((ref, backend) {
+  final host = ref.watch(activeHostProvider);
+  final pins = ref.watch(nativeSurfacePinsProvider.select((s) => s[_pinKey(host, NativeSurface.composerDocks)]));
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  final items = [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.composerDocks))))
+        for (final d in p.composerDocks)
+          if (d.supportsBackend(backend)) d,
+  ];
+  if (pins != null && pins.isNotEmpty) {
+    items.sort((a, b) {
+      final ia = pins.indexOf(a.package);
+      final ib = pins.indexOf(b.package);
+      if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return 0;
+    });
+  }
+  return items.take(NativeLimits.docksPinnedMax).toList();
+});
+
+/// Declarative themes contributed by plugins, switched-on ones.
+final nativeThemesProvider = Provider<List<NativeTheme>>((ref) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.themes)))) ...p.themes,
+  ];
+});
+
+/// Offline canvases for [backend], switched-on ones.
+final nativeCanvasesProvider = Provider.family<List<NativeCanvas>, String>((ref, backend) {
+  final plugins = ref.watch(nativeContributionsProvider).plugins;
+  return [
+    for (final p in plugins)
+      if (ref.watch(nativeSurfaceOnProvider((p.package, NativeSurface.canvases))))
+        for (final c in p.canvases)
+          if (c.supportsBackend(backend)) c,
   ];
 });
 

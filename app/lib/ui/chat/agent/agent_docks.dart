@@ -22,6 +22,7 @@ import '../../common/smooth_size.dart';
 import '../../common/status_chip.dart' show AnimatedStatusDot;
 import '../../common/status_dot.dart';
 import '../../features/feature_format.dart' show formatWhen;
+import '../../plugins/native/native_dock_slot.dart';
 import '../../providers/provider_widgets.dart' show FormSmallButton;
 import '../../settings/settings_widgets.dart' show settingsTitleStyle;
 import '../../theme/app_icons.dart';
@@ -89,8 +90,12 @@ class AgentDocks extends ConsumerWidget {
     final todos = TodoDockSummary.of([
       for (final todo in transcript.todos) TodoItem(todo.content, todo.status),
     ], running: view.running);
+    final extSessionId = view.sessionId == null || view.sessionId!.isEmpty
+        ? null
+        : 'ext:${view.backendId}:${view.sessionId}';
     return DockStack(
       cards: [
+        ...nativeDockSlots(sessionId: extSessionId, backend: view.backendId),
         DockSlot(
           key: const ValueKey('todo'),
           child: todos == null ? null : TodoBar(key: ValueKey(view.session?.key), summary: todos),

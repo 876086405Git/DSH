@@ -221,6 +221,7 @@ test('capabilities advertise implemented families independently of service avail
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, {v: 1, bridge: version, capabilities: [
     'inventory', 'occupancy', 'native-ui', 'native-stream', 'native-media', 'native-files',
+    'native-mentions', 'native-fences', 'native-hooks', 'native-storage', 'native-canvas', 'native-attachments',
     'plugin-config', 'session-deletion', 'companion', 'companion-prompt-context', 'companion-recall', 'companion-signals',
     'speech', 'exec-hosts', 'agent-backends',
   ]});

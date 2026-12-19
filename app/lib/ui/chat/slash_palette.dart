@@ -1,12 +1,16 @@
 // The slash palette: the same catalog as DSH Web's "/" menu, Chinese faces
 // for the first-party commands, prefix-first filtering.
 
+import 'package:dsh_client/dsh_client.dart' show DshGoScope;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../plugins/native/native_model.dart';
 import '../../state/commands_state.dart';
 import '../common/app_sheet.dart' show groupTitleStyle;
 import '../common/smooth_size.dart';
+import '../plugins/native/native_taps.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 
@@ -25,7 +29,50 @@ import '../theme/theme.dart';
 bool slashPickInsertsText(SlashCommand command, {required bool hasSuffix}) =>
     hasSuffix ||
     command.kind == SlashCommandKind.skill ||
-    (command.kind == SlashCommandKind.host && command.takesInput);
+    ((command.kind == SlashCommandKind.host || command.kind == SlashCommandKind.plugin) && command.takesInput);
+
+/// Runs a [SlashCommandKind.plugin] command with [args] on [backend].
+/// Shared by DSH and external-agent chat screens.
+Future<void> runNativeSlashCommand(
+  BuildContext context,
+  WidgetRef ref,
+  NativeCommand command, {
+  required String args,
+  required String? sessionId,
+  String backend = 'dsh',
+  NativeComposerHost? composer,
+}) async {
+  final scope = DshGoScope(sessionId: sessionId, backend: backend);
+  if (command.panel != null || command.effects.isNotEmpty) {
+    await runNativeAction(
+      context,
+      ref,
+      NativeAction(
+        package: command.package,
+        surface: NativeSurface.composerCommands,
+        id: command.id,
+        label: command.label,
+        icon: command.icon,
+        panel: command.panel,
+        effects: command.effects,
+        backends: command.backends,
+      ),
+      scope: scope,
+      composer: composer,
+    );
+    return;
+  }
+  await runNativeTap(
+    context,
+    ref,
+    package: command.package,
+    surface: NativeSurface.composerCommands,
+    id: command.id,
+    scope: scope,
+    value: {'args': args},
+    composer: composer,
+  );
+}
 
 /// 指令面板显示什么。
 sealed class PaletteContent {
@@ -253,11 +300,16 @@ class _CommandTile extends StatelessWidget {
         : slashPickInsertsText(command, hasSuffix: hasSuffix)
         ? l10n.activitySlashInsertIntent
         : l10n.activitySlashRunIntent;
+    final source = command.pluginTitle;
     final description = showHintOnly
         ? (command.description.isEmpty
               ? l10n.activitySlashEnterArgs
               : l10n.activitySlashDescriptionArgs(command.description))
-        : [intent, if (command.description.isNotEmpty) command.description].join(' · ');
+        : [
+            intent,
+            if (command.description.isNotEmpty) command.description,
+            if (source != null && source.isNotEmpty) l10n.plugslotsPluginSource(source),
+          ].join(' · ');
     final named = command.label != command.name;
 
     return Semantics(
@@ -349,8 +401,11 @@ class _CommandTile extends StatelessWidget {
 }
 
 /// 指令图标:内置指令各一个,其他(插件)统一用拼图。
-IconData slashIcon(SlashCommand command) =>
-    command.kind == SlashCommandKind.skill ? AppIcons.skill : slashIconFor(command.name);
+IconData slashIcon(SlashCommand command) => switch (command.kind) {
+  SlashCommandKind.skill => AppIcons.skill,
+  SlashCommandKind.plugin => command.nativeCommand?.icon ?? AppIcons.plugin,
+  _ => slashIconFor(command.name),
+};
 
 IconData slashIconFor(String name) => switch (name) {
   'new' => AppIcons.newChat,

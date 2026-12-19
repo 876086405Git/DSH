@@ -19,6 +19,8 @@
     "kit-lib-bridge-effects.js": "kit/lib/bridge/effects.js",
     "kit-lib-bridge-manifest.js": "kit/lib/bridge/manifest.js",
     "kit-lib-bridge-capabilities.js": "kit/lib/bridge/capabilities.js",
+    "kit-lib-bridge-surfaces-v15.js": "kit/lib/bridge/surfaces-v15.js",
+    "kit-lib-bridge-themes.js": "kit/lib/bridge/themes.js",
     "kit-schema-contributions.schema.json": "kit/schema/contributions.schema.json",
     "kit-schema-invoke.schema.json": "kit/schema/invoke.schema.json",
     "kit-schema-manifest.schema.json": "kit/schema/manifest.schema.json",

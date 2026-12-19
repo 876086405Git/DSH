@@ -169,6 +169,16 @@ class SlotAdapterRegistry {
       });
     }
 
+    // Drop web occupants when the same package already covers this slot via an
+    // enabled NA v1.5 native surface — unless ui.json explicitly asks for web.
+    ordered.removeWhere((entry) {
+      final o = entry.$2;
+      if (SeatInventory.nativePanelId(o.cell) != null) return false;
+      if (!inventory.isSlotCoveredNatively(slot, o.package)) return false;
+      final override = overrides.lookup(slot, o.package);
+      return override != SeatOverride.island && override != SeatOverride.web;
+    });
+
     final items = <SeatItem>[];
     for (final (_, o) in ordered) {
       final override = overrides.lookup(slot, o.package);

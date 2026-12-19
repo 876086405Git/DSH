@@ -2,20 +2,22 @@
 // cached per package.json, then a per-request render (locale, versions, live registrations).
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { parseCapabilities, RESOURCE_KINDS } from "./capabilities.js";
+import { manifestCapabilitiesOf, parseCapabilities, RESOURCE_KINDS } from "./capabilities.js";
 import { validate as validateEffect } from "./effects.js";
-import { ICON, ID, LIMITS, NEGOTIATED_PLACEMENTS, PLACEMENTS, PRESENTATIONS, PROTOCOL, SEMVER, SURFACES, WANTS } from "./limits.js";
-import { chars, compareSemver, isPlainObject, parseText, resolveText, toJson, truncateChars, viewStats } from "./util.js";
+import { ICON, ID, LIMITS, NEGOTIATED_PLACEMENTS, PLACEMENTS, PRESENTATIONS, PROTOCOL, RESERVED_CONTRIBUTION_IDS, SEMVER, SURFACES, WANTS } from "./limits.js";
+import { dropRejectedRefsV15, parseV15Surface, renderV15Surfaces, V15_ACTION_SURFACES, V15_SURFACES, V15_VIEW_SURFACES } from "./surfaces-v15.js";
+import { parseThemes, renderThemes } from "./themes.js";
+import { chars, compareSemver, isPlainObject, parseBackends, parseText, resolveText, toJson, truncateChars, viewStats } from "./util.js";
 
 const TOP_KEYS = new Set(["v", "minApp", "title", "icon", "wants", "assets", "contributes", "capabilities"]);
 const ITEM_KEYS = {
-  "composer.actions": new Set(["id", "label", "icon", "effect", "requires"]),
-  "message.actions": new Set(["id", "label", "icon", "effect", "requires"]),
-  "composer.strip": new Set(["id", "icon", "text", "panel"]),
-  panels: new Set(["id", "title", "icon", "placement", "presentation", "view", "micro"]),
-  "composer.tools": new Set(["id", "label", "icon", "effect", "panel", "requires"]),
-  "session.actions": new Set(["id", "label", "icon", "effect", "requires"]),
-  "turn.note": new Set(["id"]),
+  "composer.actions": new Set(["id", "label", "icon", "effect", "requires", "backends"]),
+  "message.actions": new Set(["id", "label", "icon", "effect", "requires", "backends"]),
+  "composer.strip": new Set(["id", "icon", "text", "panel", "backends"]),
+  panels: new Set(["id", "title", "icon", "placement", "presentation", "view", "micro", "backends"]),
+  "composer.tools": new Set(["id", "label", "icon", "effect", "panel", "requires", "backends"]),
+  "session.actions": new Set(["id", "label", "icon", "effect", "requires", "backends"]),
+  "turn.note": new Set(["id", "backends"]),
 };
 const LABEL_LIMIT = {
   "composer.actions": LIMITS.textChars.composerAction,
@@ -116,15 +118,25 @@ export function parseManifest(pkgJson, pkgDir) {
   out.valid = true;
   if (out.v !== PROTOCOL) return out;   // rendered as unsupported; nothing else to read
 
-  // Panel ids first: strips and effects may point at them.
+  const declaredCaps = Array.isArray(m.capabilities) ? manifestCapabilitiesOf(m.capabilities) : [];
+  // Panel and canvas ids first: strips, settings items and static effects may point at them.
   const panelIds = new Set();
   if (Array.isArray(m.contributes.panels)) {
-    for (const p of m.contributes.panels) if (isPlainObject(p) && typeof p.id === "string" && ID.test(p.id)) panelIds.add(p.id);
+    for (const p of m.contributes.panels) if (isPlainObject(p) && typeof p.id === "string" && ID.test(p.id) && !RESERVED_CONTRIBUTION_IDS.has(p.id)) panelIds.add(p.id);
+  }
+  const canvasIds = new Set();
+  if (declaredCaps.includes("canvas") && Array.isArray(m.contributes.canvases)) {
+    for (const c of m.contributes.canvases) if (isPlainObject(c) && typeof c.id === "string" && ID.test(c.id) && !RESERVED_CONTRIBUTION_IDS.has(c.id)) canvasIds.add(c.id);
   }
 
   for (const surface of Object.keys(m.contributes)) {
     if (RESOURCE_KINDS.includes(surface)) continue;   // v1.2: parseCapabilities
     const list = m.contributes[surface];
+    if (surface === "themes") { parseThemes(list, out, ptr); continue; }
+    if (V15_SURFACES.includes(surface)) {
+      parseV15Surface(surface, list, { m, pkgDir, out, panelIds, canvasIds, declaredCaps, insidePackage, ptr });
+      continue;
+    }
     if (!SURFACES.includes(surface)) {
       issues.push(issue(ptr("contributes", surface), "unknown-surface", "warn", `unknown surface ${surface}; ignored`));
       continue;
@@ -135,12 +147,17 @@ export function parseManifest(pkgJson, pkgDir) {
     }
     out.items[surface] ??= [];
     const cap = LIMITS.perPlugin[surface];
+    const push = (path, code, severity, message) => issues.push(issue(path, code, severity, message));
     list.forEach((raw, i) => {
       const at = (...p) => ptr("contributes", surface, i, ...p);
       if (!isPlainObject(raw)) { issues.push(issue(at(), "invalid-field", "error", "entry must be an object")); return; }
       for (const k of Object.keys(raw)) if (!ITEM_KEYS[surface].has(k)) issues.push(issue(at(k), "unknown-field", "warn", `unknown key ${k}`));
       if (typeof raw.id !== "string" || !ID.test(raw.id)) {
         issues.push(issue(at("id"), raw.id === undefined ? "missing-field" : "invalid-field", "error", "id must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$"));
+        return;
+      }
+      if (RESERVED_CONTRIBUTION_IDS.has(raw.id)) {
+        issues.push(issue(at("id"), "invalid-field", "error", `id ${raw.id} is reserved`));
         return;
       }
       if (out.ids.has(raw.id)) { issues.push(issue(at("id"), "duplicate-id", "error", `id ${raw.id} is already used by ${out.ids.get(raw.id)}`)); return; }
@@ -154,6 +171,8 @@ export function parseManifest(pkgJson, pkgDir) {
         if (typeof raw.icon === "string" && ICON.test(raw.icon)) item.icon = raw.icon;
         else issues.push(issue(at("icon"), "invalid-field", "error", "icon must match ^[a-z][a-z0-9-]{0,31}$"));
       }
+      const backends = parseBackends(raw.backends, push, at);
+      if (backends !== undefined) item.backends = backends;
       if (surface === "turn.note") {
         // Nothing to show until its data function pushes.
       } else if (ACTION_SURFACES.includes(surface)) {
@@ -164,7 +183,7 @@ export function parseManifest(pkgJson, pkgDir) {
           const effects = [];
           let ok = list.length >= 1 && list.length <= LIMITS.effectsPerInvoke;
           if (ok) list.forEach((e, j) => {
-            const r = validateEffect(e, { panels: panelIds, static: true });
+            const r = validateEffect(e, { panels: panelIds, canvases: canvasIds, static: true, capabilities: { declared: declaredCaps } });
             if (r.effect) effects.push(r.effect);
             if (r.issue && r.issue.code !== "too-long") { ok = false; issues.push(issue(at("effect", ...(Array.isArray(raw.effect) ? [j] : [])), "invalid-field", "error", r.issue.message)); }
           });
@@ -221,12 +240,15 @@ export function parseManifest(pkgJson, pkgDir) {
 }
 
 /**
- * `panelIds` above is every panel the manifest names, and some of those were then rejected: too
- * many, no title, a repeated id. Tapping something that opens one could only fail, so it loses that.
+ * `panelIds`/`canvasIds` above are every entry the manifest names, and some of those were then
+ * rejected: too many, no title, a repeated id. Tapping something that opens one could only fail.
  */
 function dropOpensOfRejectedPanels(out) {
   const kept = new Set(out.items.panels.map((p) => p.id));
-  const opensRejected = (e) => e.type === "open" && e.page.startsWith("panel:") && !kept.has(e.page.slice("panel:".length));
+  const keptCanvases = new Set((out.items.canvases ?? []).map((c) => c.id));
+  const opensRejected = (e) => e.type === "open"
+    && ((e.page.startsWith("panel:") && !kept.has(e.page.slice("panel:".length)))
+      || (e.page.startsWith("canvas:") && !keptCanvases.has(e.page.slice("canvas:".length))));
   const report = (surface, id) => {
     out.issues.push(issue(ptr("contributes", surface, out.rawIndex.get(id)), "invalid-field", "error", "opens a panel that was rejected"));
   };
@@ -242,6 +264,7 @@ function dropOpensOfRejectedPanels(out) {
     delete item.panel;
     report("composer.strip", item.id);
   }
+  dropRejectedRefsV15(out, kept, ptr);
 }
 
 /**
@@ -302,6 +325,7 @@ export function renderPlugin(parsed, caps, live) {
         (row.contributes[surface] ??= []).push({
           id: it.id,
           ...(it.requires === undefined ? {} : { requires: it.requires }),
+          ...(it.backends === undefined ? {} : { backends: [...it.backends] }),
           label: text(it.label, LABEL_LIMIT[surface], itemPtr(surface, it, "label")),
           ...(it.icon === undefined ? {} : { icon: it.icon }),
           ...(it.effect === undefined ? {} : { effect: it.effect }),
@@ -317,6 +341,7 @@ export function renderPlugin(parsed, caps, live) {
       row.contributes["composer.strip"].push({
         id: it.id,
         ...(it.icon === undefined ? {} : { icon: it.icon }),
+        ...(it.backends === undefined ? {} : { backends: [...it.backends] }),
         text: it.text === undefined ? null : text(it.text, LIMITS.textChars.stripText, itemPtr("composer.strip", it, "text")),
         ...(it.panel === undefined ? {} : { panel: it.panel }),
         tappable,
@@ -332,6 +357,7 @@ export function renderPlugin(parsed, caps, live) {
         id: it.id,
         title: text(it.title, LIMITS.textChars.panelTitle, itemPtr("panels", it, "title")),
         ...(it.icon === undefined ? {} : { icon: it.icon }),
+        ...(it.backends === undefined ? {} : { backends: [...it.backends] }),
         placement: placementFor(it.placement, caps),
         ...(it.presentation === undefined ? {} : { presentation: it.presentation }),
         ...(it.micro === undefined ? {} : { micro: it.micro }),
@@ -342,8 +368,15 @@ export function renderPlugin(parsed, caps, live) {
     parsed.items["turn.note"]?.forEach((it) => {
       const ready = live.notes?.has(it.id) === true;
       if (!ready) issues.push(issue(itemPtr("turn.note", it), "no-handler", "warn", `${it.id} has no turnNote("${it.id}") registration`));
-      (row.contributes["turn.note"] ??= []).push({ id: it.id, ready });
+      (row.contributes["turn.note"] ??= []).push({
+        id: it.id,
+        ...(it.backends === undefined ? {} : { backends: [...it.backends] }),
+        ready,
+      });
     });
+    renderV15Surfaces(parsed, caps, live, row, issues, ptr);
+    const themes = renderThemes(parsed, caps, issues, ptr);
+    if (themes !== undefined) row.contributes.themes = themes;
   }
   // v1.2 (only for plugins that declare capabilities): kept even when this app negotiated none.
   if (parsed.capabilities !== undefined) {
@@ -354,55 +387,73 @@ export function renderPlugin(parsed, caps, live) {
   return row;
 }
 
-/** Resolved display title of a panel for one locale. */
-export function panelTitle(item, locale) {
+/** Resolved display title of a panel, overview card or dock for one locale. */
+export function panelTitle(item, locale, max = LIMITS.textChars.panelTitle) {
   const s = resolveText(item.title, locale) ?? item.id;
-  return chars(s) <= LIMITS.textChars.panelTitle ? s : truncateChars(s, LIMITS.textChars.panelTitle);
+  return chars(s) <= max ? s : truncateChars(s, max);
 }
 
 
 /**
  * Pure entry for the SDK check and test hosts (no DSH): what the bridge would publish for one
  * package.json. Static view files are read and checked like GET /views does.
- * opts: { locale = "zh", app = "999.0.0", versions = [1], surfaces = all of them,
- *         handlers = "assume" (every contribution counts as registered) | iterable of on() ids,
- *         panels / strips / dataPanels = iterables of panel() / strip() / panel-with-data ids }.
- * Returns { state, plugin, issues } (plugin = the contributions row; issues as in §3.3), or
- * { state: "absent", plugin: null, issues: [] } when package.json has no dshGo.
  */
 export function checkManifest(pkgJson, pkgDir, opts = {}) {
   if (!isPlainObject(pkgJson) || pkgJson.dshGo === undefined) return { state: "absent", plugin: null, issues: [] };
   const parsed = parseManifest(pkgJson, pkgDir);
-  const caps = { versions: opts.versions ?? [PROTOCOL], app: opts.app ?? "999.0.0", locale: opts.locale ?? "zh", surfaces: opts.surfaces ?? [...SURFACES, ...PLACEMENTS] };
+  const caps = {
+    versions: opts.versions ?? [PROTOCOL],
+    app: opts.app ?? "999.0.0",
+    locale: opts.locale ?? "zh",
+    surfaces: opts.surfaces ?? [...SURFACES, ...PLACEMENTS],
+    ...(opts.features !== undefined ? { features: opts.features } : {}),
+  };
   const assume = opts.handlers === undefined || opts.handlers === "assume";
   const all = (surfaces) => surfaces.flatMap((k) => (parsed.items[k] ?? []).map((it) => it.id));
   const dataPanels = new Set(opts.dataPanels ?? []);
   const panelIds = assume ? all(["panels"]) : [...(opts.panels ?? [])];
+  const cardIds = assume ? all(["overview.cards"]) : [...(opts.overviewCards ?? [])];
+  const dockIds = assume ? all(["composer.docks"]) : [...(opts.docks ?? [])];
+  const canvasIds = assume ? all(["canvases"]) : [...(opts.canvases ?? [])];
   const live = {
     panels: new Map(panelIds.map((id) => [id, { data: dataPanels.has(id) }])),
+    overviewCards: new Map(cardIds.map((id) => [id, { data: dataPanels.has(id) }])),
+    docks: new Map(dockIds.map((id) => [id, { data: dataPanels.has(id) }])),
+    canvases: new Map(canvasIds.map((id) => [id, { data: dataPanels.has(id) }])),
     strips: new Set(assume ? all(["composer.strip"]) : (opts.strips ?? [])),
     notes: new Set(assume ? all(["turn.note"]) : (opts.notes ?? [])),
-    handlers: new Set(assume ? all([...ACTION_SURFACES, "composer.strip", "panels"]) : opts.handlers),
+    sessionBadges: new Set(assume ? all(["drawer.sessionBadge"]) : (opts.sessionBadges ?? [])),
+    mentions: new Set(assume ? all(["composer.mentions"]) : (opts.mentions ?? [])),
+    fences: new Set(assume ? all(["message.fences"]) : (opts.fences ?? [])),
+    settings: assume ? (parsed.items["settings.items"]?.length ?? 0) > 0 : opts.settings === true,
+    handlers: new Set(assume ? all([...ACTION_SURFACES, ...V15_ACTION_SURFACES, "settings.items", "composer.strip", "panels", ...V15_VIEW_SURFACES, "message.fences", "canvases"]) : opts.handlers),
     degraded: false,
     runtimeIssues: [],
   };
   const plugin = renderPlugin(parsed, caps, live);
   const issues = [...plugin.issues];
-  parsed.items.panels.forEach((it) => {
-    if (it.viewFile === undefined) return;
-    const at = ptr("contributes", "panels", parsed.rawIndex.get(it.id), "view");
-    let view;
-    try {
-      view = JSON.parse(readFileSync(it.viewFile, "utf8"));
-    } catch {
-      issues.push(issue(at, "view-file", "error", "view file is not JSON"));
-      return;
-    }
-    const json = isPlainObject(view) ? toJson(view) : undefined;
-    if (json === undefined) { issues.push(issue(at, "view-file", "error", "view file must hold a JSON object")); return; }
-    if (json.bytes > LIMITS.viewBytes) { issues.push(issue(at, "view-file", "error", `view exceeds ${LIMITS.viewBytes} bytes`)); return; }
-    const st = viewStats(view);
-    if (st.nodes > LIMITS.viewNodes || st.depth > LIMITS.viewDepth) issues.push(issue(at, "too-many", "warn", `view has ${st.nodes} nodes / depth ${st.depth} (max ${LIMITS.viewNodes} / ${LIMITS.viewDepth}); the app truncates`));
-  });
+  const viewBudgets = [
+    ["panels", LIMITS.viewBytes, LIMITS.viewNodes, LIMITS.viewDepth],
+    ["overview.cards", LIMITS.cardBytes, LIMITS.cardNodes, LIMITS.cardDepth],
+    ["composer.docks", LIMITS.dockBytes, LIMITS.dockNodes, LIMITS.dockDepth],
+  ];
+  for (const [surface, maxBytes, maxNodes, maxDepth] of viewBudgets) {
+    (parsed.items[surface] ?? []).forEach((it) => {
+      if (it.viewFile === undefined) return;
+      const at = ptr("contributes", surface, parsed.rawIndex.get(it.id), "view");
+      let view;
+      try {
+        view = JSON.parse(readFileSync(it.viewFile, "utf8"));
+      } catch {
+        issues.push(issue(at, "view-file", "error", "view file is not JSON"));
+        return;
+      }
+      const json = isPlainObject(view) ? toJson(view) : undefined;
+      if (json === undefined) { issues.push(issue(at, "view-file", "error", "view file must hold a JSON object")); return; }
+      if (json.bytes > maxBytes) { issues.push(issue(at, "view-file", "error", `view exceeds ${maxBytes} bytes`)); return; }
+      const st = viewStats(view);
+      if (st.nodes > maxNodes || st.depth > maxDepth) issues.push(issue(at, "too-many", "warn", `view has ${st.nodes} nodes / depth ${st.depth} (max ${maxNodes} / ${maxDepth}); the app truncates`));
+    });
+  }
   return { state: plugin.state, plugin, issues };
 }

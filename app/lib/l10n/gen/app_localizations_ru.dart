@@ -19998,6 +19998,251 @@ class L10nRu extends L10n {
   String get modeStartup => 'Открывать при запуске';
 
   @override
+  String get plugslotsSurfaceSettingsItems => 'Пункты настроек';
+
+  @override
+  String get plugslotsSurfaceChatHeaderActions => 'Кнопки в шапке чата';
+
+  @override
+  String get plugslotsSurfaceEmptyStateStarters => 'Подсказки нового чата';
+
+  @override
+  String get plugslotsSurfaceQuickPanelEntries => 'Пункты быстрой панели';
+
+  @override
+  String get plugslotsSurfaceDrawerShortcuts => 'Ярлыки в боковой панели';
+
+  @override
+  String get plugslotsSurfaceDrawerSessionBadge => 'Значки списка чатов';
+
+  @override
+  String get plugslotsSurfaceOverviewCards => 'Карточки обзора';
+
+  @override
+  String get plugslotsSurfaceFilesActions => 'Действия с файлами';
+
+  @override
+  String get plugslotsSurfaceDiffActions => 'Действия с diff';
+
+  @override
+  String get plugslotsSurfaceArtifactsActions => 'Действия с артефактами';
+
+  @override
+  String get plugslotsSurfaceTerminalToolbar => 'Панель терминала';
+
+  @override
+  String get plugslotsSurfaceComposerCommands => 'Слэш-команды';
+
+  @override
+  String get plugslotsSurfaceComposerMentions => 'Источники @-упоминаний';
+
+  @override
+  String get plugslotsSurfaceMessageFences => 'Блоки в сообщениях';
+
+  @override
+  String get plugslotsSurfaceComposerDocks => 'Панели над полем ввода';
+
+  @override
+  String get plugslotsSurfaceThemes => 'Темы оформления';
+
+  @override
+  String get plugslotsSurfaceCanvases => 'Офлайн-холсты';
+
+  @override
+  String plugslotsPluginSource(String plugin) {
+    return 'От «$plugin»';
+  }
+
+  @override
+  String get plugslotsMoreSettings => 'Другие настройки плагинов';
+
+  @override
+  String get plugslotsHeaderMore => 'Другие действия плагинов';
+
+  @override
+  String get plugslotsQuickPanelSection => 'Ярлыки плагинов';
+
+  @override
+  String get plugslotsDrawerShortcuts => 'Ярлыки плагинов';
+
+  @override
+  String get plugslotsTerminalToolbar => 'Команды плагинов';
+
+  @override
+  String get plugslotsTerminalRunConfirmTitle => 'Выполнить команду в терминале?';
+
+  @override
+  String plugslotsTerminalRunConfirmBody(String plugin, String cwd, String command) {
+    return '«$plugin» хочет выполнить в $cwd:\n$command';
+  }
+
+  @override
+  String get plugslotsTerminalRunAction => 'Выполнить';
+
+  @override
+  String get plugslotsFilesActions => 'Действия плагинов с файлом';
+
+  @override
+  String get plugslotsDiffActions => 'Действия плагинов с diff';
+
+  @override
+  String get plugslotsArtifactsActions => 'Действия плагинов с артефактом';
+
+  @override
+  String plugslotsWantsDiff(String plugin) {
+    return '«$plugin» запрашивает чтение этого diff';
+  }
+
+  @override
+  String plugslotsFenceExpand(String plugin) {
+    return 'Развернуть блок «$plugin»';
+  }
+
+  @override
+  String get plugslotsFenceSource => 'Исходный код';
+
+  @override
+  String get plugslotsFenceLoading => 'Загрузка блока плагина…';
+
+  @override
+  String get plugslotsDockPin => 'Закрепить панель';
+
+  @override
+  String get plugslotsHeaderPin => 'Закрепить кнопку в шапке';
+
+  @override
+  String get plugslotsDrawerPin => 'Закрепить ярлык в меню';
+
+  @override
+  String plugslotsPinLimit(int max) {
+    return 'Здесь можно закрепить не более $max';
+  }
+
+  @override
+  String get plugslotsExternalAgentHint => 'Используются плагины активного хоста';
+
+  @override
+  String plugslotsAttachFailed(String plugin) {
+    return 'Не удалось прикрепить файл от «$plugin»';
+  }
+
+  @override
+  String plugslotsAttachLimit(int count) {
+    return 'До $count файлов за раз, не более 8 МиБ каждый';
+  }
+
+  @override
+  String get plugslotsPromptSubmit => 'ОК';
+
+  @override
+  String get plugslotsPromptCancel => 'Отмена';
+
+  @override
+  String get plugslotsBeforeSendSwitch => 'Проверка перед отправкой';
+
+  @override
+  String get plugslotsBeforeSendSubtitle =>
+      'Разрешить проверку или правку черновика перед отправкой (выкл. по умолчанию)';
+
+  @override
+  String plugslotsBeforeSendBlocked(String plugin, String warning) {
+    return '«$plugin» остановил отправку: $warning';
+  }
+
+  @override
+  String get plugslotsBeforeSendSendAnyway => 'Отправить всё равно';
+
+  @override
+  String plugslotsBeforeSendConfirmTitle(String plugin) {
+    return 'Предупреждение от «$plugin»';
+  }
+
+  @override
+  String get plugslotsBeforeSendUseModified => 'Применить и отправить';
+
+  @override
+  String get plugslotsBeforeSendSendOriginal => 'Отправить исходный';
+
+  @override
+  String plugslotsBeforeSendModifiedToast(String plugin) {
+    return '«$plugin» изменил черновик; проверьте перед отправкой';
+  }
+
+  @override
+  String get plugslotsClearData => 'Очистить данные плагина';
+
+  @override
+  String get plugslotsClearDataDone => 'Данные плагина очищены';
+
+  @override
+  String get plugslotsThemesSection => 'Темы плагинов';
+
+  @override
+  String get plugslotsThemesEmpty => 'Нет тем от плагинов';
+
+  @override
+  String get plugslotsThemePreview => 'Предпросмотр';
+
+  @override
+  String get plugslotsThemeApply => 'Применить тему';
+
+  @override
+  String get plugslotsThemeSafeModeFallback => 'Темы плагинов приостановлены в безопасном режиме';
+
+  @override
+  String get plugslotsThemeUnavailableFallback => 'Тема плагина недоступна; возвращён стандартный вид';
+
+  @override
+  String get plugslotsCanvasLoading => 'Загрузка холста плагина…';
+
+  @override
+  String get plugslotsCanvasUnavailable => 'Холст плагина не поддерживается на этой платформе';
+
+  @override
+  String get plugslotsCanvasFallbackAction => 'Открыть нативную панель';
+
+  @override
+  String get plugslotsCanvasCrashed => 'Холст плагина перестал отвечать';
+
+  @override
+  String plugslotsCanvasCircuitOpen(String plugin) {
+    return 'Холст «$plugin» временно отключён после повторных сбоев';
+  }
+
+  @override
+  String get plugslotsCanvasOffline => 'Не удалось загрузить ресурсы холста плагина';
+
+  @override
+  String plugslotsCanvasOpenLinkTitle(String host) {
+    return 'Открыть внешнюю ссылку $host?';
+  }
+
+  @override
+  String get plugslotsCanvasRetry => 'Перезагрузить';
+
+  @override
+  String get marketFlagBeforeSend => 'Проверка перед отправкой';
+
+  @override
+  String get marketFlagBeforeSendBody =>
+      'Объявляет перехватчик отправки; может читать или менять черновики только после явного разрешения';
+
+  @override
+  String get marketFlagCanvas => 'Офлайн-холст в песочнице';
+
+  @override
+  String get marketFlagCanvasBody => 'Содержит локальный холст только со встроенными ресурсами без доступа к сети';
+
+  @override
+  String get marketFeatureNativeCanvas => 'Офлайн-холст';
+
+  @override
+  String get marketFeatureNativeTheme => 'Темы';
+
+  @override
+  String get marketFeatureNativeHooks => 'Хуки событий';
+
+  @override
   String get nearbyThisChat => 'Этот чат';
 
   @override

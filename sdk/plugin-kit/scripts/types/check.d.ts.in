@@ -43,7 +43,20 @@ export function checkManifest(pkgJson: Record<string, unknown>, options?: {
   dir?: string
   lang?: 'zh' | 'en'
   app?: string
-  registrations?: { panels: string[]; strips: string[]; notes?: string[]; handlers: string[]; dataPanels: string[] }
+  registrations?: {
+    panels: string[]
+    strips: string[]
+    notes?: string[]
+    handlers: string[]
+    dataPanels: string[]
+    overviewCards?: string[]
+    docks?: string[]
+    canvases?: string[]
+    sessionBadges?: string[]
+    mentions?: string[]
+    fences?: string[]
+    settings?: boolean
+  }
 }): null | {
   state: ContributionsPlugin['state']
   title: string

@@ -4,6 +4,8 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'theme_contrast_guard.dart';
+
 const userThemePrefix = 'user-';
 
 bool isUserThemeId(String id) => id.startsWith(userThemePrefix);
@@ -1605,6 +1607,11 @@ class ThemePack {
   final int assetRevision;
 
   String get publicId => folderPath != null ? publicThemeIdFor(id) : id;
+
+  bool get isPluginTheme => id.startsWith('plugin:');
+
+  /// Returns a WCAG-compliant view of this pack (4.5:1 text, 3:1 UI boundaries).
+  ThemePack sanitizeContrast() => sanitizeThemePackContrast(this);
 
   String displayName([String? languageCode]) {
     if (languageCode != null && !languageCode.startsWith('zh') && titleEn != null && titleEn!.trim().isNotEmpty) {

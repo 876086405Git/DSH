@@ -105,7 +105,7 @@ export function createAgentRemote(ctx, { getHub }) {
   return service;
 }
 
-export function mountAgentHost(ctx, { hub: injected, skips, getPluginMcpServers, phoneMcp } = {}) {
+export function mountAgentHost(ctx, { hub: injected, skips, getPluginMcpServers, onSessionEvent, phoneMcp } = {}) {
   const dataRoot = join(process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'), 'dsh-go', 'agents');
   const phoneProxy = phoneMcp === false ? undefined
     : (phoneMcp ?? (isAndroidPhoneHost() ? new PhoneMcpProxy({ dataRoot, logger: ctx.logger }) : undefined));
@@ -117,7 +117,9 @@ export function mountAgentHost(ctx, { hub: injected, skips, getPluginMcpServers,
     if (disposed) throw new AgentError('disposed', 'agent hub is closed');
     if (hub) return hub;
     hub = new AgentHub({
-      dataRoot, logger: ctx.logger, peers: [dsh.driver], ...(mcpLenders.length > 0 ? { mcpLenders } : {}),
+      dataRoot, logger: ctx.logger, peers: [dsh.driver],
+      ...(mcpLenders.length > 0 ? { mcpLenders } : {}),
+      ...(typeof onSessionEvent === 'function' ? { onSessionEvent } : {}),
     });
     dsh.use(hub.peers);
     return hub;

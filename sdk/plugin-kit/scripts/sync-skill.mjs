@@ -20,7 +20,7 @@ export function sources() {
   for (const f of ['package.json', 'cordis.patch.yml', 'lib/index.js']) out[`template/${f}`] = join(kit, 'skill', 'template', f)
   out['kit/bin/check.mjs'] = join(kit, 'bin', 'check.mjs')
   for (const f of ['check.js', 'view-check.js', 'style-check.js', 'controls-check.js', 'formula.js', 'messages.json', 'testing.js', 'json-schema.js']) out[`kit/lib/${f}`] = join(kit, 'lib', f)
-  for (const f of ['limits.js', 'util.js', 'effects.js', 'manifest.js', 'capabilities.js']) out[`kit/lib/bridge/${f}`] = join(kit, 'lib', 'bridge', f)
+  for (const f of ['limits.js', 'util.js', 'effects.js', 'manifest.js', 'capabilities.js', 'surfaces-v15.js', 'themes.js']) out[`kit/lib/bridge/${f}`] = join(kit, 'lib', 'bridge', f)
   for (const f of readdirSync(join(kit, 'schema')).filter((f) => f.endsWith('.schema.json')).sort()) out[`kit/schema/${f}`] = join(kit, 'schema', f)
   return out
 }

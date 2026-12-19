@@ -12,11 +12,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:xterm/xterm.dart';
 
 import '../../l10n/l10n.dart';
+import '../../plugins/native/native_state.dart' show nativeTerminalToolbarProvider;
+import '../../state/agent_backend_state.dart';
 import '../../state/android_features.dart';
 import '../../state/terminal_state.dart';
 import '../common/brief_notice.dart';
 import '../common/empty_view.dart';
 import '../common/field_paste.dart';
+import '../plugins/native/native_terminal_toolbar.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'terminal_keyboard.dart';
@@ -89,12 +92,16 @@ class TerminalScreen extends ConsumerStatefulWidget {
     required this.tab,
     required this.focusNode,
     required this.modifiers,
+    this.cwd = '',
+    this.allowPluginToolbar = true,
   });
 
   final String sessionId;
   final TerminalTab tab;
   final FocusNode focusNode;
   final TerminalModifiers modifiers;
+  final String cwd;
+  final bool allowPluginToolbar;
 
   /// Inner padding of the screen inside the card.
   static const padding = EdgeInsets.fromLTRB(12, 12, 12, 6);
@@ -194,6 +201,13 @@ class TerminalScreenState extends ConsumerState<TerminalScreen> with FieldPaste<
     _keyboard.currentState?.flushComposing();
     final m = widget.modifiers.consume();
     key.send(_terminal, ctrl: m.ctrl, alt: m.alt);
+    _toBottom();
+  }
+
+  void _sendConfirmedPluginCommand(String command) {
+    if (!_canType || !_ownsInput(_terminal)) return;
+    _keyboard.currentState?.flushComposing();
+    _workspace.send(_tab.id, '$command\n');
     _toBottom();
   }
 
@@ -427,6 +441,12 @@ class TerminalScreenState extends ConsumerState<TerminalScreen> with FieldPaste<
     final blocked = _blocked();
     final android = ref.watch(operatingSystemProvider) == 'android';
     final bottom = _bottom();
+    final backend = ref.watch(activeAgentBackendProvider) ?? 'dsh';
+    final showPluginToolbar =
+        widget.allowPluginToolbar &&
+        canType &&
+        blocked == null &&
+        ref.watch(nativeTerminalToolbarProvider(backend).select((items) => items.isNotEmpty));
 
     Widget screen = TerminalView(
       _terminal,
@@ -515,6 +535,16 @@ class TerminalScreenState extends ConsumerState<TerminalScreen> with FieldPaste<
             ],
           ),
         ),
+        if (showPluginToolbar) ...[
+          _Divider(),
+          NativeTerminalToolbar(
+            sessionId: widget.sessionId,
+            cwd: widget.cwd,
+            tabOwner: _tab.terminal,
+            canType: canType,
+            onSendCommand: _sendConfirmedPluginCommand,
+          ),
+        ],
         if (bottom != null) ...[
           _Divider(),
           AnimatedSwitcher(

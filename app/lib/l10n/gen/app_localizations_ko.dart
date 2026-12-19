@@ -18426,6 +18426,249 @@ class L10nKo extends L10n {
   String get modeStartup => '시작 시 열기';
 
   @override
+  String get plugslotsSurfaceSettingsItems => '설정 항목';
+
+  @override
+  String get plugslotsSurfaceChatHeaderActions => '채팅 상단 버튼';
+
+  @override
+  String get plugslotsSurfaceEmptyStateStarters => '새 대화 추천';
+
+  @override
+  String get plugslotsSurfaceQuickPanelEntries => '빠른 패널 항목';
+
+  @override
+  String get plugslotsSurfaceDrawerShortcuts => '사이드바 바로가기';
+
+  @override
+  String get plugslotsSurfaceDrawerSessionBadge => '대화 목록 배지';
+
+  @override
+  String get plugslotsSurfaceOverviewCards => '개요 카드';
+
+  @override
+  String get plugslotsSurfaceFilesActions => '파일 작업';
+
+  @override
+  String get plugslotsSurfaceDiffActions => '변경 비교 작업';
+
+  @override
+  String get plugslotsSurfaceArtifactsActions => '결과물 작업';
+
+  @override
+  String get plugslotsSurfaceTerminalToolbar => '터미널 도구 모음';
+
+  @override
+  String get plugslotsSurfaceComposerCommands => '슬래시 명령어';
+
+  @override
+  String get plugslotsSurfaceComposerMentions => '@ 멘션 소스';
+
+  @override
+  String get plugslotsSurfaceMessageFences => '메시지 뷰 블록';
+
+  @override
+  String get plugslotsSurfaceComposerDocks => '입력창 도크';
+
+  @override
+  String get plugslotsSurfaceThemes => '테마';
+
+  @override
+  String get plugslotsSurfaceCanvases => '오프라인 캔버스';
+
+  @override
+  String plugslotsPluginSource(String plugin) {
+    return '\'$plugin\' 제공';
+  }
+
+  @override
+  String get plugslotsMoreSettings => '플러그인 설정 더 보기';
+
+  @override
+  String get plugslotsHeaderMore => '플러그인 작업 더 보기';
+
+  @override
+  String get plugslotsQuickPanelSection => '플러그인 바로가기';
+
+  @override
+  String get plugslotsDrawerShortcuts => '플러그인 바로가기';
+
+  @override
+  String get plugslotsTerminalToolbar => '플러그인 명령';
+
+  @override
+  String get plugslotsTerminalRunConfirmTitle => '터미널에서 명령을 실행할까요?';
+
+  @override
+  String plugslotsTerminalRunConfirmBody(String plugin, String cwd, String command) {
+    return '\'$plugin\'에서 $cwd 경로로 다음을 실행하려고 합니다:\n$command';
+  }
+
+  @override
+  String get plugslotsTerminalRunAction => '실행';
+
+  @override
+  String get plugslotsFilesActions => '플러그인 파일 작업';
+
+  @override
+  String get plugslotsDiffActions => '플러그인 diff 작업';
+
+  @override
+  String get plugslotsArtifactsActions => '플러그인 결과물 작업';
+
+  @override
+  String plugslotsWantsDiff(String plugin) {
+    return '\'$plugin\'에서 이 diff를 읽으려고 합니다';
+  }
+
+  @override
+  String plugslotsFenceExpand(String plugin) {
+    return '\'$plugin\' 뷰 펼치기';
+  }
+
+  @override
+  String get plugslotsFenceSource => '소스 보기';
+
+  @override
+  String get plugslotsFenceLoading => '플러그인 뷰 불러오는 중…';
+
+  @override
+  String get plugslotsDockPin => '도크 고정';
+
+  @override
+  String get plugslotsHeaderPin => '상단 버튼 고정';
+
+  @override
+  String get plugslotsDrawerPin => '사이드바 바로가기 고정';
+
+  @override
+  String plugslotsPinLimit(int max) {
+    return '여기에는 최대 $max개까지 고정할 수 있어요';
+  }
+
+  @override
+  String get plugslotsExternalAgentHint => '현재 호스트 브리지의 플러그인 사용 중';
+
+  @override
+  String plugslotsAttachFailed(String plugin) {
+    return '\'$plugin\'의 파일을 첨부하지 못했습니다';
+  }
+
+  @override
+  String plugslotsAttachLimit(int count) {
+    return '한 번에 최대 $count개, 파일당 8 MiB까지 첨부할 수 있어요';
+  }
+
+  @override
+  String get plugslotsPromptSubmit => '확인';
+
+  @override
+  String get plugslotsPromptCancel => '취소';
+
+  @override
+  String get plugslotsBeforeSendSwitch => '전송 전 메시지 확인';
+
+  @override
+  String get plugslotsBeforeSendSubtitle => '전송 전에 초안을 검토하거나 수정할 수 있도록 허용 (기본 꺼짐)';
+
+  @override
+  String plugslotsBeforeSendBlocked(String plugin, String warning) {
+    return '\'$plugin\'에서 전송을 막았습니다: $warning';
+  }
+
+  @override
+  String get plugslotsBeforeSendSendAnyway => '무시하고 전송';
+
+  @override
+  String plugslotsBeforeSendConfirmTitle(String plugin) {
+    return '\'$plugin\'의 전송 전 확인';
+  }
+
+  @override
+  String get plugslotsBeforeSendUseModified => '변경 내용으로 전송';
+
+  @override
+  String get plugslotsBeforeSendSendOriginal => '원문 전송';
+
+  @override
+  String plugslotsBeforeSendModifiedToast(String plugin) {
+    return '\'$plugin\'에서 초안을 수정했어요. 확인 후 전송해 주세요';
+  }
+
+  @override
+  String get plugslotsClearData => '플러그인 데이터 지우기';
+
+  @override
+  String get plugslotsClearDataDone => '플러그인 데이터를 지웠습니다';
+
+  @override
+  String get plugslotsThemesSection => '플러그인 테마';
+
+  @override
+  String get plugslotsThemesEmpty => '플러그인에서 제공하는 테마가 없습니다';
+
+  @override
+  String get plugslotsThemePreview => '미리보기';
+
+  @override
+  String get plugslotsThemeApply => '테마 적용';
+
+  @override
+  String get plugslotsThemeSafeModeFallback => '안전 모드에서는 플러그인 테마가 잠시 중단됩니다';
+
+  @override
+  String get plugslotsThemeUnavailableFallback => '플러그인 테마를 사용할 수 없어 기본 외관으로 복원했습니다';
+
+  @override
+  String get plugslotsCanvasLoading => '플러그인 캔버스 불러오는 중…';
+
+  @override
+  String get plugslotsCanvasUnavailable => '이 플랫폼에서는 플러그인 캔버스를 지원하지 않습니다';
+
+  @override
+  String get plugslotsCanvasFallbackAction => '네이티브 패널 열기';
+
+  @override
+  String get plugslotsCanvasCrashed => '플러그인 캔버스가 응답하지 않습니다';
+
+  @override
+  String plugslotsCanvasCircuitOpen(String plugin) {
+    return '\'$plugin\' 캔버스에서 오류가 반복되어 잠시 중단했습니다';
+  }
+
+  @override
+  String get plugslotsCanvasOffline => '지금은 플러그인 캔버스 리소스를 불러올 수 없습니다';
+
+  @override
+  String plugslotsCanvasOpenLinkTitle(String host) {
+    return '외부 링크 $host을(를) 열까요?';
+  }
+
+  @override
+  String get plugslotsCanvasRetry => '다시 불러오기';
+
+  @override
+  String get marketFlagBeforeSend => '전송 전 메시지 확인';
+
+  @override
+  String get marketFlagBeforeSendBody => '전송 전 훅을 선언하며, 사용자가 직접 허용한 경우 초안을 읽거나 수정할 수 있습니다';
+
+  @override
+  String get marketFlagCanvas => '오프라인 샌드박스 캔버스';
+
+  @override
+  String get marketFlagCanvasBody => '네트워크 접근 없이 포함된 로컬 정적 리소스만 사용하는 사용자 지정 캔버스 뷰입니다';
+
+  @override
+  String get marketFeatureNativeCanvas => '오프라인 캔버스';
+
+  @override
+  String get marketFeatureNativeTheme => '테마';
+
+  @override
+  String get marketFeatureNativeHooks => '이벤트 훅';
+
+  @override
   String get nearbyThisChat => '이 채팅';
 
   @override
