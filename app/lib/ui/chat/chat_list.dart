@@ -28,6 +28,7 @@ import '../../state/fork_prompt_receipt.dart' show firstOwnForkPrompt;
 import '../../companion/companion_reply.dart' show companionHasMarks, companionWithoutMarks;
 import '../../companion/companion_state.dart' show companionSessionFilterProvider;
 import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider;
+import '../../state/models_state.dart' show accountRouteFor, deepSeekAccountRoute, modelCatalogProvider;
 import '../../state/regenerate.dart';
 import '../../state/reply_versions_state.dart';
 import '../../state/sessions_state.dart';
@@ -174,6 +175,10 @@ class ChatList extends ConsumerStatefulWidget {
 class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMixin, _Landing, _Following<ChatList> {
   /// A failed turn is being run again (see [_noticeAction]).
   bool _rerunning = false;
+
+  /// A `deepseek-official` -> `deepseek-account` switch in flight (guards
+  /// double taps and lets a manual retry during the switch cancel auto-resend).
+  Object? _accountSwitch;
 
   @override
   late final _scroll = _TopBoundedScrollController(_leadingBoundary, _prependCorrection);
@@ -330,6 +335,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       widget.toTop?.onTap = _goToTop;
     }
     if (oldWidget.bottomInset != widget.bottomInset && _pinned) _follow();
+    if (oldWidget.sessionId != widget.sessionId) {
+      _accountSwitch = null;
+    }
     // Rows call the callbacks through `widget` when tapped; only whether
     // each is there shapes what they show.
     bool same(Object? a, Object? b) => (a == null) == (b == null);
@@ -1617,6 +1625,66 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     );
   }
 
+  /// 缺 DeepSeek 自己的 Key,而登录的 DeepSeek 账号有这个模型:对话的渠道是
+  /// 建时定的,登录不改已有对话,所以它多半还在 API Key 渠道上。给「改用
+  /// DeepSeek 账号」,切过去就把这一轮再发一次。模型和目录在行里盯着:
+  /// 缓存的行不随它们重建。
+  Widget _notice(NoticeChatItem notice) {
+    final action = _noticeAction(notice);
+    if (!deepSeekKeyMissing(notice)) return NoticeRow(item: notice, action: action);
+    final chat = chatProvider(widget.sessionId);
+    return Consumer(
+      builder: (context, rowRef, _) {
+        final model = rowRef.watch(chat.select((s) => s.model));
+        if (model?.provider == deepSeekAccountRoute) {
+          return NoticeRow(
+            item: notice,
+            action: action == null
+                ? null
+                : (
+                    label: action.label,
+                    onPressed: () {
+                      _accountSwitch = null;
+                      action.onPressed();
+                    },
+                  ),
+            onAccount: true,
+          );
+        }
+        final target = model?.provider == 'deepseek-official'
+            ? accountRouteFor(rowRef.watch(modelCatalogProvider).value, model!)
+            : null;
+        return NoticeRow(
+          item: notice,
+          action: action,
+          useAccount: target == null ? null : () => _useAccount(notice, target),
+        );
+      },
+    );
+  }
+
+  Future<void> _useAccount(NoticeChatItem notice, ModelSelection target) async {
+    if (_accountSwitch != null) return;
+    final sessionId = widget.sessionId;
+    final chat = chatProvider(sessionId);
+    final attempt = Object();
+    _accountSwitch = attempt;
+    try {
+      if (!await ref.read(chat.notifier).setModel(target) ||
+          !mounted ||
+          widget.sessionId != sessionId ||
+          !identical(_accountSwitch, attempt)) {
+        return;
+      }
+      // Asked afresh: the row offers 重试 as soon as the model flips, and
+      // a press there may have sent the turn already.
+      final now = ref.read(chat).items.whereType<NoticeChatItem>().where((n) => n.seq == notice.seq).firstOrNull;
+      if (now != null) _noticeAction(now)?.onPressed();
+    } finally {
+      if (identical(_accountSwitch, attempt)) _accountSwitch = null;
+    }
+  }
+
   Widget _rowContent(ChatRow row) {
     return switch (row) {
       UserRow(:final item, :final key) => LandingGlow(
@@ -1656,7 +1724,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         buildRow: _rowWidget,
         gapBefore: (r, prev) => _gapBefore(r, prev, _builtShapes),
       ),
-      NoticeRowData(:final item) => NoticeRow(item: item, action: _noticeAction(item)),
+      NoticeRowData(:final item) => _notice(item),
       ChangeCardRow(:final files) => ChangeCard(files: files),
       ArtifactCardRow(:final group) => ArtifactCard(sessionId: widget.sessionId, group: group),
       CommandNoticeRow(:final notice) => CommandRow(notice: notice),

@@ -159,6 +159,8 @@ class PendingModelController extends Notifier<ModelSelection?> {
 
 final pendingModelProvider = NotifierProvider<PendingModelController, ModelSelection?>(PendingModelController.new);
 
+const deepSeekAccountRoute = 'deepseek-account';
+
 /// Catalog entry for the exact provider/model route in [selection].
 /// A same-named model on another provider is not the active selection.
 ModelInfo? findModel(ModelCatalog? catalog, ModelSelection? selection) {
@@ -169,6 +171,19 @@ ModelInfo? findModel(ModelCatalog? catalog, ModelSelection? selection) {
     }
   }
   return null;
+}
+
+/// [selection]'s model on the DeepSeek account route, keeping its effort
+/// where the account offers it; null when the catalog lists no such model.
+ModelSelection? accountRouteFor(ModelCatalog? catalog, ModelSelection selection) {
+  final model = findModel(catalog, ModelSelection(provider: deepSeekAccountRoute, model: selection.model));
+  if (model == null) return null;
+  final keep = selection.reasoningEffort;
+  return ModelSelection(
+    provider: model.provider,
+    model: model.id,
+    reasoningEffort: model.efforts.any((e) => e.id == keep) ? keep : startingEffort(model),
+  );
 }
 
 /// Selection validation must use the fresh route and effort list together.

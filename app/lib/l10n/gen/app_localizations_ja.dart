@@ -7072,6 +7072,15 @@ class L10nJa extends L10n {
   String get chatDeepSeekKeyMissing => 'DeepSeek APIキーがまだ設定されていません';
 
   @override
+  String get chatStillOnApiKeyChannel => 'このチャットはまだAPIキー経路を使用しています';
+
+  @override
+  String get chatUseDeepSeekAccount => 'DeepSeekアカウントを使う';
+
+  @override
+  String get chatMovedToDeepSeekAccount => 'APIキーがないため、DeepSeekアカウントに切り替えました';
+
+  @override
   String get chatOutputLimitReached => '1回あたりの出力上限に達しました';
 
   @override

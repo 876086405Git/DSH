@@ -7497,6 +7497,15 @@ class L10nEs extends L10n {
   String get chatDeepSeekKeyMissing => 'Aún no hay clave API de DeepSeek';
 
   @override
+  String get chatStillOnApiKeyChannel => 'Este chat sigue usando un canal de clave API';
+
+  @override
+  String get chatUseDeepSeekAccount => 'Usar cuenta de DeepSeek';
+
+  @override
+  String get chatMovedToDeepSeekAccount => 'Sin clave API; se cambió a tu cuenta de DeepSeek';
+
+  @override
   String get chatOutputLimitReached => 'Límite de salida alcanzado';
 
   @override

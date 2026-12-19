@@ -107,6 +107,36 @@ final testCatalog = ModelCatalog(
   failures: const [],
 );
 
+/// [testCatalog] with a signed-in DeepSeek account route alongside it.
+/// `deepseek-v4-pro` omits `max` here so tests can exercise both kept efforts
+/// (`low`) and fallback to `startingEffort` (`high`).
+final testAccountCatalog = ModelCatalog(
+  defaultSelection: const ModelSelection(
+    provider: deepSeekAccountRoute,
+    model: 'deepseek-v4-pro',
+    reasoningEffort: 'high',
+  ),
+  routableProviders: const [deepSeekAccountRoute, 'deepseek-official'],
+  groups: [
+    const ProviderGroup(deepSeekAccountRoute, 'DeepSeek 账号', [
+      ModelInfo(
+        provider: deepSeekAccountRoute,
+        id: 'deepseek-v4-pro',
+        name: 'DeepSeek-V4-Pro',
+        description: '更强的推理与编码',
+        efforts: [
+          ReasoningEffort('off', 'Off', null),
+          ReasoningEffort('low', 'Low', null),
+          ReasoningEffort('high', 'High', null),
+        ],
+        defaultEffort: 'high',
+      ),
+    ]),
+    ...testCatalog.groups,
+  ],
+  failures: const [],
+);
+
 /// Chat controller that serves a fixed [ChatState] and records calls.
 class FakeChatController extends ChatController {
   FakeChatController(super.sessionId, this.initial);
@@ -122,6 +152,8 @@ class FakeChatController extends ChatController {
   final answers = <(UserQuestionRequest, List<QuestionAnswer>)>[];
   final models = <ModelSelection>[];
   bool answerSucceeds = true;
+  bool setModelSucceeds = true;
+  Completer<void>? setModelHold;
   Future<bool>? sendResult;
   var cancels = 0;
   var loadOlderCalls = 0;
@@ -209,6 +241,13 @@ class FakeChatController extends ChatController {
   @override
   Future<bool> setModel(ModelSelection selection) async {
     models.add(selection);
+    final previous = state.model;
+    state = state.copyWith(model: selection);
+    await setModelHold?.future;
+    if (!setModelSucceeds) {
+      state = state.copyWith(model: previous);
+      return false;
+    }
     return true;
   }
 

@@ -7785,6 +7785,15 @@ class L10nRu extends L10n {
   String get chatDeepSeekKeyMissing => 'API-ключ DeepSeek ещё не задан';
 
   @override
+  String get chatStillOnApiKeyChannel => 'Этот чат всё ещё использует канал с API-ключом';
+
+  @override
+  String get chatUseDeepSeekAccount => 'Использовать аккаунт DeepSeek';
+
+  @override
+  String get chatMovedToDeepSeekAccount => 'Нет API-ключа; чат переведён на аккаунт DeepSeek';
+
+  @override
   String get chatOutputLimitReached => 'Достигнут лимит длины ответа';
 
   @override

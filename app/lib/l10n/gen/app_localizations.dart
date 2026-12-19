@@ -12961,6 +12961,24 @@ abstract class L10n {
   /// **'还没有 DeepSeek API Key'**
   String get chatDeepSeekKeyMissing;
 
+  /// No description provided for @chatStillOnApiKeyChannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'这段对话还在走 API Key 渠道'**
+  String get chatStillOnApiKeyChannel;
+
+  /// No description provided for @chatUseDeepSeekAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'改用 DeepSeek 账号'**
+  String get chatUseDeepSeekAccount;
+
+  /// No description provided for @chatMovedToDeepSeekAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有 API Key，已改走 DeepSeek 账号'**
+  String get chatMovedToDeepSeekAccount;
+
   /// No description provided for @chatOutputLimitReached.
   ///
   /// In zh, this message translates to:

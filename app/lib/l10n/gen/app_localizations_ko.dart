@@ -7088,6 +7088,15 @@ class L10nKo extends L10n {
   String get chatDeepSeekKeyMissing => '아직 DeepSeek API 키가 없어요';
 
   @override
+  String get chatStillOnApiKeyChannel => '이 채팅은 아직 API 키 채널을 사용하고 있어요';
+
+  @override
+  String get chatUseDeepSeekAccount => 'DeepSeek 계정 사용';
+
+  @override
+  String get chatMovedToDeepSeekAccount => 'API 키가 없어 DeepSeek 계정으로 전환했어요';
+
+  @override
   String get chatOutputLimitReached => '단일 출력 한도에 도달했어요';
 
   @override
