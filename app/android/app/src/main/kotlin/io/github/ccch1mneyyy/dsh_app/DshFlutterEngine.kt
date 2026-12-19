@@ -29,6 +29,7 @@ object DshFlutterEngine {
             val runtime = RuntimePlugin()
             engine.plugins.add(runtime)
             engine.plugins.add(PhonePlugin())
+            engine.plugins.add(io.github.ccch1mneyyy.dsh_app.root.RootPlugin())
             engine.plugins.add(NotifyPlugin())
             engine.plugins.add(FilesPlugin())
             engine.plugins.add(LinksPlugin())

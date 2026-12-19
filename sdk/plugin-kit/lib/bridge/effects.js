@@ -1,6 +1,6 @@
 // Effect whitelist (docs/design/native-plugins-protocol.md §5): shorthand expansion, validation
 // and normalization of what a handler returns, and of manifest static effects.
-import { capabilityEffect, EFFECT_FEATURES, pickerEffect, PICKER_TYPES } from "./capabilities.js";
+import { capabilityEffect, EFFECT_FEATURES, hostRootEffect, pickerEffect, PICKER_TYPES } from "./capabilities.js";
 import { LIMITS } from "./limits.js";
 import { chars, cleanBlock, cleanLine, isPlainObject, toJson, truncateChars } from "./util.js";
 
@@ -49,6 +49,7 @@ export function validate(e, opts) {
   if (!isPlainObject(e) || typeof e.type !== "string") return bad("effect must be an object with a string type");
   if (EFFECT_FEATURES.includes(e.type)) return capabilityEffect(e, opts);   // v1.2, optional
   if (PICKER_TYPES.includes(e.type)) return pickerEffect(e, opts);         // v1.3, optional
+  if (e.type === "hostRoot") return hostRootEffect(e, opts);               // v1.4, optional
   if (opts.fileResult && !["patch", "refresh", "toast"].includes(e.type)) return bad(`${e.type} is not allowed in a file selection callback`);
   const allowed = opts.static ? STATIC_TYPES : opts.deferred ? DEFERRED_TYPES : ALL_TYPES;
   if (!ALL_TYPES.has(e.type)) return { issue: { code: "unknown-effect", message: `unknown effect type ${JSON.stringify(e.type).slice(0, 40)}`, violation: false } };

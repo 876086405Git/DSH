@@ -658,7 +658,7 @@ test('runtime/agent-host and runtime/bridge/dsh-go-bridge stay in byte-level par
   const hostRoot = new URL('../agent-host/lib/', import.meta.url);
   const bridgeRoot = new URL('../bridge/dsh-go-bridge/lib/', import.meta.url);
   const hostOnly = new Set(['dsh-ask-mcp.js']);
-  const bridgeOnly = new Set(['dsh-peer.js', 'link.js', 'remote.js']);
+  const bridgeOnly = new Set(['dsh-peer.js', 'link.js', 'remote.js', 'phone-mcp.js', 'phone-mcp-shim.js']);
   const allowedDiff = new Set(['dsh-ask.js', 'routes.js']);
 
   for (const subdir of ['agents', 'hive']) {
@@ -679,4 +679,139 @@ test('runtime/agent-host and runtime/bridge/dsh-go-bridge stay in byte-level par
       assert.ok(hostFiles.has(file), `missing in agent-host/lib/${subdir}: ${file}`);
     }
   }
+});
+
+test('AgentHub phone host sets MCP_TOOL_TIMEOUT default and isolates mcpLenders lifecycle failures', async t => {
+  const savedRoot = process.env.DSH_GO_RUNTIME_ROOT;
+  const savedOhos = process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR;
+  const savedSandbox = process.env.IS_SANDBOX;
+  const savedTimeout = process.env.MCP_TOOL_TIMEOUT;
+  const root = mkdtempSync(join(tmpdir(), 'hub-lenders-'));
+  t.after(() => {
+    const restore = (name, value) => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    };
+    restore('DSH_GO_RUNTIME_ROOT', savedRoot);
+    restore('DSH_GO_OHOS_NATIVE_LIBRARY_DIR', savedOhos);
+    restore('IS_SANDBOX', savedSandbox);
+    restore('MCP_TOOL_TIMEOUT', savedTimeout);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  process.env.DSH_GO_RUNTIME_ROOT = '/android/runtime';
+  delete process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR;
+  delete process.env.MCP_TOOL_TIMEOUT;
+
+  const events = [];
+  let failOpen = false;
+  let duplicateNext = false;
+  let liveSession;
+  const seenHosts = [];
+  const backend = {
+    id: 'codex',
+    descriptor: { label: 'Codex' },
+    detect: async () => ({ installed: true }),
+    async open(target, host) {
+      seenHosts.push(host);
+      if (failOpen) throw new Error('open failed');
+      const listeners = new Set();
+      const sessionId = duplicateNext ? 's1' : `s${seenHosts.length}`;
+      const session = {
+        ref: { backendId: 'codex', sessionId },
+        cwd: target.cwd ?? '/work',
+        status: 'idle',
+        capabilities: {},
+        emit(batch) { for (const listener of listeners) listener(batch); },
+        history: async () => [],
+        subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+        submit: async () => ({ accepted: true }),
+        cancel: async () => ({ outcome: 'confirmed' }),
+        dispose: async () => {},
+      };
+      if (!duplicateNext) liveSession = session;
+      return session;
+    },
+  };
+
+  let leaseSeq = 0;
+  const goodLender = {
+    lend(_cwd, mcpKey) {
+      const id = ++leaseSeq;
+      return {
+        servers: [{ name: 'extra', command: process.execPath, args: ['extra.js', mcpKey], trusted: false }],
+        bind: key => events.push(['bind', id, key]),
+        onTurnStart: (key, turn) => events.push(['start', id, key, turn.turn]),
+        onTurnEnd: (key, completion) => events.push(['endTurn', id, key, completion]),
+        onCancel: key => events.push(['cancel', id, key]),
+        end: () => events.push(['end', id]),
+      };
+    },
+  };
+  const throwingLender = {
+    lend() { throw new Error('lender boom'); },
+  };
+  const throwingHooksLender = {
+    lend() {
+      return {
+        servers: [{ name: 'noisy', command: process.execPath, args: ['noisy.js'], trusted: false }],
+        bind() { throw new Error('bind boom'); },
+        onTurnStart() { throw new Error('turnStart boom'); },
+        onTurnEnd() { return Promise.reject(new Error('turnEnd async boom')); },
+        onCancel() { throw new Error('cancel boom'); },
+        end() { throw new Error('end boom'); },
+      };
+    },
+  };
+
+  const hub = new BridgeHub({
+    dataRoot: root,
+    mcpLenders: [throwingLender, goodLender, throwingHooksLender],
+    load: async () => ({
+      claudeBackend: { id: 'claude', descriptor: { label: 'Claude' }, detect: async () => ({ installed: false }) },
+      codexBackend: backend,
+      ACP_PRESETS: [],
+      createAcpBackend: spec => ({ id: `acp:${spec.key}`, descriptor: { label: spec.label } }),
+      useClaudeSdkModule() {},
+      closeAllCodexHubs() {},
+    }),
+  });
+  t.after(() => hub.dispose());
+
+  assert.equal(process.env.MCP_TOOL_TIMEOUT, '660000');
+
+  // Normal open, turn lifecycle, cancel, and close.
+  const key = await hub.start({ backendId: 'codex', target: { kind: 'create', cwd: '/work' } });
+  assert.equal(key, 'codex/s1');
+  assert.deepEqual(seenHosts[0].mcpServers.map(s => s.name), ['extra', 'noisy']);
+  liveSession.emit([{ type: 'turn.start', turn: 1 }]);
+  liveSession.emit([{ type: 'turn.end', turn: 1, reason: { kind: 'completed' } }]);
+  liveSession.emit([{ type: 'turn.start', turn: 2 }]);
+  const live = hub.liveSessions()[0];
+  await hub.cancel(key, 'user', { instanceId: live.instanceId, turnToken: live.activeTurn.turnToken });
+  liveSession.emit([{ type: 'turn.end', turn: 2, reason: { kind: 'interrupted' } }]);
+
+  // Duplicate session resolution releases the new lease without calling bind() on it.
+  duplicateNext = true;
+  const dupKey = await hub.start({ backendId: 'codex', target: { kind: 'create', cwd: '/work' } });
+  assert.equal(dupKey, 'codex/s1');
+  duplicateNext = false;
+
+  // Failed backend.open() releases the lease.
+  failOpen = true;
+  await assert.rejects(hub.start({ backendId: 'codex', target: { kind: 'create', cwd: '/work' } }), /open failed/);
+  failOpen = false;
+
+  await hub.close(key);
+  assert.deepEqual(events, [
+    ['bind', 1, 'codex/s1'],
+    ['start', 1, 'codex/s1', 1],
+    ['endTurn', 1, 'codex/s1', 'completed'],
+    ['start', 1, 'codex/s1', 2],
+    ['cancel', 1, 'codex/s1'],
+    ['endTurn', 1, 'codex/s1', 'other'],
+    ['end', 2],
+    ['end', 3],
+    ['end', 1],
+  ]);
 });

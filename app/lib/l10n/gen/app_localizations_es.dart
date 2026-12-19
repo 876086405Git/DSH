@@ -27269,6 +27269,163 @@ class L10nEs extends L10n {
       '¿Cómo conecto mi computadora o servidor y en qué se diferencia de usar este teléfono?';
 
   @override
+  String get rootTerminalTitle => 'Terminal root';
+
+  @override
+  String get rootTerminalRevokedTitle => 'Se retiró el acceso root';
+
+  @override
+  String get rootTerminalRevokedBody =>
+      'El plugin de root se desactivó o se quitó, o el motor entró en modo seguro, así que todos los procesos root terminaron. Vuelve a activar el plugin de root para abrirlo de nuevo.';
+
+  @override
+  String get rootTerminalDenied => 'El gestor de root denegó el acceso';
+
+  @override
+  String get rootSettingsTitle => 'Acceso root';
+
+  @override
+  String get rootSettingsProviders => 'Desbloqueado por';
+
+  @override
+  String get rootSettingsAuthorized => 'Permiso root';
+
+  @override
+  String get rootSettingsAuthorizedYes => 'Concedido';
+
+  @override
+  String get rootSettingsAuthorizedNo => 'No concedido';
+
+  @override
+  String get rootSettingsAuthorizedDone => 'Acceso root concedido';
+
+  @override
+  String get rootSettingsActivePty => 'Terminales root en ejecución';
+
+  @override
+  String get rootSettingsPolicy => 'Cómo confirmar las solicitudes de plugins';
+
+  @override
+  String get rootPolicyAskEveryTime => 'Preguntar siempre';
+
+  @override
+  String get rootPolicyAskForWrites => 'Preguntar solo por escrituras y comandos';
+
+  @override
+  String get rootPolicyTimedSession => 'No preguntar durante 15 minutos';
+
+  @override
+  String rootPolicyTimedSessionUntil(String time) {
+    return 'Sin preguntar hasta las $time; bloquear la pantalla lo termina';
+  }
+
+  @override
+  String get rootSettingsBridge => 'Permitir solicitudes root de plugins';
+
+  @override
+  String get rootSettingsBridgeHint =>
+      'Desactivado, los plugins no pueden enviar ninguna solicitud root. Activado, cada solicitud se confirma como elegiste arriba.';
+
+  @override
+  String get rootSettingsOpenTerminal => 'Abrir terminal root';
+
+  @override
+  String get rootSettingsRevokeAll => 'Terminar todos los procesos root';
+
+  @override
+  String get rootSettingsRevoked => 'Se terminaron todos los procesos root';
+
+  @override
+  String rootSettingsFailed(String code) {
+    return 'No se completó ($code)';
+  }
+
+  @override
+  String get rootAuthorizeRiskTitle => '¿Dar acceso root a DSH Go?';
+
+  @override
+  String get rootAuthorizeRiskBody =>
+      'Después lo pedirá tu gestor de root. Con el permiso, los plugins de root activos podrán leer y escribir archivos del sistema y ejecutar comandos como UID 0, confirmándolo como hayas elegido.';
+
+  @override
+  String get rootAuthorizeRiskAction => 'Permitir root';
+
+  @override
+  String get rootPolicyRiskTitle => '¿Relajar la confirmación de solicitudes root?';
+
+  @override
+  String get rootPolicyRiskBody =>
+      'Algunas acciones root de los plugins ya no te preguntarán una por una. Un error podría dañar el sistema o filtrar datos. Puedes volver a «Preguntar siempre» cuando quieras.';
+
+  @override
+  String get rootPolicyRiskAction => 'Relajar confirmación';
+
+  @override
+  String get rootTerminalRiskTitle => '¿Abrir el terminal root?';
+
+  @override
+  String get rootTerminalRiskBody =>
+      'Es el terminal UID 0 de este teléfono, fuera de cualquier sandbox. Cada comando actúa directamente sobre el sistema y podría impedir que el teléfono arranque.';
+
+  @override
+  String get rootTerminalRiskAction => 'Abrir terminal root';
+
+  @override
+  String get androidShellRootRiskTitle => '¿Dejar que AI Shell ejecute comandos como root?';
+
+  @override
+  String get androidShellRootRiskBody =>
+      'Los comandos que inicie la IA se ejecutarán como UID 0 y podrán cambiar cualquier archivo del sistema. Cada uno sigue necesitando tu confirmación; léelo antes de confirmar.';
+
+  @override
+  String get androidShellRootRiskAction => 'Usar root';
+
+  @override
+  String get selfUpdateRootRiskTitle => '¿Instalar la actualización en silencio con root?';
+
+  @override
+  String get selfUpdateRootRiskBody =>
+      'Esta actualización con firma verificada se instalará directamente como UID 0, sin el aviso de instalación del sistema. Tu gestor de root puede pedir permiso antes.';
+
+  @override
+  String get selfUpdateRootRiskAction => 'Instalar con root';
+
+  @override
+  String get androidShellRootBackend => 'Root';
+
+  @override
+  String get androidShellErrorRootPluginRequired =>
+      'El plugin de root se desactivó o se quitó. Vuelve a activarlo o cambia a Shizuku / ADB.';
+
+  @override
+  String get androidShellErrorRootCancelled => 'Se canceló el permiso root';
+
+  @override
+  String get androidShellErrorRootStartFailed =>
+      'El canal root no arrancó; comprueba que el gestor de root concedió el acceso';
+
+  @override
+  String get androidShellRootHint =>
+      'El backend root ejecuta comandos como UID 0 y cada uno se confirma; solo está disponible mientras un plugin de root esté activo.';
+
+  @override
+  String get androidShellConnectRoot => 'Conectar el canal root';
+
+  @override
+  String get androidShellRootAvailable => 'Plugin de root activo';
+
+  @override
+  String get selfUpdateRoot => 'Root';
+
+  @override
+  String get selfUpdateSecurityNoteRoot =>
+      'Todas las vías respetan la firma y la política de seguridad del sistema, y ninguna garantiza saltarse el análisis. La vía root la ofrece un plugin de root activo; un fallo nunca cambia de vía por sí solo.';
+
+  @override
+  String get selfUpdateRootHint =>
+      'Instala como UID 0 solo actualizaciones verificadas de esta app. Tu gestor de root puede pedir permiso.';
+
+  @override
   String get phoneRuntimeUpgradeBase =>
       'Actualización en pausa: el nuevo motor podría no ser compatible con tu entorno Linux actual. Todo lo que instalaste sigue intacto.\n\nHaz una copia de seguridad completa y contacta al mantenedor para migrar; no restablezcas ni desinstales la app.';
 

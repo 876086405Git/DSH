@@ -12,7 +12,7 @@ import type {
   ViewImageComponent, ViewNodeBase,
   Manifest, ManifestAction, ManifestStrip, ManifestPanel, ManifestText,
   InvokeEffect, InvokeStaticEffect, InvokeScope, InvokeInsert, InvokeCommand, InvokeOpen, InvokeLink,
-  InvokeToast, InvokeCopy, InvokeRefresh, InvokePatch, InvokePickFile, InvokePickImage, InvokeFileSelection,
+  InvokeToast, InvokeCopy, InvokeRefresh, InvokePatch, InvokePickFile, InvokePickImage, InvokeHostRoot, InvokeFileSelection,
   ContributionsIssue, ContributionsPlugin, StreamStripData,
 } from './schema.js'
 
@@ -62,6 +62,32 @@ export interface Caps {
 }
 
 export type FileSelection = InvokeFileSelection
+
+/** Plugin-registered stdio MCP server for external agent backends (env forbidden; trusted is always false). */
+export interface McpServerSpec {
+  /** Server name (^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$); reserved names (phone, peers, dsh, ask_dsh, dsh-go) are rejected. */
+  name: string
+  /** Optional executable; defaults to process.execPath and must strictly equal process.execPath when provided. */
+  command?: string
+  /** Non-empty argv; args[0] must resolve to a file inside the calling plugin package directory. */
+  args: readonly string[]
+  /** Forbidden: env must not be supplied (keeps Claude < 2.1.326 argv delivery compatible). */
+  env?: never
+  /** Optional declared capability required before exposing this server (e.g. 'host-root'). */
+  capability?: Capability
+  /** Optional runtime predicate; returning false or throwing hides the server. */
+  available?: () => boolean
+}
+
+/** Resolved MCP server entry returned by the bridge's NativeCore.agentMcpServers() / TestHost.mcpServers(). */
+export interface RegisteredMcpServer {
+  pkg: string
+  id: string
+  name: string
+  command: string
+  args: string[]
+  trusted: false
+}
 
 export interface InvokeEvent {
   surface: 'composer.actions' | 'message.actions' | 'composer.strip' | 'panel' | 'composer.tools' | 'session.actions'
@@ -142,6 +168,8 @@ export interface DshGoService {
   on(id: string, handler: InvokeHandler): Cancel
   /** A panel's view changed: the app reads it again. Strips and turn notes have no view. */
   refresh(id: string, scope?: Scope): void
+  /** Register a package-local stdio MCP server shared with external agent backends (env forbidden; trusted: false). */
+  mcpServer(id: string, spec: McpServerSpec): Cancel
   /** Read a copy of selected bytes during the awaited selection callback. Throws after completion/revocation. */
   readPickedFile(handle: string): Uint8Array
 }
@@ -234,6 +262,7 @@ export namespace effects {
   function patch(data: Record<string, unknown>, id?: string): InvokePatch
   function pickFile(action: string, options?: { maxFiles?: number }): InvokePickFile
   function pickImage(action: string, options?: { maxFiles?: number }): InvokePickImage
+  function hostRoot(op: InvokeHostRoot['op']): InvokeHostRoot
   /** Wrap slow work as a deferred result: `effects.deferred(async (signal) => ({ insert }), { label: '正在翻译' })`. */
   function deferred(work: Deferred['result'], options?: { label?: string; timeoutMs?: number }): Deferred
 }

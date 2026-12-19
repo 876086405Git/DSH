@@ -61,6 +61,7 @@ abstract final class DesktopChannels {
     'dsh/phone/preview',
     'dsh/phone_link/events',
     'dsh/native-media/events',
+    'dsh/root/events',
     'dsh/runtime/events',
     'dsh/voice/events',
   };

@@ -417,7 +417,8 @@ export function createNativeRoutes(core, { beginUsage = () => () => {} } = {}) {
       await gate;
       if (entry.settled) return;   // expired, cancelled or disconnected: the late result is dropped
       if (!current()) return settle(entry, { t: "void", reason: "cancelled" });
-      const norm = normalizeEffects(value, { panels, source, deferred: true });
+      const rec = core.plugin(pkg);
+      const norm = normalizeEffects(value, { panels, source, deferred: true, capabilities: capabilities.options(rec, conn) });
       if (!current()) return settle(entry, { t: "void", reason: "cancelled" });
       filterPatches(norm);
       if (norm.violation) core.violation(pkg, "bad-effect", `deferred on(${id}) returned invalid effects: ${norm.issues.map((i) => i.message).join("; ").slice(0, 200)}`);

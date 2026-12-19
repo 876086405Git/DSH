@@ -25803,6 +25803,157 @@ class L10nKo extends L10n {
   String get askAiQuestionRemote => '내 컴퓨터나 서버는 어떻게 연결하고, 이 기기에서 직접 실행하는 것과 무엇이 다른가요?';
 
   @override
+  String get rootTerminalTitle => 'Root 터미널';
+
+  @override
+  String get rootTerminalRevokedTitle => 'Root 권한이 회수되었습니다';
+
+  @override
+  String get rootTerminalRevokedBody =>
+      'Root 플러그인이 꺼지거나 삭제되었거나 엔진이 안전 모드로 전환되어 모든 Root 프로세스를 종료했습니다. Root 플러그인을 다시 켠 뒤 여세요.';
+
+  @override
+  String get rootTerminalDenied => 'Root 관리자가 권한을 거부했습니다';
+
+  @override
+  String get rootSettingsTitle => 'Root 권한';
+
+  @override
+  String get rootSettingsProviders => '잠금 해제한 플러그인';
+
+  @override
+  String get rootSettingsAuthorized => 'Root 허용';
+
+  @override
+  String get rootSettingsAuthorizedYes => '허용됨';
+
+  @override
+  String get rootSettingsAuthorizedNo => '허용 안 됨';
+
+  @override
+  String get rootSettingsAuthorizedDone => 'Root 권한을 받았습니다';
+
+  @override
+  String get rootSettingsActivePty => '실행 중인 Root 터미널';
+
+  @override
+  String get rootSettingsPolicy => '플러그인 요청 확인 방식';
+
+  @override
+  String get rootPolicyAskEveryTime => '매번 확인';
+
+  @override
+  String get rootPolicyAskForWrites => '쓰기와 명령만 확인';
+
+  @override
+  String get rootPolicyTimedSession => '15분 동안 확인 안 함';
+
+  @override
+  String rootPolicyTimedSessionUntil(String time) {
+    return '$time까지 확인하지 않음(화면을 잠그면 끝남)';
+  }
+
+  @override
+  String get rootSettingsBridge => '플러그인의 Root 요청 허용';
+
+  @override
+  String get rootSettingsBridgeHint => '끄면 플러그인이 Root 요청을 전혀 보낼 수 없습니다. 켜도 각 요청은 위에서 정한 방식으로 확인합니다.';
+
+  @override
+  String get rootSettingsOpenTerminal => 'Root 터미널 열기';
+
+  @override
+  String get rootSettingsRevokeAll => '모든 Root 프로세스 종료';
+
+  @override
+  String get rootSettingsRevoked => '모든 Root 프로세스를 종료했습니다';
+
+  @override
+  String rootSettingsFailed(String code) {
+    return '완료하지 못했습니다($code)';
+  }
+
+  @override
+  String get rootAuthorizeRiskTitle => 'DSH Go에 Root 권한을 줄까요?';
+
+  @override
+  String get rootAuthorizeRiskBody =>
+      '이어서 Root 관리자가 허용을 요청합니다. 허용하면 켜져 있는 Root 플러그인이 UID 0으로 시스템 파일을 읽고 쓰며 명령을 실행할 수 있고, 매번 정한 방식대로 확인합니다.';
+
+  @override
+  String get rootAuthorizeRiskAction => 'Root 허용';
+
+  @override
+  String get rootPolicyRiskTitle => 'Root 요청 확인을 완화할까요?';
+
+  @override
+  String get rootPolicyRiskBody =>
+      '플러그인의 일부 Root 작업은 더 이상 하나씩 묻지 않습니다. 실수로 시스템이 망가지거나 데이터가 유출될 수 있습니다. 언제든 \'매번 확인\'으로 되돌릴 수 있습니다.';
+
+  @override
+  String get rootPolicyRiskAction => '확인 완화';
+
+  @override
+  String get rootTerminalRiskTitle => 'Root 터미널을 열까요?';
+
+  @override
+  String get rootTerminalRiskBody => '이 휴대전화의 UID 0 터미널로, 샌드박스 밖에 있습니다. 입력하는 명령은 시스템에 바로 적용되어 휴대전화가 부팅되지 않을 수도 있습니다.';
+
+  @override
+  String get rootTerminalRiskAction => 'Root 터미널 열기';
+
+  @override
+  String get androidShellRootRiskTitle => 'AI Shell이 Root로 명령을 실행하게 할까요?';
+
+  @override
+  String get androidShellRootRiskBody =>
+      'AI가 시작한 명령은 UID 0으로 실행되어 어떤 시스템 파일이든 바꿀 수 있습니다. 명령마다 확인은 필요하지만, 확인 전에 내용을 꼭 살펴보세요.';
+
+  @override
+  String get androidShellRootRiskAction => 'Root 사용';
+
+  @override
+  String get selfUpdateRootRiskTitle => 'Root로 업데이트를 조용히 설치할까요?';
+
+  @override
+  String get selfUpdateRootRiskBody =>
+      '서명을 확인한 이 업데이트를 UID 0으로 바로 설치하며, 시스템 설치 확인 창은 뜨지 않습니다. Root 관리자가 먼저 허용을 요청할 수 있습니다.';
+
+  @override
+  String get selfUpdateRootRiskAction => 'Root로 설치';
+
+  @override
+  String get androidShellRootBackend => 'Root';
+
+  @override
+  String get androidShellErrorRootPluginRequired => 'Root 플러그인이 꺼지거나 삭제되었습니다. 다시 켜거나 Shizuku / ADB로 바꾸세요.';
+
+  @override
+  String get androidShellErrorRootCancelled => 'Root 허용이 취소되었습니다';
+
+  @override
+  String get androidShellErrorRootStartFailed => 'Root 채널을 시작하지 못했습니다. Root 관리자가 허용했는지 확인하세요';
+
+  @override
+  String get androidShellRootHint => 'Root 백엔드는 UID 0으로 명령을 실행하며 하나씩 확인해야 합니다. Root 플러그인이 켜져 있을 때만 쓸 수 있습니다.';
+
+  @override
+  String get androidShellConnectRoot => 'Root 채널 연결';
+
+  @override
+  String get androidShellRootAvailable => 'Root 플러그인 켜짐';
+
+  @override
+  String get selfUpdateRoot => 'Root';
+
+  @override
+  String get selfUpdateSecurityNoteRoot =>
+      '모든 방식은 서명과 시스템 보안 정책을 따르며 검사 생략을 보장하지 않습니다. Root 방식은 켜져 있는 Root 플러그인이 제공하며, 실패해도 방식을 자동으로 바꾸지 않습니다.';
+
+  @override
+  String get selfUpdateRootHint => '검증된 이 앱의 업데이트만 UID 0으로 설치합니다. Root 관리자가 허용을 요청할 수 있습니다.';
+
+  @override
   String get phoneRuntimeUpgradeBase =>
       '새 엔진이 현재 Linux 환경과 호환되지 않을 수 있어 업데이트를 일시 중지했어요. 기존 환경과 설치한 도구는 그대로 안전해요.\n\n먼저 전체 백업을 만든 뒤 유지 관리자에게 마이그레이션을 문의해 주세요. 앱을 초기화하거나 삭제하지 마세요.';
 

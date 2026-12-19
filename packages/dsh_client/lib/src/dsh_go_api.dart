@@ -1009,7 +1009,43 @@ class _IoSocket implements DshGoSocket {
 /// Host), `voice` (speech activity, detected in the app), `micro` (a small
 /// caption channel), `overlay` (one floating caption line).
 /// v1.3 adds `files` (a user-selected read-only content snapshot).
-const dshGoFeatures = {'audio', 'voice', 'micro', 'overlay', 'files'};
+/// v1.4 adds `host-root` (explicit tap handoff to app-owned host-root UI).
+const dshGoFeatures = {'audio', 'voice', 'micro', 'overlay', 'files', 'host-root'};
+
+/// Closed set of allowed `op` values for a v1.4 `hostRoot` effect.
+const dshGoHostRootOps = {'authorize', 'terminal', 'settings'};
+
+/// A v1.4 `hostRoot` immediate UI-handoff effect (`{ type: "hostRoot", op }`).
+///
+/// Unknown ops or malformed payloads parse to null so callers drop them safely.
+class DshGoHostRootEffect {
+  const DshGoHostRootEffect(this.op);
+
+  static const authorize = 'authorize';
+  static const terminal = 'terminal';
+  static const settings = 'settings';
+
+  static DshGoHostRootEffect? fromJson(Object? value) {
+    final map = asMap(value);
+    if (map == null || asString(map['type']) != 'hostRoot') return null;
+    final op = asString(map['op']);
+    if (op == null || !dshGoHostRootOps.contains(op)) return null;
+    return DshGoHostRootEffect(op);
+  }
+
+  final String op;
+
+  JsonMap toJson() => {'type': 'hostRoot', 'op': op};
+
+  @override
+  bool operator ==(Object other) => other is DshGoHostRootEffect && other.op == op;
+
+  @override
+  int get hashCode => op.hashCode;
+
+  @override
+  String toString() => 'DshGoHostRootEffect($op)';
+}
 
 /// Media types a clip may have.
 const dshGoAudioTypes = {'audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/aac'};

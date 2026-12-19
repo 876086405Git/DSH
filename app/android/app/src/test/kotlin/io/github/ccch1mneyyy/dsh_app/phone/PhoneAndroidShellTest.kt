@@ -269,14 +269,35 @@ class PhoneAndroidShellTest {
     }
 
     @Test fun backendAndActualUidMustBeRecognizedBeforeAsking() {
-        for ((backend, uid) in listOf("adb" to 2000, "shizuku" to 0, "shizuku" to 2000,
-                "adb" to 0, "adb" to 10000, "shizuku" to -1, "unknown" to 0)) Fixture().use { f ->
+        for ((backend, uid) in listOf("adb" to 2000, "shizuku" to 0, "shizuku" to 2000, "root" to 0,
+                "root" to 2000, "adb" to 0, "adb" to 10000, "shizuku" to -1, "unknown" to 0)) Fixture().use { f ->
             f.backend = backend
             f.uid = uid
-            val valid = (backend == "adb" && uid == 2000) || (backend == "shizuku" && uid in setOf(0, 2000))
+            val valid = (backend == "adb" && uid == 2000) ||
+                (backend == "shizuku" && uid in setOf(0, 2000)) ||
+                (backend == "root" && uid == 0)
             assertEquals(!valid, f.call().isError)
             assertEquals(if (valid) 1 else 0, f.asks.size)
             assertEquals(if (valid) 1 else 0, f.dispatches)
+        }
+    }
+
+    @Test fun roundGrantIsIsolatedPerBackendAndUid() {
+        Fixture().use { f ->
+            f.backend = "shizuku"
+            f.uid = 2000
+            f.decision = Decision.ALLOW_APP_FOR_TASK
+            assertFalse(f.call().isError)
+            assertEquals(1, f.asks.size)
+            // Same backend+uid reuses round grant.
+            assertFalse(f.call().isError)
+            assertEquals(1, f.asks.size)
+            // Escalating to root uid 0 within the same turn must ask again.
+            f.backend = "root"
+            f.uid = 0
+            f.decision = Decision.ALLOW_ONCE
+            assertFalse(f.call().isError)
+            assertEquals(2, f.asks.size)
         }
     }
 

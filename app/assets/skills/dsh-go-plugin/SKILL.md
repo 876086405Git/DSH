@@ -114,7 +114,7 @@ App 另有全局上限：输入框上方胶囊合计 8 个、加号面板工具�
 不认识的图标会画成默认图标，不报错。不要用锁、钥匙、盾牌这类图标表达安全/私密：App 不保证这些语义，容易误导。
 - `minApp`：可选，最低 App 版本（如 `"1.0.16"`）。App 版本低于它时原生部分不显示，并提示用户更新 App。
 - `assets`：可选，包内已有的图片目录，例如 `"assets": "assets"`。把图片放在包内 `assets/icons/a.png`，视图用 `src: "asset:icons/a.png"` 引用；`asset:` 后的路径相对于这个目录。
-- `capabilities`：可选能力清单。`files` 表示要用系统选择器选文件/图片（见下文「选择文件与图片」）；旧 App、旧桥不协商时普通面板仍能打开。
+- `capabilities`：可选能力清单。`files` 表示要用系统选择器选文件/图片（见下文「选择文件与图片」），`host-root` 表示可由显式点按移交 App 原生宿主 Root 界面（见下文「宿主 Root 与外部 Agent MCP」）；旧 App、旧桥不协商时普通面板仍能打开。
 
 ## 处理（`ctx.dshGo`）
 
@@ -234,6 +234,12 @@ presentationMeta: (args, value) => {
 - 在回调内用 `ctx.dshGo.readPickedFile(handle)` 取字节（独立副本）。句柄只在这一个待处理回调内有效：回调结束、超时、卸载或断线后就读不到；不要保存句柄，也不要拿 `name` 拼路径。
 - 在 App 已支持原生面板且可达兼容桥时，未协商 `files` 仍可显示不依赖文件选择的面板。DSH Remote 中转当前没有原生桥通道，原生面板不可用。`dshGo.v` 仍是 `1`，不要填 `1.3`。
 - 发起选择的调用必须来自用户手势（`userGesture`），不能在后台自行触发。
+
+## 宿主 Root 与外部 Agent MCP（NA v1.4，可选）
+
+- 清单加 `"capabilities": ["host-root"]`，依赖该能力的按钮加 `"requires": ["host-root"]`；未安装或未协商时 App 不露出相关入口。
+- 效果：`effects.hostRoot('authorize' | 'terminal' | 'settings')`（即 `{ type: 'hostRoot', op }`），只在显式点按（`userGesture: true`）的即时 invoke 结果中有效，静态 `effect`、延后结果与文件选择回调一律禁止，额外字段会被剥离。
+- 共享 stdio MCP 给外部 Agent 后端：在 `ctx.inject(['dshGo'], ...)` 中调用 `ctx.dshGo.mcpServer(id, { name, args, command?, capability?, available? })`。`args[0]` 必须解析为包目录内的真实文件，`command` 只能省略或为 `process.execPath`，禁止保留名（`phone` / `peers` / `dsh` / `ask_dsh` / `dsh-go`），**严禁传 `env`**，且一律强制 `trusted: false`；生命周期随插件卸载/停用/重载自动注销。
 
 ## 声音与字幕（v1.2，可选）
 

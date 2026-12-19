@@ -334,6 +334,20 @@ test('native adaptation uses existing v1 schema including newer surfaces and act
   assert(out.dshGo.adapted);
   assert.equal(out.dshGo.minApp, '1.0.3');
   assert.deepEqual(out.dshGo.features, ['media', 'settings-page']);
+
+  const hostRoot = scan(new Map(), {
+    dshGo: {
+      v: 1,
+      capabilities: ['host-root'],
+      contributes: {
+        panels: [{ id: 'root-panel', title: 'Root' }],
+        'composer.tools': [{ id: 'root-tool', label: 'Root', requires: ['host-root'] }],
+      },
+    },
+  });
+  assert.equal(hostRoot.dshGo.adapted, true);
+  assert.deepEqual(hostRoot.dshGo.features, ['native-slots']);
+  assert.equal(hostRoot.risk.flags.includes('not-adapted'), false);
 });
 test('build requires passed matching audit, maintained official list and blocked versions', async () => {
   const { data, bytes } = await fixture('liustack-modsearch'),

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_confirm_title">DSH Go · Root 確認（UID 0）</string>
+    <string name="root_confirm_allow_once">今回のみ許可</string>
+    <string name="root_confirm_reject">拒否</string>
+    <string name="root_confirm_remaining">残り %1$d 秒 · 無応答の場合は自動的に拒否されます</string>
+    <string name="root_confirm_exec">呼び出し元：%1$s\n権限：UID 0（root）\n実行コマンド：\n\n%2$s</string>
+    <string name="root_confirm_fs_op">呼び出し元：%1$s\n権限：UID 0（root）\n操作：%2$s\n対象：%3$s</string>
+    <string name="root_confirm_fs_write">呼び出し元：%1$s\n権限：UID 0（root）\n%2$d バイトを書き込み：\n%3$s</string>
+    <string name="root_confirm_channel">Root 操作確認</string>
+    <string name="root_confirm_notify_title">DSH Go · Root リクエストの確認が必要です</string>
+    <string name="root_confirm_notify_text">タップして DSH Go を開き、%1$s からの UID 0 リクエストを確認します。</string>
+    <string name="root_session_channel">Root 制限時間セッション</string>
+    <string name="root_session_notify_title">DSH Go · Root セッションが有効です</string>
+    <string name="root_session_notify_text">タップして DSH Go を開き、Root 権限を管理またはロックします。</string>
+    <string name="root_session_notify_stop">今すぐロック</string>
+</resources>

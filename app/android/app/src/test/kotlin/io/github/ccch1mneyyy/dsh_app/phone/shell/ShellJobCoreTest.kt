@@ -292,4 +292,31 @@ class ShellJobCoreTest {
         try { assertEquals("jobNotFound", core.poll("unknown")["errorCode"]) }
         finally { core.destroy() }
     }
+
+    @Test fun completedJobRemainsPollableAfterNextJobStarts() {
+        val secondChild = Child("second".toByteArray(), waitUntilKilled = true)
+        val launches = AtomicInteger()
+        val core = ShellJobCore { _, _ ->
+            if (launches.incrementAndGet() == 1) Child("first".toByteArray()) else secondChild
+        }
+        try {
+            core.start("job-1", "echo first", 1000)
+            val done1 = finished(core, "job-1")
+            assertEquals("first", done1["stdout"])
+
+            // Starting job-2 must not lose job-1's terminal snapshot for a late poller.
+            val started2 = core.start("job-2", "echo second", 2000)
+            assertEquals(true, started2["ok"])
+            assertTrue(secondChild.prepared.await(1, TimeUnit.SECONDS))
+            assertEquals("busy", core.start("job-3", "echo third", 1000)["errorCode"])
+
+            val latePoll1 = core.poll("job-1")
+            assertEquals(true, latePoll1["done"])
+            assertEquals("first", latePoll1["stdout"])
+            assertEquals(0, latePoll1["exitCode"])
+
+            core.cancel("job-2")
+            finished(core, "job-2")
+        } finally { core.destroy() }
+    }
 }

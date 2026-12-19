@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://go.dshtui.com/schema/plugin-kit/v1/invoke.schema.json",
   "title": "POST /dsh-go/v1/invoke, protocol v1",
-  "description": "docs/design/native-plugins-protocol.md §4.4, §5. The root validates the request; $defs.response the 200 body; $defs.effect one effect. v1.1 (bridge 0.3.0): request.stream, response.pending, $defs.deferredEffect (§4.7). v1.3: explicit userGesture, negotiated files, pickFile/pickImage and bounded one-shot file selection callbacks.",
+  "description": "docs/design/native-plugins-protocol.md §4.4, §5. The root validates the request; $defs.response the 200 body; $defs.effect one effect. v1.1 (bridge 0.3.0): request.stream, response.pending, $defs.deferredEffect (§4.7). v1.3: explicit userGesture, negotiated files, pickFile/pickImage and bounded one-shot file selection callbacks. v1.4: negotiated host-root and immediate hostRoot UI-handoff effect.",
   "$ref": "#/$defs/request",
   "$defs": {
     "id": {
@@ -103,7 +103,7 @@
         },
         "userGesture": {
           "type": "boolean",
-          "description": "v1.3: true only for a direct user tap/submit; false for onChange, lifecycle and callbacks. Required true for files effects."
+          "description": "v1.3+: true only for a direct user tap/submit; false for onChange, lifecycle and callbacks. Required true for files and hostRoot effects."
         }
       }
     },
@@ -198,6 +198,9 @@
         },
         {
           "$ref": "#/$defs/pickImage"
+        },
+        {
+          "$ref": "#/$defs/hostRoot"
         }
       ]
     },
@@ -575,6 +578,27 @@
         }
       },
       "description": "Immediate explicit tap only; requires declared and negotiated files. Never valid as static, deferred or selection callback effect."
+    },
+    "hostRoot": {
+      "type": "object",
+      "required": [
+        "type",
+        "op"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "hostRoot"
+        },
+        "op": {
+          "enum": [
+            "authorize",
+            "terminal",
+            "settings"
+          ]
+        }
+      },
+      "description": "Immediate explicit tap only; requires declared and negotiated host-root. Never valid as static, deferred or selection callback effect."
     },
     "pickedFile": {
       "type": "object",

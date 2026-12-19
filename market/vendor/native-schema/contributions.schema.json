@@ -110,7 +110,13 @@
               "type": "array",
               "maxItems": 2,
               "items": {
-                "$ref": "#/$defs/action"
+                "$ref": "#/$defs/action",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 10
+                  }
+                }
               }
             },
             "message.actions": {
@@ -190,7 +196,13 @@
               "type": "array",
               "maxItems": 2,
               "items": {
-                "$ref": "#/$defs/action"
+                "$ref": "#/$defs/action",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
               }
             },
             "session.actions": {
@@ -236,7 +248,8 @@
               "voice",
               "micro",
               "overlay",
-              "files"
+              "files",
+              "host-root"
             ]
           }
         }
@@ -281,7 +294,8 @@
               "voice",
               "micro",
               "overlay",
-              "files"
+              "files",
+              "host-root"
             ]
           }
         }

@@ -30,9 +30,11 @@ class SelfUpdateArgumentsTest {
             assertNull(SelfUpdateArguments.parse(valid() + ("port" to bad)))
     }
 
-    @Test fun rejectsPortsForShizuku() {
+    @Test fun rejectsPortsForShizukuAndRoot() {
         assertNull(SelfUpdateArguments.parse(valid() + mapOf("backend" to "shizuku", "port" to 5555)))
         assertNotNull(SelfUpdateArguments.parse(valid() + ("backend" to "shizuku")))
+        assertNull(SelfUpdateArguments.parse(valid() + mapOf("backend" to "root", "port" to 5555)))
+        assertEquals("root", SelfUpdateArguments.parse(valid() + ("backend" to "root"))?.backend)
     }
 
     @Test fun neverAcceptsACommandTargetOrInstallerIdentity() {
@@ -40,8 +42,8 @@ class SelfUpdateArgumentsTest {
             assertNull(SelfUpdateArguments.parse(valid() + (key to "untrusted")))
     }
 
-    @Test fun rejectsRootAndAutomaticRoutes() {
-        for (bad in listOf("root", "su", "auto", "system", true, null))
+    @Test fun rejectsUnknownAndAutomaticRoutes() {
+        for (bad in listOf("su", "auto", "system", true, null))
             assertNull(SelfUpdateArguments.parse(valid() + ("backend" to bad)))
     }
 

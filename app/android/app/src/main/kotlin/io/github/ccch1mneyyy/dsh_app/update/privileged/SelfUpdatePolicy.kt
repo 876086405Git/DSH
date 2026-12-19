@@ -46,6 +46,15 @@ internal object SelfUpdatePolicy {
         if (uid != 2000) throw SelfUpdateException("unsupportedIdentity")
     }
 
+    fun requireIdentity(backend: String, uid: Int) {
+        val valid = when (backend) {
+            "shizuku", "adb" -> uid == 2000
+            "root" -> uid == 0
+            else -> false
+        }
+        if (!valid) throw SelfUpdateException("unsupportedIdentity")
+    }
+
     fun sameSigner(candidate: SelfUpdateIdentity, installed: SelfUpdateIdentity): Boolean =
         candidate.signers.isNotEmpty() && installed.signers.isNotEmpty() && candidate.signers == installed.signers
 
@@ -64,6 +73,9 @@ internal object SelfUpdatePolicy {
 
     fun adbInstallService(userId: Int, size: Long): String =
         "exec:" + installArgv(userId, size).let { listOf("cmd") + it.drop(1) }.joinToString(" ")
+
+    fun rootInstallCommand(userId: Int, size: Long): List<String> =
+        listOf("su", "-c", "exec " + installArgv(userId, size).joinToString(" "))
 
     fun inputFile(path: String, updates: File): File {
         val root = updates.canonicalFile

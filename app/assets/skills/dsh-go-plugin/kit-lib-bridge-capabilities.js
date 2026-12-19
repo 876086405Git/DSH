@@ -4,10 +4,11 @@
 import { ID } from "./limits.js";
 import { chars, isPlainObject, toJson } from "./util.js";
 
-export const FEATURES = ["audio", "voice", "micro", "overlay", "files"];
+export const FEATURES = ["audio", "voice", "micro", "overlay", "files", "host-root"];
 /** Capability effect types (`micro` is a data channel, not an effect). */
 export const EFFECT_FEATURES = ["audio", "voice", "overlay"];
 export const PICKER_TYPES = ["pickFile", "pickImage"];
+export const HOST_ROOT_OPS = ["authorize", "terminal", "settings"];
 // Policy budgets, not measured platform limits. Keep one selection small enough for a
 // phone and a remote host; account allocated upload buffers against the global budget.
 export const FILE_LIMITS = Object.freeze({
@@ -168,4 +169,16 @@ export function pickerEffect(e, opts) {
   const maxFiles = e.maxFiles ?? 1;
   if (!Number.isInteger(maxFiles) || maxFiles < 1 || maxFiles > FILE_LIMITS.count) return bad(`picker.maxFiles must be 1..${FILE_LIMITS.count}`);
   return { effect: { type: e.type, action: e.action, maxFiles } };
+}
+
+/** v1.4: host-root UI handoff is an immediate, explicitly tapped action, never a data emission. */
+export function hostRootEffect(e, opts = {}) {
+  const unknown = (message) => ({ issue: { code: "unknown-effect", message, violation: false } });
+  const bad = (message) => ({ issue: { code: "bad-effect", message, violation: true } });
+  if (!(opts.capabilities?.declared ?? []).includes("host-root")) return unknown(`unknown effect type ${JSON.stringify(e.type)}`);
+  if (opts.static || opts.deferred || opts.fileResult) return bad(`${e.type} is only allowed in an immediate invoke result`);
+  if (!(opts.capabilities?.features ?? []).includes("host-root")) return unknown("host-root is not supported by this app; dropped");
+  if (opts.userGesture !== true) return bad("hostRoot needs an explicit user gesture");
+  if (typeof e.op !== "string" || !HOST_ROOT_OPS.includes(e.op)) return bad(`hostRoot.op must be ${HOST_ROOT_OPS.join(", ")}`);
+  return { effect: { type: "hostRoot", op: e.op } };
 }

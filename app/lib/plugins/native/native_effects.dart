@@ -1,6 +1,7 @@
 // What a plugin may ask the app to do after a tap. A closed list: anything else
 // is dropped with an issue. Pure parsing and timing; `native_taps.dart` runs them.
 
+import 'package:dsh_client/dsh_client.dart' show DshGoHostRootEffect;
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../l10n/l10n.dart';
@@ -84,6 +85,15 @@ final class PickFileEffect extends NativeEffect {
   final int maxFiles;
   final int maxBytes;
   final int maxTotalBytes;
+}
+
+/// v1.4 `hostRoot`: hands a fresh tap over to the app's own Root sheets
+/// (`authorize`, `terminal`, `settings`). Only from an immediate answer to a
+/// plugin that declared and negotiated `host-root`; never static or deferred.
+final class HostRootEffect extends NativeEffect {
+  const HostRootEffect(this.effect);
+  final DshGoHostRootEffect effect;
+  String get op => effect.op;
 }
 
 /// Read a panel's view again: [panel], or the one tapped in.
@@ -255,6 +265,14 @@ List<NativeEffect> parseNativeEffects(List<Map<String, Object?>> effects, List<N
           issues.add(NativeIssue('$pointer/data', l10n.plugslotsIssueMissing));
         } else {
           out.add(PatchEffect(body['data'], panel: text('id')));
+        }
+      case 'hostRoot':
+        // Strict `type: "hostRoot"` wire shape only (no short form); extra fields are dropped.
+        final parsed = DshGoHostRootEffect.fromJson(raw);
+        if (parsed != null) {
+          out.add(HostRootEffect(parsed));
+        } else {
+          issues.add(NativeIssue('$pointer/op', nativeIssueText('bad-effect'), code: 'bad-effect'));
         }
       default:
         issues.add(NativeIssue(pointer, l10n.plugslotsIssueUnknownEffect(type), code: 'unknown-effect'));

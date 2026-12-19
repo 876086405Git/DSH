@@ -25,6 +25,8 @@ export const patch = (data, id) => (id === undefined ? { type: 'patch', data } :
 export const pickFile = (action, { maxFiles = 1 } = {}) => ({ type: 'pickFile', action, maxFiles })
 /** System gallery chooser; the same read-only snapshot and callback lifetime as pickFile. */
 export const pickImage = (action, { maxFiles = 1 } = {}) => ({ type: 'pickImage', action, maxFiles })
+/** Open an app-owned host-root UI flow (authorize, terminal or settings) after a direct tap. */
+export const hostRoot = (op) => ({ type: 'hostRoot', op })
 
 /**
  * A deferred result (protocol §4.7): the tap answers at once (the app shows a

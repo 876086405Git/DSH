@@ -56,6 +56,17 @@ open/attach 的新观察者先暂存增量，通道发送含快照的成功回�
 
 Pi 暂不支持 ask_dsh：pi-acp 0.0.36 不转发 mcpServers。
 
+## 共享手机操控与插件 MCP
+
+桥内 `AgentHub` 通过可扩展的 `mcpLenders` 在每次打开或恢复外部会话时借出附加 stdio MCP 服务，并在回合开始、结束、取消与会话关闭时驱动生命周期回调。所有借出服务均保持零 `env`（凭据改走 `0600` 临时文件参数），以兼容 Claude `< 2.1.326` 的 `argv` 投递并避免命令行泄漏令牌。
+
+- **Android 本机 `phone` MCP**：仅在 Android 本机宿主（`DSH_GO_RUNTIME_ROOT` 非空且无 `DSH_GO_OHOS_NATIVE_LIBRARY_DIR`）启用；桌面端、鸿蒙及独立 `runtime/agent-host` 不含也不挂载该代理，安全模式移除 `bridge.json` 后自动跳过。`PhoneMcpProxy` 复用单条到原生 `PhoneBridge` 的上游连接（经 Direct `toHost` 读取 `/var/lib/dsh-app/phone/bridge.json`，优先 abstract unix socket、回退 loopback TCP + hello token），为外部会话借出 `phone-mcp-shim.js`（`trusted: true`，敏感操作与 `android_shell` 仍由原生 `SafetyGate` 兜底），完整保留 `text`/`image` 块与取消转发并每 30 秒发 `notifications/progress`。每次 `tools/call` 由桥侧强制注入 `_meta['dsh-go/phone-caller']`（`v: 1`、`sessionId: ext:<key>`、`runId`、`callId`、`runLifecycle: 1`），仅在当回合实际调用过 `phone` 工具时于 `turn.end`、`cancel` 或会话关闭发送幂等 `dsh-go/phone-run-end`（含未确认重试队列），非手机回合不消耗 `MAX_RUNS_PER_LAUNCH` 配额。手机宿主同步设置 `process.env.MCP_TOOL_TIMEOUT ??= '660000'` 以支撑 Claude CLI 的 11 分钟 `handoff`。
+- **插件动态 MCP 共享**：`mountAgentHost` 通过 `getPluginMcpServers` 在每次新开或恢复会话时动态查询已启用插件注册的 stdio MCP（如插件化 Root MCP）。未装插件时零暴露，停用或卸载后新开/恢复会话立即注销，已有 live 会话不热补借。桥侧统一过滤非法项、禁用保留名（`phone`/`peers`/`dsh`/`ask_dsh`/`dsh-go`）、拒绝任何 `env` 并强锁 `trusted: false`；即使外部后端处于 `bypassPermissions`/`full-access`/`autoApprove`，高危能力的安全门控仍由原生宿主独立执行。
+- **跨后端已知边界**：
+  - `acp:pi`：`pi-acp 0.0.36` 不转发 `mcpServers`，暂不支持 `phone` 与插件 MCP 共享。
+  - Codex：当前适配器未透传每服务 `tool_timeout_sec`，Codex CLI 默认约 60 秒单次工具超时；短操作与 `android_shell` 可用，超过 60 秒的 `handoff` 会被 Codex CLI 中断。
+  - Claude：Claude CLI 会把 MCP 返回的 `image` 块送给模型，但当前适配器未将其拆出为 `tool.result.images` 描述符，App 聊天气泡暂不显示该工具结果的截图缩略图。
+
 ## Remote / Relay
 
 暂停，之后再做。已有远程接缝保留，后续继续核对 Host 部署、watch 首快照大小和打开成功后订阅失败的处理。
@@ -69,3 +80,4 @@ Pi 暂不支持 ask_dsh：pi-acp 0.0.36 不转发 mcpServers。
 - [hub.js](../../runtime/agent-host/lib/agents/hub.js)：所有权、历史接缝、输入登记与取消；回归集中在 `runtime/tests/agent-host-{history,submission,cancel,stale-events}.test.mjs`。
 - [routes.js](../../runtime/agent-host/lib/agents/routes.js)：通道附件和快照屏障；回归见 `runtime/tests/agent-host-{snapshot,channel-lifecycle}.test.mjs`。
 - [dsh-ask.js](../../runtime/bridge/dsh-go-bridge/lib/agents/dsh-ask.js)：调用预算、续等和撤回；回归见 `runtime/tests/agent-host-dsh-ask.test.mjs`。字段与结果约定维护在[桥契约](bridge-contract.md)。
+- [phone-mcp.js](../../runtime/bridge/dsh-go-bridge/lib/agents/phone-mcp.js) 与 [phone-mcp-shim.js](../../runtime/bridge/dsh-go-bridge/lib/agents/phone-mcp-shim.js)：Android 本机 `phone` MCP 共享代理与零 `env` stdio shim；[remote.js](../../runtime/bridge/dsh-go-bridge/lib/agents/remote.js) 装配 `phone` 与插件动态 MCP 借出；回归见 `runtime/tests/bridge-agent-phone-mcp.test.mjs`、`runtime/tests/bridge-agent-plugin-mcp.test.mjs` 与 `runtime/tests/agent-permissions-hive.test.mjs`。

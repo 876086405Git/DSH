@@ -1,0 +1,63 @@
+{
+  "rootTerminalTitle": "Terminal root",
+  "rootTerminalRevokedTitle": "Se retiró el acceso root",
+  "rootTerminalRevokedBody": "El plugin de root se desactivó o se quitó, o el motor entró en modo seguro, así que todos los procesos root terminaron. Vuelve a activar el plugin de root para abrirlo de nuevo.",
+  "rootTerminalDenied": "El gestor de root denegó el acceso",
+  "rootSettingsTitle": "Acceso root",
+  "rootSettingsProviders": "Desbloqueado por",
+  "rootSettingsAuthorized": "Permiso root",
+  "rootSettingsAuthorizedYes": "Concedido",
+  "rootSettingsAuthorizedNo": "No concedido",
+  "rootSettingsAuthorizedDone": "Acceso root concedido",
+  "rootSettingsActivePty": "Terminales root en ejecución",
+  "rootSettingsPolicy": "Cómo confirmar las solicitudes de plugins",
+  "rootPolicyAskEveryTime": "Preguntar siempre",
+  "rootPolicyAskForWrites": "Preguntar solo por escrituras y comandos",
+  "rootPolicyTimedSession": "No preguntar durante 15 minutos",
+  "rootPolicyTimedSessionUntil": "Sin preguntar hasta las {time}; bloquear la pantalla lo termina",
+  "@rootPolicyTimedSessionUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "rootSettingsBridge": "Permitir solicitudes root de plugins",
+  "rootSettingsBridgeHint": "Desactivado, los plugins no pueden enviar ninguna solicitud root. Activado, cada solicitud se confirma como elegiste arriba.",
+  "rootSettingsOpenTerminal": "Abrir terminal root",
+  "rootSettingsRevokeAll": "Terminar todos los procesos root",
+  "rootSettingsRevoked": "Se terminaron todos los procesos root",
+  "rootSettingsFailed": "No se completó ({code})",
+  "@rootSettingsFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "rootAuthorizeRiskTitle": "¿Dar acceso root a DSH Go?",
+  "rootAuthorizeRiskBody": "Después lo pedirá tu gestor de root. Con el permiso, los plugins de root activos podrán leer y escribir archivos del sistema y ejecutar comandos como UID 0, confirmándolo como hayas elegido.",
+  "rootAuthorizeRiskAction": "Permitir root",
+  "rootPolicyRiskTitle": "¿Relajar la confirmación de solicitudes root?",
+  "rootPolicyRiskBody": "Algunas acciones root de los plugins ya no te preguntarán una por una. Un error podría dañar el sistema o filtrar datos. Puedes volver a «Preguntar siempre» cuando quieras.",
+  "rootPolicyRiskAction": "Relajar confirmación",
+  "rootTerminalRiskTitle": "¿Abrir el terminal root?",
+  "rootTerminalRiskBody": "Es el terminal UID 0 de este teléfono, fuera de cualquier sandbox. Cada comando actúa directamente sobre el sistema y podría impedir que el teléfono arranque.",
+  "rootTerminalRiskAction": "Abrir terminal root",
+  "androidShellRootRiskTitle": "¿Dejar que AI Shell ejecute comandos como root?",
+  "androidShellRootRiskBody": "Los comandos que inicie la IA se ejecutarán como UID 0 y podrán cambiar cualquier archivo del sistema. Cada uno sigue necesitando tu confirmación; léelo antes de confirmar.",
+  "androidShellRootRiskAction": "Usar root",
+  "selfUpdateRootRiskTitle": "¿Instalar la actualización en silencio con root?",
+  "selfUpdateRootRiskBody": "Esta actualización con firma verificada se instalará directamente como UID 0, sin el aviso de instalación del sistema. Tu gestor de root puede pedir permiso antes.",
+  "selfUpdateRootRiskAction": "Instalar con root",
+  "androidShellRootBackend": "Root",
+  "androidShellErrorRootPluginRequired": "El plugin de root se desactivó o se quitó. Vuelve a activarlo o cambia a Shizuku / ADB.",
+  "androidShellErrorRootCancelled": "Se canceló el permiso root",
+  "androidShellErrorRootStartFailed": "El canal root no arrancó; comprueba que el gestor de root concedió el acceso",
+  "androidShellRootHint": "El backend root ejecuta comandos como UID 0 y cada uno se confirma; solo está disponible mientras un plugin de root esté activo.",
+  "androidShellConnectRoot": "Conectar el canal root",
+  "androidShellRootAvailable": "Plugin de root activo",
+  "selfUpdateRoot": "Root",
+  "selfUpdateSecurityNoteRoot": "Todas las vías respetan la firma y la política de seguridad del sistema, y ninguna garantiza saltarse el análisis. La vía root la ofrece un plugin de root activo; un fallo nunca cambia de vía por sí solo.",
+  "selfUpdateRootHint": "Instala como UID 0 solo actualizaciones verificadas de esta app. Tu gestor de root puede pedir permiso."
+}

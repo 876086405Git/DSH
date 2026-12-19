@@ -208,6 +208,7 @@ export class AgentHub {
   #baseCommands = new Map();
   #agyOauthStatus;
   #mcpServers;
+  #mcpLenders;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
   #channels;
   #channelOps = Promise.resolve(); // one channel change at a time: each reads, then writes, several stores
@@ -231,15 +232,20 @@ export class AgentHub {
 
   /**
    * `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub.
+   * `mcpLenders`: optional per-session MCP lenders with lifecycle hooks (`lend(cwd, mcpKey)` -> `{ servers, bind?, onTurnStart?, onTurnEnd?, onCancel?, end? }`).
    * `peers`: its sessions may talk to each other, and to those of these further drivers (peers.js).
    */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, peers, cliEnv, wslScanner } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, mcpLenders, peers, cliEnv, wslScanner } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     // Phone launchers run inside the OS app sandbox, even when parent Node has a non-root UID
     // (Android Direct mode spawns native CLIs under proot -0 fake root). Claude Code refuses
     // bypassPermissions under UID 0 unless IS_SANDBOX is set.
-    if (this.#phone) process.env.IS_SANDBOX ??= '1';
+    if (this.#phone) {
+      process.env.IS_SANDBOX ??= '1';
+      // Phone handoff waits up to 11 min; raise Claude CLI's MCP tool timeout without setting server.env.
+      process.env.MCP_TOOL_TIMEOUT ??= '660000';
+    }
     this.#dataRoot = dataRoot;
     this.#custom = new CustomAcpAgents(dataRoot);
     this.#cliPaths = new CliPaths(dataRoot);
@@ -255,6 +261,7 @@ export class AgentHub {
     this.#load = load ?? (() => import(VENDOR.href));
     this.#gatewayFactory = gatewayFactory ?? (() => import('./gateway.js'));
     this.#mcpServers = mcpServers;
+    this.#mcpLenders = Array.isArray(mcpLenders) ? mcpLenders.filter(lender => typeof lender?.lend === 'function') : [];
     if (peers) {
       this.#peers = new Peers([this.#driver(), ...peers], { logger });
       this.#peerDefaults = new PeerDefaults(dataRoot);
@@ -1278,24 +1285,59 @@ export class AgentHub {
     const cwd = target.kind === 'create' ? target.cwd : target.cwd ?? process.cwd();
     const mcpKey = this.#mcpKeys.get(requestedKey) ?? randomUUID();
     const own = await this.#mcpServers?.(cwd, mcpKey), lent = await this.#peerServer?.lend();
-    const servers = lent ? [...own ?? [], lent.server] : own;
+    const leases = [];
+    let leasesEnded = false;
+    const endLeases = () => {
+      if (leasesEnded) return;
+      leasesEnded = true;
+      lent?.end();
+      for (const lease of leases) this.#notifyLease(lease, 'end');
+    };
+    const seenNames = new Set();
+    const merged = [];
+    const addServer = server => {
+      if (!server || typeof server.name !== 'string' || !server.name || seenNames.has(server.name)) return;
+      seenNames.add(server.name);
+      merged.push(server);
+    };
+    for (const server of own ?? []) addServer(server);
+    if (lent?.server) addServer(lent.server);
+    for (const lender of this.#mcpLenders) {
+      let lease;
+      try { lease = await lender.lend(cwd, mcpKey); }
+      catch (error) {
+        this.#logger?.warn?.(`agents: mcp lender failed (${cleanAgentDiagnostic(error?.message ?? error)})`);
+        continue;
+      }
+      if (!lease) continue;
+      leases.push(lease);
+      if (Array.isArray(lease.servers)) {
+        for (const server of lease.servers) addServer(server);
+      }
+    }
+    const servers = merged.length > 0 ? merged : own;
     await this.#cliPaths.all().catch(() => {});
     const envSnapshot = await this.#cliEnv.resolve().catch(() => undefined);
+    if (this.#disposed) {
+      endLeases();
+      throw new AgentError('disposed', 'agent hub is closed');
+    }
     let session;
     try { session = await backend.open(target, this.#host(backendId, cwd, locale, servers, { envSnapshot })); }
-    catch (error) { lent?.end(); throw error; }
+    catch (error) { endLeases(); throw error; }
     const key = `${backendId}/${session.ref.sessionId}`;
-    lent?.bind(key);
     if (this.#live.has(key)) {
-      lent?.end();
+      endLeases();
       // The backend resolved the target to a session that is already live.
       await this.#disposeSession(key, session);
       if (mode) await this.#applyStartMode(key, mode, true);
       return key;
     }
+    lent?.bind(key);
+    for (const lease of leases) this.#notifyLease(lease, 'bind', key);
     const startedAt = Date.now();
     const live = {
-      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
+      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, leases, endLeases, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(), asks: new Asks(() => this.#peers?.asking()),
       instructionFiles: new Map(),
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
@@ -1314,14 +1356,15 @@ export class AgentHub {
       if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     } catch (error) {
       live.unsubscribe?.();
-      lent?.end();
+      endLeases();
       this.node.feeds.delete(`s/${key}`);
       await this.#disposeSession(key, session);
       throw error;
     }
     // Publish only a complete seed, then the buffered events past it.
     const watermark = history.reduce((max, event) => (event.seq === undefined ? max : Math.max(max, event.seq)), -Infinity);
-    this.#updateTurns(live, history);
+    this.#updateTurns(live, history, { notify: false });
+    if (live.activeTurn) this.#notifyLeases(live, 'onTurnStart', { ...live.activeTurn, instanceId: live.instanceId });
     this.#updateMetadata(live, history);
     this.#trackPermissions(live, history);
     live.cost.accept(history);
@@ -1626,6 +1669,7 @@ export class AgentHub {
     });
     live.cancellation = record;
     live.stoppedTurn = record.turn;
+    this.#notifyLeases(live, 'onCancel');
     if (cause === 'interrupt') this.#discardQueue(live);
     this.#publish(live, [request]);
     return record.promise;
@@ -2318,7 +2362,7 @@ export class AgentHub {
     this.#closedLogs.delete(live.key);
     this.#closedLogs.set(live.key, { cwd: live.session.cwd, messages: peerMessagesOf(logOf(live)).slice(-CLOSED_LOG_MESSAGES) });
     if (this.#closedLogs.size > CLOSED_LOGS) this.#closedLogs.delete(this.#closedLogs.keys().next().value);
-    live.lent?.end();
+    live.endLeases?.();
     if (park) this.#peers?.parked(live.key); else this.#peers?.gone(live.key);
     live.feed.append({ type: 'host.closed', reason });
     this.node.feeds.delete(`s/${live.key}`);
@@ -2344,26 +2388,50 @@ export class AgentHub {
     if (live.session.status === 'disposed') live.asks.clear();
   }
 
-  #updateTurns(live, batch) {
+  #updateTurns(live, batch, { notify = true } = {}) {
     for (const event of batch) {
       if (event.type === 'turn.start') {
         const previous = live.openTurns.get(event.turn);
         if (previous) previous.ambiguous = true;
         live.activeTurn = { turn: event.turn, turnToken: ++live.turnToken };
         live.openTurns.set(event.turn, { turnToken: live.turnToken, ambiguous: previous !== undefined });
+        if (notify && event.parentCallId === undefined) {
+          this.#notifyLeases(live, 'onTurnStart', { ...live.activeTurn, instanceId: live.instanceId });
+        }
       } else if (event.type === 'turn.end') {
         const ended = live.openTurns.get(event.turn);
         // An ambiguous number stays open: no later end can say which start it closes.
-        if (!ended || ended.ambiguous) continue;
-        live.openTurns.delete(event.turn);
-        if (live.activeTurn?.turnToken === ended.turnToken) live.activeTurn = null;
-        const cancellation = live.cancellation;
-        if (cancellation?.target.turnToken === ended.turnToken && !cancellation.turnState?.ambiguous) {
-          cancellation.ended = true;
-          if (cancellation.receipt?.outcome === 'confirmed') live.cancellation = undefined;
+        if (ended && !ended.ambiguous) {
+          live.openTurns.delete(event.turn);
+          if (live.activeTurn?.turnToken === ended.turnToken) live.activeTurn = null;
+          const cancellation = live.cancellation;
+          if (cancellation?.target.turnToken === ended.turnToken && !cancellation.turnState?.ambiguous) {
+            cancellation.ended = true;
+            if (cancellation.receipt?.outcome === 'confirmed') live.cancellation = undefined;
+          }
+        }
+        if (notify && event.parentCallId === undefined) {
+          this.#notifyLeases(live, 'onTurnEnd', event.reason?.kind === 'completed' ? 'completed' : 'other');
         }
       }
     }
+  }
+
+  #notifyLease(lease, method, ...args) {
+    const fn = lease?.[method];
+    if (typeof fn !== 'function') return;
+    try {
+      const result = fn.apply(lease, args);
+      if (result && typeof result.then === 'function') {
+        result.catch(error => this.#logger?.warn?.(`agents: mcp lender ${method} failed (${cleanAgentDiagnostic(error?.message ?? error)})`));
+      }
+    } catch (error) {
+      this.#logger?.warn?.(`agents: mcp lender ${method} failed (${cleanAgentDiagnostic(error?.message ?? error)})`);
+    }
+  }
+
+  #notifyLeases(live, method, ...args) {
+    for (const lease of live.leases ?? []) this.#notifyLease(lease, method, live.key, ...args);
   }
 
   #targets(live, target) {

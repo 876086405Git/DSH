@@ -30,13 +30,16 @@ import '../../../state/android_features.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/composer_insert.dart';
 import '../../../state/hosts_state.dart';
+import '../../../state/root_state.dart';
 import '../../../state/sessions_state.dart';
 import '../../../ui_config/ui_config_model.dart';
 import '../../features/all_features_page.dart' show dshWebOpenerProvider;
 import '../../common/app_dialog.dart';
 import '../../features/feature_catalog.dart';
+import '../../root/root_settings_sheet.dart';
 import '../../settings/index/settings_pages.dart' show SettingsIndex, settingsPageForLink;
 import '../../settings/settings_screen.dart';
+import '../../terminal/terminal_open.dart' show openRootTerminal;
 import 'native_panel.dart';
 import 'native_voice_consent.dart';
 
@@ -497,6 +500,21 @@ Future<bool> _invoke(
       continue;
     }
     if (!context.mounted) break;
+    if (effect is HostRootEffect) {
+      await _hostRoot(
+        context,
+        ref,
+        effect,
+        plugin: plugin,
+        stream: stream,
+        fresh: authorisedResponse,
+        issues: issues,
+        onDone: () {
+          if (guard.current) dataEffect(const RefreshEffect());
+        },
+      );
+      continue;
+    }
     await _runEffect(
       context,
       ref,
@@ -768,8 +786,48 @@ Future<void> _runEffect(
       if (context.mounted && stillCurrent?.call() != false) _toast(context, l10n.commonCopied);
     case PickFileEffect():
       issues.add(NativeIssue('/effects', nativeIssueText('bad-effect'), code: 'bad-effect'));
+    // Only an immediate invoke answer may hand over to Root ([_hostRoot]).
+    case HostRootEffect():
+      issues.add(NativeIssue('/effects', nativeIssueText('bad-effect'), code: 'bad-effect'));
     case OpenEffect() || RefreshEffect() || PatchEffect():
       break;
+  }
+}
+
+/// A plugin's `hostRoot` answer: one of the app's own Root sheets, each behind
+/// its own high-risk notice. Checked here again whatever the bridge let
+/// through: a fresh user tap, the phone's own engine, Root unlocked (Android,
+/// not in safe mode, native gate open), and `host-root` both declared by the
+/// plugin and negotiated on this stream.
+Future<void> _hostRoot(
+  BuildContext context,
+  WidgetRef ref,
+  HostRootEffect effect, {
+  required NativePlugin plugin,
+  required DshGoStream? stream,
+  required bool fresh,
+  required List<NativeIssue> issues,
+  VoidCallback? onDone,
+}) async {
+  final allowed =
+      fresh &&
+      ref.read(activeHostProvider).isLocal &&
+      ref.read(localRootUnlockedProvider) &&
+      plugin.capabilities.contains('host-root') &&
+      (stream?.negotiatedFeatures.contains('host-root') ?? false);
+  if (!allowed) {
+    issues.add(NativeIssue('/effects', nativeIssueText('bad-effect'), code: 'bad-effect'));
+    return;
+  }
+  switch (effect.op) {
+    case DshGoHostRootEffect.authorize:
+      await authorizeRoot(context, ref);
+      onDone?.call();
+    case DshGoHostRootEffect.terminal:
+      await openRootTerminal(context, ref);
+    case DshGoHostRootEffect.settings:
+      await showRootSettingsSheet(context);
+      onDone?.call();
   }
 }
 

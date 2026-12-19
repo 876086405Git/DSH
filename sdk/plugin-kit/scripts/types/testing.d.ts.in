@@ -1,5 +1,5 @@
 // Source template for gen-types.mjs. Edit this file, never types/testing.d.ts.
-import type { Caps, MicroData, CapabilityEvent, ContributionsIssue, ContributionsPlugin, DshGoService, Effect, Scope, StreamStripData, View } from './index.js'
+import type { Caps, MicroData, CapabilityEvent, ContributionsIssue, ContributionsPlugin, DshGoService, Effect, RegisteredMcpServer, Scope, StreamStripData, View } from './index.js'
 
 export function defaultCaps(overrides?: Partial<Caps>): Caps
 
@@ -42,6 +42,8 @@ export interface TestHost {
     handlers: string[]
     dataPanels: string[]
   }
+  /** Active stdio MCP servers registered through ctx.dshGo.mcpServer. */
+  mcpServers(): RegisteredMcpServer[]
   /** The plugin's row in GET /dsh-go/v1/contributions. */
   contributions(caps?: Partial<Caps>): ContributionsPlugin
   /** POST /dsh-go/v1/invoke; rejects with HostError where the bridge answers an error. */

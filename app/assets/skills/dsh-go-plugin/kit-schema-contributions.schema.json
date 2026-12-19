@@ -248,7 +248,8 @@
               "voice",
               "micro",
               "overlay",
-              "files"
+              "files",
+              "host-root"
             ]
           }
         }
@@ -293,7 +294,8 @@
               "voice",
               "micro",
               "overlay",
-              "files"
+              "files",
+              "host-root"
             ]
           }
         }

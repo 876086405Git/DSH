@@ -11,16 +11,33 @@
 //   await host.invoke('translate', { context: { clipboard: '你好' } })
 //   await host.view('usage', { sessionId: 's1' })   // { view, stats, issues }
 //   const feed = host.subscribe('usage', { sessionId: 's1' })  // feed.data, feed.history
-import { AUDIO_TYPES, CAP_LIMITS, microModel } from './bridge/capabilities.js'
-import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { AUDIO_TYPES, CAP_LIMITS, FEATURES, microModel } from './bridge/capabilities.js'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { normalize as normalizeEffects, splitPending } from './bridge/effects.js'
 import { ICON, ID, LIMITS, PROTOCOL, TONES } from './bridge/limits.js'
-import { parseManifest, renderPlugin } from './bridge/manifest.js'
+import { insidePackage, parseManifest, renderPlugin } from './bridge/manifest.js'
 import { chars, cleanLine, isPlainObject, sanitizeNotes, toJson, truncateChars, viewStats, withoutNulls } from './bridge/util.js'
 
 const CONTEXT_FOR = { 'composer.actions': ['draft', 'clipboard'], 'composer.tools': ['draft', 'clipboard'], 'message.actions': ['message'] }
 const SURFACE_OF = { 'composer.actions': 'composer.actions', 'message.actions': 'message.actions', 'composer.strip': 'composer.strip', panel: 'panels', 'composer.tools': 'composer.tools', 'session.actions': 'session.actions' }
+const MCP_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/
+const RESERVED_MCP_NAMES = new Set(['phone', 'peers', 'dsh', 'ask_dsh', 'dsh-go'])
+
+function resolvePackageScript(pkgDir, entryPath) {
+  if (typeof entryPath !== 'string' || entryPath === '' || entryPath.includes('\0')) return undefined
+  const candidate = isAbsolute(entryPath) ? resolve(entryPath) : insidePackage(pkgDir, entryPath)
+  if (candidate === undefined) return undefined
+  try {
+    const realDir = realpathSync(pkgDir)
+    const realFile = realpathSync(candidate)
+    const rel = relative(realDir, realFile)
+    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined
+    return statSync(realFile).isFile() ? realFile : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** The caps an up-to-date app sends (protocol §3.1). */
 export function defaultCaps(overrides = {}) {
@@ -80,7 +97,7 @@ export function createTestHost(options = {}) {
   const logs = []
   const pending = []
   const runtimeIssues = new Map()
-  const regs = { panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map() }
+  const regs = { panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map(), mcpServers: new Map() }
   const feeds = new Set()
   const violations = []
 
@@ -167,6 +184,53 @@ export function createTestHost(options = {}) {
     },
     refresh(id) {
       for (const feed of feeds) if (feed.id === id) feed.stale++
+    },
+    mcpServer(id, spec) {
+      const safeId = typeof id === 'string' && MCP_ID.test(id) ? id : 'invalid'
+      const reject = (reason, message) => {
+        runtimeIssues.set(`mcpServer:${safeId}:${reason}`, { path: `/runtime/mcpServer/${safeId}`, code: 'invalid-field', severity: 'warn', message })
+        return () => {}
+      }
+      if (typeof id !== 'string' || !MCP_ID.test(id)) return reject('id', `mcpServer id must match ${MCP_ID}`)
+      if (!isPlainObject(spec)) return reject('spec', 'mcpServer spec must be an object')
+      if (spec.env !== undefined) return reject('env', 'mcpServer spec.env is forbidden')
+      if (typeof spec.name !== 'string' || !MCP_ID.test(spec.name)) return reject('name', `mcpServer name must match ${MCP_ID}`)
+      if (RESERVED_MCP_NAMES.has(spec.name.toLowerCase())) return reject('reserved', `mcpServer name ${spec.name} is reserved`)
+      const command = spec.command === undefined ? process.execPath : spec.command
+      if (command !== process.execPath) return reject('command', 'mcpServer command must be process.execPath')
+      if (!Array.isArray(spec.args) || spec.args.length === 0 || spec.args.some((a) => typeof a !== 'string' || a.includes('\0'))) {
+        return reject('args', 'mcpServer args must be a non-empty array of strings')
+      }
+      const script = resolvePackageScript(dir, spec.args[0])
+      if (script === undefined) return reject('entry', 'mcpServer args[0] must resolve to a file inside the plugin package')
+      if (spec.capability !== undefined) {
+        if (typeof spec.capability !== 'string' || !FEATURES.includes(spec.capability)) {
+          return reject('capability', `unknown mcpServer capability ${String(spec.capability).slice(0, 40)}`)
+        }
+        if (!parsed.capabilities?.includes(spec.capability)) {
+          return reject('capability', `mcpServer("${id}") requires declared capability ${spec.capability}`)
+        }
+      }
+      if (spec.available !== undefined && typeof spec.available !== 'function') {
+        return reject('available', 'mcpServer available must be a function')
+      }
+      const token = {}
+      regs.mcpServers.set(id, {
+        token,
+        def: {
+          name: spec.name,
+          command,
+          args: [script, ...spec.args.slice(1)],
+          trusted: false,
+          capability: spec.capability,
+          available: spec.available,
+        },
+      })
+      const dispose = () => {
+        if (regs.mcpServers.get(id)?.token === token) regs.mcpServers.delete(id)
+      }
+      disposers.push(dispose)
+      return dispose
     },
     readPickedFile() {
       throw new HostError(409, 'unsupported', 'selected-file byte delivery requires the production bridge upload routes')
@@ -283,7 +347,7 @@ export function createTestHost(options = {}) {
     }
     work.then((value) => {
       if (entry.done) return
-      const norm = normalizeEffects(value, { panels, source, deferred: true })
+      const norm = normalizeEffects(value, { panels, source, deferred: true, capabilities: { declared: parsed.capabilities ?? [], features: caps.features ?? [], media: (parsed.items.media ?? []).map(x => x.id), overlays: (parsed.items.overlays ?? []).map(x => x.id) } })
       if (norm.violation) violations.push({ id, issues: norm.issues })
       finish({ t: 'done', effects: norm.effects, ...(norm.issues.length > 0 ? { issues: norm.issues } : {}) }, false)
     }, (error) => {
@@ -314,6 +378,23 @@ export function createTestHost(options = {}) {
         handlers: [...regs.handlers.keys()],
         dataPanels: [...regs.panels].filter(([, r]) => typeof r.data === 'function').map(([id]) => id),
       }
+    },
+    /** Active stdio MCP servers registered via ctx.dshGo.mcpServer (env-free, trusted: false). */
+    mcpServers() {
+      const out = []
+      const seen = new Set()
+      for (const [id, { def }] of regs.mcpServers) {
+        if (def.capability !== undefined && !parsed.capabilities?.includes(def.capability)) continue
+        if (def.available !== undefined) {
+          let ok = false
+          try { ok = def.available() !== false } catch { ok = false }
+          if (!ok) continue
+        }
+        if (seen.has(def.name)) continue
+        seen.add(def.name)
+        out.push({ pkg: parsed.pkg, id, name: def.name, command: def.command, args: [...def.args], trusted: false })
+      }
+      return out
     },
     /** The plugin's row in GET /dsh-go/v1/contributions for `caps`. */
     contributions(capsOverride = {}) {

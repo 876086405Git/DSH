@@ -16,6 +16,9 @@
 # The one-attempt self-update UserService is loaded by Shizuku outside R8 references.
 -keep class io.github.ccch1mneyyy.dsh_app.update.privileged.** { *; }
 
+# Plugin-gated Root host app_process entrypoint (RootHostMain) is invoked by class name.
+-keep class io.github.ccch1mneyyy.dsh_app.root.** { *; }
+
 # ONNX JNI looks up exception/value classes and constructors by their original names.
 # Without these, an inference error aborts the process instead of throwing OrtException.
 -keep class ai.onnxruntime.** { *; }

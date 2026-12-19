@@ -6,6 +6,7 @@
 > 改协议：在提交说明里写一行「NA protocol v1 change: …」。v1 内只允许**加可选字段**；删字段、改含义、收紧上限一律算 v2。
 > **v1.1**（2026-10-25，桥接 0.3.0）：延后效果（§4.7）——handler 可返回 `pending`，结果之后经流推回发起点按的那条连接。全部是可选新增，v1 的 App 与插件不受影响。
 > **v1.2**（2026-10-26，桥接 0.4.0）：可选能力（§11）——有限音频、开口检测、小字幕通道、悬浮字幕。只有声明了 `capabilities` 的插件、并且 App 在 `features` 里提出的能力才会启用；不声明、不提出时，清单解析、路由响应、流消息、效果校验与 v1.1 逐字节相同。
+> **v1.4**：可选能力 `host-root`、受控即时效果 `hostRoot` 与插件 stdio MCP 注册接口 `ctx.dshGo.mcpServer(id, spec)`（§13）。全部可选，协议主版本仍为 `v: 1`。
 
 ## 0. 一页看完
 
@@ -718,3 +719,40 @@ Android 文件走 `ACTION_OPEN_DOCUMENT` / `CATEGORY_OPENABLE`；图片在 API 3
 当前只有 Android 实现本适配器；无 native channel 则不协商。DSH Remote relay 的 `canReachDshGo` 为 false，不开放 files。现有 `fileUploads/upload` 返回对话附件 receipt，不提供插件可读位置，因此本能力用上述桥路由；SSH 复用原认证 HTTP 隧道，不添加 SFTP 或引擎协议。上游需提供中转 bridge 路由后才可支持 relay。
 
 作者约定、理由与 API 官方依据见 [files.md](../plugins/files.md)。自动测试覆盖真实 HTTP/WebSocket、Dart carrier、App tap runner 和原生预算；系统选择器 UI、厂商 provider 与真机进程重建另列设备回归，不将 API 编译等同于设备测量。
+
+---
+
+## 13. NA v1.4：宿主 Root 能力与外部 Agent MCP 共享
+
+`host-root` 是独立可选能力，协议主版本、路由和帧中的 `v` 仍为 `1`。不声明或 App 未协商时，清单、路由、流和效果行为与旧版本完全一致；未安装声明该能力的插件时，App 侧保持零入口露出。
+
+### 13.1 声明、协商与受控即时效果 `hostRoot`
+
+- 清单声明 `capabilities: ["host-root"]`，动作条目可写 `requires: ["host-root"]`。App 通过 `contributions?features=…` 与流 `hello.features` / `welcome.features` 协商；未协商时对应动作 `ready: false`、invoke 返回 409 `unsupported`。
+- 新增受控即时效果 `{ type: "hostRoot", op }`，其中 `op` 为封闭枚举：`"authorize"` | `"terminal"` | `"settings"`，用于由插件面板在明确点按后移交 App 原生高危确认、Root 终端或 Root 策略页。
+- 校验规则与 §12.1 的文件选择效果同构，按以下先后顺序判定：
+  1. 插件未声明 `"host-root"`：丢弃并记 `unknown-effect`（不计违规）。
+  2. 出现在静态 `effect`、延后结果（`deferred`）或文件选择回调（`fileResult`）：拒绝并记 `bad-effect`（计违规，先于流协商检查）。
+  3. 当前活跃流未协商 `"host-root"`：丢弃并记 `unknown-effect`（不计违规）。
+  4. `userGesture !== true` 或 `op` 不在封闭枚举内：拒绝并记 `bad-effect`（计违规）。
+  5. 通过校验后剥离所有额外字段，只保留 `{ type: "hostRoot", op }`。
+- App 端独立复核本地宿主、非安全模式、3 秒点按窗口及原生访问闸门；外部策略与原生审批完全归 App 原生侧独占，不接受插件透传任何绕过字段。
+
+### 13.2 插件 stdio MCP 注册：`ctx.dshGo.mcpServer(id, spec)`
+
+为支持插件把自己的 stdio MCP 服务中立地共享给同主机上的外部 Agent 后端（不硬编码包名、不扩展非标 `package.json` 字段），`ctx.dshGo` 新增：
+
+```js
+const dispose = ctx.dshGo.mcpServer(id, {
+  name,        // ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$，禁保留名 phone / peers / dsh / ask_dsh / dsh-go
+  command?,    // 可选，默认 process.execPath；若显式传入必须严格等于 process.execPath
+  args,        // 非空字符串数组；args[0] 解析后必须严格位于调用插件包目录内的真实文件（防 .. 与符号链接越界）
+  capability?, // 可选，如 "host-root"；若填写则要求该插件清单已声明对应 capability
+  available?,  // 可选函数 () => boolean；返回 false 或抛错时隐藏，不对外暴露
+})
+```
+
+- **严禁 `spec.env`**：凡传入 `env !== undefined` 直接拒绝注册并记 `runtimeIssue`（`invalid-field`），以保证 Claude `< 2.1.326` 的 `argv` MCP 投递兼容性并避免凭据经环境变量泄漏。
+- **强锁 `trusted: false`**：忽略任何 `spec.trusted: true`；第三方插件 MCP 永不自动信任。
+- **生命周期绑定**：注册绑定到调用方插件的 `ctx.effect`，插件卸载、停用或重载时自动注销；插件进入 `degraded` 或清单移除对应 `capability` 后即时停止对外暴露。
+- 桥接核心通过 `NativeCore.agentMcpServers()` 汇总所有活跃、非 `degraded` 且 `available?.() !== false` 的已注册项，按 `name` 先到先得去重，返回 `Array<{ pkg, id, name, command, args, trusted: false }>`。

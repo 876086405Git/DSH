@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_confirm_title">DSH Go · Root confirmation (UID 0)</string>
+    <string name="root_confirm_allow_once">Allow once</string>
+    <string name="root_confirm_reject">Deny</string>
+    <string name="root_confirm_remaining">%1$d s remaining · no response denies the request</string>
+    <string name="root_confirm_exec">Caller: %1$s\nPrivilege: UID 0 (root)\nRun shell command:\n\n%2$s</string>
+    <string name="root_confirm_fs_op">Caller: %1$s\nPrivilege: UID 0 (root)\nOperation: %2$s\nTarget: %3$s</string>
+    <string name="root_confirm_fs_write">Caller: %1$s\nPrivilege: UID 0 (root)\nWrite %2$d bytes to:\n%3$s</string>
+    <string name="root_confirm_channel">Root confirmation</string>
+    <string name="root_confirm_notify_title">DSH Go · Root request needs confirmation</string>
+    <string name="root_confirm_notify_text">Tap to open DSH Go and review this UID 0 request from %1$s.</string>
+    <string name="root_session_channel">Root timed session</string>
+    <string name="root_session_notify_title">DSH Go · Timed Root session active</string>
+    <string name="root_session_notify_text">Tap to open DSH Go and manage or lock Root access.</string>
+    <string name="root_session_notify_stop">Lock now</string>
+</resources>

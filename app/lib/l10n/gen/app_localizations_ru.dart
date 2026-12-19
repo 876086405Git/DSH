@@ -28072,6 +28072,162 @@ class L10nRu extends L10n {
       'Как подключить свой компьютер или сервер и чем это отличается от работы на этом телефоне?';
 
   @override
+  String get rootTerminalTitle => 'Root-терминал';
+
+  @override
+  String get rootTerminalRevokedTitle => 'Доступ Root отозван';
+
+  @override
+  String get rootTerminalRevokedBody =>
+      'Плагин Root выключен или удалён, либо движок перешёл в безопасный режим, поэтому все процессы Root завершены. Снова включите плагин Root, чтобы открыть терминал.';
+
+  @override
+  String get rootTerminalDenied => 'Root-менеджер отказал в доступе';
+
+  @override
+  String get rootSettingsTitle => 'Доступ Root';
+
+  @override
+  String get rootSettingsProviders => 'Разблокировано плагином';
+
+  @override
+  String get rootSettingsAuthorized => 'Разрешение Root';
+
+  @override
+  String get rootSettingsAuthorizedYes => 'Выдано';
+
+  @override
+  String get rootSettingsAuthorizedNo => 'Не выдано';
+
+  @override
+  String get rootSettingsAuthorizedDone => 'Доступ Root получен';
+
+  @override
+  String get rootSettingsActivePty => 'Запущенные Root-терминалы';
+
+  @override
+  String get rootSettingsPolicy => 'Подтверждение запросов плагинов';
+
+  @override
+  String get rootPolicyAskEveryTime => 'Спрашивать каждый раз';
+
+  @override
+  String get rootPolicyAskForWrites => 'Спрашивать только про запись и команды';
+
+  @override
+  String get rootPolicyTimedSession => 'Не спрашивать 15 минут';
+
+  @override
+  String rootPolicyTimedSessionUntil(String time) {
+    return 'Без подтверждений до $time; блокировка экрана это прекращает';
+  }
+
+  @override
+  String get rootSettingsBridge => 'Разрешить плагинам запросы Root';
+
+  @override
+  String get rootSettingsBridgeHint =>
+      'Когда выключено, плагины не могут отправить ни одного запроса Root. Когда включено, каждый запрос подтверждается так, как выбрано выше.';
+
+  @override
+  String get rootSettingsOpenTerminal => 'Открыть Root-терминал';
+
+  @override
+  String get rootSettingsRevokeAll => 'Завершить все процессы Root';
+
+  @override
+  String get rootSettingsRevoked => 'Все процессы Root завершены';
+
+  @override
+  String rootSettingsFailed(String code) {
+    return 'Не получилось ($code)';
+  }
+
+  @override
+  String get rootAuthorizeRiskTitle => 'Дать DSH Go доступ Root?';
+
+  @override
+  String get rootAuthorizeRiskBody =>
+      'Дальше разрешение запросит Root-менеджер. После этого включённые плагины Root смогут читать и менять системные файлы и выполнять команды от UID 0 — с подтверждением так, как вы настроили.';
+
+  @override
+  String get rootAuthorizeRiskAction => 'Разрешить Root';
+
+  @override
+  String get rootPolicyRiskTitle => 'Ослабить подтверждение запросов Root?';
+
+  @override
+  String get rootPolicyRiskBody =>
+      'Часть действий Root от плагинов больше не будет спрашивать вас по одному. Ошибка может сломать систему или привести к утечке данных. Вернуться к «Спрашивать каждый раз» можно в любой момент.';
+
+  @override
+  String get rootPolicyRiskAction => 'Ослабить подтверждение';
+
+  @override
+  String get rootTerminalRiskTitle => 'Открыть Root-терминал?';
+
+  @override
+  String get rootTerminalRiskBody =>
+      'Это терминал UID 0 этого телефона вне песочницы. Каждая команда действует прямо на систему и может сделать телефон незагружаемым.';
+
+  @override
+  String get rootTerminalRiskAction => 'Открыть Root-терминал';
+
+  @override
+  String get androidShellRootRiskTitle => 'Разрешить AI Shell выполнять команды от Root?';
+
+  @override
+  String get androidShellRootRiskBody =>
+      'Команды, запущенные ИИ, будут выполняться от UID 0 и смогут менять любые системные файлы. Каждую всё равно нужно подтвердить — прочитайте её перед этим.';
+
+  @override
+  String get androidShellRootRiskAction => 'Использовать Root';
+
+  @override
+  String get selfUpdateRootRiskTitle => 'Тихо установить обновление через Root?';
+
+  @override
+  String get selfUpdateRootRiskBody =>
+      'Это обновление с проверенной подписью будет установлено напрямую от UID 0, без системного окна установки. Root-менеджер может сначала запросить разрешение.';
+
+  @override
+  String get selfUpdateRootRiskAction => 'Установить через Root';
+
+  @override
+  String get androidShellRootBackend => 'Root';
+
+  @override
+  String get androidShellErrorRootPluginRequired =>
+      'Плагин Root выключен или удалён. Включите его снова или вернитесь к Shizuku / ADB.';
+
+  @override
+  String get androidShellErrorRootCancelled => 'Разрешение Root отменено';
+
+  @override
+  String get androidShellErrorRootStartFailed => 'Канал Root не запустился; проверьте, выдал ли Root-менеджер доступ';
+
+  @override
+  String get androidShellRootHint =>
+      'Бэкенд Root выполняет команды от UID 0, каждую нужно подтвердить; доступен, только пока включён плагин Root.';
+
+  @override
+  String get androidShellConnectRoot => 'Подключить канал Root';
+
+  @override
+  String get androidShellRootAvailable => 'Плагин Root включён';
+
+  @override
+  String get selfUpdateRoot => 'Root';
+
+  @override
+  String get selfUpdateSecurityNoteRoot =>
+      'Все способы ограничены подписью и политикой безопасности системы и не гарантируют пропуск проверки. Способ Root предоставляет включённый плагин Root; при ошибке способ сам не меняется.';
+
+  @override
+  String get selfUpdateRootHint =>
+      'Устанавливает от UID 0 только проверенные обновления этого приложения. Root-менеджер может запросить разрешение.';
+
+  @override
   String get phoneRuntimeUpgradeBase =>
       'Обновление приостановлено: новый движок может быть несовместим с вашей средой Linux. Всё установленное осталось в сохранности.\n\nСделайте полную резервную копию и свяжитесь с сопровождающим для переноса — не сбрасывайте и не удаляйте приложение.';
 

@@ -2,13 +2,14 @@
 // `dshGo`, what they registered through the `dshGo` service, their health (violations ->
 // degraded), and the data feeds shared by GET views and stream subscriptions.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { FEATURES } from "./capabilities.js";
 import { ID, LIMITS, PKG, PROTOCOL, TONES, ICON } from "./limits.js";
-import { parseManifest, renderPlugin } from "./manifest.js";
+import { insidePackage, parseManifest, renderPlugin } from "./manifest.js";
 import {
   call, chars, cleanLine, compareSemver, deepEqual, errorText, isPlainObject, mergeApply, mergeDiff,
   normalizeScope, sanitizeNotes, scopeMatches, shortHash, toJson, truncateChars, withoutNulls,
@@ -18,7 +19,25 @@ const TRACKER = Symbol.for("cordis.tracker");
 const SCAN_MAX_AGE_MS = 2000;
 const CHANGED_DEBOUNCE_MS = 300;
 const SELF = "dsh-go-bridge";
-const REG_NAMES = { panels: "panel", strips: "strip", notes: "turnNote", handlers: "on", media: "media", micro: "micro", capability: "onCapability" };
+const REG_NAMES = { panels: "panel", strips: "strip", notes: "turnNote", handlers: "on", media: "media", micro: "micro", capability: "onCapability", mcpServers: "mcpServer" };
+const MCP_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/;
+const RESERVED_MCP_NAMES = new Set(["phone", "peers", "dsh", "ask_dsh", "dsh-go"]);
+
+/** Resolves an MCP entry script to a real regular file strictly inside `pkgDir`. */
+function resolvePackageScript(pkgDir, entryPath) {
+  if (typeof entryPath !== "string" || entryPath === "" || entryPath.includes("\0")) return undefined;
+  const candidate = isAbsolute(entryPath) ? resolve(entryPath) : insidePackage(pkgDir, entryPath);
+  if (candidate === undefined) return undefined;
+  try {
+    const realDir = realpathSync(pkgDir);
+    const realFile = realpathSync(candidate);
+    const rel = relative(realDir, realFile);
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
+    return statSync(realFile).isFile() ? realFile : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Loader entry owning a fiber (walks up through `ctx.inject` sub-fibers). */
 export function entryOf(fiber) {
@@ -392,17 +411,19 @@ export class NativeCore {
   #add(pkg, kind, id, def, token) {
     let regs = this.regs.get(pkg);
     if (regs === undefined) {
-      regs = { panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map() };
+      regs = { panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map(), mcpServers: new Map() };
       this.regs.set(pkg, regs);
     }
     const count = Object.values(regs).reduce((n, entries) => n + entries.size, 0);
-    if (count === 0) this.#resetHealth(pkg);
+    const prev = this.health.get(pkg);
+    if (count === 0 && (prev?.degraded || prev?.total > 0 || prev?.stale)) this.#resetHealth(pkg);
     const replaced = regs[kind].has(id);
     regs[kind].set(id, { def, token });
     if (replaced && (kind === "panels" || kind === "strips" || kind === "notes")) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
     const rec = this.plugin(pkg);
     const declared = rec?.parsed.ids.get(id);
-    const ok = kind === "capability" ? (rec?.parsed.capabilities?.length ?? 0) > 0
+    const ok = kind === "mcpServers" ? true
+      : kind === "capability" ? (rec?.parsed.capabilities?.length ?? 0) > 0
       : kind === "media" || kind === "micro" ? declared === kind
       : kind === "handlers" ? declared !== undefined
       : kind === "panels" ? declared === "panels" : kind === "notes" ? declared === "turn.note" : declared === "composer.strip";
@@ -419,6 +440,10 @@ export class NativeCore {
     const regs = this.regs.get(pkg);
     if (regs?.[kind].get(id)?.token !== token) return;
     regs[kind].delete(id);
+    if (Object.values(regs).every((entries) => entries.size === 0)) {
+      const h = this.health.get(pkg);
+      if (h !== undefined) h.stale = true;
+    }
     if (kind === "panels" || kind === "strips" || kind === "notes") for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
     this.regsVersion++;
     this.capabilityChanged?.();
@@ -436,6 +461,90 @@ export class NativeCore {
     }
   }
 
+  #registerMcpServer(callerCtx, id, spec) {
+    const entry = entryOf(callerCtx?.fiber);
+    const loc = entry === undefined ? undefined : this.locate(entry);
+    if (loc === undefined) throw new Error("dshGo: call ctx.dshGo.* as a method from a plugin context (ctx.inject(['dshGo'], ...))");
+    const pkg = loc.pkg;
+    const safeId = typeof id === "string" && MCP_ID.test(id) ? id : "invalid";
+    const reject = (reason, message) => {
+      this.runtimeIssue(pkg, `mcpServer:${safeId}:${reason}`, {
+        path: `/runtime/mcpServer/${safeId}`,
+        code: "invalid-field",
+        severity: "warn",
+        message,
+      });
+      return () => {};
+    };
+    if (typeof id !== "string" || !MCP_ID.test(id)) return reject("id", `mcpServer id must match ${MCP_ID}`);
+    if (!isPlainObject(spec)) return reject("spec", "mcpServer spec must be an object");
+    // Claude < 2.1.326 requires argv MCP delivery, which breaks if any shared server specifies env.
+    if (spec.env !== undefined) return reject("env", "mcpServer spec.env is forbidden");
+    if (typeof spec.name !== "string" || !MCP_ID.test(spec.name)) return reject("name", `mcpServer name must match ${MCP_ID}`);
+    if (RESERVED_MCP_NAMES.has(spec.name.toLowerCase())) return reject("reserved", `mcpServer name ${spec.name} is reserved`);
+    const command = spec.command === undefined ? process.execPath : spec.command;
+    if (command !== process.execPath) return reject("command", "mcpServer command must be process.execPath");
+    if (!Array.isArray(spec.args) || spec.args.length === 0 || spec.args.some((a) => typeof a !== "string" || a.includes("\0"))) {
+      return reject("args", "mcpServer args must be a non-empty array of strings");
+    }
+    const script = resolvePackageScript(loc.dir, spec.args[0]);
+    if (script === undefined) return reject("entry", "mcpServer args[0] must resolve to a file inside the plugin package");
+    if (spec.capability !== undefined) {
+      if (typeof spec.capability !== "string" || !FEATURES.includes(spec.capability)) {
+        return reject("capability", `unknown mcpServer capability ${String(spec.capability).slice(0, 40)}`);
+      }
+      const rec = this.plugin(pkg);
+      if (!rec?.parsed.capabilities?.includes(spec.capability)) {
+        return reject("capability", `mcpServer("${id}") requires declared capability ${spec.capability}`);
+      }
+    }
+    if (spec.available !== undefined && typeof spec.available !== "function") {
+      return reject("available", "mcpServer available must be a function");
+    }
+    const def = {
+      name: spec.name,
+      command,
+      args: [script, ...spec.args.slice(1)],
+      trusted: false,
+      capability: spec.capability,
+      available: spec.available,
+      entry,
+      uid: entry.fiber?.uid ?? null,
+    };
+    const token = {};
+    return callerCtx.effect(() => {
+      this.#add(pkg, "mcpServers", id, def, token);
+      return () => this.#remove(pkg, "mcpServers", id, token);
+    }, `dshGo.mcpServer(${id})`);
+  }
+
+  /** Active plugin-registered stdio MCP servers for external agent backends (env-free, trusted: false). */
+  agentMcpServers() {
+    const s = this.scan();
+    const out = [];
+    const seen = new Set();
+    for (const [pkg, regs] of this.regs) {
+      if (regs.mcpServers.size === 0) continue;
+      if (this.health.get(pkg)?.degraded) continue;
+      const rec = s.plugins.get(pkg);
+      if (rec === undefined || this.stateOf(rec) !== "ok") continue;
+      for (const [id, { def }] of regs.mcpServers) {
+        if (def.entry.disabled || def.entry.fiber === undefined) continue;
+        if (def.uid !== null && def.entry.fiber.uid !== def.uid) continue;
+        if (def.capability !== undefined && !rec.parsed.capabilities?.includes(def.capability)) continue;
+        if (def.available !== undefined) {
+          let ok = false;
+          try { ok = def.available() !== false; } catch { ok = false; }
+          if (!ok) continue;
+        }
+        if (seen.has(def.name)) continue;
+        seen.add(def.name);
+        out.push({ pkg, id, name: def.name, command: def.command, args: [...def.args], trusted: false });
+      }
+    }
+    return out;
+  }
+
   #createService() {
     const core = this;
     const service = {
@@ -450,6 +559,7 @@ export class NativeCore {
       onCapability(handler) { return core.#register(this?.ctx, "capability", "events", handler); },
       on(id, handler) { return core.#register(this?.ctx, "handlers", id, handler); },
       refresh(id, scope) { core.#refresh(this?.ctx, id, scope); },
+      mcpServer(id, spec) { return core.#registerMcpServer(this?.ctx, id, spec); },
       readPickedFile(handle) {
         const loc = core.locate(entryOf(this?.ctx?.fiber));
         if (!loc || !core.pickedFileRead) throw new Error("no active file selection callback");

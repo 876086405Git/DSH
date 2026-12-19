@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/root_state.dart' show localRootUnlockedProvider;
 import '../../state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
 import '../../state/update_state.dart';
 import '../../update/release.dart' show releaseNotesFor;
@@ -15,6 +16,7 @@ import '../../update/update_config.dart';
 import '../chat/render/markdown_body.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
+import '../common/risk_notice.dart';
 import '../common/sheet_title_bar.dart';
 import '../settings/settings_widgets.dart' show SettingsSection;
 import '../phone/android_shell_page.dart';
@@ -115,23 +117,32 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
   int? get _port => int.tryParse(_adbPort.text);
   bool get _validPort => _adbPort.text.isEmpty || (_port != null && _port! >= 1 && _port! <= 65535);
 
-  void _submitInstall({bool retry = false}) {
+  /// The route on screen: a Root route left behind by a removed Root plugin
+  /// reads as the normal installer (the controller drops it too once idle).
+  UpdateInstallRoute _route(AppUpdateState update) =>
+      update.installRoute == UpdateInstallRoute.root && !ref.read(localRootUnlockedProvider)
+      ? UpdateInstallRoute.system
+      : update.installRoute;
+
+  Future<void> _submitInstall({bool retry = false}) async {
     if (!mounted) return;
     final update = ref.read(appUpdateProvider);
     if (update.busy || update.loadingInstallStatus) return;
-    if (update.installRoute == UpdateInstallRoute.shizuku &&
+    final route = _route(update);
+    if (route == UpdateInstallRoute.shizuku &&
         update.privilegedStatus.shizukuUid != null && update.privilegedStatus.shizukuUid != 2000) {
       return;
     }
-    final rawPort = update.installRoute == UpdateInstallRoute.adb ? _adbPort.text : '';
+    final rawPort = route == UpdateInstallRoute.adb ? _adbPort.text : '';
     final port = rawPort.isEmpty ? null : int.tryParse(rawPort);
     // A queued callback may run before the invalid input disables its button.
     if (rawPort.isNotEmpty && (port == null || port < 1 || port > 65535)) return;
+    if (route == UpdateInstallRoute.root && (!await confirmRisk(context, RiskNotices.selfUpdateRoot) || !mounted)) return;
     final controller = ref.read(appUpdateProvider.notifier);
     if (retry) {
       unawaited(controller.retry(port: port));
     } else {
-      unawaited(controller.install(route: update.installRoute, port: port));
+      unawaited(controller.install(route: route, port: port));
     }
   }
 
@@ -345,7 +356,9 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
     final l10n = context.l10n;
     final controller = ref.read(appUpdateProvider.notifier);
     final status = update.privilegedStatus;
-    final route = update.installRoute;
+    // Root is offered only while a Root plugin is enabled on this phone.
+    final rootUnlocked = ref.watch(localRootUnlockedProvider);
+    final route = _route(update);
     final small = Theme.of(context).textTheme.bodySmall;
     final uid = status.shizukuUid;
     return Column(
@@ -360,6 +373,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
             DropdownMenuItem(value: UpdateInstallRoute.system, child: Text(l10n.selfUpdateSystem)),
             DropdownMenuItem(value: UpdateInstallRoute.shizuku, child: Text(l10n.selfUpdateShizuku)),
             DropdownMenuItem(value: UpdateInstallRoute.adb, child: Text(l10n.selfUpdateAdb)),
+            if (rootUnlocked) DropdownMenuItem(value: UpdateInstallRoute.root, child: Text(l10n.selfUpdateRoot)),
           ],
           onChanged: update.loadingInstallStatus ? null : (value) {
             if (value == null) return;
@@ -368,10 +382,10 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           },
         ),
         const SizedBox(height: 8),
-        Text(l10n.selfUpdateSecurityNote, style: small),
+        Text(rootUnlocked ? l10n.selfUpdateSecurityNoteRoot : l10n.selfUpdateSecurityNote, style: small),
         if (route != UpdateInstallRoute.system) ...[
           const SizedBox(height: 8),
-          Text(l10n.selfUpdateNativeConfirm, style: small),
+          Text(route == UpdateInstallRoute.root ? l10n.selfUpdateRootHint : l10n.selfUpdateNativeConfirm, style: small),
           if (route == UpdateInstallRoute.shizuku) ...[
             const SizedBox(height: 8),
             Text(l10n.selfUpdateShizukuStatus(
@@ -385,7 +399,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
               onPressed: update.loadingInstallStatus ? null : () => unawaited(controller.requestUpdateShizukuPermission()),
               child: Text(l10n.selfUpdateAuthorize),
             ),
-          ] else ...[
+          ] else if (route == UpdateInstallRoute.adb) ...[
             const SizedBox(height: 8),
             Text(status.adbPaired ? l10n.selfUpdateAdbPaired : l10n.selfUpdateAdbNotPaired),
             Text(l10n.selfUpdateAdbHint, style: small),
@@ -492,7 +506,11 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
           title: l10n.updateInstalling,
           note: update.desktopInstaller
               ? l10n.updateDesktopInstallingNote
-              : (update.installRoute == UpdateInstallRoute.system ? l10n.updateConfirmInstallNote : l10n.selfUpdateNativeConfirm),
+              : switch (update.installRoute) {
+                  UpdateInstallRoute.system => l10n.updateConfirmInstallNote,
+                  UpdateInstallRoute.root => l10n.selfUpdateRootHint,
+                  _ => l10n.selfUpdateNativeConfirm,
+                },
         );
       case UpdateTaskPhase.ready:
         final unfinished = _installUnfinished.contains(update.problem);
@@ -719,18 +737,19 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
       case UpdateTaskPhase.installing:
         return busy(l10n.updateInstallingBusy);
       case UpdateTaskPhase.ready:
-        final unsupportedUid = update.installRoute == UpdateInstallRoute.shizuku &&
+        final route = _route(update);
+        final unsupportedUid = route == UpdateInstallRoute.shizuku &&
             update.privilegedStatus.shizukuUid != null && update.privilegedStatus.shizukuUid != 2000;
         final installLabel = update.desktopInstaller ? l10n.updateDesktopInstallRestart : l10n.commonInstall;
         final install = pair(l10n.commonLater, close, installLabel,
           update.loadingInstallStatus || !_validPort || unsupportedUid ? null :
             () => _submitInstall(),
         );
-        final buttons = update.installRoute == UpdateInstallRoute.system && _installUnfinished.contains(update.problem)
+        final buttons = route == UpdateInstallRoute.system && _installUnfinished.contains(update.problem)
             ? withSystemInstaller(install) : install;
         return update.apkHere ? withExport(buttons) : buttons;
       case UpdateTaskPhase.needsPermission:
-        if (update.installRoute != UpdateInstallRoute.system) {
+        if (_route(update) != UpdateInstallRoute.system) {
           return pair(l10n.commonLater, close, l10n.commonInstall,
             update.loadingInstallStatus || !_validPort ? null :
               () => _submitInstall());
@@ -748,7 +767,7 @@ class _UpdateSheetState extends ConsumerState<UpdateSheet> {
         }
         final retry = pair(l10n.commonLater, close, l10n.commonRetry,
           update.loadingInstallStatus || !_validPort ? null : () => _submitInstall(retry: true));
-        final buttons = update.installRoute == UpdateInstallRoute.system && _systemInstallerHelps.contains(update.problem)
+        final buttons = _route(update) == UpdateInstallRoute.system && _systemInstallerHelps.contains(update.problem)
             ? withSystemInstaller(retry) : retry;
         return update.apkHere ? withExport(buttons) : buttons;
     }

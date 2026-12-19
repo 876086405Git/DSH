@@ -34,6 +34,24 @@ void main() {
     expect(calls.map((call) => call.method), ['privilegedInstallStatus']);
   });
 
+  test('the root route: gate state read passively, backend sent as root without a port', () async {
+    answer = (_) => {
+      'v': 1,
+      'shizuku': {},
+      'adb': {},
+      'root': {'unlocked': true},
+      'pending': {'state': 'pending', 'backend': 'root'},
+    };
+    final status = await installer.status();
+    expect(status.rootUnlocked, isTrue);
+    expect(status.pending.backend, UpdateInstallRoute.root);
+    answer = (_) => {'status': 'success', 'submitted': true, 'outcomeUnknown': false};
+    await installer.install(path: '/u/a.apk', sha256: 'a' * 64, versionCode: 3, backend: UpdateInstallRoute.root);
+    expect(calls.last.arguments, {'path': '/u/a.apk', 'sha256': 'a' * 64, 'versionCode': 3, 'backend': 'root'});
+    answer = (_) => {'v': 1, 'shizuku': {}, 'adb': {}};
+    expect((await installer.status()).rootUnlocked, isFalse);
+  });
+
   test('permission is a separate explicit RPC, not install confirmation', () async {
     answer = (_) => true;
     expect(await installer.requestShizukuPermission(), isTrue);

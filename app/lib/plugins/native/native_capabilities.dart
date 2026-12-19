@@ -23,6 +23,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../state/hosts_state.dart';
+import '../../state/root_state.dart';
 import '../../state/sessions_state.dart';
 import '../../ui_config/ui_config_ignores.dart' show uiHostKey;
 import 'native_model.dart';
@@ -603,7 +604,9 @@ final nativePlatformFeaturesProvider = FutureProvider<Set<String>>((ref) {
 
 /// Sets the features the app offers: nothing until a plugin on the active
 /// host declares a capability; then `micro` (drawn in Flutter) and what the
-/// platform reports.
+/// platform reports. `host-root` only on the phone's own engine while its
+/// Root is unlocked (Android, not in safe mode, native gate open): a remote
+/// Host is never offered this phone's Root.
 final nativeCapabilityDiscoveryProvider = FutureProvider.autoDispose<void>((ref) async {
   final declarations = ref
       .watch(nativeContributionsProvider)
@@ -612,6 +615,10 @@ final nativeCapabilityDiscoveryProvider = FutureProvider.autoDispose<void>((ref)
       .expand((p) => p.capabilities)
       .toSet();
   final media = declarations.any({'audio', 'voice', 'micro', 'overlay'}.contains);
+  final hostRoot =
+      declarations.contains('host-root') &&
+      ref.watch(activeHostProvider.select((h) => h.isLocal)) &&
+      ref.watch(localRootUnlockedProvider);
   final bridge = ref.watch(nativeBridgeProvider);
   // Establish both dependencies before awaiting: a host switch can dispose this
   // discovery while either platform probe is still pending.
@@ -621,7 +628,7 @@ final nativeCapabilityDiscoveryProvider = FutureProvider.autoDispose<void>((ref)
       : Future.value(false);
   final (mediaFeatures, fileSupported) = await (mediaProbe, fileProbe).wait;
   if (!ref.mounted) return;
-  final features = {if (media) 'micro', ...mediaFeatures, if (fileSupported) 'files'};
+  final features = {if (media) 'micro', ...mediaFeatures, if (fileSupported) 'files', if (hostRoot) 'host-root'};
   ref.read(nativeFeatureStateProvider.notifier).setFeatures(features);
 });
 

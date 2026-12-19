@@ -1,0 +1,63 @@
+{
+  "rootTerminalTitle": "Root ターミナル",
+  "rootTerminalRevokedTitle": "Root 権限が取り消されました",
+  "rootTerminalRevokedBody": "Root プラグインがオフまたは削除されたか、エンジンがセーフモードに入ったため、すべての Root プロセスを終了しました。Root プラグインを再び有効にしてから開いてください。",
+  "rootTerminalDenied": "Root マネージャーが許可しませんでした",
+  "rootSettingsTitle": "Root 権限",
+  "rootSettingsProviders": "解除元",
+  "rootSettingsAuthorized": "Root 許可",
+  "rootSettingsAuthorizedYes": "許可済み",
+  "rootSettingsAuthorizedNo": "未許可",
+  "rootSettingsAuthorizedDone": "Root 権限を取得しました",
+  "rootSettingsActivePty": "実行中の Root ターミナル",
+  "rootSettingsPolicy": "プラグインからの要求の確認方法",
+  "rootPolicyAskEveryTime": "毎回確認する",
+  "rootPolicyAskForWrites": "書き込みとコマンドだけ確認する",
+  "rootPolicyTimedSession": "15 分間は確認しない",
+  "rootPolicyTimedSessionUntil": "{time} まで確認しません（画面ロックで終了）",
+  "@rootPolicyTimedSessionUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "rootSettingsBridge": "プラグインの Root 要求を許可",
+  "rootSettingsBridgeHint": "オフにするとプラグインは Root 要求を一切送れません。オンでも各要求は上の方法で確認されます。",
+  "rootSettingsOpenTerminal": "Root ターミナルを開く",
+  "rootSettingsRevokeAll": "すべての Root プロセスを終了",
+  "rootSettingsRevoked": "すべての Root プロセスを終了しました",
+  "rootSettingsFailed": "完了しませんでした（{code}）",
+  "@rootSettingsFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "rootAuthorizeRiskTitle": "DSH Go に Root 権限を渡しますか？",
+  "rootAuthorizeRiskBody": "続けて Root マネージャーが許可を求めます。許可すると、有効な Root プラグインが UID 0 でシステムファイルの読み書きやコマンド実行をできるようになります。各操作は設定した方法で確認されます。",
+  "rootAuthorizeRiskAction": "Root を許可",
+  "rootPolicyRiskTitle": "Root 要求の確認をゆるめますか？",
+  "rootPolicyRiskBody": "プラグインの一部の Root 操作は 1 件ずつ確認されなくなります。誤操作でシステムが壊れたりデータが漏れたりする可能性があります。いつでも「毎回確認する」に戻せます。",
+  "rootPolicyRiskAction": "確認をゆるめる",
+  "rootTerminalRiskTitle": "Root ターミナルを開きますか？",
+  "rootTerminalRiskBody": "これはこの端末の UID 0 ターミナルで、サンドボックスの外にあります。入力したコマンドはシステムに直接作用し、端末が起動しなくなるおそれがあります。",
+  "rootTerminalRiskAction": "Root ターミナルを開く",
+  "androidShellRootRiskTitle": "AI Shell に Root でコマンドを実行させますか？",
+  "androidShellRootRiskBody": "AI が始めるコマンドは UID 0 で実行され、どのシステムファイルも変更できます。1 件ずつ確認は必要ですが、確認前に内容をよく見てください。",
+  "androidShellRootRiskAction": "Root を使う",
+  "selfUpdateRootRiskTitle": "Root で更新をサイレントインストールしますか？",
+  "selfUpdateRootRiskBody": "署名を確認したこの更新を UID 0 で直接インストールし、システムのインストール確認は表示されません。先に Root マネージャーが許可を求める場合があります。",
+  "selfUpdateRootRiskAction": "Root でインストール",
+  "androidShellRootBackend": "Root",
+  "androidShellErrorRootPluginRequired": "Root プラグインがオフまたは削除されました。再び有効にするか、Shizuku / ADB に戻してください。",
+  "androidShellErrorRootCancelled": "Root の許可がキャンセルされました",
+  "androidShellErrorRootStartFailed": "Root チャネルを開始できませんでした。Root マネージャーの許可を確認してください",
+  "androidShellRootHint": "Root バックエンドは UID 0 でコマンドを実行し、1 件ずつ確認が必要です。Root プラグインが有効なときだけ使えます。",
+  "androidShellConnectRoot": "Root チャネルに接続",
+  "androidShellRootAvailable": "Root プラグイン有効",
+  "selfUpdateRoot": "Root",
+  "selfUpdateSecurityNoteRoot": "どの方法も署名とシステムのセキュリティポリシーに従い、スキャンの省略は保証されません。Root 経路は有効な Root プラグインが提供し、失敗しても自動で経路を変えません。",
+  "selfUpdateRootHint": "検証済みのこのアプリの更新だけを UID 0 でインストールします。Root マネージャーが許可を求める場合があります。"
+}

@@ -525,7 +525,7 @@ export interface ManifestAction {
   icon?: ManifestIconName
   /** Static effect(s) executed by the app without invoke. */
   effect?: InvokeStaticEffect | InvokeStaticEffect[]
-  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
 }
 
 export interface ManifestStrip {
@@ -557,7 +557,7 @@ export interface ManifestTool {
   icon?: ManifestIconName
   /** Static effect(s) executed by the app without invoke. */
   effect?: InvokeStaticEffect | InvokeStaticEffect[]
-  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
   /** Opens this plugin's panel. Write panel or effect, not both. */
   panel?: ManifestId
 }
@@ -593,7 +593,7 @@ export interface Manifest {
       id: ManifestId
     }[]
   }
-  capabilities?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  capabilities?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
 }
 
 // ── invoke.schema.json ────────────────────────────────────────────────────
@@ -630,7 +630,7 @@ export interface InvokeRequest {
   locale?: string
   /** v1.1: welcome.conn of the app's stream connection; required for a deferred result to be delivered */
   stream?: string
-  /** v1.3: true only for a direct user tap/submit; false for onChange, lifecycle and callbacks. Required true for files effects. */
+  /** v1.3+: true only for a direct user tap/submit; false for onChange, lifecycle and callbacks. Required true for files and hostRoot effects. */
   userGesture?: boolean
 }
 
@@ -648,7 +648,7 @@ export interface InvokeResponse {
 
 export type InvokeError = ContributionsError
 
-export type InvokeEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy | InvokeRefresh | InvokePatch | InvokeAudio | InvokeVoice | InvokeOverlay | InvokePickFile | InvokePickImage
+export type InvokeEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy | InvokeRefresh | InvokePatch | InvokeAudio | InvokeVoice | InvokeOverlay | InvokePickFile | InvokePickImage | InvokeHostRoot
 
 /** Effects allowed in a manifest action's static `effect` (no refresh / patch). */
 export type InvokeStaticEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy
@@ -761,6 +761,12 @@ export interface InvokePickImage {
   maxTotalBytes?: 16777216
 }
 
+/** Immediate explicit tap only; requires declared and negotiated host-root. Never valid as static, deferred or selection callback effect. */
+export interface InvokeHostRoot {
+  type: "hostRoot"
+  op: "authorize" | "terminal" | "settings"
+}
+
 /** Read-only byte snapshot; readPickedFile(handle) returns a copy during the awaited callback only. Name/MIME are untrusted display metadata, never a filesystem path. */
 export interface InvokePickedFile {
   handle: string
@@ -840,7 +846,7 @@ export interface ContributionsPlugin {
     }[]
   }
   issues: ContributionsIssue[]
-  capabilities?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  capabilities?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
 }
 
 export interface ContributionsAction {
@@ -850,7 +856,7 @@ export interface ContributionsAction {
   /** Present: the app executes it locally and never invokes */
   effect?: InvokeStaticEffect[]
   ready: boolean
-  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
 }
 
 export interface ContributionsStrip {
@@ -1007,7 +1013,7 @@ export type StreamUp = {
   v: number[]
   /** BCP 47; passed to data functions and part of the data source key */
   locale?: string
-  features?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  features?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
 } | {
   t: "sub"
   sub: StreamSub
@@ -1048,7 +1054,7 @@ export type StreamDown = {
   hb: number
   /** v1.1: id of this connection; send it as invoke.stream */
   conn?: string
-  features?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  features?: Array<"audio" | "voice" | "micro" | "overlay" | "files" | "host-root">
 } | {
   t: "data"
   sub: StreamSub
