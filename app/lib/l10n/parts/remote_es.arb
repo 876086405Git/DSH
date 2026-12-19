@@ -397,6 +397,7 @@
   "remoteDirectoryErrUnreadable": "No se pudo abrir esta carpeta",
   "remoteDirectoryErrExists": "Ya existe una carpeta con este nombre",
   "remoteDirectoryErrUnavailable": "Este host no permite explorar carpetas aquí",
+  "remoteDirectorySystemPicker": "Elegir en una ventana del sistema",
   "remoteWorkspaceErrUnsupported": "Este host no admite esta acción",
   "remoteWorkspaceAllChats": "Todos los chats",
   "remoteWorkspaceSwitcherSemantics": "Espacio de trabajo: {name}. Cambiar espacio de trabajo",

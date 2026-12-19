@@ -3,6 +3,7 @@
 // (browse, new folder, add), the management page renames, pins, groups and
 // removes, and remote hosts only get what their carrier serves.
 
+import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:dsh_app/state/connection_state.dart';
@@ -16,9 +17,11 @@ import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/workspace/directory_picker.dart';
+import 'package:dsh_app/ui/workspace/workspace_actions.dart';
 import 'package:dsh_app/ui/workspace/workspace_switcher.dart';
 import 'package:dsh_app/ui/workspace/workspaces_page.dart';
 import 'package:dsh_client/dsh_client.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -50,6 +53,41 @@ class _LateWorkspaces extends WorkspacesController {
     status: WorkspacesStatus.ready,
     workspaces: host.workspaces.map(Workspace.fromJson).toList(),
   );
+}
+
+class _FakeSystemDirectoryPicker extends FilePickerPlatform {
+  final List<Completer<String?>> pending = [];
+  final List<String?> queue = [];
+  final List<({String? title, String? initialDirectory})> calls = [];
+
+  @override
+  Future<String?> getDirectoryPath({
+    String? dialogTitle,
+    String? initialDirectory,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    calls.add((title: dialogTitle, initialDirectory: initialDirectory));
+    if (pending.isNotEmpty) return pending.removeAt(0).future;
+    return queue.isEmpty ? null : queue.removeAt(0);
+  }
+}
+
+_FakeSystemDirectoryPicker _installFakeSystemPicker() {
+  final original = FilePickerPlatform.instance;
+  final picker = _FakeSystemDirectoryPicker();
+  FilePickerPlatform.instance = picker;
+  addTearDown(() => FilePickerPlatform.instance = original);
+  return picker;
+}
+
+class _FixedHost extends ActiveHostController {
+  _FixedHost(this.host);
+  final HostRef host;
+  @override
+  HostRef build() => host;
 }
 
 class _RemoteHost extends ActiveHostController {
@@ -471,6 +509,246 @@ void main() {
       await _pump(tester, const DirectoryBrowserPage(), workspaceOverrides(native));
       expect(find.text('这台主机不能在这里浏览文件夹'), findsOneWidget);
       expect(find.text('重试'), findsNothing);
+    });
+
+    HostConnection thisComputerConnection(FakeWorkspaceHost host) => HostConnection(
+      client: DshClient.withCarrier(host),
+      isLocal: false,
+      kind: HostKind.computer,
+      hostId: HostRef.thisComputer.id,
+    );
+
+    HostConnection pairedComputerConnection(FakeWorkspaceHost host) => HostConnection(
+      client: DshClient.withCarrier(host),
+      isLocal: false,
+      kind: HostKind.computer,
+      hostId: 'paired-mac',
+    );
+
+    testWidgets('this computer falls back to the system folder picker on pickerUnavailable and retries after cancel', (
+      tester,
+    ) async {
+      final picker = _installFakeSystemPicker()..queue.addAll([null, r'C:\work\proj']);
+      final host = FakeWorkspaceHost(browse: false, folders: [r'C:\work\proj']);
+      final container = await _pump(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(onPressed: () => addWorkspace(context), child: const Text('add')),
+          ),
+        ),
+        [
+          ...workspaceOverrides(host, livePrefs: true, connection: thisComputerConnection(host)),
+          activeHostProvider.overrideWith(() => _FixedHost(HostRef.thisComputer)),
+        ],
+      );
+
+      await tester.tap(find.text('add'));
+      await _settle(tester);
+      await tester.tap(find.text('主目录'));
+      await _settle(tester);
+
+      // First system dialog cancelled: error screen keeps 「用系统窗口选择」 for retry.
+      expect(picker.calls, hasLength(1));
+      expect(picker.calls.single.title, '选择文件夹');
+      expect(picker.calls.single.initialDirectory, isNull);
+      expect(find.text('这台主机不能在这里浏览文件夹'), findsOneWidget);
+      expect(find.text('用系统窗口选择'), findsOneWidget);
+      expect(host.argsOf('workspace/create'), isEmpty);
+
+      // Second attempt picks a Windows path and registers the workspace.
+      await tester.tap(find.text('用系统窗口选择'));
+      await _settle(tester);
+      expect(picker.calls, hasLength(2));
+      expect(find.byType(DirectoryBrowserPage), findsNothing);
+      expect(find.byType(DirectoryLocationsSheet), findsNothing);
+      expect(host.argsOf('workspace/create').single, {
+        'request': {'path': r'C:\work\proj'},
+      });
+      final selected = container.read(workspacePrefsProvider).selected;
+      expect(container.read(workspacesProvider).byId(selected)?.path, r'C:\work\proj');
+    });
+
+    testWidgets('system folder picker ignores concurrent taps and survives unmount while pending', (tester) async {
+      final pending = Completer<String?>();
+      final picker = _installFakeSystemPicker()..pending.add(pending);
+      final host = FakeWorkspaceHost(browse: false);
+      String? picked = 'sentinel';
+      await _pump(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                picked = await Navigator.of(context).push<String>(
+                  MaterialPageRoute(builder: (_) => const DirectoryBrowserPage(start: r'C:\work')),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        workspaceOverrides(host, connection: thisComputerConnection(host)),
+      );
+
+      await tester.tap(find.text('open'));
+      await _settle(tester);
+      expect(picker.calls, hasLength(1));
+      expect(picker.calls.single.initialDirectory, r'C:\work');
+
+      // Re-tapping while the OS dialog is still open must not launch a second dialog.
+      await tester.tap(find.text('用系统窗口选择'));
+      await tester.pump();
+      expect(picker.calls, hasLength(1));
+
+      // Pop the page before the OS dialog resolves: no crash, no stale pop.
+      Navigator.of(tester.element(find.byType(DirectoryBrowserPage))).pop();
+      await _settle(tester);
+      expect(picked, isNull);
+      pending.complete(r'C:\work\late');
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(picked, isNull);
+    });
+
+    for (final entry in <(String, HostConnection Function(FakeWorkspaceHost))>[
+      ('paired computer', pairedComputerConnection),
+      ('SSH', (host) => workspaceHost(host, local: false)),
+      (
+        'Relay',
+        (host) => HostConnection(
+          client: DshClient.withCarrier(host),
+          isLocal: false,
+          kind: HostKind.relay,
+          hostId: 'remote',
+        ),
+      ),
+    ]) {
+      final (label, buildConnection) = entry;
+      testWidgets('$label never opens the local system picker on pickerUnavailable and allows typing a path', (
+        tester,
+      ) async {
+        final picker = _installFakeSystemPicker()..queue.add(r'C:\should-not-be-picked');
+        final host = FakeWorkspaceHost(browse: false);
+        String? picked;
+        await _pump(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  picked = await Navigator.of(context).push<String>(
+                    MaterialPageRoute(builder: (_) => const DirectoryBrowserPage(confirmLabel: '添加')),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+          workspaceOverrides(host, connection: buildConnection(host)),
+        );
+
+        await tester.tap(find.text('open'));
+        await _settle(tester);
+        expect(picker.calls, isEmpty);
+        expect(find.text('这台主机不能在这里浏览文件夹'), findsOneWidget);
+        expect(find.text('用系统窗口选择'), findsNothing);
+        expect(find.text('重试'), findsNothing);
+        expect(find.text('输入路径'), findsOneWidget);
+
+        await tester.tap(find.text('输入路径'));
+        await _settle(tester);
+        await tester.enterText(find.byType(TextField), '/Users/me/proj');
+        await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
+        await _settle(tester);
+        expect(picked, '/Users/me/proj');
+        expect(picker.calls, isEmpty);
+      });
+    }
+
+    testWidgets('entering a path bypasses pickerUnavailable on this computer without opening the system picker', (
+      tester,
+    ) async {
+      final picker = _installFakeSystemPicker()..queue.add(r'C:\should-not-be-picked');
+      final host = FakeWorkspaceHost(browse: false, folders: [r'C:\work\proj']);
+      final container = await _pump(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(onPressed: () => addWorkspace(context), child: const Text('add')),
+          ),
+        ),
+        [
+          ...workspaceOverrides(host, livePrefs: true, connection: thisComputerConnection(host)),
+          activeHostProvider.overrideWith(() => _FixedHost(HostRef.thisComputer)),
+        ],
+      );
+
+      await tester.tap(find.text('add'));
+      await _settle(tester);
+      await tester.tap(find.text('输入路径'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), r'C:\work\proj\');
+      await tester.tap(find.text('前往'));
+      await _settle(tester);
+
+      expect(picker.calls, isEmpty);
+      expect(find.byType(DirectoryBrowserPage), findsNothing);
+      expect(find.text('这台主机不能在这里浏览文件夹'), findsNothing);
+      expect(host.argsOf('workspace/create').single, {
+        'request': {'path': r'C:\work\proj'},
+      });
+      final selected = container.read(workspacePrefsProvider).selected;
+      expect(container.read(workspacesProvider).byId(selected)?.path, r'C:\work\proj');
+    });
+
+    testWidgets('entering a path bypasses pickerUnavailable on a paired remote computer and lets the host validate it', (
+      tester,
+    ) async {
+      final picker = _installFakeSystemPicker()..queue.add(r'C:\should-not-be-picked');
+      final host = FakeWorkspaceHost(browse: false, folders: ['/home/dev/proj']);
+      final container = await _pump(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(onPressed: () => addWorkspace(context), child: const Text('add')),
+          ),
+        ),
+        [
+          ...workspaceOverrides(host, livePrefs: true, connection: pairedComputerConnection(host)),
+          activeHostProvider.overrideWith(() => _FixedHost(const HostRef.computer('paired-mac'))),
+        ],
+      );
+
+      // Invalid path on the host: submitted to workspace/create and rejected by the host.
+      await tester.tap(find.text('add'));
+      await _settle(tester);
+      await tester.tap(find.text('输入路径'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), '/home/dev/missing');
+      await tester.tap(find.text('前往'));
+      await _settle(tester);
+      expect(picker.calls, isEmpty);
+      expect(host.argsOf('workspace/create').single, {
+        'request': {'path': '/home/dev/missing'},
+      });
+      expect(find.text('这个文件夹不能用作工作区'), findsOneWidget);
+
+      // Valid path on the host: registered and selected cleanly.
+      await tester.tap(find.text('add'));
+      await _settle(tester);
+      await tester.tap(find.text('输入路径'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), '/home/dev/proj');
+      await tester.tap(find.text('前往'));
+      await _settle(tester);
+      expect(picker.calls, isEmpty);
+      expect(find.byType(DirectoryBrowserPage), findsNothing);
+      expect(host.argsOf('workspace/create').last, {
+        'request': {'path': '/home/dev/proj'},
+      });
+      final selected = container.read(workspacePrefsProvider).selected;
+      expect(container.read(workspacesProvider).byId(selected)?.path, '/home/dev/proj');
     });
   });
 

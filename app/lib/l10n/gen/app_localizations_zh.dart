@@ -24834,6 +24834,9 @@ class L10nZh extends L10n {
   String get remoteDirectoryErrUnavailable => '这台主机不能在这里浏览文件夹';
 
   @override
+  String get remoteDirectorySystemPicker => '用系统窗口选择';
+
+  @override
   String get remoteWorkspaceErrUnsupported => '这台主机不支持这个操作';
 
   @override

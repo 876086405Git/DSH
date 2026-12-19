@@ -24953,6 +24953,9 @@ class L10nKo extends L10n {
   String get remoteDirectoryErrUnavailable => '이 호스트에서는 여기서 폴더를 탐색할 수 없어요';
 
   @override
+  String get remoteDirectorySystemPicker => '시스템 창에서 선택';
+
+  @override
   String get remoteWorkspaceErrUnsupported => '이 호스트는 이 작업을 지원하지 않아요';
 
   @override

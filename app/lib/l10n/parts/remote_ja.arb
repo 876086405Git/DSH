@@ -397,6 +397,7 @@
   "remoteDirectoryErrUnreadable": "このフォルダを開けませんでした",
   "remoteDirectoryErrExists": "同名のフォルダがすでに存在します",
   "remoteDirectoryErrUnavailable": "このホストではここからフォルダを閲覧できません",
+  "remoteDirectorySystemPicker": "システムウィンドウで選択",
   "remoteWorkspaceErrUnsupported": "このホストはこの操作に対応していません",
   "remoteWorkspaceAllChats": "すべてのチャット",
   "remoteWorkspaceSwitcherSemantics": "ワークスペース：{name}。ワークスペースを切り替え",

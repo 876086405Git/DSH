@@ -397,6 +397,7 @@
   "remoteDirectoryErrUnreadable": "Не удалось открыть эту папку",
   "remoteDirectoryErrExists": "Папка с таким именем уже существует",
   "remoteDirectoryErrUnavailable": "Этот хост не может просматривать папки здесь",
+  "remoteDirectorySystemPicker": "Выбрать в системном окне",
   "remoteWorkspaceErrUnsupported": "Этот хост не поддерживает это действие",
   "remoteWorkspaceAllChats": "Все чаты",
   "remoteWorkspaceSwitcherSemantics": "Рабочая область: {name}. Сменить рабочую область",

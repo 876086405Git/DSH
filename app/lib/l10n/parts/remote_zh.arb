@@ -863,6 +863,7 @@
   "remoteDirectoryErrUnreadable": "打不开这个文件夹",
   "remoteDirectoryErrExists": "已经有同名的文件夹",
   "remoteDirectoryErrUnavailable": "这台主机不能在这里浏览文件夹",
+  "remoteDirectorySystemPicker": "用系统窗口选择",
   "remoteWorkspaceErrUnsupported": "这台主机不支持这个操作",
   "remoteWorkspaceAllChats": "全部对话",
   "remoteWorkspaceSwitcherSemantics": "工作区：{name}。切换工作区",

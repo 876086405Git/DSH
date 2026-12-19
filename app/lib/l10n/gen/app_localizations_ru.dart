@@ -27090,6 +27090,9 @@ class L10nRu extends L10n {
   String get remoteDirectoryErrUnavailable => 'Этот хост не может просматривать папки здесь';
 
   @override
+  String get remoteDirectorySystemPicker => 'Выбрать в системном окне';
+
+  @override
   String get remoteWorkspaceErrUnsupported => 'Этот хост не поддерживает это действие';
 
   @override

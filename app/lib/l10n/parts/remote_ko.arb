@@ -397,6 +397,7 @@
   "remoteDirectoryErrUnreadable": "이 폴더를 열 수 없어요",
   "remoteDirectoryErrExists": "같은 이름의 폴더가 이미 있어요",
   "remoteDirectoryErrUnavailable": "이 호스트에서는 여기서 폴더를 탐색할 수 없어요",
+  "remoteDirectorySystemPicker": "시스템 창에서 선택",
   "remoteWorkspaceErrUnsupported": "이 호스트는 이 작업을 지원하지 않아요",
   "remoteWorkspaceAllChats": "모든 채팅",
   "remoteWorkspaceSwitcherSemantics": "워크스페이스: {name}. 워크스페이스 전환",

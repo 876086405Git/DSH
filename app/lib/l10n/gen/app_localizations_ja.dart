@@ -24906,6 +24906,9 @@ class L10nJa extends L10n {
   String get remoteDirectoryErrUnavailable => 'このホストではここからフォルダを閲覧できません';
 
   @override
+  String get remoteDirectorySystemPicker => 'システムウィンドウで選択';
+
+  @override
   String get remoteWorkspaceErrUnsupported => 'このホストはこの操作に対応していません';
 
   @override

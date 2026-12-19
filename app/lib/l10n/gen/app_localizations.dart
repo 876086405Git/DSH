@@ -45407,6 +45407,12 @@ abstract class L10n {
   /// **'这台主机不能在这里浏览文件夹'**
   String get remoteDirectoryErrUnavailable;
 
+  /// No description provided for @remoteDirectorySystemPicker.
+  ///
+  /// In zh, this message translates to:
+  /// **'用系统窗口选择'**
+  String get remoteDirectorySystemPicker;
+
   /// No description provided for @remoteWorkspaceErrUnsupported.
   ///
   /// In zh, this message translates to:

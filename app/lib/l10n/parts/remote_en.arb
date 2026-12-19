@@ -422,6 +422,7 @@
   "remoteDirectoryErrUnreadable": "Couldn’t open this folder",
   "remoteDirectoryErrExists": "A folder with this name already exists",
   "remoteDirectoryErrUnavailable": "This host can’t browse folders here",
+  "remoteDirectorySystemPicker": "Choose in a system window",
   "remoteWorkspaceErrUnsupported": "This host doesn’t support this action",
   "remoteWorkspaceAllChats": "All chats",
   "remoteWorkspaceSwitcherSemantics": "Workspace: {name}. Switch workspace",
