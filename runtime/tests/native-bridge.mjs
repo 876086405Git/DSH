@@ -411,11 +411,18 @@ for (let m; (m = await ws2.next((x) => x.sub === "s1", 600)) !== undefined;) {
   if (m.t === "data") model = m.data;
 }
 check(model.count === 9 && model.note === "patched", `bump's emit and its patch effect both reach the feed: count=${model.count} note=${model.note}`);
+const badSurface = await invoke({ pkg: QUICK, id: "tools", surface: "tool.card" });
+check(
+  badSurface.status === 400 && badSurface.json?.error?.code === "bad-request"
+    && ["composer.actions", "composer.tools", "message.actions", "session.actions", "composer.strip", "panel"].every((s) => badSurface.json?.error?.message?.includes(s)),
+  `tool.card surface -> ${badSurface.status} ${badSurface.json?.error?.code} (${badSurface.json?.error?.message})`,
+);
 for (const [label, body, status, code, headers] of [
-  ["tool.card surface", { pkg: QUICK, id: "tools", surface: "tool.card" }, 400, "bad-request"],
   ["v 2", { v: 2, pkg: QUICK, id: "translate", surface: "composer.actions" }, 400, "unsupported-version"],
   ["value on an action", { pkg: QUICK, id: "translate", surface: "composer.actions", value: 1 }, 400, "bad-request"],
   ["unknown id", { pkg: QUICK, id: "ghost", surface: "composer.actions" }, 404, "not-found"],
+  ["composer.tools surface accepted (unknown id)", { pkg: QUICK, id: "ghost", surface: "composer.tools" }, 404, "not-found"],
+  ["session.actions surface accepted (unknown id)", { pkg: QUICK, id: "ghost", surface: "session.actions" }, 404, "not-found"],
   ["id on the wrong surface", { pkg: QUICK, id: "translate", surface: "message.actions" }, 404, "not-found"],
   ["unknown package", { pkg: "nope", id: "x", surface: "panel" }, 404, "not-found"],
   ["context field over 16 KiB", { pkg: QUICK, id: "translate", surface: "composer.actions", context: { clipboard: "x".repeat(17000) } }, 413, "too-large"],

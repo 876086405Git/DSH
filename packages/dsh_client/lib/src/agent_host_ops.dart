@@ -129,20 +129,161 @@ class AgentApiKey {
   final String? api;
 }
 
+Map<String, String> _asStringMap(Object? value) {
+  final map = asMap(value);
+  if (map == null || map.isEmpty) return const {};
+  return {for (final entry in map.entries) entry.key: ?asString(entry.value)};
+}
+
+String? _nonEmptyString(Object? value) => switch (asString(value)) {
+  final text? when text.isNotEmpty => text,
+  _ => null,
+};
+
+/// Active model channel summary on an [AgentBackendInfo].
+class AgentActiveChannelSummary {
+  const AgentActiveChannelSummary({
+    required this.id,
+    required this.name,
+    this.transport = 'gateway',
+    this.protocol,
+    this.host,
+  });
+
+  factory AgentActiveChannelSummary.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    final id = asString(map['id']) ?? '';
+    return AgentActiveChannelSummary(
+      id: id,
+      name: asString(map['name']) ?? id,
+      transport: _nonEmptyString(map['transport']) ?? 'gateway',
+      protocol: asString(map['protocol']),
+      host: asString(map['host']),
+    );
+  }
+
+  final String id;
+  final String name;
+
+  /// `gateway` or `direct`.
+  final String transport;
+  final String? protocol;
+  final String? host;
+}
+
+/// One backend's route state inside the Host's loopback channel gateway.
+class AgentGatewayRoute {
+  const AgentGatewayRoute({
+    required this.backend,
+    this.channelId,
+    this.channelName,
+    this.upstreamProtocol,
+    this.translated = false,
+    this.requests = 0,
+    this.failovers = 0,
+    this.lastError,
+    this.lastLatencyMs,
+  });
+
+  factory AgentGatewayRoute.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return AgentGatewayRoute(
+      backend: asString(map['backend']) ?? '',
+      channelId: asString(map['channelId']),
+      channelName: asString(map['channelName']),
+      upstreamProtocol: asString(map['upstreamProtocol']),
+      translated: asBool(map['translated']) ?? false,
+      requests: asInt(map['requests']) ?? 0,
+      failovers: asInt(map['failovers']) ?? 0,
+      lastError: asString(map['lastError']),
+      lastLatencyMs: asNum(map['lastLatencyMs'])?.round(),
+    );
+  }
+
+  final String backend;
+  final String? channelId;
+  final String? channelName;
+  final String? upstreamProtocol;
+  final bool translated;
+  final int requests;
+  final int failovers;
+  final String? lastError;
+  final int? lastLatencyMs;
+}
+
+/// Runtime status of the Host's loopback model-channel gateway.
+class AgentGatewayStatus {
+  const AgentGatewayStatus({
+    required this.running,
+    this.host = '127.0.0.1',
+    this.port = 0,
+    this.routes = const [],
+  });
+
+  factory AgentGatewayStatus.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    return AgentGatewayStatus(
+      running: asBool(map['running']) ?? false,
+      host: _nonEmptyString(map['host']) ?? '127.0.0.1',
+      port: asInt(map['port']) ?? 0,
+      routes: asListOrEmpty(map['routes']).map(AgentGatewayRoute.fromJson).toList(growable: false),
+    );
+  }
+
+  final bool running;
+  final String host;
+  final int port;
+  final List<AgentGatewayRoute> routes;
+
+  AgentGatewayRoute? routeFor(String backend) => routes.where((route) => route.backend == backend).firstOrNull;
+}
+
 /// A model channel the Host keeps: one API key, the addresses it answers on
 /// and its models, entered once and handed to whichever agents can use it.
 /// The Host never sends the key back: [keyTail] is its last four characters.
 class ModelChannel {
-  const ModelChannel({required this.id, required this.name, this.endpoints = const {}, this.models = const [], this.keyTail,
-    this.piProvider, this.dsh, this.fits = const {}, this.uses = const {}});
+  const ModelChannel({
+    required this.id,
+    required this.name,
+    this.endpoints = const {},
+    this.models = const [],
+    this.keyTail,
+    this.piProvider,
+    this.dsh,
+    this.fits = const {},
+    this.uses = const {},
+    this.note = '',
+    this.modelSlots = const {},
+    this.authHeader = 'auto',
+    this.headers = const {},
+    this.extraEnv = const {},
+    this.transport = 'gateway',
+    this.fallbackIds = const [],
+    bool? hasKey,
+  }) : hasKey = hasKey ?? (keyTail != null && keyTail != '');
 
   factory ModelChannel.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
+    final keyTail = asString(map['keyTail']);
     return ModelChannel(
-      id: asString(map['id']) ?? '', name: asString(map['name']) ?? '',
+      id: asString(map['id']) ?? '',
+      name: asString(map['name']) ?? '',
       endpoints: {for (final entry in asMapOrEmpty(map['endpoints']).entries) entry.key: asString(entry.value) ?? ''},
-      models: asStringList(map['models']), keyTail: asString(map['keyTail']), piProvider: asString(map['piProvider']),
-      dsh: asString(map['dsh']), fits: asStringList(map['fits']).toSet(), uses: asStringList(map['uses']).toSet(),
+      models: asStringList(map['models']),
+      keyTail: keyTail,
+      piProvider: asString(map['piProvider']),
+      dsh: asString(map['dsh']),
+      fits: asStringList(map['fits']).toSet(),
+      uses: asStringList(map['uses']).toSet(),
+      note: asString(map['note']) ?? '',
+      modelSlots: _asStringMap(map['modelSlots']),
+      authHeader: _nonEmptyString(map['authHeader']) ?? 'auto',
+      headers: _asStringMap(map['headers']),
+      extraEnv: _asStringMap(map['extraEnv']),
+      // Older Hosts and legacy direct channels omit `transport`.
+      transport: _nonEmptyString(map['transport']) ?? 'direct',
+      fallbackIds: asStringList(map['fallbackIds']),
+      hasKey: asBool(map['hasKey']) ?? (keyTail != null && keyTail.isNotEmpty),
     );
   }
 
@@ -164,19 +305,66 @@ class ModelChannel {
   /// The agents that can run on it, and the ones that do.
   final Set<String> fits;
   final Set<String> uses;
+  final String note;
+
+  /// Optional per-slot model overrides (`default`, `opus`, `sonnet`, `haiku`, `fast`, `subagent`).
+  final Map<String, String> modelSlots;
+
+  /// Upstream auth header style: `auto`, `bearer`, `x-api-key` or `x-goog-api-key`.
+  final String authHeader;
+  final Map<String, String> headers;
+  final Map<String, String> extraEnv;
+
+  /// `gateway` (Host loopback proxy) or `direct` (direct CLI config/env).
+  final String transport;
+  final List<String> fallbackIds;
+  final bool hasKey;
 }
 
 /// An agent a channel can be handed to. [many]: it holds several at once
 /// (pi); otherwise it runs on one, or on its own [account] sign-in.
 class ModelChannelTarget {
-  const ModelChannelTarget({required this.backend, required this.label, this.installed = false, this.many = false,
-    this.account});
+  const ModelChannelTarget({
+    required this.backend,
+    required this.label,
+    this.installed = false,
+    this.many = false,
+    this.active,
+    this.account,
+    String? oauth,
+    this.oauthDetail,
+    String? nativeProtocol,
+    this.gatewayActive = false,
+    this.liveCount = 0,
+  }) : oauth = oauth ?? account ?? 'unknown',
+       nativeProtocol =
+           nativeProtocol ??
+           (backend == 'claude'
+               ? 'anthropic'
+               : backend == 'codex'
+               ? 'responses'
+               : backend == 'acp:agy' || backend == 'acp:gemini'
+               ? 'gemini'
+               : backend == 'acp:qwen'
+               ? 'openai'
+               : 'multi');
 
   factory ModelChannelTarget.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
+    final backend = asString(map['backend']) ?? asString(map['id']) ?? '';
+    final account = asString(map['account']);
     return ModelChannelTarget(
-      backend: asString(map['backend']) ?? '', label: asString(map['label']) ?? '',
-      installed: asBool(map['installed']) ?? false, many: map['mode'] == 'many', account: asString(map['account']),
+      backend: backend,
+      label: asString(map['label']) ?? '',
+      installed: asBool(map['installed']) ?? false,
+      many: map['mode'] == 'many',
+      active: asString(map['active']),
+      account: account,
+      oauth: _nonEmptyString(map['oauth']) ?? _nonEmptyString(account) ?? 'unknown',
+      oauthDetail: asString(map['oauthDetail']),
+      nativeProtocol: _nonEmptyString(map['nativeProtocol']),
+      gatewayActive: asBool(map['gatewayActive']) ?? false,
+      liveCount: asInt(map['liveCount']) ?? 0,
     );
   }
 
@@ -185,26 +373,108 @@ class ModelChannelTarget {
   final bool installed;
   final bool many;
 
+  /// Active channel id for a one-route agent; null when on its official OAuth.
+  final String? active;
+
   /// Its own sign-in: `ok`, `missing` or `unknown`.
   final String? account;
+
+  /// Independent local official OAuth state: `ok`, `missing` or `unknown`.
+  final String oauth;
+  final String? oauthDetail;
+
+  /// Native wire protocol: `anthropic`, `responses`, `gemini`, `openai` or `multi`.
+  final String nativeProtocol;
+  final bool gatewayActive;
+  final int liveCount;
 }
 
 class ModelChannels {
-  const ModelChannels({this.channels = const [], this.targets = const []});
+  const ModelChannels({this.channels = const [], this.targets = const [], this.gateway});
 
   factory ModelChannels.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
+    final gatewayMap = asMap(map['gateway']);
     return ModelChannels(
       channels: asListOrEmpty(map['channels']).map(ModelChannel.fromJson).toList(growable: false),
       targets: asListOrEmpty(map['targets']).map(ModelChannelTarget.fromJson).toList(growable: false),
+      gateway: gatewayMap == null ? null : AgentGatewayStatus.fromJson(gatewayMap),
     );
   }
 
   final List<ModelChannel> channels;
   final List<ModelChannelTarget> targets;
+  final AgentGatewayStatus? gateway;
 
   /// The channel [backend] runs on, for an agent that runs on one.
   ModelChannel? usedBy(String backend) => channels.where((channel) => channel.uses.contains(backend)).firstOrNull;
+}
+
+/// Outcome of switching a backend's active channel (or returning it to OAuth).
+class ModelChannelUseResult {
+  const ModelChannelUseResult({
+    required this.state,
+    this.hotSwitched = false,
+    this.restartRequired = false,
+    this.closedLive = 0,
+  });
+
+  factory ModelChannelUseResult.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    final stateSource = asMap(map['state']) ?? map;
+    return ModelChannelUseResult(
+      state: ModelChannels.fromJson(stateSource),
+      hotSwitched: asBool(map['hotSwitched']) ?? false,
+      restartRequired: asBool(map['restartRequired']) ?? false,
+      closedLive: asInt(map['closedLive']) ?? 0,
+    );
+  }
+
+  final ModelChannels state;
+  final bool hotSwitched;
+  final bool restartRequired;
+  final int closedLive;
+}
+
+/// Result of probing a model channel's reachability and latency.
+class ModelChannelTestResult {
+  const ModelChannelTestResult({
+    required this.ok,
+    this.status,
+    this.latencyMs,
+    this.method,
+    this.protocol,
+    this.modelCount,
+    this.models = const [],
+    this.error,
+    this.hint,
+  });
+
+  factory ModelChannelTestResult.fromJson(Object? json) {
+    final map = asMapOrEmpty(json);
+    final models = asStringList(map['models']);
+    return ModelChannelTestResult(
+      ok: asBool(map['ok']) ?? false,
+      status: asInt(map['status']),
+      latencyMs: asNum(map['latencyMs'])?.round(),
+      method: asString(map['method']),
+      protocol: asString(map['protocol']),
+      modelCount: asInt(map['modelCount']) ?? (map['models'] is List ? models.length : null),
+      models: models,
+      error: asString(map['error']),
+      hint: asString(map['hint']),
+    );
+  }
+
+  final bool ok;
+  final int? status;
+  final int? latencyMs;
+  final String? method;
+  final String? protocol;
+  final int? modelCount;
+  final List<String> models;
+  final String? error;
+  final String? hint;
 }
 
 /// A backend's saved API keys; [active] null: new sessions use the account sign-in.

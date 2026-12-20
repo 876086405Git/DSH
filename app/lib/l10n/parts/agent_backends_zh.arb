@@ -229,5 +229,59 @@
   },
   "agentLoginBusy": "另一个登录还没结束",
   "agentLoginExpired": "登录码过期了，再试一次吧",
-  "agentLoginFailed": "这次没能登录"
+  "agentLoginFailed": "这次没能登录",
+  "agentBackendChecking": "正在检测…",
+  "agentBackendBroken": "检测异常",
+  "agentBackendNeedsComponent": "已找到 CLI · 需装组件",
+  "agentScanRescan": "重新扫描",
+  "agentScanRescanning": "正在扫描…",
+  "agentScanCliGroup": "CLI 与路径",
+  "agentScanExecutablePath": "程序路径",
+  "agentScanSourceOverride": "自定义路径",
+  "agentScanSourceEnv": "环境变量",
+  "agentScanSourceNative": "官方安装",
+  "agentScanOffPathTag": "不在 PATH 中",
+  "agentScanOffPathHint": "这个 CLI 在本机常见工具目录中找到，但不在当前终端的 PATH 中。DSH Go 可以直接调用它。",
+  "agentScanNeedsComponentHint": "已检测到本机 {name} CLI，补装运行组件后即可在 DSH Go 中使用。",
+  "@agentScanNeedsComponentHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentScanInstallComponent": "安装运行组件",
+  "agentScanBrokenFallback": "找到了程序，但检查版本或启动时出错。可以重试扫描，或在下方指定正确的可执行路径。",
+  "agentScanCustomPath": "自定义 CLI 路径",
+  "agentScanAutoDetect": "自动检测",
+  "agentScanCustomPathHint": "填入可执行文件的完整路径，留空将恢复自动检测。",
+  "agentScanBrowseFile": "选择文件",
+  "agentScanSaveAndCheck": "保存并检测",
+  "agentScanResetAuto": "恢复自动检测",
+  "agentScanPathSaved": "已更新 CLI 路径",
+  "agentScanPathReset": "已恢复自动检测",
+  "agentScanManualConfig": "手动配置引擎路径",
+  "agentScanManualConfigHint": "为 Claude、Codex 等指定主机上的可执行文件路径",
+  "agentWslTitle": "WSL 环境",
+  "agentWslScanToggle": "扫描 WSL 中的 CLI",
+  "agentWslNoAutoWake": "仅扫描正在运行的发行版；休眠中的发行版显示上次快照，不会自动唤醒。",
+  "agentWslRunning": "运行中",
+  "agentWslAsleep": "休眠中 · 快照",
+  "agentWslNoClis": "未发现 Agent CLI",
+  "agentWslNoDistros": "未检测到可扫描的 WSL 发行版",
+  "agentWslFoundIn": "WSL 中已安装",
+  "agentWslToggleFailed": "切换失败：{detail}",
+  "@agentWslToggleFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentStartupTitle": "默认启动项",
+  "agentStartupSubtitle": "打开应用时直接进入的引擎",
+  "agentStartupNote": "按主机单独保存；临时切换聊天或打开历史会话不会覆盖此设置。",
+  "agentStartupLastUsed": "跟随上次",
+  "agentStartupLastUsedSubtitle": "启动时回到上次使用的引擎",
+  "agentStartupUnavailable": "当前未检测到，可保留或重新选择"
 }

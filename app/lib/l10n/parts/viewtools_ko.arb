@@ -1,0 +1,22 @@
+{
+  "viewUiTimerStart": "시작",
+  "viewUiTimerPause": "일시정지",
+  "viewUiTimerResume": "계속",
+  "viewUiTimerReset": "초기화",
+  "viewUiTimerPaused": "일시정지됨",
+  "viewUiTimerDone": "시간 종료",
+  "viewUiTimerDays": "{count, plural, other{일}}",
+  "viewUiTimerLeftTitle": "카운트다운",
+  "viewUiTimerSinceTitle": "경과 시간",
+  "viewUiTimerLeft": "{days}일 {rest} 남음",
+  "viewUiTimerSince": "{days}일 {rest} 경과",
+  "viewUiTimerUntil": "카운트다운에는 인식할 수 있는 시간이 필요해요 (예: 2026-12-31T00:00:00+08:00)",
+  "viewUiTimerSeconds": "타이머 시간은 1초에서 1일 사이여야 해요",
+  "viewUiSummaryTimer": "타이머: {value}",
+  "viewUiChecklistFirst": "앞 {limit}개 항목만 표시해요",
+  "viewUiChecklistProgress": "{done}/{total}",
+  "viewUiChecklistAllDone": "모두 완료",
+  "viewUiChecklistClear": "체크 해제",
+  "viewUiSummaryChecklist": "체크리스트: {value}",
+  "viewUiSummaryApp": "[미니 앱] {value}"
+}

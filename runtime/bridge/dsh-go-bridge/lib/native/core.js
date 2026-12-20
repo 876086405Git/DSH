@@ -2,23 +2,57 @@
 // `dshGo`, what they registered through the `dshGo` service, their health (violations ->
 // degraded), and the data feeds shared by GET views and stream subscriptions.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ID, LIMITS, PKG, PROTOCOL, TONES, ICON } from "./limits.js";
-import { parseManifest, renderPlugin } from "./manifest.js";
+import { FEATURES } from "./capabilities.js";
+import { HooksRuntime } from "./hooks-runtime.js";
+import { ICON, ID, LIFECYCLE_EVENTS, LIMITS, PKG, PROTOCOL, TONES } from "./limits.js";
+import { insidePackage, parseManifest, renderPlugin } from "./manifest.js";
+import { PluginStorage } from "./storage.js";
 import {
   call, chars, cleanLine, compareSemver, deepEqual, errorText, isPlainObject, mergeApply, mergeDiff,
-  normalizeScope, sanitizeNotes, scopeMatches, shortHash, toJson, truncateChars, withoutNulls,
+  normalizeScope, sanitizeNotes, sanitizeSessionBadges, sanitizeSettingsState, scopeMatches, shortHash, toJson, truncateChars, withoutNulls,
 } from "./util.js";
 
 const TRACKER = Symbol.for("cordis.tracker");
 const SCAN_MAX_AGE_MS = 2000;
 const CHANGED_DEBOUNCE_MS = 300;
+const STORAGE_GC_DEBOUNCE_MS = 2000;
 const SELF = "dsh-go-bridge";
-const REG_NAMES = { panels: "panel", strips: "strip", notes: "turnNote", handlers: "on", media: "media", micro: "micro", capability: "onCapability" };
+const REG_NAMES = {
+  panels: "panel", strips: "strip", notes: "turnNote", handlers: "on",
+  media: "media", micro: "micro", capability: "onCapability", mcpServers: "mcpServer",
+  settings: "settings", sessionBadges: "sessionBadge", overviewCards: "overviewCard",
+  docks: "dock", canvases: "canvas", mentions: "mention", fences: "fence",
+  events: "onEvent", beforeSend: "onBeforeSend",
+};
+const FEED_REG_KIND = {
+  panel: "panels", strip: "strips", note: "notes",
+  settings: "settings", sessionBadge: "sessionBadges",
+  overviewCard: "overviewCards", dock: "docks", canvas: "canvases",
+};
+const FEED_KINDS = new Set(Object.values(FEED_REG_KIND));
+const MCP_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/;
+const RESERVED_MCP_NAMES = new Set(["phone", "peers", "dsh", "ask_dsh", "dsh-go"]);
+
+/** Resolves an MCP entry script to a real regular file strictly inside `pkgDir`. */
+function resolvePackageScript(pkgDir, entryPath) {
+  if (typeof entryPath !== "string" || entryPath === "" || entryPath.includes("\0")) return undefined;
+  const candidate = isAbsolute(entryPath) ? resolve(entryPath) : insidePackage(pkgDir, entryPath);
+  if (candidate === undefined) return undefined;
+  try {
+    const realDir = realpathSync(pkgDir);
+    const realFile = realpathSync(candidate);
+    const rel = relative(realDir, realFile);
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
+    return statSync(realFile).isFile() ? realFile : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Loader entry owning a fiber (walks up through `ctx.inject` sub-fibers). */
 export function entryOf(fiber) {
@@ -53,7 +87,7 @@ function nearestPackage(moduleUrl, expected) {
 
 export class NativeCore {
   /** @param ctx the bridge's context; @param limits effective limits; @param logger optional */
-  constructor(ctx, limits, version) {
+  constructor(ctx, limits, version, opts = {}) {
     this.ctx = ctx;
     this.limits = limits;
     this.version = version;
@@ -61,7 +95,7 @@ export class NativeCore {
     this.manifests = new Map();      // pkgJsonPath -> {stamp, parsed}
     this.scanState = undefined;      // {at, fingerprint, plugins: Map pkg -> record}
     this.dirty = true;
-    this.regs = new Map();           // pkg -> {panels, strips, handlers: Map id -> {def, token}}
+    this.regs = new Map();           // pkg -> registration maps by kind
     this.regsVersion = 0;
     this.health = new Map();         // pkg -> {uid, consecutive, total, degraded, issues: Map}
     this.healthVersion = 0;
@@ -69,8 +103,12 @@ export class NativeCore {
     this.changedListeners = new Set();
     this.lastBroadcast = undefined;
     this.changedTimer = undefined;
+    this.storageGcTimer = undefined;
     this.contribMemo = new Map();
     this.buckets = new Map();        // pkg -> {tokens, at, inflight}
+    this.eventSeq = 0;
+    this.storage = new PluginStorage({ rootDir: opts.storageRoot, limits, logger: ctx.logger });
+    this.hooks = new HooksRuntime(this);
     this.service = this.#createService();
   }
 
@@ -208,12 +246,22 @@ export class NativeCore {
   #liveOf(pkg) {
     const regs = this.regs.get(pkg);
     const h = this.health.get(pkg);
-    const panels = new Map();
-    for (const [id, r] of regs?.panels ?? []) panels.set(id, { data: typeof r.def.data === "function" });
+    const mapData = (m) => {
+      const out = new Map();
+      for (const [id, r] of m ?? []) out.set(id, { data: typeof r.def.data === "function" });
+      return out;
+    };
     return {
-      panels,
+      panels: mapData(regs?.panels),
+      overviewCards: mapData(regs?.overviewCards),
+      docks: mapData(regs?.docks),
+      canvases: mapData(regs?.canvases),
       strips: new Set(regs?.strips.keys() ?? []),
       notes: new Set(regs?.notes.keys() ?? []),
+      sessionBadges: new Set(regs?.sessionBadges.keys() ?? []),
+      mentions: new Set(regs?.mentions.keys() ?? []),
+      fences: new Set(regs?.fences.keys() ?? []),
+      settings: regs?.settings.has("settings.items") === true,
       handlers: new Set(regs?.handlers.keys() ?? []),
       degraded: h?.degraded === true,
       runtimeIssues: [...(h?.issues.values() ?? [])],
@@ -366,18 +414,33 @@ export class NativeCore {
     const entry = entryOf(callerCtx?.fiber);
     const loc = entry === undefined ? undefined : this.locate(entry);
     if (loc === undefined) throw new Error("dshGo: call ctx.dshGo.* as a method from a plugin context (ctx.inject(['dshGo'], ...))");
-    if (typeof id !== "string" || !ID.test(id)) throw new TypeError(`dshGo.${kind}: id must match ${ID}`);
+    if (kind !== "settings" && kind !== "events" && kind !== "beforeSend" && (typeof id !== "string" || !ID.test(id))) {
+      throw new TypeError(`dshGo.${kind}: id must match ${ID}`);
+    }
     const pkg = loc.pkg;
     let value;
-    if (kind === "panels") {
-      if (!isPlainObject(def) || !(isPlainObject(def.view) || typeof def.view === "function")) throw new TypeError("dshGo.panel: { view } is required (an object or a function)");
-      if (def.data !== undefined && typeof def.data !== "function") throw new TypeError("dshGo.panel: data must be a function (scope, emit) => cancel");
-      if (def.actions !== undefined && (!isPlainObject(def.actions) || Object.values(def.actions).some((f) => typeof f !== "function"))) throw new TypeError("dshGo.panel: actions must map names to functions");
+    if (kind === "panels" || kind === "overviewCards" || kind === "docks") {
+      if (!isPlainObject(def) || !(isPlainObject(def.view) || typeof def.view === "function")) throw new TypeError(`dshGo.${REG_NAMES[kind]}: { view } is required (an object or a function)`);
+      if (def.data !== undefined && typeof def.data !== "function") throw new TypeError(`dshGo.${REG_NAMES[kind]}: data must be a function (scope, emit) => cancel`);
+      if (def.actions !== undefined && (!isPlainObject(def.actions) || Object.values(def.actions).some((f) => typeof f !== "function"))) throw new TypeError(`dshGo.${REG_NAMES[kind]}: actions must map names to functions`);
       value = { view: def.view, data: def.data, actions: def.actions };
-    } else if (kind === "strips" || kind === "micro" || kind === "notes") {
+    } else if (kind === "canvases") {
+      if (!isPlainObject(def)) throw new TypeError("dshGo.canvas: { data?, actions? } object is required");
+      if (def.data !== undefined && typeof def.data !== "function") throw new TypeError("dshGo.canvas: data must be a function (scope, emit) => cancel");
+      if (def.actions !== undefined && (!isPlainObject(def.actions) || Object.values(def.actions).some((f) => typeof f !== "function"))) throw new TypeError("dshGo.canvas: actions must map names to functions");
+      value = { data: def.data, actions: def.actions };
+    } else if (kind === "strips" || kind === "micro" || kind === "notes" || kind === "settings" || kind === "sessionBadges") {
       const data = typeof def === "function" ? def : def?.data;
       if (typeof data !== "function") throw new TypeError(`dshGo.${REG_NAMES[kind]}: pass (scope, emit) => cancel or { data }`);
       value = { data };
+    } else if (kind === "events") {
+      if (!LIFECYCLE_EVENTS.includes(def.event)) throw new TypeError(`dshGo.onEvent: unsupported event ${String(def.event)}`);
+      if (typeof def.fn !== "function") throw new TypeError("dshGo.onEvent: handler must be a function");
+      const existing = [...(this.regs.get(pkg)?.events.values() ?? [])].filter((r) => r.def.event === def.event).length;
+      if (existing >= this.limits.eventListenersPerEvent) {
+        throw new Error(`dshGo.onEvent: at most ${this.limits.eventListenersPerEvent} listeners per event`);
+      }
+      value = { id, event: def.event, fn: def.fn };
     } else {
       if (typeof def !== "function") throw new TypeError(`dshGo.${REG_NAMES[kind]}: handler must be a function`);
       value = def;
@@ -392,22 +455,45 @@ export class NativeCore {
   #add(pkg, kind, id, def, token) {
     let regs = this.regs.get(pkg);
     if (regs === undefined) {
-      regs = { panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(), media: new Map(), micro: new Map(), capability: new Map() };
+      regs = {
+        panels: new Map(), strips: new Map(), notes: new Map(), handlers: new Map(),
+        media: new Map(), micro: new Map(), capability: new Map(), mcpServers: new Map(),
+        settings: new Map(), sessionBadges: new Map(), overviewCards: new Map(),
+        docks: new Map(), canvases: new Map(), mentions: new Map(), fences: new Map(),
+        events: new Map(), beforeSend: new Map(),
+      };
       this.regs.set(pkg, regs);
     }
     const count = Object.values(regs).reduce((n, entries) => n + entries.size, 0);
-    if (count === 0) this.#resetHealth(pkg);
+    const prev = this.health.get(pkg);
+    if (count === 0 && (prev?.degraded || prev?.total > 0 || prev?.stale)) this.#resetHealth(pkg);
     const replaced = regs[kind].has(id);
     regs[kind].set(id, { def, token });
-    if (replaced && (kind === "panels" || kind === "strips" || kind === "notes")) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
+    if (replaced && FEED_KINDS.has(kind)) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
     const rec = this.plugin(pkg);
     const declared = rec?.parsed.ids.get(id);
-    const ok = kind === "capability" ? (rec?.parsed.capabilities?.length ?? 0) > 0
+    const caps = rec?.parsed.capabilities ?? [];
+    const ok = kind === "mcpServers" ? true
+      : kind === "capability" ? caps.length > 0
+      : kind === "events" ? caps.includes("hooks")
+      : kind === "beforeSend" ? caps.includes("before-send")
+      : kind === "settings" ? (rec?.parsed.items["settings.items"]?.length ?? 0) > 0
       : kind === "media" || kind === "micro" ? declared === kind
       : kind === "handlers" ? declared !== undefined
-      : kind === "panels" ? declared === "panels" : kind === "notes" ? declared === "turn.note" : declared === "composer.strip";
+      : kind === "panels" ? declared === "panels"
+      : kind === "notes" ? declared === "turn.note"
+      : kind === "sessionBadges" ? declared === "drawer.sessionBadge"
+      : kind === "overviewCards" ? declared === "overview.cards"
+      : kind === "docks" ? declared === "composer.docks"
+      : kind === "canvases" ? declared === "canvases"
+      : kind === "mentions" ? declared === "composer.mentions"
+      : kind === "fences" ? declared === "message.fences"
+      : declared === "composer.strip";
     if (!ok) {
-      const what = kind === "capability" ? "onCapability() needs dshGo.capabilities" : `${REG_NAMES[kind]}("${id}") is not declared in dshGo.contributes`;
+      const what = kind === "capability" ? "onCapability() needs dshGo.capabilities"
+        : kind === "events" ? 'onEvent() needs dshGo.capabilities: ["hooks"]'
+        : kind === "beforeSend" ? 'onBeforeSend() needs dshGo.capabilities: ["before-send"]'
+        : `${REG_NAMES[kind]}("${id}") is not declared in dshGo.contributes`;
       this.runtimeIssue(pkg, `undeclared:${kind}:${id}`, { path: `/runtime/${id}`, code: "undeclared", severity: "warn", message: `${what}; ignored` });
     }
     this.regsVersion++;
@@ -419,7 +505,11 @@ export class NativeCore {
     const regs = this.regs.get(pkg);
     if (regs?.[kind].get(id)?.token !== token) return;
     regs[kind].delete(id);
-    if (kind === "panels" || kind === "strips" || kind === "notes") for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
+    if (Object.values(regs).every((entries) => entries.size === 0)) {
+      const h = this.health.get(pkg);
+      if (h !== undefined) h.stale = true;
+    }
+    if (FEED_KINDS.has(kind)) for (const feed of [...this.feeds.values()]) if (feed.pkg === pkg && feed.id === id) feed.stop("not-found");
     this.regsVersion++;
     this.capabilityChanged?.();
     this.#scheduleChanged();
@@ -436,6 +526,128 @@ export class NativeCore {
     }
   }
 
+  #registerMcpServer(callerCtx, id, spec) {
+    const entry = entryOf(callerCtx?.fiber);
+    const loc = entry === undefined ? undefined : this.locate(entry);
+    if (loc === undefined) throw new Error("dshGo: call ctx.dshGo.* as a method from a plugin context (ctx.inject(['dshGo'], ...))");
+    const pkg = loc.pkg;
+    const safeId = typeof id === "string" && MCP_ID.test(id) ? id : "invalid";
+    const reject = (reason, message) => {
+      this.runtimeIssue(pkg, `mcpServer:${safeId}:${reason}`, {
+        path: `/runtime/mcpServer/${safeId}`,
+        code: "invalid-field",
+        severity: "warn",
+        message,
+      });
+      return () => {};
+    };
+    if (typeof id !== "string" || !MCP_ID.test(id)) return reject("id", `mcpServer id must match ${MCP_ID}`);
+    if (!isPlainObject(spec)) return reject("spec", "mcpServer spec must be an object");
+    // Claude < 2.1.326 requires argv MCP delivery, which breaks if any shared server specifies env.
+    if (spec.env !== undefined) return reject("env", "mcpServer spec.env is forbidden");
+    if (typeof spec.name !== "string" || !MCP_ID.test(spec.name)) return reject("name", `mcpServer name must match ${MCP_ID}`);
+    if (RESERVED_MCP_NAMES.has(spec.name.toLowerCase())) return reject("reserved", `mcpServer name ${spec.name} is reserved`);
+    const command = spec.command === undefined ? process.execPath : spec.command;
+    if (command !== process.execPath) return reject("command", "mcpServer command must be process.execPath");
+    if (!Array.isArray(spec.args) || spec.args.length === 0 || spec.args.some((a) => typeof a !== "string" || a.includes("\0"))) {
+      return reject("args", "mcpServer args must be a non-empty array of strings");
+    }
+    const script = resolvePackageScript(loc.dir, spec.args[0]);
+    if (script === undefined) return reject("entry", "mcpServer args[0] must resolve to a file inside the plugin package");
+    if (spec.capability !== undefined) {
+      if (typeof spec.capability !== "string" || !FEATURES.includes(spec.capability)) {
+        return reject("capability", `unknown mcpServer capability ${String(spec.capability).slice(0, 40)}`);
+      }
+      const rec = this.plugin(pkg);
+      if (!rec?.parsed.capabilities?.includes(spec.capability)) {
+        return reject("capability", `mcpServer("${id}") requires declared capability ${spec.capability}`);
+      }
+    }
+    if (spec.available !== undefined && typeof spec.available !== "function") {
+      return reject("available", "mcpServer available must be a function");
+    }
+    const def = {
+      name: spec.name,
+      command,
+      args: [script, ...spec.args.slice(1)],
+      trusted: false,
+      capability: spec.capability,
+      available: spec.available,
+      entry,
+      uid: entry.fiber?.uid ?? null,
+    };
+    const token = {};
+    return callerCtx.effect(() => {
+      this.#add(pkg, "mcpServers", id, def, token);
+      return () => this.#remove(pkg, "mcpServers", id, token);
+    }, `dshGo.mcpServer(${id})`);
+  }
+
+  /** Active plugin-registered stdio MCP servers for external agent backends (env-free, trusted: false). */
+  agentMcpServers() {
+    const s = this.scan();
+    const out = [];
+    const seen = new Set();
+    for (const [pkg, regs] of this.regs) {
+      if (regs.mcpServers.size === 0) continue;
+      if (this.health.get(pkg)?.degraded) continue;
+      const rec = s.plugins.get(pkg);
+      if (rec === undefined || this.stateOf(rec) !== "ok") continue;
+      for (const [id, { def }] of regs.mcpServers) {
+        if (def.entry.disabled || def.entry.fiber === undefined) continue;
+        if (def.uid !== null && def.entry.fiber.uid !== def.uid) continue;
+        if (def.capability !== undefined && !rec.parsed.capabilities?.includes(def.capability)) continue;
+        if (def.available !== undefined) {
+          let ok = false;
+          try { ok = def.available() !== false; } catch { ok = false; }
+          if (!ok) continue;
+        }
+        if (seen.has(def.name)) continue;
+        seen.add(def.name);
+        out.push({ pkg, id, name: def.name, command: def.command, args: [...def.args], trusted: false });
+      }
+    }
+    return out;
+  }
+
+  storageFor(callerCtx) {
+    const entry = entryOf(callerCtx?.fiber);
+    const loc = entry === undefined ? undefined : this.locate(entry);
+    if (loc === undefined) throw new Error("dshGo.storage: access ctx.dshGo.storage from a plugin context (ctx.inject(['dshGo'], ...))");
+    return this.storage.forPlugin(loc.pkg);
+  }
+
+  scheduleStorageGc() {
+    if (this.storageGcTimer) return;
+    this.storageGcTimer = setTimeout(() => {
+      this.storageGcTimer = undefined;
+      void this.gcUninstalledStorage().catch(() => {});
+    }, STORAGE_GC_DEBOUNCE_MS);
+    this.storageGcTimer.unref?.();
+  }
+
+  /** Garbage-collects storage only when pluginManager returns an authoritative bundle list. */
+  async gcUninstalledStorage() {
+    let pm;
+    try { pm = this.ctx.get("pluginManager"); } catch { return 0; }
+    if (typeof pm?.listBundles !== "function") return 0;
+    let bundles;
+    try { bundles = await pm.listBundles(); } catch { return 0; }
+    if (!Array.isArray(bundles)) return 0;
+    const installed = new Set();
+    for (const b of bundles) {
+      const name = typeof b === "string" ? b : (b?.name ?? b?.pkg ?? b?.id);
+      if (typeof name === "string" && PKG.test(name)) installed.add(name);
+    }
+    try {
+      for (const entry of this.#loader()?.entries() ?? []) {
+        const loc = this.locate(entry);
+        if (loc?.pkg) installed.add(loc.pkg);
+      }
+    } catch {}
+    return this.storage.gcUninstalled(installed);
+  }
+
   #createService() {
     const core = this;
     const service = {
@@ -445,17 +657,41 @@ export class NativeCore {
       panel(id, def) { return core.#register(this?.ctx, "panels", id, def); },
       strip(id, def) { return core.#register(this?.ctx, "strips", id, def); },
       turnNote(id, def) { return core.#register(this?.ctx, "notes", id, def); },
+      settings(def) { return core.#register(this?.ctx, "settings", "settings.items", def); },
+      sessionBadge(id, def) { return core.#register(this?.ctx, "sessionBadges", id, def); },
+      overviewCard(id, def) { return core.#register(this?.ctx, "overviewCards", id, def); },
+      dock(id, def) { return core.#register(this?.ctx, "docks", id, def); },
+      canvas(id, def) { return core.#register(this?.ctx, "canvases", id, def); },
+      mention(id, handler) { return core.#register(this?.ctx, "mentions", id, handler); },
+      fence(id, handler) { return core.#register(this?.ctx, "fences", id, handler); },
+      onEvent(event, handler) {
+        const id = `${event}:${++core.eventSeq}`;
+        return core.#register(this?.ctx, "events", id, { event, fn: handler });
+      },
+      onBeforeSend(handler) { return core.#register(this?.ctx, "beforeSend", "default", handler); },
       media(id, handler) { return core.#register(this?.ctx, "media", id, handler); },
       micro(id, def) { return core.#register(this?.ctx, "micro", id, def); },
       onCapability(handler) { return core.#register(this?.ctx, "capability", "events", handler); },
       on(id, handler) { return core.#register(this?.ctx, "handlers", id, handler); },
       refresh(id, scope) { core.#refresh(this?.ctx, id, scope); },
+      mcpServer(id, spec) { return core.#registerMcpServer(this?.ctx, id, spec); },
+      stageAttachment(spec) {
+        const loc = core.locate(entryOf(this?.ctx?.fiber));
+        if (!loc || !core.stageAttachmentFn) throw new Error("dshGo.stageAttachment is unavailable");
+        return core.stageAttachmentFn(loc.pkg, spec);
+      },
       readPickedFile(handle) {
         const loc = core.locate(entryOf(this?.ctx?.fiber));
         if (!loc || !core.pickedFileRead) throw new Error("no active file selection callback");
         return core.pickedFileRead(loc.pkg, handle);
       },
     };
+    // Non-enumerable getter so shallow spreads (`{ ...core.service }`) never trigger outside plugin ctx.
+    Object.defineProperty(service, "storage", {
+      enumerable: false,
+      configurable: true,
+      get() { return core.storageFor(this?.ctx); },
+    });
     Object.defineProperty(service, TRACKER, { value: { associate: "dshGo", property: "ctx" }, enumerable: false });
     return service;
   }
@@ -475,7 +711,8 @@ export class NativeCore {
       if (idle.length === 0) return undefined;
       idle[0].stop();
     }
-    const reg = this.registration(pkg, kind === "strip" ? "strips" : kind === "note" ? "notes" : "panels", id);
+    const regKind = FEED_REG_KIND[kind] ?? "panels";
+    const reg = this.registration(pkg, regKind, id);
     feed = new Feed(this, key, rec, id, kind, scope.scope, reg?.def.data, typeof locale === "string" ? locale : "");
     this.feeds.set(key, feed);
     feed.start();
@@ -495,6 +732,8 @@ export class NativeCore {
 
   dispose() {
     clearTimeout(this.changedTimer);
+    clearTimeout(this.storageGcTimer);
+    this.hooks.dispose();
     for (const feed of [...this.feeds.values()]) feed.stop();
     this.changedListeners.clear();
   }
@@ -587,6 +826,14 @@ export class Feed {
     } else if (this.kind === "note") {
       value = sanitizeNotes(d);
       if (value === undefined) return this.core.violation(this.pkg, "bad-data", `turnNote(${this.id}) emitted a non-object`);
+    } else if (this.kind === "sessionBadge") {
+      value = sanitizeSessionBadges(d);
+      if (value === undefined) return this.core.violation(this.pkg, "bad-data", `sessionBadge(${this.id}) emitted invalid data`);
+    } else if (this.kind === "settings") {
+      const rec = this.core.plugin(this.pkg);
+      const declaredIds = new Set((rec?.parsed.items["settings.items"] ?? []).map((it) => it.id));
+      value = sanitizeSettingsState(d, declaredIds);
+      if (value === undefined) return this.core.violation(this.pkg, "bad-data", "settings() emitted invalid data");
     } else {
       if (d !== null && !isPlainObject(d)) return this.core.violation(this.pkg, "bad-data", `data(${this.id}) emitted a non-object`);
       const json = toJson(d);

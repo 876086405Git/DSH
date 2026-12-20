@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/plugins/native/native_state.dart';
+import 'package:dsh_app/state/attachments.dart' show DraftAttachment;
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/ui/plugins/native/native_taps.dart';
@@ -92,6 +93,74 @@ class FakeBridge implements NativeBridge {
 
   @override
   ImageProvider? asset(String pkg, String path) => null;
+
+  final lifecycleEvents = <(String, DshGoScope)>[];
+  final attachments = <String, DshGoBinary>{};
+  final canvasManifests = <String, DshGoCanvasManifest>{};
+  final canvasAssets = <String, DshGoBinary>{};
+  final clearedStorage = <String>[];
+  DshGoMentionResult mentionAnswer = DshGoMentionResult.empty;
+  DshGoBeforeSendResult beforeSendAnswer = DshGoBeforeSendResult.allowed;
+
+  @override
+  Future<DshGoMentionResult> queryMentions({
+    required String query,
+    String? prefix,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+  }) async => mentionAnswer;
+
+  @override
+  Future<DshGoFenceResult> renderFence({
+    required String pkg,
+    required String id,
+    required String language,
+    required String content,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+  }) async => DshGoFenceResult(pkg: pkg, id: id);
+
+  @override
+  Future<DshGoBeforeSendResult> beforeSend({
+    required List<String> plugins,
+    required String text,
+    DshGoScope scope = DshGoScope.none,
+    List<DshGoAttachmentMeta> attachments = const [],
+    String? locale,
+  }) async => beforeSendAnswer;
+
+  @override
+  Future<bool> lifecycleEvent(String event, {DshGoScope scope = DshGoScope.none}) async {
+    lifecycleEvents.add((event, scope));
+    return true;
+  }
+
+  @override
+  Future<DshGoBinary> readAttachment(String pkg, {required String src, String? stream}) async {
+    final hit = attachments['$pkg|$src'];
+    if (hit == null) throw const DshRemoteException('dsh-go/not-found', 'missing attachment');
+    return hit;
+  }
+
+  @override
+  Future<DshGoCanvasManifest> fetchCanvasManifest(String pkg, String id) async {
+    final hit = canvasManifests['$pkg/$id'];
+    if (hit == null) throw const DshRemoteException('dsh-go/not-found', 'missing canvas');
+    return hit;
+  }
+
+  @override
+  Future<DshGoBinary> fetchCanvasAsset(String pkg, String id, String relPath) async {
+    final hit = canvasAssets['$pkg/$id/$relPath'];
+    if (hit == null) throw const DshRemoteException('dsh-go/not-found', 'missing canvas asset');
+    return hit;
+  }
+
+  @override
+  Future<bool> deleteStorage(String pkg) async {
+    clearedStorage.add(pkg);
+    return true;
+  }
 }
 
 class FixedBundles extends InstalledPluginsController {
@@ -209,7 +278,7 @@ List<Override> nativeOverrides(
 ];
 
 /// A composer the controls can write into.
-class FakeComposer implements NativeComposerHost {
+class FakeComposer implements NativeAttachmentComposerHost {
   FakeComposer({this.sessionId = 's1', this.draft = ''});
 
   @override
@@ -219,10 +288,14 @@ class FakeComposer implements NativeComposerHost {
   @override
   String draft;
   final inserted = <String>[];
+  final attached = <DraftAttachment>[];
   BuildContext? hostContext;
 
   @override
   void insert(String text) => inserted.add(text);
+
+  @override
+  void attach(List<DraftAttachment> drafts) => attached.addAll(drafts);
 
   @override
   BuildContext? get context => hostContext;

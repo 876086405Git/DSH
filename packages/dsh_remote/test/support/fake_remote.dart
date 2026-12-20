@@ -92,10 +92,12 @@ class FakePeer {
 }
 
 class FakeLink {
-  FakeLink(this.id, this.host, this.client);
+  FakeLink(this.id, this.host, this.client, this.hostPeer, this.clientPeer);
   final String id;
   final String host;
   final String client;
+  FakePeer? hostPeer;
+  FakePeer? clientPeer;
   String stage = 'pending';
   final Map<String, int> counters = {};
 
@@ -147,6 +149,7 @@ class FakeRemoteServer {
   final Set<String> _webTokens = {};
   final Map<String, Map<String, Object?>> _qr = {};
   final Map<String, FakePeer> peers = {};
+  final Map<String, Set<FakePeer>> _clientPeers = {};
   final Map<String, FakeLink> links = {};
   final List<String> requests = [];
 
@@ -160,6 +163,8 @@ class FakeRemoteServer {
   Future<void> Function()? beforeRefreshResponse;
   Future<void> Function()? beforeRevokeResponse;
   bool failNextRevoke = false;
+  bool supportMembershipDelete = true;
+  final Set<String> revokedMemberships = {};
   bool failNextRefresh = false;
   bool dropNextHandshake = false;
   final responses = <({String method, String path, int status})>[];
@@ -171,8 +176,13 @@ class FakeRemoteServer {
   String? rejectHelloWith;
 
   Future<void> close() async {
-    for (final peer in [...peers.values]) {
-      await peer.ws.close();
+    final sockets = <WebSocket>{
+      for (final peer in peers.values) peer.ws,
+      for (final set in _clientPeers.values)
+        for (final peer in set) peer.ws,
+    };
+    for (final ws in sockets) {
+      await ws.close();
     }
     await _server.close(force: true);
   }
@@ -374,14 +384,30 @@ class FakeRemoteServer {
       source.revoked = true;
       return json(200, {'status': 'revoked'});
     }
+    final membershipMatch = RegExp(r'^/api/v1/device-memberships/([^/]+)$').firstMatch(path);
+    if (request.method == 'DELETE' && membershipMatch != null) {
+      if (!supportMembershipDelete) return error(404, 'METHOD_NOT_FOUND');
+      final peerId = Uri.decodeComponent(membershipMatch.group(1)!);
+      final target = devices[peerId];
+      if (target == null || target.revoked || target.role == source.role) {
+        return error(403, 'MEMBERSHIP_REQUIRED');
+      }
+      final pairKey = '${source.id}:$peerId';
+      if (revokedMemberships.contains(pairKey)) return error(403, 'MEMBERSHIP_REQUIRED');
+      revokedMemberships.add(pairKey);
+      return json(200, {'status': 'revoked'});
+    }
     if (request.method == 'GET' && path == '/api/v1/devices') {
       if (source.role != 'client') return error(403, 'MEMBERSHIP_REQUIRED');
       return json(200, {
-        'items': devices.values.where((d) => d.role == 'host' && !d.revoked).map((d) {
-          final result = _descriptor(d)..remove('identityKey');
-          if (separatePresence) result.remove('online');
-          return result;
-        }).toList(),
+        'items': devices.values
+            .where((d) => d.role == 'host' && !d.revoked && !revokedMemberships.contains('${source.id}:${d.id}'))
+            .map((d) {
+              final result = _descriptor(d)..remove('identityKey');
+              if (separatePresence) result.remove('online');
+              return result;
+            })
+            .toList(),
         'nextCursor': null,
       });
     }
@@ -557,20 +583,39 @@ class FakeRemoteServer {
     link.leases.clear();
     link.recoveryTickets.clear();
     link.relayRecoveryTickets.clear();
-    for (final id in [link.host, link.client]) {
-      final peer = peers[id];
+    for (final peer in [link.hostPeer ?? peers[link.host], link.clientPeer]) {
       if (peer != null) {
         _send(peer, 'error', {'code': code, 'message': code, 'connectionId': link.id, 'retryable': true});
       }
     }
   }
 
+  void _removeClientPeer(FakePeer peer) {
+    final set = _clientPeers[peer.id];
+    set?.remove(peer);
+    if (set != null && set.isEmpty) _clientPeers.remove(peer.id);
+    if (peers[peer.id] == peer) {
+      final remaining = _clientPeers[peer.id];
+      if (remaining != null && remaining.isNotEmpty) {
+        peers[peer.id] = remaining.last;
+      } else {
+        peers.remove(peer.id);
+      }
+    }
+  }
+
   void disconnectPeer(String id, String code) {
-    final peer = peers.remove(id);
+    final removed = <FakePeer>{};
+    final primary = peers.remove(id);
+    if (primary != null) removed.add(primary);
+    final extra = _clientPeers.remove(id);
+    if (extra != null) removed.addAll(extra);
     for (final link in [...links.values]) {
       if (link.host == id || link.client == id) _dropLink(link, code);
     }
-    if (peer != null) unawaited(peer.ws.close(code == 'CONNECTION_REPLACED' ? 4003 : 4001, code));
+    for (final peer in removed) {
+      unawaited(peer.ws.close(code == 'CONNECTION_REPLACED' ? 4003 : 4001, code));
+    }
   }
 
   /// Drops only the Control socket; onDone retains a confirmed leased link.
@@ -605,9 +650,16 @@ class FakeRemoteServer {
               unawaited(ws.close(4001, 'AUTH_INVALID'));
               return;
             }
+            final caps = (p['capabilities']! as List).cast<String>();
+            final created = peer = FakePeer(ws, device.id, device.role, caps);
             final tickets = (p['recoveryTickets'] as List<Object?>?)?.cast<String>() ?? const <String>[];
             if (tickets.isNotEmpty) {
               final owned = links.values.where((link) => link.client == device.id || link.host == device.id).toList();
+              final matching = [
+                for (final ticket in tickets)
+                  for (final link in owned)
+                    if (link.leases[device.id] == ticket) link,
+              ];
               final valid =
                   controlResume && tickets.every((ticket) => owned.any((link) => link.leases[device.id] == ticket));
               if (rejectNextRecovery || !valid) {
@@ -619,13 +671,29 @@ class FakeRemoteServer {
                 return;
               }
               // Replacing a socket after valid recovery must not replace its link.
-              final previous = peers.remove(device.id);
-              unawaited(previous?.ws.close(4003, 'CONNECTION_REPLACED'));
-            } else {
+              if (device.role == 'host') {
+                final previous = peers.remove(device.id);
+                unawaited(previous?.ws.close(4003, 'CONNECTION_REPLACED'));
+                for (final link in matching) {
+                  link.hostPeer = created;
+                }
+              } else {
+                for (final link in matching) {
+                  final previous = link.clientPeer;
+                  if (previous != null && previous != created) {
+                    _removeClientPeer(previous);
+                    unawaited(previous.ws.close(4003, 'CONNECTION_REPLACED'));
+                  }
+                  link.clientPeer = created;
+                }
+                (_clientPeers[device.id] ??= {}).add(created);
+              }
+            } else if (device.role == 'host') {
               disconnectPeer(device.id, 'CONNECTION_REPLACED');
+            } else {
+              // Clients may hold concurrent Control sockets for distinct hosts.
+              (_clientPeers[device.id] ??= {}).add(created);
             }
-            final caps = (p['capabilities']! as List).cast<String>();
-            final created = peer = FakePeer(ws, device.id, device.role, caps);
             peers[device.id] = created;
             if (tickets.isNotEmpty) {
               final gate = beforeRecoveryHelloAck;
@@ -669,10 +737,26 @@ class FakeRemoteServer {
       },
       onDone: () {
         final current = peer;
-        if (current != null && peers[current.id] == current) {
+        if (current == null) return;
+        if (current.role == 'client') {
+          _removeClientPeer(current);
+          for (final link in [...links.values]) {
+            if (link.clientPeer != current) continue;
+            if (controlResume && link.leases.containsKey(current.id)) {
+              link.clientPeer = null;
+            } else {
+              _dropLink(link, 'CONNECTION_FAILED');
+            }
+          }
+          return;
+        }
+        if (peers[current.id] == current) {
           final leased = controlResume && links.values.any((link) => link.leases.containsKey(current.id));
           if (leased) {
             peers.remove(current.id);
+            for (final link in links.values) {
+              if (link.hostPeer == current) link.hostPeer = null;
+            }
           } else {
             disconnectPeer(current.id, 'CONNECTION_FAILED');
           }
@@ -710,9 +794,16 @@ class FakeRemoteServer {
           return;
         }
         for (final old in [...links.values]) {
-          if (old.client == peer.id) _dropLink(old, 'CONNECTION_REPLACED');
+          if (old.clientPeer == peer || (old.client == peer.id && old.host == host.id)) {
+            final replaced = old.clientPeer;
+            _dropLink(old, 'CONNECTION_REPLACED');
+            if (replaced != null && replaced != peer) {
+              _removeClientPeer(replaced);
+              unawaited(replaced.ws.close(4003, 'CONNECTION_REPLACED'));
+            }
+          }
         }
-        final link = FakeLink(uuidV7(), host.id, peer.id);
+        final link = FakeLink(uuidV7(), host.id, peer.id, host, peer);
         links[link.id] = link;
         if (controlResume) {
           for (final id in [host.id, peer.id]) {
@@ -764,7 +855,7 @@ class FakeRemoteServer {
       unawaited(_ackLease(peer, link, p));
       return;
     }
-    final other = peers[peer.id == link.host ? link.client : link.host];
+    final other = peer.id == link.host ? link.clientPeer : (link.hostPeer ?? peers[link.host]);
     if (other == null) throw const ProtocolError('CONNECTION_FAILED', 'CONNECTION_FAILED');
     switch (frame.type) {
       case 'connect.accepted' || 'connect.rejected':
@@ -928,16 +1019,17 @@ class FakeHostConnection {
 
 /// Fake Host plugin: registers, keeps a Control socket, answers clients.
 class FakeRemoteHost {
-  FakeRemoteHost._(this.server, this.deviceId, this.keys);
+  FakeRemoteHost._(this.server, this.deviceId, this.keys, {this.harnessVersion});
 
   static Future<FakeRemoteHost> start(
     FakeRemoteServer server, {
     String name = 'Fake Workstation',
     X25519KeyPair? keys,
     String? deviceId,
+    String? harnessVersion = '0.2.1-rc.2',
   }) async {
     final identity = keys ?? X25519KeyPair.generate();
-    final host = FakeRemoteHost._(server, deviceId ?? uuidV7(), identity);
+    final host = FakeRemoteHost._(server, deviceId ?? uuidV7(), identity, harnessVersion: harnessVersion);
     final client = HttpClient();
     try {
       final request = await client.postUrl(server.url.resolve('/api/v1/devices/register'));
@@ -954,7 +1046,7 @@ class FakeRemoteHost {
             'platform': 'linux',
             'identityKey': identity.publicKeyBase64Url,
             'clientVersion': '0.5.17',
-            'harnessVersion': '0.2.1-rc.2',
+            'harnessVersion': ?harnessVersion,
           },
         }),
       );
@@ -969,6 +1061,7 @@ class FakeRemoteHost {
 
   final FakeRemoteServer server;
   final String deviceId;
+  final String? harnessVersion;
   X25519KeyPair keys;
   late Map<String, Object?> _tokens;
   WebSocket? _ws;
@@ -989,8 +1082,11 @@ class FakeRemoteHost {
   final List<Map<String, Object?>> extraRtcCandidates = [];
   final List<String> rtcOffers = [];
 
-  /// `harness.transport.describe` capabilities.
+  /// `harness.transport.describe` capabilities and optional extra metadata.
   List<String> capabilities = ['transport.relay', 'harness.remote.v3', 'harness.remote.transfer.v1'];
+  bool? describeHasDsh;
+  String? describeGatewayId;
+  Map<String, Object?> Function(int seq)? readyFrame;
 
   /// Unary handlers by endpoint; default: `gateway/not-found`.
   final Map<String, Map<String, Object?> Function(Map<String, Object?> args)> handlers = {};
@@ -1062,7 +1158,7 @@ class FakeRemoteHost {
         if (relayAttach) 'transport.relay.attach',
       ],
       'clientVersion': '0.5.17',
-      'harnessVersion': '0.2.1-rc.2',
+      'harnessVersion': ?harnessVersion,
     });
     await acked.future;
   }
@@ -1188,6 +1284,11 @@ class FakeRemoteHost {
         final id = p['connectionId'];
         if (id == null) return;
         final connection = connections.remove(id);
+        if (connection != null) {
+          for (final stream in connection.streams.values) {
+            stream.closed = true;
+          }
+        }
         connection?.rtc?.close();
         unawaited(connection?.dataSocket?.close());
     }
@@ -1293,7 +1394,12 @@ class FakeRemoteHost {
       case 'harness.transport.describe':
         if (stallDescribe) return;
         if (describeUnsupported) return reject('METHOD_NOT_FOUND', 'Unknown method.');
-        respond({'capabilities': capabilities});
+        respond({
+          'capabilities': capabilities,
+          'hasDsh': ?describeHasDsh,
+          'gatewayId': ?describeGatewayId,
+          if (harnessVersion == null) 'harnessVersion': null,
+        });
       case 'remote.secure.negotiate' ||
           'workspace.read.binary.open' ||
           'workspace.read.binary.chunk' ||
@@ -1355,11 +1461,15 @@ class FakeRemoteHost {
         respond({'opened': true, 'streamId': streamId});
         if (endpoint == r'$events') {
           eventStreams[connection.connectionId] = stream;
-          stream.push({
-            'type': 'ready',
-            'clientId': 'remote-client-${++_clientIds}',
-            'host': {'home': '/home/host'},
-          });
+          final seq = ++_clientIds;
+          stream.push(
+            readyFrame?.call(seq) ??
+                {
+                  'type': 'ready',
+                  'clientId': 'remote-client-$seq',
+                  'host': {'home': '/home/host'},
+                },
+          );
           pendingWaterfalls.forEach(stream.push);
         } else {
           onOpen?.call(stream);

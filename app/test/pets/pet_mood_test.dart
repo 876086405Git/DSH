@@ -250,7 +250,7 @@ void main() {
       final seen = <PetEvent>[];
       bus.events.listen(seen.add);
       bus.alert(
-        ChatAlert(host: local, sessionId: 'a', kind: AlertKind.failed, key: turnKey, title: 't', text: '已中断 · 引擎重启过'),
+        ChatAlert(host: local, sessionId: 'a', kind: AlertKind.failed, key: turnKey, title: 't', text: '已中断 · 本轮未正常结束'),
         t0,
       );
       bus.alert(

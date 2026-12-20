@@ -365,9 +365,9 @@ class _Pin {
 /// web token from sign-in is used once to register this device and never
 /// stored.
 ///
-/// One Server connection per device: connecting to another Host closes the
-/// previous remote client (the Server allows one Host connection per
-/// client device).
+/// Multiple concurrent Host connections per account (keyed by Host id):
+/// connecting to another Host leaves existing Host connections open, while
+/// reconnecting the same Host replaces only its prior connection.
 class RemoteAccount {
   RemoteAccount({
     required SecretStore secrets,
@@ -450,9 +450,10 @@ class RemoteAccount {
   Future<void>? _restoring;
   Map<String, _Pin>? _pins;
   ({_Credentials owner, Future<String> result})? _refreshing;
-  _ActiveConnection? _active;
-  int _connectEpoch = 0;
-  Future<void>? _retiringConnection;
+  final Map<String, _ActiveConnection> _connections = {};
+  int _accountEpoch = 0;
+  final Map<String, int> _hostEpochs = {};
+  final Map<String, Future<void>> _retiring = {};
   bool _closed = false;
   final Map<String, DateTime> _directCooldown = {};
   final Map<String, DateTime> _turnCooldown = {};
@@ -694,12 +695,12 @@ class RemoteAccount {
   /// A newer committed sign-in retires further cleanup from this logout;
   /// a revoke or storage delete already issued cannot be undone here.
   Future<void> logout({bool revokeDevice = true}) async {
-    ++_connectEpoch;
+    ++_accountEpoch;
     final epoch = _storageState.signInEpoch;
     bool isCurrent() => epoch == _storageState.signInEpoch;
     await _restore();
     if (!isCurrent()) return;
-    await _retireConnection(_active);
+    await _retireAllConnections();
     if (!isCurrent()) return;
     final credentials = _credentials;
     if (revokeDevice && credentials != null) {
@@ -1101,6 +1102,15 @@ class RemoteAccount {
     if (pins.remove(hostId) != null) await _savePins(pins);
   }
 
+  /// Revokes this client device's membership with [hostId] on the Server,
+  /// closes any active tunnel to it, and clears its pinned identity key.
+  /// Host-authoritative: local state is kept untouched if the Server refuses.
+  Future<void> removeHost(String hostId) => _guard(() async {
+    await _withToken((token) => api.revokeMembership(token, hostId));
+    await disconnectHost(hostId);
+    await forgetHost(hostId);
+  });
+
   Future<Map<String, _Pin>> _loadPins() async {
     final cached = _pins;
     if (cached != null) return cached;
@@ -1147,23 +1157,64 @@ class RemoteAccount {
   // ---------------------------------------------------------------------------
   // Connect
 
-  /// Current state of the active remote connection.
-  RemoteConnectionState? get connectionState => _active?.carrier.state;
+  /// Current state of the most recently connected active remote connection.
+  RemoteConnectionState? get connectionState => _connections.values.lastOrNull?.carrier.state;
 
-  /// States of whichever Host connection is active (connecting / connected
+  /// Current state of the active remote connection to [hostId], if any.
+  RemoteConnectionState? connectionStateFor(String hostId) => _connections[hostId]?.carrier.state;
+
+  /// States of all active Host connections (connecting / connected
   /// / reconnecting / failed / closed).
   Stream<RemoteConnectionState> get connectionStates => _connectionStates.stream;
 
-  /// The client of the active connection, if any.
-  DshClient? get activeClient => _active?.client;
+  /// The most recently connected open client, if any.
+  DshClient? get activeClient => _connections.values.lastOrNull?.client;
 
-  // A newer selection or account teardown must also wait for the old
-  // connection when the first switch has already removed it from _active.
-  Future<void>? _retireConnection(_ActiveConnection? connection) {
-    if (connection != null) {
-      _retiringConnection ??= connection.close().whenComplete(() => _retiringConnection = null);
+  /// The open client connected to [hostId], if any.
+  DshClient? clientForHost(String hostId) => _connections[hostId]?.client;
+
+  /// Closes the connection to [hostId] (and cancels any in-flight connect for it)
+  /// without affecting other Hosts.
+  Future<void> disconnectHost(String hostId) async {
+    _hostEpochs[hostId] = (_hostEpochs[hostId] ?? 0) + 1;
+    final previous = _connections[hostId];
+    await _retireHost(hostId, previous);
+    if (previous != null && identical(_connections[hostId], previous)) {
+      _connections.remove(hostId);
     }
-    return _retiringConnection;
+  }
+
+  // A newer selection for the same Host or account teardown must wait for any
+  // old connection still closing, even after it was removed from _connections.
+  Future<void>? _retireHost(String hostId, _ActiveConnection? connection) {
+    if (connection != null) {
+      final prior = _retiring[hostId];
+      Future<void> run() async {
+        if (prior != null) await prior;
+        await connection.close();
+      }
+
+      late final Future<void> retiring;
+      retiring = run().whenComplete(() {
+        if (identical(_retiring[hostId], retiring)) _retiring.remove(hostId);
+      });
+      _retiring[hostId] = retiring;
+    }
+    return _retiring[hostId];
+  }
+
+  Future<void> _retireAllConnections() async {
+    // Keep entries in _connections while closing so each carrier's `closed`
+    // state still publishes to account.connectionStates before removal.
+    final entries = _connections.entries.toList();
+    final pending = <Future<void>>[
+      for (final entry in entries) ?_retireHost(entry.key, entry.value),
+      ..._retiring.values,
+    ];
+    if (pending.isNotEmpty) await Future.wait(pending);
+    for (final entry in entries) {
+      if (identical(_connections[entry.key], entry.value)) _connections.remove(entry.key);
+    }
   }
 
   /// Connects to [host] with end-to-end Noise encryption, directly
@@ -1188,9 +1239,11 @@ class RemoteAccount {
     Duration healthTimeout = const Duration(seconds: 10),
     DshTracer? tracer,
   }) async {
-    final epoch = ++_connectEpoch;
+    final accountEpoch = _accountEpoch;
+    final hostEpoch = (_hostEpochs[host.id] ?? 0) + 1;
+    _hostEpochs[host.id] = hostEpoch;
     void requireCurrent() {
-      if (epoch != _connectEpoch || _closed) {
+      if (accountEpoch != _accountEpoch || hostEpoch != _hostEpochs[host.id] || _closed) {
         throw const RemoteConnectException(
           RemoteFailure('CLIENT_CLOSED', 'The connection owner closed.', retryable: false),
         );
@@ -1200,9 +1253,8 @@ class RemoteAccount {
     final historyMode = _HistoryMode(compactHistory);
     await _restore();
     requireCurrent();
-    final previous = _active;
-    _active = null;
-    await _retireConnection(previous);
+    final previous = _connections.remove(host.id);
+    await _retireHost(host.id, previous);
     requireCurrent();
     late final RemoteTunnelCarrier carrier;
     carrier = RemoteTunnelCarrier(
@@ -1214,11 +1266,13 @@ class RemoteAccount {
     );
     final client = DshClient.withCarrier(carrier, muxOptions: muxOptions);
     final active = _ActiveConnection(client, carrier);
-    _active = active;
+    _connections[host.id] = active;
     active.stateSub = carrier.states.listen((state) {
       onState?.call(state);
-      if (_active == active && !_connectionStates.isClosed) _connectionStates.add(state);
-      if (state.phase == RemoteConnectionPhase.closed && _active == active) _active = null;
+      if (_connections[host.id] == active && !_connectionStates.isClosed) _connectionStates.add(state);
+      if (state.phase == RemoteConnectionPhase.closed && _connections[host.id] == active) {
+        _connections.remove(host.id);
+      }
     });
     carrier.attachMux(client.mux);
 
@@ -1236,7 +1290,7 @@ class RemoteAccount {
       return client;
     } on Object catch (error) {
       ready.ignore();
-      if (_active == active) _active = null;
+      if (_connections[host.id] == active) _connections.remove(host.id);
       await active.close();
       if (error is RemoteConnectException) rethrow;
       throw RemoteConnectException(
@@ -1395,6 +1449,7 @@ class RemoteAccount {
       final capabilities = raw.cast<String>();
       final v3 = capabilities.contains('harness.remote.v3');
       final v1 = capabilities.contains('harness.remote.v1');
+      final agentsOnlyCap = capabilities.contains('agent.backends.v1') || capabilities.contains('dsh.go.agents.v1');
       if (v3 && v1) {
         throw const RemoteConnectException(
           RemoteFailure(
@@ -1404,7 +1459,7 @@ class RemoteAccount {
           ),
         );
       }
-      if (!v3) {
+      if (!v3 && !agentsOnlyCap) {
         throw RemoteConnectException(
           RemoteFailure(
             'HARNESS_VERSION_INCOMPATIBLE',
@@ -1459,13 +1514,18 @@ class RemoteAccount {
                 : null),
         observedAt: DateTime.now(),
       );
+      final describe = description!;
+      final hasDsh = v3 && !capabilities.contains('dshgo.agents-only.v1') && describe['hasDsh'] != false;
+      final gatewayId = asString(describe['gatewayId']);
       return RemoteHostSession(
         rpc: rpc,
         // api.device was fetched and pin-checked for this exact opening.
         // Do not fall back to host.harnessVersion (a stale listing).
-        harnessVersion: peer.harnessVersion,
+        harnessVersion: peer.harnessVersion ?? asString(describe['harnessVersion']),
         capabilities: List.unmodifiable(capabilities),
-        workspaceTypes: description!['workspaceTypes'],
+        workspaceTypes: describe['workspaceTypes'],
+        hasDsh: hasDsh,
+        gatewayId: gatewayId,
         transport: transport.mode.name,
         networkDiagnostics: snapshot(),
         inspectNetwork: () async {
@@ -1699,11 +1759,11 @@ class RemoteAccount {
     return peer.identityKey;
   }
 
-  /// Closes the active connection and the HTTP client.
+  /// Closes all active connections and the HTTP client.
   Future<void> close() async {
     _closed = true;
-    await _retireConnection(_active);
-    _active = null;
+    ++_accountEpoch;
+    await _retireAllConnections();
     // A paused state observer must not retain the account's HTTP client.
     unawaited(_connectionStates.close());
     api.close();

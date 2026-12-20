@@ -1,0 +1,7 @@
+{
+  "mediaImageLoading": "이미지를 불러오는 중",
+  "mediaImageReload": "다시 불러오기",
+  "mediaImageReloadHint": "파일만 다시 읽으며 새로 생성하거나 요금이 청구되지 않아요",
+  "mediaVideoNoPoster": "탭하여 동영상 재생",
+  "mediaSavedFilesCount": "앨범에 파일 {count}개를 저장했어요"
+}

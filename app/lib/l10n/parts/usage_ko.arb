@@ -1,0 +1,12 @@
+{
+  "usageStatsTitle": "익명 사용 통계 보내기",
+  "usageStatsSection": "DSH Go 개선",
+  "usageStatsFooter": "기능 사용 횟수, 토큰 사용량, 기기/버전 정보만 집계하며 대화, 캐릭터 카드, 파일, 계정은 포함되지 않아요. Google ML Kit SDK 통계에는 영향을 주지 않아요.",
+  "usageNoticeBody": "대화나 개인 정보는 포함되지 않으며 언제든 끌 수 있어요",
+  "usageUpgradeNotice": "DSH Go를 더 좋게 만들기 위해 익명 사용 통계 기능이 추가되었어요.\n대화나 개인 정보는 포함되지 않아요.",
+  "usageV4Welcome": "일별 기능 및 토큰 사용량만 집계하며 대화는 포함되지 않아요. 언제든 끌 수 있어요.",
+  "usageV4Notice": "일별 기능 사용량, 토큰 수, 오류 현황만 집계하며 대화는 포함되지 않아요.",
+  "usageUpgradeLearn": "자세히 보기",
+  "usageUpgradeOff": "끄기",
+  "usageStatsAndroidFooter": "익명 기능 통계를 전송해요(대화, 파일, 계정 제외). 끄면 Android에서는 기본 일일 활성 수만 집계해요."
+}

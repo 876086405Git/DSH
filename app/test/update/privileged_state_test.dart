@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:dsh_app/state/android_features.dart';
+import 'package:dsh_app/state/plugins_state.dart' show localSafeModeProvider;
+import 'package:dsh_app/state/root_state.dart';
 import 'package:dsh_app/state/update_state.dart';
 import 'package:dsh_app/update/installer.dart';
 import 'package:dsh_app/update/privileged_installer.dart';
 import 'package:dsh_app/update/update_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -79,13 +83,14 @@ void main() {
   late ProviderContainer container;
   late AppUpdateController controller;
 
-  ProviderContainer makeContainer() => ProviderContainer(overrides: [
+  ProviderContainer makeContainer([List<Override> extra = const []]) => ProviderContainer(overrides: [
     updateHttpProvider.overrideWithValue(http),
     updateInstallerProvider.overrideWithValue(installer),
     privilegedInstallerProvider.overrideWithValue(privileged),
     updateSourcesProvider.overrideWithValue(const UpdateSources(mirrors: [UpdateMirror.github])),
     updateFlavorNameProvider.overrideWithValue('arm64'),
     updateDirectoryProvider.overrideWithValue(() async => directory),
+    ...extra,
   ]);
 
   setUp(() async {
@@ -310,5 +315,44 @@ void main() {
     expect(container.read(appUpdateProvider).selfUpdate, same(before));
     expect(container.read(appUpdateProvider).busy, isTrue);
     expect(privileged.requests, hasLength(1));
+  });
+
+  group('root route', () {
+    Future<AppUpdateController> rooted({required bool unlocked}) async {
+      container.dispose();
+      container = makeContainer([
+        operatingSystemProvider.overrideWithValue('android'),
+        localSafeModeProvider.overrideWithValue(false),
+      ]);
+      container.read(localRootStateProvider.notifier).apply(RootGateStatus.fromMap({'unlocked': unlocked, 'revision': 1}));
+      final next = container.read(appUpdateProvider.notifier);
+      await next.ready;
+      await next.startDownload();
+      return next;
+    }
+
+    test('refused while Root is locked: never selected, never installed', () async {
+      final locked = await rooted(unlocked: false);
+      locked.selectInstallRoute(UpdateInstallRoute.root);
+      expect(container.read(appUpdateProvider).installRoute, UpdateInstallRoute.system);
+      await locked.install(route: UpdateInstallRoute.root);
+      expect(privileged.requests, isEmpty);
+      expect(container.read(appUpdateProvider).privilegedErrorCode, 'rootPluginRequired');
+    });
+
+    test('installs through the native root backend while unlocked', () async {
+      final open = await rooted(unlocked: true);
+      await open.install(route: UpdateInstallRoute.root);
+      expect(privileged.requests.single['backend'], UpdateInstallRoute.root);
+      expect(privileged.requests.single['port'], isNull);
+    });
+
+    test('the Root plugin going away falls back to the normal installer when idle', () async {
+      final open = await rooted(unlocked: true);
+      open.selectInstallRoute(UpdateInstallRoute.root);
+      expect(container.read(appUpdateProvider).installRoute, UpdateInstallRoute.root);
+      container.read(localRootStateProvider.notifier).apply(RootGateStatus.fromMap({'unlocked': false, 'revision': 2}));
+      expect(container.read(appUpdateProvider).installRoute, UpdateInstallRoute.system);
+    });
   });
 }

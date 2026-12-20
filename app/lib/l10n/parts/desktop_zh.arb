@@ -146,5 +146,141 @@
   "desktopFeelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错和切换模式时的提示音",
   "desktopEnterSends": "按 Enter 发送",
   "desktopEnterSendsHint": "开启后，Enter 发送、Shift+Enter 换行；关闭后，Ctrl/⌘+Enter 发送。",
-  "desktopSoundsSection": "声音"
+  "desktopSoundsSection": "声音",
+  "desktopKeyPasteAttachment": "粘贴图片或文件",
+  "desktopDropTitle": "松手添加附件",
+  "desktopDropTitleCount": "松手添加 {count} 个附件",
+  "@desktopDropTitleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDropHint": "支持图片和常见文件",
+  "desktopDropImagesOnlyHint": "当前仅支持图片",
+  "desktopFoldersNotSupported": "暂不支持直接附加文件夹",
+  "desktopStepPrefs": "偏好",
+  "desktopBack": "上一步",
+  "desktopAutoStart": "开机自动启动",
+  "desktopAutoStartHint": "登录 Windows 时自动启动并最小化到系统托盘，保持本机主机随时在线",
+  "desktopReopenWizard": "重新打开安装向导",
+  "desktopReopenWizardHint": "再次检查本机 Agent、桌面偏好、手机配对与防火墙设置",
+  "desktopPrefsTitle": "按你的习惯配置桌面端",
+  "desktopPrefsText": "现在就能即时预览外观与后台习惯，之后随时可在设置里调整。",
+  "desktopPrefsAutoUpdate": "自动检查桌面端更新",
+  "desktopPrefsAutoUpdateHint": "每天静默检查新版本，支持应用内一键下载并无感覆盖升级",
+  "desktopScanSummaryReady": "{count} 个已就绪",
+  "@desktopScanSummaryReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopScanSummaryInstallable": "{count} 个可一键安装",
+  "@desktopScanSummaryInstallable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopScanSummarySignIn": "{count} 个待登录",
+  "@desktopScanSummarySignIn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopPhoneStepsTitle": "三步完成配对",
+  "desktopPhoneStep1": "打开手机端 DSH Go，进入「设备」页",
+  "desktopPhoneStep2": "点右上角扫码，对准左侧二维码",
+  "desktopPhoneStep3": "同一局域网即扫即连；如需外出跨网，可在「设备」开启自建中继或 DSH Remote",
+  "desktopFirewallAllowed": "已放行局域网入站连接",
+  "desktopReadyCardAgents": "本机 Agent",
+  "desktopReadyCardAgentsNone": "随时可在 Agent 页一键安装",
+  "desktopReadyCardDesktop": "桌面偏好",
+  "desktopReadyCardPhone": "手机配对",
+  "desktopReadyCardPhoneLater": "稍后可在设备页扫码",
+  "desktopUpdateAvailablePill": "发现新版本 {version}",
+  "@desktopUpdateAvailablePill": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopUpdateReadyPill": "新版本 {version} 已就绪",
+  "@desktopUpdateReadyPill": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopCrossNetworkSection": "跨网连接",
+  "desktopRelayTitle": "自建中继",
+  "desktopRelayNoLoginBadge": "免登录",
+  "desktopRelayHint": "无需账号，填自己的中继地址即可跨网加密直连",
+  "desktopRelayDeployNote": "支持 Docker 或 Cloudflare Worker 独立部署，不依赖 DSH Remote",
+  "desktopRelayStatusOff": "已关闭",
+  "desktopRelayStatusStandby": "待机",
+  "desktopRelayStatusConnecting": "正在连接…",
+  "desktopRelayStatusConnected": "已连接",
+  "desktopRelayStatusError": "连接出错",
+  "desktopRelayConfigure": "配置",
+  "desktopRelayUrlLabel": "中继地址",
+  "desktopRelayUrlHint": "https://relay.example.com",
+  "desktopRelayInvalidUrl": "请输入有效的 https:// 中继地址（仅本机或局域网允许 http://）",
+  "desktopRelayTokenLabel": "访问令牌（可选）",
+  "desktopRelayTokenHint": "仅中继启用 RELAY_TOKEN 时填写",
+  "desktopRelayTokenKeepHint": "已配置，留空保持不变",
+  "desktopRelayTokenConfigured": "已配置令牌",
+  "desktopRelayTokenClear": "清除令牌",
+  "desktopRelayTokenWillClear": "保存后将清除已配置令牌",
+  "desktopRelaySaveFailed": "没能保存中继配置，请稍后再试",
+  "desktopJoinRelayTokenBody": "该链接指向的中继需要访问令牌，请输入后继续加入。",
+  "desktopJoinRelayAuthFailed": "中继访问令牌无效，没能加入",
+  "desktopRemoteAccountTitle": "DSH Remote",
+  "desktopRemoteOptionalBadge": "可选",
+  "desktopRemoteAccountHint": "用同一账号跨网连多台电脑，也支持自建服务端",
+  "desktopRemoteHostOnline": "主机已上线",
+  "desktopRemoteHostOnlyBadge": "配对主机模式",
+  "desktopRemoteHostOnlyHint": "当前通过手机扫码配对上线，手机可远程连接此电脑；完整账号登录后可加入其他主机的蜂巢",
+  "desktopRemoteServerLabel": "服务器地址",
+  "desktopRemoteServerApply": "应用",
+  "desktopRemoteInvalidServer": "请输入有效的 https:// 服务器地址（仅本机或局域网允许 http://）",
+  "desktopRemoteOAuthWaiting": "请在浏览器中完成授权登录…",
+  "desktopRemotePairStart": "手机扫码配对",
+  "desktopRemotePairQrHint": "用手机版 DSH Go 扫一扫，输入手机上显示的 8 位验证码完成绑定",
+  "desktopRemotePairClaimedBy": "已由「{name}」扫码",
+  "@desktopRemotePairClaimedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemotePairCodeHint": "输入 8 位验证码",
+  "desktopRemotePairConfirm": "确认绑定",
+  "desktopRemotePasswordLogin": "邮箱密码登录",
+  "desktopRemote2faHint": "请输入两步验证码",
+  "desktopRemote2faSubmit": "验证并登录",
+  "desktopRemoteSiblingHosts": "同账号的其他主机",
+  "desktopRemoteNoSiblingHosts": "暂无其他主机，点刷新获取最新列表",
+  "desktopRemoteJoinHive": "加入蜂巢",
+  "desktopRemoteDisconnectHive": "断开",
+  "desktopRemoteInHive": "已加入蜂巢",
+  "desktopRemoteActionFailed": "操作没能完成，请稍后重试",
+  "desktopRemoteCollapse": "收起",
+  "desktopSshTitle": "SSH 主机",
+  "desktopSshHint": "直连自有服务器，无需中继，也可免装 DSH",
+  "desktopSshLeaveHive": "移出蜂巢",
+  "desktopSshHiveEnabled": "已启用蜂巢",
+  "desktopSshHiveUnverified": "待验证指纹",
+  "desktopPairScopeLanOnly": "当前二维码仅限局域网 · 开启右侧「自建中继」或「DSH Remote」即可跨网",
+  "desktopPairScopeRelay": "已附带自建中继 · 支持跨网连接",
+  "desktopPairScopeLanWithRemote": "二维码仅局域网 · 已通过 DSH Remote 支持跨网"
 }

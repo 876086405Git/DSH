@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_selfcheck_target_title">Autocomprobación local del teléfono</string>
+    <string name="phone_selfcheck_target_tap">Incrementar contador de prueba</string>
+    <string name="phone_selfcheck_target_input">Prueba de reemplazo de texto fijo</string>
+    <string name="phone_selfcheck_target_pattern">Patrón local de píxeles de prueba</string>
+</resources>

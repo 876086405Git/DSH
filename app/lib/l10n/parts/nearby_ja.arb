@@ -1,0 +1,9 @@
+{
+  "nearbyThisChat": "このチャット",
+  "nearbyPermissionTitle": "このチャットの権限",
+  "nearbyNewChatDefault": "新しいチャットの既定：{name}",
+  "nearbySetAsDefault": "新しいチャットの既定にする",
+  "nearbyManageModels": "モデルを管理",
+  "nearbyPermissionPill": "このチャットの権限：{name}",
+  "nearbyChange": "変更"
+}

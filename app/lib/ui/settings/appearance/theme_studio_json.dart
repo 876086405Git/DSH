@@ -49,7 +49,7 @@ class _ThemeStudioJsonSheetState extends State<ThemeStudioJsonSheet> with FieldP
   }
 
   void _check(String text) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     _note = null;
     _parsed = null;
     _errorAt = null;
@@ -88,7 +88,7 @@ class _ThemeStudioJsonSheetState extends State<ThemeStudioJsonSheet> with FieldP
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: _text.text));
-    if (mounted) setState(() => _note = AppLocale.isEnglish ? 'Copied.' : '已复制。');
+    if (mounted) setState(() => _note = AppLocale.usesEnglishFallback ? 'Copied.' : '已复制。');
   }
 
   Future<void> _paste() async {
@@ -111,7 +111,7 @@ class _ThemeStudioJsonSheetState extends State<ThemeStudioJsonSheet> with FieldP
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final c = widget.controller;

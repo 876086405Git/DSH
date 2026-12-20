@@ -42,7 +42,9 @@ import 'feature_widgets.dart';
 /// off. Null when it worked, else the toast to show.
 Future<String?> writePermissionDefault(WidgetRef ref, DshClient client, String value, int revision) async {
   final localNormal =
-      ref.read(activeConnectionProvider).value?.isLocal == true && !ref.read(localRuntimeProvider).status.inSafeMode;
+      !isDesktop &&
+      ref.read(activeConnectionProvider).value?.isLocal == true &&
+      !ref.read(localRuntimeProvider).status.inSafeMode;
   final settings = ref.read(settingsProvider.notifier);
   try {
     if (localNormal && value == 'danger-full-access') {
@@ -142,7 +144,7 @@ class _PermissionPageState extends ConsumerState<PermissionPage> {
     }
     await notifier.setPhoneStorage(next);
     // Binds are fixed at launch: restart a running engine so the change applies.
-    if (ref.read(localRuntimeProvider).status.phase == RuntimePhase.running && mounted) {
+    if (!isDesktop && ref.read(localRuntimeProvider).status.phase == RuntimePhase.running && mounted) {
       unawaited(EngineControl.restart(ProviderScope.containerOf(context, listen: false)));
     }
   }
@@ -168,11 +170,14 @@ class _PermissionPageState extends ConsumerState<PermissionPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final connected = ref.watch(activeConnectionProvider).value != null;
-    final state = ref.watch(permissionStateProvider(widget.sessionId));
-    final value = state.value;
+    final connection = ref.watch(activeConnectionProvider).value;
+    final connected = connection != null && connection.hasDsh;
+    final state = connected
+        ? ref.watch(permissionStateProvider(widget.sessionId))
+        : const AsyncLoading<PermissionState>();
+    final value = connected ? state.value : null;
     final autoApprove = ref.watch(settingsProvider.select((s) => s.autoApproveCommands));
-    final isLocal = ref.watch(activeConnectionProvider).value?.isLocal ?? true;
+    final isLocal = !isDesktop && (connection?.isLocal ?? false);
     // 「自动执行命令」 opens every new conversation on the phone with full access.
     final forced = isLocal && autoApprove && !ref.watch(localRuntimeProvider.select((s) => s.status.inSafeMode));
 

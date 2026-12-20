@@ -181,16 +181,16 @@ class RootStarter(private val context: Context, private val onChanged: () -> Uni
     }
 }
 
-private class RootChannel(
+internal class RootChannel(
     val process: RootProcess,
     private val peer: String?,
     @Volatile private var supportedBackgroundLimit: Int,
-    private val onFailure: (String) -> Unit,
+    private val onFailure: (String) -> Unit = {},
 ) : PrivilegedChannel {
     private val calls = PrivilegedCalls(if (peer == null) 1 else 3)
     init { peer?.let { process.installMux(it, calls::retire) } }
     override val backgroundLimit: Int get() = if (calls.alive()) supportedBackgroundLimit else 0
-    override val resourcesGone: Boolean get() = calls.destroyConfirmed
+    override val resourcesGone: Boolean get() = calls.destroyConfirmed || process.processExited()
     override fun alive(): Boolean = calls.alive() && process.alive()
     override fun close() { calls.retire(); process.close() }
     override fun execute(request: Bundle, beforeSend: () -> Unit): Bundle =

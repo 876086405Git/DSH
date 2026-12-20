@@ -145,6 +145,20 @@ void main() {
     expect(view.talk, isEmpty);
   });
 
+  test('live talk keeps the latest 500 across batches', () async {
+    host.here(false);
+    void say(int i) => host.node.append('talk', {'time': i, 'from': 'a', 'to': 'b'});
+    say(0);
+    await watch.start();
+    await until((view) => view.talk.isNotEmpty);
+    for (var i = 1; i <= 505; i++) {
+      say(i);
+    }
+    final view = await until((view) => view.talk.lastOrNull?.time == 505);
+    expect(view.talk, hasLength(500));
+    expect(view.talk.first.time, 6);
+  });
+
   test('speaks in rooms', () async {
     host.here(false);
     await watch.start();
@@ -441,6 +455,13 @@ void main() {
       expect((phone.sessions.single.busy, phone.sessions.single.room), (false, 'r-cross'));
       expect(phone.talk.single.text, 'from phone');
 
+      for (var i = 1; i <= 502; i++) {
+        phoneBridge.append('talk', {'time': i, 'from': 'dsh/1', 'to': 'codex/1'});
+      }
+      view = await until((v) => v.neighbours.single.talk.lastOrNull?.time == 502);
+      expect(view.neighbours.single.talk, hasLength(500));
+      expect(view.neighbours.single.talk.first.time, 3);
+
       // Live updates from the neighbour propagate automatically.
       publishPhone(phoneBridge, busy: true);
       view = await until((v) => v.neighbours.length == 1 && v.neighbours.single.sessions.single.busy);
@@ -510,5 +531,42 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(viewB.neighbours.map((n) => n.id), ['host-c']);
     expect(watchA.view.neighbours, isEmpty);
+  });
+
+  test('removeSeat, rebindSeat, and deleteRoom send expected ops and hide deleted rooms from feeds', () async {
+    host
+      ..here(false)
+      ..room('r1')
+      ..room('r2');
+    expect(await watch.start(), isTrue);
+    await until((v) => v.rooms.containsKey('r1') && v.rooms.containsKey('r2'));
+
+    await watch.removeSeat('r1', 'codex');
+    await watch.renameSeat('r1', 'codex', 'Reviewer');
+    await watch.renameSeat('r1', 'codex', '');
+    await watch.rebindSeat('r1', 'codex', agent: 'dsh', session: 'dsh/9', cwd: '/alt', mode: 'bypass');
+    await watch.deleteRoom('r2');
+
+    expect(
+      host.asked.map((req) => (req['op'], req['room'], req['seat'], req['name'], req['agent'], req['session'], req['cwd'], req['mode'])),
+      [
+        ('room-seat-remove', 'r1', 'codex', null, null, null, null, null),
+        ('room-seat-rename', 'r1', 'codex', 'Reviewer', null, null, null, null),
+        ('room-seat-rename', 'r1', 'codex', '', null, null, null, null),
+        ('room-seat-rebind', 'r1', 'codex', null, 'dsh', 'dsh/9', '/alt', 'bypass'),
+        ('room-delete', 'r2', null, null, null, null, null, null),
+      ],
+    );
+
+    // Tombstone on hive index drops r2 and records it in deletedRooms.
+    host.node.append('hive', {'room': 'r2', 'deleted': true}, {'k': 'r/r2', 'x': 'r/r2'});
+    var view = await until((v) => !v.rooms.containsKey('r2') && v.deletedRooms.contains('r2'));
+    expect(view.rooms.keys, ['r1']);
+
+    // Tombstone record on t/r1 drops r1 as well.
+    host.record('r1', 2, {'by': 'you', 'deleted': true});
+    view = await until((v) => !v.rooms.containsKey('r1') && v.deletedRooms.contains('r1'));
+    expect(view.rooms, isEmpty);
+    expect(view.deletedRooms, containsAll(['r1', 'r2']));
   });
 }

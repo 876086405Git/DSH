@@ -74,19 +74,20 @@ Future<void> main() async {
       ),
     ),
   );
+  var alive = false;
   try {
-    await _walk();
+    alive = await _walk();
   } catch (error, stack) {
     _errors.add('walk: $error\n$stack');
   }
   await _cleanup();
   _write();
-  exit(0);
+  exit(alive && _errors.isEmpty ? 0 : 1);
 }
 
 // ── what it does ────────────────────────────────────────────────────────────
 
-Future<void> _walk() async {
+Future<bool> _walk() async {
   var alive = true;
   Future<void> step(String name, Future<Object?> Function() body, {bool needed = true}) async {
     if (!alive) {
@@ -222,6 +223,7 @@ Future<void> _walk() async {
     await _shot('10-removed');
     return {'removed': name, 'on screen': _texts()};
   }, needed: false);
+  return alive;
 }
 
 Future<void> _cleanup() async {

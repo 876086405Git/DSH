@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.notify
 
+import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.phone.Json
 
 /**
@@ -48,7 +49,7 @@ data class LiveContent(
     val accentArgb: Int? = null,
     /** Extra concurrent runs or pending items (0 = single). */
     val badgeCount: Int = 0,
-    /** App locale ("zh" | "en"); part of equality so language changes trigger immediate repost. */
+    /** App locale ("zh" | "en" | "ja" | "ru" | "es" | "ko"); part of equality so language changes trigger immediate repost. */
     val locale: String? = null,
     /** Whether Dart permits stopping this running session inline (defaults true for legacy callers). */
     val stopAllowed: Boolean = true,
@@ -123,7 +124,7 @@ data class LiveContent(
                 hasActiveRuns = (raw("hasActiveRuns") as? Boolean) ?: (kind == Kind.RUNNING),
                 accentArgb = (raw("accentArgb") as? Number)?.toInt(),
                 badgeCount = (raw("badgeCount") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
-                locale = trimmed("locale", 16)?.takeIf { it == "zh" || it == "en" },
+                locale = AppStrings.supportedLanguage(trimmed("locale", 16)),
                 stopAllowed = (raw("canStop") as? Boolean) ?: true,
             )
         }

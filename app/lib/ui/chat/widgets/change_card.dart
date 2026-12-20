@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../plugins/native/native_message_scope.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../diff_page.dart';
@@ -24,15 +25,25 @@ import '../../common/brief_notice.dart';
 ///
 /// 最多列 [shownCount] 个文件;点文件直接打开那个文件,点底栏从第一个看起。
 class ChangeCard extends StatelessWidget {
-  const ChangeCard({super.key, required this.files});
+  const ChangeCard({super.key, required this.files, this.sessionId, this.backend});
 
   final List<FileChange> files;
+  final String? sessionId;
+  final String? backend;
 
   /// 卡片上最多列几个文件。
   static const shownCount = 3;
 
   void _open(BuildContext context, int index) {
-    Navigator.of(context).push(ChangeDiffPage.route(files, initialIndex: index));
+    final scope = NativeMessageScope.maybeOf(context);
+    Navigator.of(context).push(
+      ChangeDiffPage.route(
+        files,
+        initialIndex: index,
+        sessionId: sessionId ?? scope?.sessionId,
+        backend: backend ?? scope?.backend ?? 'dsh',
+      ),
+    );
   }
 
   @override

@@ -21,6 +21,11 @@ function installedVersion(dir) {
   }
 }
 
+/** Synchronous version of the host-installed Claude Agent SDK, or undefined when missing. */
+export function claudeSdkInstalledVersion(dataRoot) {
+  return installedVersion(claudeSdkDir(dataRoot));
+}
+
 /** The Claude Code runtime an installed SDK carries for this platform; it signs in a host that has no `claude` of its own. */
 export function bundledClaude(dataRoot) {
   const scope = join(claudeSdkDir(dataRoot), 'node_modules', '@anthropic-ai');
@@ -42,11 +47,11 @@ export function useInstalledClaudeSdk(module, dataRoot) {
   return true;
 }
 
-export async function installClaudeSdk(dataRoot, version, { signal, onProgress } = {}) {
+export async function installClaudeSdk(dataRoot, version, { signal, onProgress, env } = {}) {
   const dir = claudeSdkDir(dataRoot);
   mkdirSync(dir, { recursive: true });
   if (!existsSync(join(dir, 'package.json'))) writeFileSync(join(dir, 'package.json'), '{"private":true}\n');
-  const result = await installPackages([{ name: PACKAGE, version }], { directory: dir, signal, onProgress });
+  const result = await installPackages([{ name: PACKAGE, version }], { directory: dir, signal, onProgress, env });
   const ok = result.code === 0 && !signal?.aborted && installedVersion(dir) === version;
   if (signal?.aborted) result.tail.push('SDK installation was cancelled.');
   else if (result.code === 0 && !ok) result.tail.push(`Expected ${PACKAGE}@${version} was not installed.`);

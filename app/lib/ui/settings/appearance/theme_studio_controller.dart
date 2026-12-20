@@ -34,7 +34,7 @@ enum ThemeImageSlot {
 
 const _fontExtensions = ['.ttf', '.otf'];
 
-String _t(String zh, String en) => AppLocale.isEnglish ? en : zh;
+String _t(String zh, String en) => AppLocale.usesEnglishFallback ? en : zh;
 
 Future<({String name, Uint8List bytes})?> _pickBounded(List<String> extensions, int maxBytes) async {
   final picked = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: extensions);
@@ -158,7 +158,7 @@ class ThemeStudioController extends ChangeNotifier {
     // A new theme is the user's own: the template's titles, tags and attribution stay behind.
     return ThemePack(
       id: id,
-      name: AppLocale.isEnglish ? '${base.displayName('en')} · Custom' : '${base.name} · 自定义',
+      name: AppLocale.usesEnglishFallback ? '${base.displayName('en')} · Custom' : '${base.name} · 自定义',
       description: base.description,
       palette: base.palette,
       surfaces: base.surfaces,
@@ -531,7 +531,7 @@ class ThemeStudioController extends ChangeNotifier {
       final picked = await _pickBounded(const ['png', 'webp', 'gif'], themeImageByteCap);
       if (picked != null) useImage(slot, picked.bytes);
     } on ThemeImportException catch (e) {
-      fail(themeImportProblemText(e, english: AppLocale.isEnglish));
+      fail(themeImportProblemText(e, english: AppLocale.usesEnglishFallback));
     } on Object {
       fail(_t('读取图片失败。', 'Could not read the image.'));
     }
@@ -588,7 +588,7 @@ class ThemeStudioController extends ChangeNotifier {
       final picked = await _pickBounded(const ['ttf', 'otf'], themeFontByteCap);
       if (picked != null) await useFont(role, picked.name, picked.bytes);
     } on ThemeImportException catch (e) {
-      fail(themeImportProblemText(e, english: AppLocale.isEnglish));
+      fail(themeImportProblemText(e, english: AppLocale.usesEnglishFallback));
     } on Object {
       fail(_t('读取字体失败。', 'Could not read the font.'));
     }

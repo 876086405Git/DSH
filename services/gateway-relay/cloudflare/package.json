@@ -1,0 +1,20 @@
+{
+  "name": "dsh-go-gateway-relay-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Workers + Durable Objects backend for dsh-go-relay/1",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/worker.js",
+    "./do": "./src/relay-do.js",
+    "./crypto": "./src/crypto.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}

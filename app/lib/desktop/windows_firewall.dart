@@ -1,6 +1,6 @@
 // Windows Firewall elevation bridge (docs/design/desktop.md, "Windows 防火墙"):
 // asks the Windows runner (`dsh/windows` -> ShellExecuteExW("runas")) to add a
-// Private-network inbound allow rule for the bundled `node.exe`, replacing any
+// Private-network inbound allow rule for the host's `node.exe`, replacing any
 // prior block or stale-path rules. Never prompts automatically; callers invoke
 // [allowHost] only after explicit user consent.
 
@@ -18,7 +18,7 @@ enum WindowsFirewallOutcome {
   /// The user dismissed or declined the UAC prompt (`ERROR_CANCELLED`).
   cancelled,
 
-  /// Not running on Windows or the native runner channel is absent.
+  /// No known host program, not on Windows, or the native channel is absent.
   unavailable,
 
   /// Elevation or `netsh` failed (see [WindowsFirewallResult.code]).

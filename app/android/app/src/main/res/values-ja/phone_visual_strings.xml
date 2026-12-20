@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_log_coordinate">座標ジェスチャー %1$s · %2$s</string>
+    <string name="phone_confirm_coordinate_long">「%1$s」のスクリーンショット位置 (%2$s, %3$s) を長押し</string>
+    <string name="phone_confirm_coordinate_swipe">「%1$s」で (%2$d,%3$d) から (%4$d,%5$d) へ %6$d ms スワイプ</string>
+    <string name="phone_status_coordinate">スクリーンショット上でジェスチャーを実行</string>
+</resources>

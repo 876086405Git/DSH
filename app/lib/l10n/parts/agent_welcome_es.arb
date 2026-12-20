@@ -1,0 +1,21 @@
+{
+  "agentWelcomeStarting": "Iniciando…",
+  "agentIntroClaude": "Agente de programación impulsado por Claude",
+  "agentIntroCodex": "Agente de programación de OpenAI",
+  "agentIntroAgy": "Agente de programación de Google",
+  "agentIntroPi": "Agente de programación ligero de código abierto",
+  "agentTipDetails": "Toca el título arriba para ver progreso, subagentes y cambios",
+  "agentTipHistory": "Las sesiones anteriores están en la barra lateral; toca una para retomarla",
+  "agentSuggestExplain": "Explica este proyecto",
+  "agentSuggestExplainHint": "Estructura, entrada y ejecución",
+  "agentSuggestExplainPrompt": "Lee el proyecto en esta carpeta y explica qué hace, cómo está organizado el código, dónde empieza y cómo ejecutarlo en local.",
+  "agentSuggestFix": "Busca y corrige un bug",
+  "agentSuggestFixHint": "Reproducir, corregir y verificar",
+  "agentSuggestFixPrompt": "Encuentra un bug real en este proyecto: explica cómo reproducirlo, corrígelo y ejecuta las pruebas o comprobaciones pertinentes para confirmar que quedó resuelto.",
+  "agentSuggestTests": "Añade pruebas",
+  "agentSuggestTestsHint": "Donde más falten",
+  "agentSuggestTestsPrompt": "Encuentra la lógica más importante de este proyecto que tenga menos pruebas, añade pruebas para ella y haz que pasen.",
+  "agentSuggestChanges": "Revisa cambios recientes",
+  "agentSuggestChangesHint": "Commits y ediciones locales",
+  "agentSuggestChangesPrompt": "Revisa los commits recientes y los cambios sin confirmar de este repositorio, resume en qué se está trabajando y señala los problemas evidentes."
+}

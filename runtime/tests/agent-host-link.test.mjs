@@ -197,6 +197,7 @@ test('phone runtime sets here.phone on its hive feed while desktop omits it', as
     process.env.DSH_GO_RUNTIME_ROOT = '/fixture-phone';
     const phone = await fixture(t, BridgeHub, { peers: [] });
     await phone.hub.rooms.ready;
+    phone.hub.rooms.look();
     await new Promise(resolve => setTimeout(resolve, 200));
     const phoneHere = [...phone.hub.node.feed('hive').entries.values()].map(([, body]) => body).find(body => body.here)?.here;
     assert.equal(phoneHere?.phone, true);
@@ -204,6 +205,7 @@ test('phone runtime sets here.phone on its hive feed while desktop omits it', as
     delete process.env.DSH_GO_RUNTIME_ROOT;
     const desktop = await fixture(t, HostHub, { peers: [] });
     await desktop.hub.rooms.ready;
+    desktop.hub.rooms.look();
     await new Promise(resolve => setTimeout(resolve, 200));
     const desktopHere = [...desktop.hub.node.feed('hive').entries.values()].map(([, body]) => body).find(body => body.here)?.here;
     assert.equal(desktopHere?.phone, undefined);

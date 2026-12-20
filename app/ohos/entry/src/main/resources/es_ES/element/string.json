@@ -1,0 +1,80 @@
+{
+  "string": [
+    {
+      "name": "phone_reminder_close",
+      "value": "Cerrar"
+    },
+    {
+      "name": "module_desc",
+      "value": "Descripción del módulo"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Descripción"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "DSH Go"
+    },
+    {
+      "name": "mic_reason",
+      "value": "Se usa para la entrada de voz y las grabaciones que inicias."
+    },
+    {
+      "name": "shortcut_new_chat",
+      "value": "Nuevo chat"
+    },
+    {
+      "name": "shortcut_voice_input",
+      "value": "Entrada de voz"
+    },
+    {
+      "name": "dsh_pasteboard_reason",
+      "value": "Lee el portapapeles cuando eliges Pegar."
+    },
+    {
+      "name": "dsh_paste_prompt",
+      "value": "Toca el botón Pegar del sistema para permitir esta lectura del portapapeles."
+    },
+    {
+      "name": "dsh_paste_cancel",
+      "value": "Cancelar"
+    },
+    {
+      "name": "dsh_voice_stop",
+      "value": "Un complemento está escuchando. Toca para detener"
+    },
+    {
+      "name": "dsh_paste_denied",
+      "value": "No se autorizó el pegado. Vuelve a tocar el botón Pegar."
+    },
+    {
+      "name": "dsh_paste_empty",
+      "value": "No hay texto en el portapapeles para pegar."
+    },
+    {
+      "name": "dsh_paste_failed",
+      "value": "No se pudo leer el portapapeles. Inténtalo de nuevo o escribe el texto manualmente."
+    },
+    {
+      "name": "companion_widget_label",
+      "value": "Sala de compañera"
+    },
+    {
+      "name": "companion_widget_description",
+      "value": "Está en tu pantalla de inicio. Toca para visitarla."
+    },
+    {
+      "name": "companion_widget_name",
+      "value": "Chica ballena"
+    },
+    {
+      "name": "companion_widget_waiting",
+      "value": "Te espera en la sala"
+    },
+    {
+      "name": "companion_widget_asleep",
+      "value": "Dormida"
+    }
+  ]
+}

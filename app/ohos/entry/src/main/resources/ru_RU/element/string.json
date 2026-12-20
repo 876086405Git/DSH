@@ -1,0 +1,80 @@
+{
+  "string": [
+    {
+      "name": "phone_reminder_close",
+      "value": "Закрыть"
+    },
+    {
+      "name": "module_desc",
+      "value": "Описание модуля"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Описание"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "DSH Go"
+    },
+    {
+      "name": "mic_reason",
+      "value": "Используется для голосового ввода и записи звука по вашей команде."
+    },
+    {
+      "name": "shortcut_new_chat",
+      "value": "Новый чат"
+    },
+    {
+      "name": "shortcut_voice_input",
+      "value": "Голосовой ввод"
+    },
+    {
+      "name": "dsh_pasteboard_reason",
+      "value": "Чтение буфера обмена при нажатии «Вставить»."
+    },
+    {
+      "name": "dsh_paste_prompt",
+      "value": "Нажмите системную кнопку «Вставить», чтобы разрешить чтение буфера обмена."
+    },
+    {
+      "name": "dsh_paste_cancel",
+      "value": "Отмена"
+    },
+    {
+      "name": "dsh_voice_stop",
+      "value": "Плагин слушает. Нажмите, чтобы остановить"
+    },
+    {
+      "name": "dsh_paste_denied",
+      "value": "Вставка не разрешена системой. Нажмите кнопку «Вставить» ещё раз."
+    },
+    {
+      "name": "dsh_paste_empty",
+      "value": "В буфере обмена нет текста для вставки."
+    },
+    {
+      "name": "dsh_paste_failed",
+      "value": "Не удалось прочитать буфер обмена. Повторите попытку или введите текст вручную."
+    },
+    {
+      "name": "companion_widget_label",
+      "value": "Комната компаньона"
+    },
+    {
+      "name": "companion_widget_description",
+      "value": "Она на главном экране. Нажмите, чтобы зайти"
+    },
+    {
+      "name": "companion_widget_name",
+      "value": "Девочка-кит"
+    },
+    {
+      "name": "companion_widget_waiting",
+      "value": "Ждёт тебя в комнате"
+    },
+    {
+      "name": "companion_widget_asleep",
+      "value": "Спит"
+    }
+  ]
+}

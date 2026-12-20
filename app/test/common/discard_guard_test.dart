@@ -100,9 +100,10 @@ void main() {
         MemorySecretStore({SshSecrets.passwordKey(sampleSsh.id): 'saved-password'}),
       ),
     ]);
+    expect(find.text('已保存密码（留空保持不变）'), findsOneWidget);
     expect(
       find.byWidgetPredicate((widget) => widget is TextField && widget.controller?.text == 'saved-password'),
-      findsOneWidget,
+      findsNothing,
     );
     await leave(tester, navigator);
   });

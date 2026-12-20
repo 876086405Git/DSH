@@ -27,14 +27,14 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 
 ### 连接
 
-一条可靠的字节流（先是局域网 TCP，以后的 P2P 和中转也是它），里面是 `u16` 大端长度加一条 Noise 消息。握手用 `Noise_IK_25519_ChaChaPoly_SHA256`，prologue 是 `dsh-go-gateway/1`：发起方事先知道主机的公钥，双方的长期密钥就是身份，没有账号。
+一条可靠的字节流（局域网 TCP、跨网自建零知识盲中继 [`dsh-go-relay/1`](gateway-relay.md)，或经中继带内协商升级的 WebRTC P2P 数据通道），里面是 `u16` 大端长度加一条 Noise 消息。握手用 `Noise_IK_25519_ChaChaPoly_SHA256`，prologue 是 `dsh-go-gateway/1`：发起方事先知道主机的公钥，双方的长期密钥就是身份，没有账号。普通重连时若同时配置了局域网地址与中继，发起方先给局域网短暂领先窗口再与中继竞速，只允许胜出路径发送激活 ping；一次性配对时严格先试局域网再回落中继，避免双路抢耗配对口令。
 
 握手的两条消息各带一段 JSON：
 
 | 方向 | 内容 |
 |---|---|
-| 发起 → 主机 | `{v:1, name, platform, pair?}`，`pair` 是配对口令 |
-| 主机 → 发起 | `{v:1, name, id, platform, version, token}`，或 `{v:1, error}`，然后关闭 |
+| 发起 → 主机 | `{v:1, name, platform, pair?, caps?}`，`pair` 是配对口令，`caps` 为可选能力列表（如 `["p2p"]`） |
+| 主机 → 发起 | `{v:1, name, id, platform, version, token, caps?, iceServers?}`，或 `{v:1, error}`，然后关闭 |
 
 `error` 是 `unknown`（没配对过或已移除）、`expired`（口令过期或用过）、`version`。`token` 是主机 HTTP 接口的令牌，只在加密连接里给。
 
@@ -44,7 +44,7 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 
 | 类型 | 名字 | 内容 |
 |---|---|---|
-| 0 | open | `{service}`：`agents`（主机自己的端口）、`dsh`、`hive` |
+| 0 | open | `{service}`：`agents`（主机自己的端口）、`dsh`、`hive`、`p2p`（经中继连接时的带内 WebRTC 信令流） |
 | 1 | data | 字节 |
 | 2 | end | 这一侧写完了 |
 | 3 | reset | 出错或不要了，内容是原因 |
@@ -57,9 +57,9 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 
 主机生成口令，5 分钟有效、只能用一次，二维码和可复制的链接是同一个东西：
 
-`dshgo://pair?v=1&k=<公钥 base64url>&s=<口令 base64url>&n=<名字>&a=<ip:port>,<ip:port>`
+`dshgo://pair?v=1&k=<公钥 base64url>&s=<口令 base64url>&n=<名字>&a=<ip:port>,<ip:port>[&r=<中继 URL>]`
 
-扫码的一方依次试这些地址，把口令放进握手。成功后双方互相记住公钥，以后只认公钥。任何一方都能移除对方，移除后马上断开。
+`a` 与 `r` 至少存在其一：局域网配对只带 `a`，开启自建中继后附带规范化 `http(s)://` 地址 `r`（纯中继链接可省略 `a`）。扫码的一方先依次试局域网地址，不通再走 `r` 中继，把口令放进握手（若自建中继启用了 `RELAY_TOKEN`，客户端提示输入访问令牌并仅存于本机安全存储）。成功后双方互相记住公钥（以及可选中继地址），以后只认公钥。任何一方都能移除对方，移除后马上断开并清理对应中继令牌。
 
 主机默认不对外监听。第一次打开配对页才开始监听，配对过设备就一直开着；移除最后一台设备就关掉。
 
@@ -85,19 +85,39 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 
 ### 电脑之间
 
-两台电脑配对后直接连一条 `hive` 流（每行一个 JSON 的蜂巢帧，放行规则和经手机时相同：`hive`、`t/…`、`to/…`），手机不在也能一起干活。手机连着两台电脑时可以替它们牵线：向一台要配对链接，交给另一台的 `POST /dsh-go/v1/gateway {"action":"join","link"}`。
+两台电脑配对后直接连一条 `hive` 流（每行一个 JSON 的蜂巢帧，放行规则和经手机时相同：`hive`、`t/…`、`to/…`），手机不在也能一起干活。手机连着两台电脑时可以替它们牵线：向一台要配对链接，交给另一台的 `POST /dsh-go/v1/gateway {"action":"join","link","relayToken?"}`。若对端通过自建中继可达，重连时同样先试局域网与 UDP 发现，失败后自动回落中继。
 
 ### 接口
 
 `/dsh-go/v1/gateway`，只给持有主机令牌的一方：
 
-- `GET` → `{v:1, id, name, listening, port, addresses, firewall, pairing: {link, expires}|null, devices: [{id, name, platform, kind: "app"|"computer", online, path: "lan"|"p2p"|"relay"|null, lastSeen}]}`
+- `GET` → `{v:1, id, name, listening, port, addresses, firewall, relay: {enabled, url, hasToken, status: "off"|"connecting"|"connected"|"error", error}, pairing: {link, expires}|null, devices: [{id, name, platform, kind: "app"|"computer", online, path: "lan"|"p2p"|"relay"|null, lastSeen}]}`（`relay` 永不回传令牌明文）
 - `GET ?watch=1` → 同样内容的 SSE，变了就发
-- `POST {"action":"pair"}`、`{"action":"cancel"}`、`{"action":"join","link"}`、`{"action":"rename","name"}`、`{"action":"remove","id"}`
+- `POST {"action":"pair"}`、`{"action":"cancel"}`、`{"action":"join","link","relayToken?"}`、`{"action":"rename","name"}`、`{"action":"remove","id"}`、`{"action":"firewall"}`、`{"action":"relay","enabled?","url?","token?"}`（`url`/`token` 传 `null` 或空串清空，省略则保持不变）
 
-### 以后
+命令行（`dsh-go-agents`）：
 
-不在一个网络时的 P2P 和中转换的只是字节流，握手以上都不动。中转看到的是密文。
+- `dsh-go-agents pair [--relay <url>] [--relay-token <tok>] [--json]` — 生成配对链接（可同时配置中继）
+- `dsh-go-agents join <link> [--relay-token <tok>] [--json]` — 加入另一台电脑（支持 `&r=` 中继链接）
+- `dsh-go-agents relay status | set <url> [--token <tok>] | on | off [--json]` — 查看或配置自建中继
+- `dsh-go-agents devices [--json]` — 列出已配对设备与当前连接路径（`lan` / `relay` / `offline`）
+
+### 经中继带内 P2P 直连升级
+
+当连接通过中继建立且双方在握手 JSON 中均声明 `caps: ["p2p"]` 时，发起方在后台自动发起加密带内 WebRTC 升级，不阻塞中继会话的立即使用：
+
+1. 在既有加密中继会话上打开 `p2p` 流，以按行分隔的 UTF-8 JSON（单行上限 128 KiB，每侧最多 64 条 trickle ICE，默认 15 秒超时）交换 `offer`（附合并后的 `iceServers`，来源依次为中继 `ready`、主机握手回包与默认公共 STUN）、`answer`、`ice` 与出错时的 `abort`。
+2. 协商有序二进制 DataChannel **`dsh-gw`**；通道上采用与远程传输一致的 `RTCH` 12 字节大端分片协议（`<= 8 KiB` 透传，`> 8 KiB` 按 8 KiB 切块重组），将其封装为标准网关字节流。
+3. `dsh-gw` 打开后，在其上重新执行完整的 `dsh-go-gateway/1` Noise IK 握手并发送激活 `ping`；客户端原子切换活跃会话至 `p2p` 并关闭旧中继会话，主机收到首条可解密传输帧后将路径切换为 `p2p`，上层本地转发端口与 `ComputerLink` 在线状态保持不断。
+4. 任一环节失败、对方未声明 `p2p` 或超时（含无 `flutter_webrtc` 的鸿蒙端）均静默回退并关闭临时 Peer，不中断当前中继连接。
+
+### 内置 DSH Remote 账号与同密钥统一路由
+
+独立 Agent 主机内置 ds-harness-remote 支持（`/dsh-go/v1/remote-account` GET/POST 与 `?watch=1` SSE）：
+
+- **同密钥统一身份**：主机默认复用网关的 32 字节 X25519 公钥注册 `role:'host'`（仅在 409 / 吊销时轮换），并注册伴随 `role:'client'`（配对受限模式自动降级为 `hostOnly`）。移动端按 `identityKey` 自动合并同一台电脑的已配对条目与 DSH Remote 列表，不再重复显示。
+- **智能路由回落**：已配对电脑优先走网关路径（局域网 → 自建 `dsh-go-relay/1` + 带内 WebRTC P2P）；离线或离开局域网且未配自建中继返回 `unreachable` 时，若同账号下存在同密钥在线 DSH Remote 主机，自动核验相同 32 字节公钥并回落至 DSH Remote（不绕过 `keyChanged` 校验），且无 DSH 引擎时保持 `hasDsh: false`（agents-only 模式正常工作）。
+- **多主机并发蜂巢**：客户端 `RemoteAccount` 按主机 ID 维护并发连接池；手机蜂巢可同时接入多台 DSH Remote 主机，桌面「设备」页登录后可一键让同账号下多台其他电脑并发「加入蜂巢 / 断开」。
 
 ## 界面
 
@@ -110,6 +130,6 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 - **蜂巢宽屏**：左边群列表，中间蜂巢图，右边动态，一屏看全。
 - **鼠标和键盘**：悬停有反馈；右键等于长按；`Ctrl+K` 搜索、`Ctrl+N` 新对话、`Ctrl+1…4` 切换、`Ctrl+B` 左栏、`Ctrl+,` 设置、`Esc` 返回；Enter 发送、Shift+Enter 换行。
 - **首次打开**三步：扫描这台电脑（Agent 一个个亮起来，已登录、要登录、可安装）→ 扫码连手机（可跳过）→ 开始。不要求先装 DSH 或填 Key。
-- **设备页**：左边二维码，右边已连设备；扫上的一刻二维码化成那台设备。
+- **设备页**：左边二维码，右边分两组排布——上方为已连设备、双操作条（加入另一台电脑 / 添加 SSH 主机）与 SSH 主机卡片（支持免装 DSH 的仅 Agent 模式与 TOFU 门禁蜂巢开关），下方以「跨网连接」分区展示免登录自建中继卡片（开关、自建中继地址、只写访问令牌与独立部署说明）及可选 DSH Remote 卡片（服务器地址、OAuth / 手机 8 位扫码配对 / 邮箱密码与 2FA 登录、主机上线状态、同账号多主机一键加入蜂巢）；扫上的一刻二维码化成那台设备。
 
 手机专属的功能（手机操控、悬浮宠物、看屏、系统灵动岛、手机运行环境）在桌面上不出现。

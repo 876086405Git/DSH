@@ -1,0 +1,17 @@
+{
+  "agentCustomTitle": "カスタムエージェント",
+  "agentCustomIntro": "ACP に対応したコマンドラインエージェントを追加して、このホスト上で実行できます。",
+  "agentCustomEmpty": "カスタムエージェントはまだありません",
+  "agentCustomAdd": "エージェントを追加",
+  "agentCustomAdding": "追加中…",
+  "agentCustomLoadFailed": "カスタムエージェントを読み込めませんでした",
+  "agentCustomPresets": "定番",
+  "agentCustomCommand": "コマンド",
+  "agentCustomCommandHelper": "ホスト上で実行されます。あらかじめホストにインストールしてください。",
+  "agentCustomRuns": "実行コマンド",
+  "agentCustomCopyCommand": "コマンドをコピー",
+  "agentCustomRemoveTitle": "「{name}」を削除しますか？",
+  "agentCustomRemoveBody": "このホストのエージェント一覧から外すだけで、プログラム自体はアンインストールされません。",
+  "agentCustomRemoveFailed": "削除できませんでした：{detail}",
+  "agentCustomEntryHint": "ACP に対応したコマンドラインエージェントを追加"
+}

@@ -19,6 +19,7 @@ import 'package:dsh_app/state/drawer_view_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -573,6 +574,61 @@ void main() {
       await container.read(desktopLayoutProvider.notifier).setFolded(false);
       await _settle(tester, 35);
       expect(tester.getRect(find.byType(DesktopSidebar)).width, closeTo(256.0, 0.5));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('DesktopSidebar features key aligns beside settings at 256px and stacks above settings at 68px', (
+    tester,
+  ) async {
+    for (final brightness in Brightness.values) {
+      useDesktop(tester, const Size(1180, 760));
+      mockClipboard(tester);
+      await tester.pumpWidget(
+        desktopApp(
+          brightness: brightness,
+          overrides: desktopOverrides(
+            layout: const DesktopLayout(loaded: true, sidebarWidth: 256),
+          ),
+        ),
+      );
+      await _settle(tester);
+
+      final sidebarFinder = find.byType(DesktopSidebar);
+      final featuresFinder = find.byKey(const ValueKey('desktop-sidebar-features'));
+      final settingsFinder = find.descendant(of: sidebarFinder, matching: find.byIcon(AppIcons.settings));
+      expect(featuresFinder, findsOneWidget);
+      expect(settingsFinder, findsOneWidget);
+
+      final openSidebar = tester.getRect(sidebarFinder);
+      final openFeatures = tester.getRect(featuresFinder);
+      final openSettings = tester.getRect(settingsFinder);
+      expect(openSidebar.width, closeTo(256.0, 0.5));
+      expect(openFeatures.left, greaterThanOrEqualTo(openSidebar.left));
+      expect(openFeatures.right, lessThan(openSettings.left));
+      expect(openFeatures.bottom, lessThanOrEqualTo(openSidebar.bottom));
+      expect(openFeatures.center.dy, closeTo(openSettings.center.dy, 0.5));
+
+      // Fold to 68px: features stacks cleanly above settings on the icon axis with zero overflow.
+      final container = ProviderScope.containerOf(tester.element(sidebarFinder));
+      await container.read(desktopLayoutProvider.notifier).setFolded(true);
+      await _settle(tester, 35);
+
+      final foldedSidebar = tester.getRect(sidebarFinder);
+      final foldedFeatures = tester.getRect(featuresFinder);
+      final foldedSettings = tester.getRect(settingsFinder);
+      expect(foldedSidebar.width, closeTo(68.0, 0.5));
+      expect(foldedFeatures.left, greaterThanOrEqualTo(foldedSidebar.left));
+      expect(foldedFeatures.right, lessThanOrEqualTo(foldedSidebar.right));
+      expect(foldedFeatures.bottom, lessThan(foldedSettings.top));
+      expect(foldedSettings.bottom, lessThanOrEqualTo(foldedSidebar.bottom));
+      expect(foldedFeatures.center.dx, closeTo(foldedSettings.center.dx, 0.5));
+      expect(foldedFeatures.center.dx, closeTo(foldedSidebar.left + DesktopSidebar.iconCentre, 0.5));
+
+      // Unfold back to 256px without any layout exceptions during transition.
+      await container.read(desktopLayoutProvider.notifier).setFolded(false);
+      await _settle(tester, 35);
+      expect(tester.getRect(sidebarFinder).width, closeTo(256.0, 0.5));
       expect(tester.takeException(), isNull);
     }
   });

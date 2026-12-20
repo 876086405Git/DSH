@@ -134,7 +134,7 @@ String? _summary(
   required bool officialReady,
 }) {
   if (conn == null || snapshot == null) return null;
-  final remote = !conn.isLocal;
+  final remote = !conn.isThisDevice;
   final bool deepSeek;
   if (remote) {
     deepSeek = catalogHasDeepSeek(ref.watch(modelCatalogProvider).value);
@@ -174,7 +174,7 @@ class _OfficialAccounts extends ConsumerWidget {
     final l10n = context.l10n;
     final conn = ref.watch(activeConnectionProvider).value;
     final Widget row;
-    if (conn != null && !conn.isLocal) {
+    if (conn != null && !conn.isThisDevice) {
       final ready = catalogHasDeepSeek(ref.watch(modelCatalogProvider).value);
       row = ListPageRow(
         leading: const Monogram('DeepSeek'),

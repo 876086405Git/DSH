@@ -8,13 +8,14 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_known_state.dart';
-import '../../state/connection_state.dart';
 import '../chat/agent/agent_mark.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
+import 'agent_custom_page.dart';
+import 'agent_scan_widgets.dart';
 import 'agent_settings_page.dart';
 import 'agent_sign_in_page.dart';
 import 'agents_page.dart';
@@ -36,9 +37,7 @@ class AgentBackendSection extends ConsumerWidget {
     if (snapshot case AsyncData(value: null)) return const SizedBox.shrink();
     final choice = ref.watch(agentBackendChoiceProvider);
     final backends = snapshot.value?.backends ?? const <AgentBackendInfo>[];
-    final hasNativeDsh = hostHasNativeDsh(
-      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
-    );
+    final hasNativeDsh = ref.watch(activeHostHasNativeDshProvider);
     final acpDshInstalled = backends.any((b) => b.id == acpDshBackendId && b.installed);
     final showNativeDsh = hasNativeDsh || !acpDshInstalled;
     // Native adapters and agy always show (they explain how to get them);
@@ -68,16 +67,34 @@ class AgentBackendSection extends ConsumerWidget {
             leading: const SizedBox.square(dimension: 16, child: CircularProgressIndicator.adaptive(strokeWidth: 2)),
             title: l10n.agentBackendDetecting,
           )
-        else if (snapshot.hasError && backends.isEmpty)
+        else if (snapshot.hasError && backends.isEmpty) ...[
           SettingsTile(
+            key: const ValueKey('agent-detect-failed-tile'),
             icon: AppIcons.refresh,
             tinted: false,
             title: l10n.agentBackendDetectFailed,
+            subtitle: agentDetectErrorReason(l10n, snapshot.error!),
             onTap: () => ref.read(agentBackendsRefreshProvider.notifier).refresh(),
           ),
-        for (final backend in shown) _backendRow(context, ref, backend, choice, installs[backend.id]),
-        if (backends.isNotEmpty)
           SettingsTile(
+            key: const ValueKey('agent-detect-failed-manual-path'),
+            leading: const AgentMark.icon(AppIcons.enterPath),
+            title: l10n.agentScanManualConfig,
+            subtitle: l10n.agentScanManualConfigHint,
+            onTap: () => unawaited(showManualAgentPathSheet(context, ref)),
+          ),
+          SettingsTile(
+            key: const ValueKey('agent-detect-failed-custom-agent'),
+            leading: const AgentMark.icon(AppIcons.add),
+            title: l10n.agentCustomTitle,
+            subtitle: l10n.agentCustomEntryHint,
+            onTap: () => _open(context, AgentCustomAgentsPage.route()),
+          ),
+        ],
+        for (final backend in shown) _backendRow(context, ref, backend, choice, installs[backend.id]),
+        if (backends.isNotEmpty || snapshot.hasError)
+          SettingsTile(
+            key: const ValueKey('agent-backend-manage-tile'),
             leading: const AgentMark.icon(AppIcons.configure),
             title: l10n.agentsManage,
             subtitle: l10n.agentsManageHint,
@@ -162,7 +179,13 @@ class AgentBackendSection extends ConsumerWidget {
   }
 
   Future<void> _tap(BuildContext context, WidgetRef ref, AgentBackendInfo backend) async {
-    if (backend.installVersion != null) return installAgentWithNotice(context, ref, backend);
+    if (backend.isChecking) return _open(context, AgentSettingsPage.route(backend.id));
+    if (backend.stale) {
+      if (agentBackendCanInstall(backend)) return installAgentWithNotice(context, ref, backend);
+      return _open(context, AgentSettingsPage.route(backend.id));
+    }
+    if (backend.isBroken) return _open(context, AgentSettingsPage.route(backend.id));
+    if (!backend.installed && backend.installVersion != null) return installAgentWithNotice(context, ref, backend);
     // How to get it, on its own page.
     if (!backend.installed) return _open(context, AgentSettingsPage.route(backend.id));
     // Signing in first; the page chooses it once it can run, or on 「仍然使用」.

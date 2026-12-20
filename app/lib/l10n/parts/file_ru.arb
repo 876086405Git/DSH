@@ -1,0 +1,10 @@
+{
+  "fileImageName": "изображение",
+  "fileSharedText": "Отправленный текст.txt",
+  "fileChatFallback": "чат",
+  "fileUploadToHost": "Отправить файлы на компьютер",
+  "fileUploadToHostHint": "В рабочую область этого чата на компьютере, без сжатия",
+  "fileUploadProgress": "Отправка {done}/{total}: {name}",
+  "fileUploadDone": "Отправлено на компьютер: {names}",
+  "fileUploadFailed": "Не удалось отправить на компьютер"
+}

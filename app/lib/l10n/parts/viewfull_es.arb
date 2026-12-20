@@ -1,0 +1,9 @@
+{
+  "viewFullOpen": "Ver en pantalla completa",
+  "viewFullReset": "Restablecer vista",
+  "viewFullPlotHint": "Pellizca para hacer zoom · arrastra para mover · doble toque para restablecer",
+  "viewFullChartHint": "Pellizca para hacer zoom · desliza hacia los lados",
+  "viewFullChart": "Gráfico",
+  "viewFullPlot": "Gráfica de función",
+  "viewFullTable": "Tabla"
+}

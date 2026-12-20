@@ -18,7 +18,7 @@ internal data class SelfUpdateArguments(
             if (!hash.matches(Regex("[a-fA-F0-9]{64}"))) return null
             val version = integer(map["versionCode"])?.takeIf { it > 0 } ?: return null
             val backend = map["backend"] as? String ?: return null
-            if (backend != "shizuku" && backend != "adb") return null
+            if (backend !in setOf("shizuku", "adb", "root")) return null
             val rawPort = map["port"]
             val port = if (rawPort == null) null else {
                 if (backend != "adb") return null

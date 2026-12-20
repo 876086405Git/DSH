@@ -1,0 +1,20 @@
+{
+  "slimTitle": "Modo simple",
+  "slimFooter": "Solo se muestra lo activado; lo desactivado se oculta del menú lateral, Ajustes y consejos. Tus datos se conservan y reaparecen al volver a activarlo. Ocultar la Sala del compañero también desactiva «Siempre contigo».",
+  "slimInterfaceValue": "{mode} · Simple",
+  "slimPets": "Mascota",
+  "slimWhaleIsland": "Tarjeta Isla de la Ballena",
+  "slimCompanionDetail": "Alguien con quien charlar y que te recuerda",
+  "slimTavernDetail": "Importa una tarjeta de personaje y empieza una historia",
+  "slimPetsDetail": "La mascotita que te acompaña en tus chats",
+  "slimWhaleIslandDetail": "Una isla 3D única, solo tuya",
+  "slimCommunityDetail": "El foro y los grupos de la comunidad",
+  "slimStepTitle": "¿Prefieres mantenerlo simple?",
+  "slimStepMessage": "DSH Go hace muchas cosas. Oculta lo que no vayas a usar; puedes cambiarlo cuando quieras en Ajustes › Interfaz.",
+  "slimStepFull": "Completo",
+  "slimStepFullDetail": "Todas las funciones visibles",
+  "slimStepSlimDetail": "Oculta lo que no vayas a usar",
+  "slimPickTitle": "¿Qué prefieres ocultar?",
+  "slimPickMessage": "Lo marcado se ocultará conservando tus datos. Puedes volver a mostrarlo en Ajustes › Interfaz.",
+  "slimPickConfirm": "Ocultar selección"
+}

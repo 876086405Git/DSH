@@ -36,6 +36,17 @@ Subscription? lapsedSubscription(LlmFailure? failure, [String text = '']) {
   return null;
 }
 
+/// A turn that failed for want of DeepSeek's own API key (pi-ai routes are the
+/// 模型渠道, with keys of their own; lapsed subscriptions have their own login).
+bool deepSeekKeyMissing(NoticeChatItem item) {
+  final failure = item.failure;
+  return item.kind == 'error' &&
+      failure != null &&
+      failure.code == 'MISSING_CREDENTIAL' &&
+      !failure.message.startsWith('llm-pi-ai') &&
+      lapsedSubscription(failure, item.text) == null;
+}
+
 /// 说明行行尾的一个键(「重试」「继续」)。
 typedef NoticeAction = ({String label, VoidCallback onPressed});
 
@@ -45,10 +56,18 @@ typedef NoticeAction = ({String label, VoidCallback onPressed});
 /// 出错时图形是 danger 浅底的小方块、文字 danger 色;其余只是一行三级文字,
 /// 不打断阅读。带错误详情的点一下,下面展开原始的错误码和消息。
 class NoticeRow extends StatefulWidget {
-  const NoticeRow({super.key, required this.item, this.action});
+  const NoticeRow({super.key, required this.item, this.action, this.useAccount, this.onAccount = false});
 
   final NoticeChatItem item;
   final NoticeAction? action;
+
+  /// For [deepSeekKeyMissing] while the signed-in DeepSeek account can run
+  /// this conversation: moves it to the account and runs the turn again.
+  final VoidCallback? useAccount;
+
+  /// For [deepSeekKeyMissing] once the conversation runs on the DeepSeek
+  /// account: the key is no longer wanted, so [action] (the retry) stands.
+  final bool onAccount;
 
   @override
   State<NoticeRow> createState() => _NoticeRowState();
@@ -68,10 +87,9 @@ class _NoticeRowState extends State<NoticeRow> {
           return (AppIcons.noApiKey, appL10n.chatSubscriptionExpired(subscriptionLabel(lapsed)));
         }
         if (failure?.code == 'MISSING_CREDENTIAL') {
-          // pi-ai routes are the 模型渠道; the bare one is DeepSeek's key.
-          if (failure!.message.startsWith('llm-pi-ai')) {
-            return (AppIcons.noApiKey, appL10n.chatProviderKeyMissing);
-          }
+          if (!deepSeekKeyMissing(item)) return (AppIcons.noApiKey, appL10n.chatProviderKeyMissing);
+          if (widget.onAccount) return (AppIcons.noApiKey, appL10n.chatMovedToDeepSeekAccount);
+          if (widget.useAccount != null) return (AppIcons.noApiKey, appL10n.chatStillOnApiKeyChannel);
           return (AppIcons.noApiKey, appL10n.chatDeepSeekKeyMissing);
         }
         return (AppIcons.error, turnFailureText(failure?.code, message: failure?.message));
@@ -106,15 +124,22 @@ class _NoticeRowState extends State<NoticeRow> {
     final style = StreamRow.detail(context)?.copyWith(height: 1.45, color: isError ? dsh.danger : null);
 
     // 一行最多一个键:登录失效、缺 Key 有自己的去处,其余用列表给的。
+    final deepSeekMissing = deepSeekKeyMissing(item);
+    final useAccount = widget.useAccount;
     final NoticeAction? action;
     if (lapsed != null) {
       action = (label: l10n.chatSignInAgain, onPressed: () => showSubscriptionLogin(context, lapsed));
+    } else if (deepSeekMissing && widget.onAccount) {
+      action = widget.action;
+    } else if (deepSeekMissing && useAccount != null) {
+      action = (label: l10n.chatUseDeepSeekAccount, onPressed: useAccount);
     } else if (isError && item.failure?.code == 'MISSING_CREDENTIAL') {
-      final pi = item.failure!.message.startsWith('llm-pi-ai');
       action = (
         label: l10n.chatGoToSettings,
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => pi ? const ProvidersPage() : const ApiKeyPage(onboarding: false)),
+          MaterialPageRoute<void>(
+            builder: (_) => deepSeekMissing ? const ApiKeyPage(onboarding: false) : const ProvidersPage(),
+          ),
         ),
       );
     } else {

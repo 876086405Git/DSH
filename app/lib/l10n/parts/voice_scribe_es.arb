@@ -1,0 +1,18 @@
+{
+  "voiceScribeReadFailed": "No se pudo leer la configuración de voz. Inténtalo de nuevo.",
+  "voiceScribeSavedReadFailed": "Guardado. Actualiza para ver los últimos ajustes.",
+  "voiceScribeSaveUnconfirmed": "No se pudo confirmar el guardado. Actualiza o inténtalo de nuevo.",
+  "voiceScribeTitle": "Ajustes de voz",
+  "voiceScribePolishPrompt": "Prompt de pulido",
+  "voiceScribeLanguage": "Idioma de reconocimiento",
+  "voiceScribeRefresh": "Actualizar",
+  "voiceScribeHostChanged": "La conexión cambió. Vuelve a abrir para continuar.",
+  "voiceScribeUnsupported": "Los ajustes de voz no están disponibles en esta conexión.",
+  "voiceScribePluginDefault": "Predeterminado",
+  "voiceScribeBuiltInPrompt": "Prompt integrado",
+  "voiceScribeProviders": "Servicios de reconocimiento",
+  "voiceScribeKeySet": "Clave configurada",
+  "voiceScribeNoKey": "Sin clave",
+  "voiceScribeHotwords": "Palabras clave",
+  "voiceScribeHotwordRules": "{count, plural, one{1 regla} other{{count} reglas}}"
+}

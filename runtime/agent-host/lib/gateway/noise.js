@@ -32,7 +32,7 @@ export function publicKeyOf(privateKey) {
   return createPublicKey(privateObject(privateKey)).export({ format: 'der', type: 'spki' }).subarray(-32);
 }
 
-function dh(privateKey, publicKey) {
+export function dh(privateKey, publicKey) {
   const secret = diffieHellman({ privateKey: privateObject(privateKey), publicKey: publicObject(publicKey) });
   if (secret.every(byte => byte === 0)) throw new NoiseError('INVALID_KEY', 'low-order public key');
   return secret;

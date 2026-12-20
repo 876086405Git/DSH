@@ -511,6 +511,16 @@ export type ManifestId = string
 /** App icon name; unknown names render a generic plugin icon. */
 export type ManifestIconName = string
 
+export type ManifestCapability = "audio" | "voice" | "micro" | "overlay" | "files" | "host-root" | "canvas" | "hooks" | "before-send" | "attach"
+
+/** App-negotiated feature names usable in `requires` and WS hello/welcome `features` (includes app-side features `prompt` and `open-params` that are not declared in `capabilities`). */
+export type ManifestFeature = "audio" | "voice" | "micro" | "overlay" | "files" | "host-root" | "canvas" | "hooks" | "before-send" | "attach" | "prompt" | "open-params"
+
+/** Optional backend filter (dsh, external, * or backend id); omitted means ["dsh"]. */
+export type ManifestBackends = string[]
+
+export type ManifestFileExtension = string
+
 /** A string, or a locale -> string map resolved by the bridge (exact, language, en, zh, first). */
 export type ManifestText = string | {
   [key: string]: string
@@ -519,13 +529,16 @@ export type ManifestText = string | {
 /** Relative to the package directory; must stay inside it. */
 export type ManifestRelativePath = string
 
+/** Static effect(s) executed by the app without invoke. */
+export type ManifestStaticEffectValue = InvokeStaticEffect | InvokeStaticEffect[]
+
 export interface ManifestAction {
   id: ManifestId
   label: ManifestText
   icon?: ManifestIconName
-  /** Static effect(s) executed by the app without invoke. */
-  effect?: InvokeStaticEffect | InvokeStaticEffect[]
-  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  effect?: ManifestStaticEffectValue
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
 }
 
 export interface ManifestStrip {
@@ -535,6 +548,7 @@ export interface ManifestStrip {
   text?: ManifestText
   /** Own panel opened on tap. */
   panel?: ManifestId
+  backends?: ManifestBackends
 }
 
 export interface ManifestPanel {
@@ -548,18 +562,268 @@ export interface ManifestPanel {
   micro?: ManifestId
   /** How the panel opens: a pushed page (default) or a sheet. */
   presentation?: "page" | "sheet"
+  backends?: ManifestBackends
 }
 
 export interface ManifestTool {
   id: ManifestId
-  /** <= 8 characters */
+  /** <= 8 characters on composer.tools and terminal.toolbar; <= 12 on drawer.shortcuts and diff.actions */
   label: ManifestText
   icon?: ManifestIconName
-  /** Static effect(s) executed by the app without invoke. */
-  effect?: InvokeStaticEffect | InvokeStaticEffect[]
-  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  effect?: ManifestStaticEffectValue
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
   /** Opens this plugin's panel. Write panel or effect, not both. */
   panel?: ManifestId
+}
+
+export interface ManifestSettingsOption {
+  value: string
+  label: ManifestText
+}
+
+export interface ManifestSettingsItem {
+  id: ManifestId
+  group: "ai" | "appearance" | "general" | "phone" | "host" | "plugins"
+  kind: "toggle" | "select" | "action" | "panel"
+  /** <= 16 characters */
+  label: ManifestText
+  /** <= 40 characters */
+  subtitle?: ManifestText
+  icon?: ManifestIconName
+  options?: ManifestSettingsOption[]
+  panel?: ManifestId
+  effect?: ManifestStaticEffectValue
+  defaultValue?: boolean | string
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestHeaderAction {
+  id: ManifestId
+  /** <= 8 characters */
+  label: ManifestText
+  icon: ManifestIconName
+  effect?: ManifestStaticEffectValue
+  panel?: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestStarter {
+  id: ManifestId
+  /** <= 20 characters */
+  title: ManifestText
+  /** <= 40 characters */
+  subtitle?: ManifestText
+  icon?: ManifestIconName
+  effect?: ManifestStaticEffectValue
+  panel?: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestQuickPanelEntry {
+  id: ManifestId
+  /** <= 12 characters */
+  label: ManifestText
+  /** <= 24 characters */
+  subtitle?: ManifestText
+  icon?: ManifestIconName
+  effect?: ManifestStaticEffectValue
+  panel?: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestSessionBadge {
+  id: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestOverviewCard {
+  id: ManifestId
+  /** <= 16 characters */
+  title: ManifestText
+  icon?: ManifestIconName
+  /** Static view JSON file (<= 16 KiB, <= 40 nodes, depth <= 6). */
+  view?: ManifestRelativePath
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestFileAction {
+  id: ManifestId
+  /** <= 12 characters */
+  label: ManifestText
+  icon?: ManifestIconName
+  extensions?: ManifestFileExtension[]
+  effect?: ManifestStaticEffectValue
+  panel?: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestCommand {
+  id: ManifestId
+  name: string
+  /** <= 12 characters */
+  label: ManifestText
+  /** <= 48 characters */
+  description: ManifestText
+  /** <= 32 characters */
+  hint?: ManifestText
+  icon?: ManifestIconName
+  effect?: ManifestStaticEffectValue
+  panel?: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestMention {
+  id: ManifestId
+  prefix: string
+  /** <= 12 characters */
+  label: ManifestText
+  icon?: ManifestIconName
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestFence {
+  id: ManifestId
+  languages: string[]
+  /** <= 16 characters */
+  label: ManifestText
+  icon?: ManifestIconName
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export interface ManifestDock {
+  id: ManifestId
+  /** <= 16 characters */
+  title: ManifestText
+  icon?: ManifestIconName
+  /** Static view JSON file (<= 12 KiB, <= 24 nodes, depth <= 4). */
+  view?: ManifestRelativePath
+  collapsible?: boolean
+  defaultCollapsed?: boolean
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+}
+
+export type ManifestHexColor = string
+
+export type ManifestHexColorAlpha = string
+
+export interface ManifestThemeColors {
+  backdropTop?: ManifestHexColor
+  backdropBottom?: ManifestHexColor
+  glowPrimary?: ManifestHexColor
+  glowSecondary?: ManifestHexColor
+  surface?: ManifestHexColor
+  onSurface?: ManifestHexColor
+  onSurfaceVariant?: ManifestHexColor
+  outline?: ManifestHexColor
+  outlineVariant?: ManifestHexColor
+  primary?: ManifestHexColor
+  onPrimary?: ManifestHexColor
+  primaryContainer?: ManifestHexColor
+  onPrimaryContainer?: ManifestHexColor
+  userBubble?: ManifestHexColor
+  onUserBubble?: ManifestHexColor
+  assistantBubble?: ManifestHexColor
+  onAssistantBubble?: ManifestHexColor
+  codeWellBg?: ManifestHexColor
+  codeWellHeader?: ManifestHexColor
+  codeWellFg?: ManifestHexColor
+  codeWellBorder?: ManifestHexColor
+  link?: ManifestHexColor
+  heading?: ManifestHexColor
+  rule?: ManifestHexColor
+  userBubbleBorder?: ManifestHexColor
+  assistantBorder?: ManifestHexColor
+  composerFill?: ManifestHexColor
+  composerBorder?: ManifestHexColor
+  sendButton?: ManifestHexColor
+  onSendButton?: ManifestHexColor
+  inlineCodeBg?: ManifestHexColor
+  inlineCodeFg?: ManifestHexColor
+  patternInk?: ManifestHexColor
+  cardFill?: ManifestHexColorAlpha
+  chromeFill?: ManifestHexColorAlpha
+  sheetFill?: ManifestHexColorAlpha
+  hairline?: ManifestHexColor
+  textTertiary?: ManifestHexColor
+  success?: ManifestHexColor
+  warning?: ManifestHexColor
+  danger?: ManifestHexColor
+  info?: ManifestHexColor
+  syntaxKeyword?: ManifestHexColor
+  syntaxString?: ManifestHexColor
+  syntaxNumber?: ManifestHexColor
+  syntaxComment?: ManifestHexColor
+  syntaxFunction?: ManifestHexColor
+  syntaxType?: ManifestHexColor
+}
+
+export interface ManifestThemeSurface {
+  preset?: "glass" | "paper" | "flat" | "outlined" | "elevated"
+  pattern?: "none" | "dots" | "grid" | "lines" | "diagonal" | "grain" | "cross" | "waves"
+  patternOpacity?: number
+  backdropGradient?: "vertical" | "diagonal" | "horizontal" | "radial"
+  glowLayout?: "corners" | "top" | "bottom" | "center"
+}
+
+export interface ManifestThemeBubble {
+  userStyle?: "soft" | "outlined" | "accent" | "minimal" | "gradient"
+  assistantStyle?: "plain" | "card" | "leftRule" | "quote" | "glass"
+  cornerStyle?: "squircle" | "round" | "bevel"
+  bubbleCorners?: "uniform" | "tail" | "leaf"
+  headerStyle?: "glass" | "ghost" | "outlined" | "minimal"
+  composerStyle?: "floatingGlass" | "solidPaper" | "outlined"
+  sendButtonStyle?: "primary" | "ink" | "tonal" | "outlined"
+  sendButtonShape?: "circle" | "squircle" | "square"
+  codeBlockStyle?: "well" | "outlined" | "card"
+  turnDivider?: "none" | "hairline" | "dashed" | "dots" | "fade"
+  corners?: number
+}
+
+export interface ManifestTheme {
+  id: string
+  /** <= 24 characters */
+  label: ManifestText
+  /** <= 80 characters */
+  description?: ManifestText
+  extends?: "paper" | "bamboo-celadon" | "terminal-noir" | "sakura-card" | "amber-cafe"
+  seed?: ManifestHexColor
+  seedDark?: ManifestHexColor
+  tintHue?: number
+  tintChroma?: number
+  glowOpacity?: number
+  light?: ManifestThemeColors
+  dark?: ManifestThemeColors
+  surface?: ManifestThemeSurface
+  bubble?: ManifestThemeBubble
+}
+
+export interface ManifestCanvas {
+  id: ManifestId
+  /** <= 16 characters */
+  title: ManifestText
+  icon?: ManifestIconName
+  /** Non-root subdirectory inside the package; <= 50 files, <= 2 MiB per file, <= 4 MiB total. */
+  root: string
+  /** Relative .html/.htm entry file inside root. */
+  entry?: string
+  placement?: Array<"session.tab" | "features" | "chat.panel" | "plugin">
+  presentation?: "page" | "sheet"
+  /** Own panel opened when the client does not support offline canvases. */
+  fallbackPanel?: ManifestId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
 }
 
 /** dsh-go native plugin manifest (package.json "dshGo"), protocol v1 */
@@ -571,8 +835,8 @@ export interface Manifest {
   /** Display name, <= 24 characters after locale resolution. */
   title?: ManifestText
   icon?: ManifestIconName
-  /** Content attached to taps: draft/clipboard on composer.actions and composer.tools, message on message.actions. */
-  wants?: Array<"draft" | "clipboard" | "message">
+  /** Content attached to taps: draft/clipboard on composer.actions, composer.tools and composer.commands; message on message.actions; diff on diff.actions. */
+  wants?: Array<"draft" | "clipboard" | "message" | "diff">
   /** Image directory served by GET /dsh-go/v1/assets/<pkg>/<path>. */
   assets?: ManifestRelativePath
   contributes: {
@@ -591,9 +855,27 @@ export interface Manifest {
     "session.actions"?: ManifestAction[]
     "turn.note"?: {
       id: ManifestId
+      backends?: ManifestBackends
     }[]
+    "settings.items"?: ManifestSettingsItem[]
+    "chat.header.actions"?: ManifestHeaderAction[]
+    "emptyState.starters"?: ManifestStarter[]
+    "quickPanel.entries"?: ManifestQuickPanelEntry[]
+    "drawer.shortcuts"?: ManifestTool[]
+    "drawer.sessionBadge"?: ManifestSessionBadge[]
+    "overview.cards"?: ManifestOverviewCard[]
+    "files.actions"?: ManifestFileAction[]
+    "diff.actions"?: ManifestTool[]
+    "artifacts.actions"?: ManifestFileAction[]
+    "terminal.toolbar"?: ManifestTool[]
+    "composer.commands"?: ManifestCommand[]
+    "composer.mentions"?: ManifestMention[]
+    "message.fences"?: ManifestFence[]
+    "composer.docks"?: ManifestDock[]
+    themes?: ManifestTheme[]
+    canvases?: ManifestCanvas[]
   }
-  capabilities?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  capabilities?: ManifestCapability[]
 }
 
 // ── invoke.schema.json ────────────────────────────────────────────────────
@@ -604,21 +886,32 @@ export type InvokePkg = string
 
 export type InvokeScopeValue = string
 
+export type InvokeScopePathValue = string
+
+export type InvokeScopeHunkValue = string
+
+export type InvokeBackendId = string
+
 export interface InvokeScope {
   sessionId?: InvokeScopeValue
   turnId?: InvokeScopeValue
   messageId?: InvokeScopeValue
   callId?: InvokeScopeValue
+  path?: InvokeScopePathValue
+  artifactId?: InvokeScopePathValue
+  hunk?: InvokeScopeHunkValue
+  cwd?: InvokeScopePathValue
+  backend?: InvokeBackendId
 }
 
 export interface InvokeRequest {
   v: 1
   pkg: InvokePkg
   id: InvokeId
-  surface: "composer.actions" | "message.actions" | "composer.strip" | "panel" | "composer.tools" | "session.actions"
-  /** panel only */
+  surface: "composer.actions" | "message.actions" | "composer.strip" | "panel" | "composer.tools" | "session.actions" | "settings.items" | "chat.header.actions" | "emptyState.starters" | "quickPanel.entries" | "drawer.shortcuts" | "overview.cards" | "files.actions" | "diff.actions" | "artifacts.actions" | "terminal.toolbar" | "composer.commands" | "message.fences" | "composer.docks" | "canvas"
+  /** panel, overview.cards, composer.docks, message.fences, canvas, or prompt callback */
   action?: string
-  /** panel only; any JSON, <= 4 KiB serialized */
+  /** Any JSON, <= 4 KiB serialized */
   value?: unknown
   scope?: InvokeScope
   /** Only honoured when declared in dshGo.wants and allowed for the surface; each field <= 16 KiB UTF-8. */
@@ -626,19 +919,22 @@ export interface InvokeRequest {
     draft?: string
     clipboard?: string
     message?: string
+    diff?: string
   }
   locale?: string
-  /** v1.1: welcome.conn of the app's stream connection; required for a deferred result to be delivered */
+  /** welcome.conn of the app's stream connection; required for deferred results, capabilities, prompts and staged attachments */
   stream?: string
-  /** v1.3: true only for a direct user tap/submit; false for onChange, lifecycle and callbacks. Required true for files effects. */
+  /** true only for a direct user tap/submit; false for onChange, lifecycle and callbacks. */
   userGesture?: boolean
+  /** Single-use token issued by a prompt effect, returned on prompt submit/cancel. */
+  promptId?: string
 }
 
 export interface InvokeResponse {
   v: 1
   effects: InvokeEffect[]
   issues?: ContributionsIssue[]
-  /** v1.1: the handler deferred; exactly one stream `done` or `void` with this id follows on the `stream` connection (effects is then empty) */
+  /** The handler deferred; exactly one stream `done` or `void` with this id follows on the `stream` connection (effects is then empty) */
   pending?: {
     id: string
     label?: string
@@ -648,10 +944,10 @@ export interface InvokeResponse {
 
 export type InvokeError = ContributionsError
 
-export type InvokeEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy | InvokeRefresh | InvokePatch | InvokeAudio | InvokeVoice | InvokeOverlay | InvokePickFile | InvokePickImage
+export type InvokeEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy | InvokeRefresh | InvokePatch | InvokeAudio | InvokeVoice | InvokeOverlay | InvokePickFile | InvokePickImage | InvokeHostRoot | InvokeAttach | InvokePrompt
 
-/** Effects allowed in a manifest action's static `effect` (no refresh / patch). */
-export type InvokeStaticEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy
+/** Effects allowed in a manifest action's static `effect` (no refresh / patch / prompt / stage attach). */
+export type InvokeStaticEffect = InvokeInsert | InvokeCommand | InvokeOpen | InvokeLink | InvokeToast | InvokeCopy | InvokeStaticAttach
 
 /** Put text into the composer at the cursor. Never sends. */
 export interface InvokeInsert {
@@ -668,6 +964,10 @@ export interface InvokeCommand {
 export interface InvokeOpen {
   type: "open"
   page: string
+  /** Structured parameters for whitelisted pages (terminal, session, session-detail, files, artifacts, settings, panel:<id>, canvas:<id>). */
+  params?: {
+    [key: string]: string | number | boolean
+  }
 }
 
 export interface InvokeLink {
@@ -697,8 +997,56 @@ export interface InvokePatch {
   id?: InvokeId
 }
 
+/** Attach a declared static image asset to the composer; requires attach capability. */
+export interface InvokeStaticAttach {
+  type: "attach"
+  src: string
+  name: string
+  mediaType?: string
+  bytes?: number
+}
+
+/** Attach a plugin asset or staged byte buffer to the composer draft; never auto-sends. */
+export interface InvokeAttach {
+  type: "attach"
+  src: string
+  name: string
+  mediaType?: string
+  bytes?: number
+}
+
+export interface InvokePromptFieldOption {
+  value: string
+  label: string
+}
+
+export interface InvokePromptField {
+  name: string
+  type: "text" | "number" | "toggle" | "select"
+  label: string
+  required?: boolean
+  placeholder?: string
+  maxLength?: number
+  min?: number
+  max?: number
+  options?: InvokePromptFieldOption[]
+  default?: string | number | boolean
+}
+
+/** Immediate explicit tap only; collects 1-3 fields and continues via invoke with promptId. */
+export interface InvokePrompt {
+  type: "prompt"
+  action: string
+  title: string
+  description?: string
+  submitLabel?: string
+  fields: InvokePromptField[]
+  /** Bridge-added single-use continuation token. */
+  promptId?: string
+}
+
 /** Effects a deferred result may carry (§4.7). */
-export type InvokeDeferredEffect = InvokeInsert | InvokeCopy | InvokeToast | InvokePatch
+export type InvokeDeferredEffect = InvokeInsert | InvokeCopy | InvokeToast | InvokePatch | InvokeAttach
 
 export type InvokeAudio = {
   type: "audio"
@@ -761,6 +1109,12 @@ export interface InvokePickImage {
   maxTotalBytes?: 16777216
 }
 
+/** Immediate explicit tap only; requires declared and negotiated host-root. Never valid as static, deferred or selection callback effect. */
+export interface InvokeHostRoot {
+  type: "hostRoot"
+  op: "authorize" | "terminal" | "settings"
+}
+
 /** Read-only byte snapshot; readPickedFile(handle) returns a copy during the awaited callback only. Name/MIME are untrusted display metadata, never a filesystem path. */
 export interface InvokePickedFile {
   handle: string
@@ -798,6 +1152,86 @@ export interface InvokeFileCompletionResponse {
   issues?: ContributionsIssue[]
 }
 
+export interface InvokeMentionsQuery {
+  v: 1
+  query: string
+  prefix?: string
+  scope?: InvokeScope
+  locale?: string
+}
+
+export interface InvokeMentionItem {
+  pkg: InvokePkg
+  id: InvokeId
+  prefix: string
+  label: string
+  insertText: string
+  detail?: string
+  icon?: ContributionsIconName
+}
+
+export interface InvokeMentionsResponse {
+  v: 1
+  items: InvokeMentionItem[]
+  timedOut?: InvokePkg[]
+}
+
+export interface InvokeFenceRenderRequest {
+  v: 1
+  pkg: InvokePkg
+  id: InvokeId
+  language: string
+  content: string
+  scope?: InvokeScope
+  locale?: string
+}
+
+export interface InvokeFenceRenderResponse {
+  v: 1
+  pkg: InvokePkg
+  id: InvokeId
+  view: View
+  data: Record<string, unknown> | null
+  rev: string | null
+  stats: {
+    bytes?: number
+    nodes?: number
+    depth?: number
+  }
+  issues: ContributionsIssue[]
+}
+
+export interface InvokeAttachmentDescriptor {
+  name: string
+  mediaType?: string
+  bytes?: number
+}
+
+export interface InvokeBeforeSendRequest {
+  v: 1
+  plugins: InvokePkg[]
+  text: string
+  scope?: InvokeScope
+  attachments?: InvokeAttachmentDescriptor[]
+  locale?: string
+}
+
+export interface InvokeBeforeSendResponse {
+  v: 1
+  allow: boolean
+  modifiedText?: string
+  warning?: string
+  confirmPrompt?: string
+  byPkg?: InvokePkg
+  timedOut?: InvokePkg[]
+}
+
+export interface InvokeLifecycleEventRequest {
+  v: 1
+  event: "session.opened" | "app.foreground"
+  scope?: InvokeScope
+}
+
 /** POST /dsh-go/v1/invoke, protocol v1 */
 export type InvokeRequestRoot = InvokeRequest
 
@@ -812,7 +1246,7 @@ export interface ContributionsPlugin {
   version: string
   title: string
   icon?: ContributionsIconName
-  wants: Array<"draft" | "clipboard" | "message">
+  wants: Array<"draft" | "clipboard" | "message" | "diff">
   state: "ok" | "degraded" | "unsupported" | "needs-app" | "invalid"
   /** state == ok */
   native: boolean
@@ -836,11 +1270,29 @@ export interface ContributionsPlugin {
     "session.actions"?: ContributionsAction[]
     "turn.note"?: {
       id: ContributionsId
+      backends?: ManifestBackends
       ready: boolean
     }[]
+    "settings.items"?: ContributionsSettingsItem[]
+    "chat.header.actions"?: ContributionsAction[]
+    "emptyState.starters"?: ContributionsStarter[]
+    "quickPanel.entries"?: ContributionsQuickPanelEntry[]
+    "drawer.shortcuts"?: ContributionsAction[]
+    "drawer.sessionBadge"?: ContributionsSessionBadge[]
+    "overview.cards"?: ContributionsOverviewCard[]
+    "files.actions"?: ContributionsFileAction[]
+    "diff.actions"?: ContributionsAction[]
+    "artifacts.actions"?: ContributionsFileAction[]
+    "terminal.toolbar"?: ContributionsAction[]
+    "composer.commands"?: ContributionsCommand[]
+    "composer.mentions"?: ContributionsMention[]
+    "message.fences"?: ContributionsFence[]
+    "composer.docks"?: ContributionsDock[]
+    themes?: ContributionsTheme[]
+    canvases?: ContributionsCanvas[]
   }
   issues: ContributionsIssue[]
-  capabilities?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  capabilities?: ManifestCapability[]
 }
 
 export interface ContributionsAction {
@@ -850,7 +1302,8 @@ export interface ContributionsAction {
   /** Present: the app executes it locally and never invokes */
   effect?: InvokeStaticEffect[]
   ready: boolean
-  requires?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
 }
 
 export interface ContributionsStrip {
@@ -862,6 +1315,7 @@ export interface ContributionsStrip {
   tappable?: boolean
   /** strip(id) registered: subscribe on the stream */
   live?: boolean
+  backends?: ManifestBackends
   ready: boolean
 }
 
@@ -874,6 +1328,166 @@ export interface ContributionsPanel {
   live: boolean
   micro?: ManifestId
   presentation?: "page" | "sheet"
+  backends?: ManifestBackends
+}
+
+export interface ContributionsSettingsItem {
+  id: ContributionsId
+  group: "ai" | "appearance" | "general" | "phone" | "host" | "plugins"
+  kind: "toggle" | "select" | "action" | "panel"
+  label: string
+  subtitle?: string
+  icon?: ContributionsIconName
+  options?: {
+    value: string
+    label: string
+  }[]
+  panel?: ContributionsId
+  effect?: InvokeStaticEffect[]
+  defaultValue?: boolean | string
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  live: boolean
+  ready: boolean
+}
+
+export interface ContributionsStarter {
+  id: ContributionsId
+  title: string
+  subtitle?: string
+  icon?: ContributionsIconName
+  effect?: InvokeStaticEffect[]
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsQuickPanelEntry {
+  id: ContributionsId
+  label: string
+  subtitle?: string
+  icon?: ContributionsIconName
+  effect?: InvokeStaticEffect[]
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsSessionBadge {
+  id: ContributionsId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsOverviewCard {
+  id: ContributionsId
+  title: string
+  icon?: ContributionsIconName
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+  live: boolean
+}
+
+export interface ContributionsFileAction {
+  id: ContributionsId
+  label: string
+  icon?: ContributionsIconName
+  extensions?: ManifestFileExtension[]
+  effect?: InvokeStaticEffect[]
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsCommand {
+  id: ContributionsId
+  name: string
+  label: string
+  description: string
+  hint?: string
+  icon?: ContributionsIconName
+  effect?: InvokeStaticEffect[]
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsMention {
+  id: ContributionsId
+  prefix: string
+  label: string
+  icon?: ContributionsIconName
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsFence {
+  id: ContributionsId
+  languages: string[]
+  label: string
+  icon?: ContributionsIconName
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+}
+
+export interface ContributionsDock {
+  id: ContributionsId
+  title: string
+  icon?: ContributionsIconName
+  collapsible: boolean
+  defaultCollapsed: boolean
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+  live: boolean
+}
+
+export interface ContributionsTheme {
+  id: string
+  label: string
+  description?: string
+  extends?: "paper" | "bamboo-celadon" | "terminal-noir" | "sakura-card" | "amber-cafe"
+  seed?: ManifestHexColor
+  seedDark?: ManifestHexColor
+  tintHue?: number
+  tintChroma?: number
+  glowOpacity?: number
+  light?: ManifestThemeColors
+  dark?: ManifestThemeColors
+  surface?: ManifestThemeSurface
+  bubble?: ManifestThemeBubble
+  ready: boolean
+}
+
+export interface ContributionsCanvas {
+  id: ContributionsId
+  title: string
+  icon?: ContributionsIconName
+  entry: string
+  placement: Array<"session.tab" | "features" | "chat.panel" | "plugin">
+  presentation?: "page" | "sheet"
+  fallbackPanel?: ContributionsId
+  requires?: ManifestFeature[]
+  backends?: ManifestBackends
+  ready: boolean
+  live: boolean
+}
+
+export interface ContributionsCanvasManifest {
+  v: 1
+  pkg: string
+  id: ContributionsId
+  entry: string
+  files: {
+    path: string
+    bytes: number
+    mediaType: string
+  }[]
+  totalBytes: number
 }
 
 export interface ContributionsIssue {
@@ -889,7 +1503,7 @@ export interface ContributionsIssue {
 export interface ContributionsError {
   v: 1
   error: {
-    code: "bad-request" | "unsupported-version" | "not-found" | "method-not-allowed" | "no-handler" | "degraded" | "not-native" | "too-large" | "unsupported-media-type" | "rate-limited" | "plugin-error" | "invalid-view" | "timeout" | "no-stream" | "too-many-pending"
+    code: "bad-request" | "unsupported-version" | "forbidden" | "not-found" | "method-not-allowed" | "no-handler" | "degraded" | "not-native" | "cancelled" | "too-large" | "unsupported-media-type" | "rate-limited" | "plugin-error" | "invalid-view" | "timeout" | "no-stream" | "too-many-pending" | "unsupported"
     message?: string
   }
 }
@@ -912,7 +1526,7 @@ export interface ContributionsViewResponse {
   issues: ContributionsIssue[]
 }
 
-/** Machine-readable §7 as in effect on this host. Six timing values (handlerTimeoutMs, viewTimeoutMs, firstDataWaitMs, heartbeatSeconds, idleTimeoutSeconds, feedLingerMs) are the host's effective settings; every other entry is a protocol constant. Values in bytes, characters, counts, milliseconds or Hz as named. */
+/** Machine-readable §7 as in effect on this host. Twelve timing values are the host's effective settings; every other entry is a protocol constant. Values in bytes, characters, counts, milliseconds or Hz as named. */
 export interface ContributionsLimits {
   manifestBytes?: 16384
   perPlugin?: {
@@ -923,6 +1537,23 @@ export interface ContributionsLimits {
     "composer.tools"?: 2
     "session.actions"?: 2
     "turn.note"?: 1
+    "settings.items"?: 4
+    "chat.header.actions"?: 1
+    "emptyState.starters"?: 2
+    "quickPanel.entries"?: 2
+    "drawer.shortcuts"?: 1
+    "drawer.sessionBadge"?: 1
+    "overview.cards"?: 1
+    "files.actions"?: 2
+    "diff.actions"?: 2
+    "artifacts.actions"?: 2
+    "terminal.toolbar"?: 2
+    "composer.commands"?: 4
+    "composer.mentions"?: 2
+    "message.fences"?: 2
+    "composer.docks"?: 1
+    themes?: 2
+    canvases?: 2
   }
   textChars?: {
     pluginTitle?: 24
@@ -934,10 +1565,53 @@ export interface ContributionsLimits {
     composerTool?: 8
     sessionAction?: 12
     turnNote?: 16
+    settingsLabel?: 16
+    settingsSubtitle?: 40
+    settingsOption?: 24
+    headerAction?: 8
+    starterTitle?: 20
+    starterSubtitle?: 40
+    quickPanelLabel?: 12
+    quickPanelSubtitle?: 24
+    drawerShortcut?: 12
+    sessionBadge?: 8
+    overviewCardTitle?: 16
+    fileAction?: 12
+    diffAction?: 12
+    artifactAction?: 12
+    terminalAction?: 8
+    commandLabel?: 12
+    commandDescription?: 48
+    commandHint?: 32
+    mentionLabel?: 12
+    mentionItemLabel?: 40
+    mentionDetail?: 60
+    fenceLabel?: 16
+    dockTitle?: 16
+    themeLabel?: 24
+    themeDescription?: 80
+    canvasTitle?: 16
+    promptTitle?: 24
+    promptDescription?: 80
+    promptSubmit?: 12
+    promptFieldLabel?: 24
+    promptPlaceholder?: 40
   }
   viewBytes?: 32768
   viewNodes?: 120
   viewDepth?: 8
+  cardBytes?: 16384
+  cardNodes?: 40
+  cardDepth?: 6
+  dockBytes?: 12288
+  dockNodes?: 24
+  dockDepth?: 4
+  fenceBytes?: 16384
+  fenceNodes?: 60
+  fenceDepth?: 6
+  fenceContentBytes?: 16384
+  fenceTimeoutMs?: number
+  fenceCacheEntries?: 64
   toolCardBytes?: 8192
   toolCardNodes?: 40
   dataBytes?: 32768
@@ -954,11 +1628,8 @@ export interface ContributionsLimits {
   copyChars?: 8000
   commandArgsChars?: 500
   linkChars?: 2048
-  /** Effective value on this host (protocol default 3000); the bridge config native.handlerTimeoutMs may change it, e.g. to shorten tests */
   handlerTimeoutMs?: number
-  /** Effective value on this host (protocol default 3000); the bridge config native.viewTimeoutMs may change it, e.g. to shorten tests */
   viewTimeoutMs?: number
-  /** Effective value on this host (protocol default 1000); the bridge config native.firstDataWaitMs may change it, e.g. to shorten tests */
   firstDataWaitMs?: number
   effectWindowMs?: 3000
   streamConnections?: 8
@@ -966,11 +1637,8 @@ export interface ContributionsLimits {
   streamInboundFrameBytes?: 4096
   streamOutboundFrameBytes?: 49152
   streamBacklogBytes?: 1048576
-  /** Effective value on this host (protocol default 25); the bridge config native.heartbeatSeconds may change it, e.g. to shorten tests */
   heartbeatSeconds?: number
-  /** Effective value on this host (protocol default 60); the bridge config native.idleTimeoutSeconds may change it, e.g. to shorten tests */
   idleTimeoutSeconds?: number
-  /** Effective value on this host (protocol default 30000); the bridge config native.feedLingerMs may change it, e.g. to shorten tests */
   feedLingerMs?: number
   feeds?: 64
   assetBytes?: 1048576
@@ -982,6 +1650,50 @@ export interface ContributionsLimits {
   pendingLabelChars?: 16
   pendingEarlyResultMs?: 5000
   turnNotesPerFeed?: 64
+  settingsStateBytes?: 4096
+  settingsOptionsMax?: 12
+  sessionBadgesPerFeed?: 128
+  sessionBadgeBytes?: 16384
+  mentionItemsPerSource?: 10
+  mentionInsertChars?: 256
+  mentionResponseBytes?: 16384
+  mentionTimeoutMs?: number
+  mentionPerSecond?: 10
+  mentionBurst?: 16
+  themeBytes?: 4096
+  canvasMaxFiles?: 50
+  canvasFileBytes?: 2097152
+  canvasTotalBytes?: 4194304
+  openParamsBytes?: 2048
+  openPanelParamsBytes?: 1024
+  openPanelParamsKeys?: 8
+  terminalInputChars?: 500
+  promptBytes?: 4096
+  promptMaxFields?: 3
+  promptTextMaxChars?: 500
+  promptOptionsMax?: 12
+  promptRequests?: 8
+  promptRequestMs?: number
+  attachmentBytes?: 8388608
+  attachmentPoolBytes?: 33554432
+  attachmentPerPlugin?: 4
+  attachmentTtlMs?: number
+  attachmentNameChars?: 128
+  beforeSendTimeoutMs?: number
+  beforeSendTextBytes?: 32768
+  beforeSendPluginsMax?: 4
+  beforeSendWarningChars?: 120
+  beforeSendConfirmChars?: 160
+  eventTimeoutMs?: number
+  eventListenersPerEvent?: 2
+  eventConcurrentPerPlugin?: 4
+  eventRatePerSecond?: 20
+  appEventPerSecond?: 5
+  appEventBurst?: 8
+  storagePluginBytes?: 1048576
+  storageValueBytes?: 65536
+  storageKeysPerScope?: 256
+  storageSessionsPerPlugin?: 128
 }
 
 /** GET /dsh-go/v1/contributions response, protocol v1 */
@@ -1007,7 +1719,7 @@ export type StreamUp = {
   v: number[]
   /** BCP 47; passed to data functions and part of the data source key */
   locale?: string
-  features?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  features?: ManifestFeature[]
 } | {
   t: "sub"
   sub: StreamSub
@@ -1039,6 +1751,10 @@ export type StreamUp = {
   seq: number
   event: "audio.ended" | "audio.stopped" | "audio.error" | "voice.speechStart" | "voice.speechEnd" | "voice.stopped" | "voice.error" | "overlay.closed"
   reason?: string
+} | {
+  t: "lifecycle.event"
+  event: "session.opened" | "app.foreground"
+  scope?: InvokeScope
 }
 
 export type StreamDown = {
@@ -1046,9 +1762,9 @@ export type StreamDown = {
   v: 1
   bridge: string
   hb: number
-  /** v1.1: id of this connection; send it as invoke.stream */
+  /** Id of this connection; send it as invoke.stream */
   conn?: string
-  features?: Array<"audio" | "voice" | "micro" | "overlay" | "files">
+  features?: ManifestFeature[]
 } | {
   t: "data"
   sub: StreamSub
@@ -1115,7 +1831,7 @@ export interface StreamMicroData {
   progress?: number | null
 }
 
-/** v1.2 only: 16 lowercase hexadecimal epoch, dot, canonical positive decimal seq <=9007199254740991. Bind epoch per subscription; accept only larger seq. */
+/** 16 lowercase hexadecimal epoch, dot, canonical positive decimal seq <=9007199254740991. Bind epoch per subscription; accept only larger seq. */
 export type StreamMicroRev = string
 
 /** WS /dsh-go/v1/stream messages, protocol v1 */

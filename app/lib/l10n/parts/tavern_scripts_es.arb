@@ -1,0 +1,23 @@
+{
+  "tavernScripts": "Biblioteca de scripts",
+  "tavernScriptsEmpty": "Aún no hay scripts globales",
+  "tavernScriptsEmptyMessage": "Importa un JSON de scripts del Asistente de Taberna; los que actives se ejecutan en el lienzo de página completa.",
+  "tavernScriptsImport": "Importar scripts",
+  "tavernScriptsImported": "{count, plural, one{Se añadió 1 script a la biblioteca} other{Se añadieron {count} scripts a la biblioteca}}",
+  "tavernScriptsExportAll": "Exportar todo",
+  "tavernScriptsOrder": "Reordenar",
+  "tavernScriptsOrderNote": "Se ejecutan de arriba abajo. Arrastra el controlador de la derecha para cambiar el orden.",
+  "tavernScriptCount": "{count}",
+  "tavernScriptUnnamed": "Script sin nombre",
+  "tavernScriptOpenFolder": "Abrir carpeta",
+  "tavernScriptExport": "Exportar",
+  "tavernScriptDelete": "Eliminar",
+  "tavernScriptDeleteTitle": "¿Eliminar «{name}»?",
+  "tavernScriptDeleteMessage": "Sus variables y botones también se eliminarán. Esta acción no se puede deshacer.",
+  "tavernChatScripts": "Scripts",
+  "tavernChatScriptsNote": "En orden de ejecución",
+  "tavernScriptSourceGlobal": "Global",
+  "tavernScriptSourcePreset": "Preajuste",
+  "tavernScriptSourceCard": "Tarjeta",
+  "tavernChatScriptsSkipped": "{count, plural, one{1 script no se ejecutó} other{{count} scripts no se ejecutaron}}"
+}

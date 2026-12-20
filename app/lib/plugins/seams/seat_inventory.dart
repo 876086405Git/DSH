@@ -6,7 +6,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../state/engine_settings/schema_sections.dart' show isPluginForm, schemaSections;
-import '../native/native_model.dart' show NativePanel;
+import '../native/native_model.dart' show NativePanel, NativeSurface;
 import 'seat_models.dart';
 import 'slot_catalog.dart';
 
@@ -23,6 +23,7 @@ class SeatInventory {
     this.routeGuard = false,
     this.webReachable = false,
     this.nativePanels = const [],
+    this.nativeSurfacesByPackage = const {},
   });
 
   static const empty = SeatInventory();
@@ -42,6 +43,7 @@ class SeatInventory {
     bool webReachable = false,
     String locale = 'zh',
     List<NativePanel> nativePanels = const [],
+    Map<String, Set<NativeSurface>> nativeSurfacesByPackage = const {},
   }) {
     return SeatInventory(
       tier: inventory.tier,
@@ -89,6 +91,7 @@ class SeatInventory {
       routeGuard: inventory.routeGuard,
       webReachable: webReachable,
       nativePanels: nativePanels,
+      nativeSurfacesByPackage: nativeSurfacesByPackage,
     );
   }
 
@@ -117,6 +120,19 @@ class SeatInventory {
   /// occupy 对话详情's 「插件」 tab (`session.tab`) and 全部功能 (`features`)
   /// as cells `dsh-go:<id>`, ahead of their package's web entries.
   final List<NativePanel> nativePanels;
+
+  /// Ready, enabled NA v1.5 native surfaces per package, used to deduplicate
+  /// official web slots against native surfaces of the same plugin.
+  final Map<String, Set<NativeSurface>> nativeSurfacesByPackage;
+
+  /// Whether [package] already provides an enabled native surface covering web
+  /// [slot] (see [nativeCoveredSlots]).
+  bool isSlotCoveredNatively(String slot, String package) {
+    final covering = nativeCoveredSlots[slot];
+    if (covering == null) return false;
+    final declared = nativeSurfacesByPackage[package];
+    return declared != null && declared.any(covering.contains);
+  }
 
   /// The native panel behind [package]'s [cell], if it is one.
   NativePanel? nativePanel(String package, String cell) {

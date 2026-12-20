@@ -26,6 +26,7 @@ import '../../state/adaptive_layout_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../../ui/chat/chat_chrome.dart' show ChatViewport;
+import '../../ui/features/all_features_page.dart';
 import '../../ui/hive/hive_front.dart';
 import '../../ui/hive/hive_page.dart';
 import '../../ui/remote/agent_sign_in_page.dart';
@@ -35,7 +36,10 @@ import '../../ui/shell/adaptive/adaptive_layout.dart';
 import '../../ui/shell/adaptive/adaptive_scaffold.dart';
 import '../../ui/shell/session_search_page.dart' show showSessionSearch;
 import '../../ui/theme/theme.dart';
+import '../../ui/update/update_sheet.dart' show checkForUpdates, showUpdateSheet;
 import '../../ui/workspace/workspaces_page.dart';
+import '../platform.dart';
+import '../window.dart';
 import 'desktop_bits.dart';
 import 'desktop_layout_state.dart';
 import 'desktop_shortcuts.dart';
@@ -67,25 +71,54 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   /// Built once first shown, then kept: each part stays as it was left.
   final _shown = <DesktopSection>{};
+  late final AppLifecycleListener _lifecycle;
+  StreamSubscription<void>? _updateCheckRequests;
   bool _searching = false;
+  bool _featuresOn = false;
   final _settingsOn = <DesktopSection>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (mounted) unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
+      },
+    );
+    if (isDesktop) {
+      void runCheck() {
+        if (!mounted) return;
+        unawaited(checkForUpdates(context, ref));
+      }
+      _updateCheckRequests = DesktopWindow.instance.onUpdateCheckRequested.listen((_) => runCheck());
+      if (DesktopWindow.instance.consumeUpdateCheckRequest()) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => runCheck());
+      }
+    }
+  }
 
   // Memoize derived desktop themes: desktopScrollbars() allocates fresh
   // WidgetStateProperty closures on each call, which would otherwise invalidate
   // every Theme.of(context) descendant whenever the frame rebuilds.
   ThemeData? _cachedBaseTheme;
   late ThemeData _desktopTheme;
+  late ScrollbarThemeData _sidebarScrollbarTheme;
   late ThemeData _sectionTheme;
 
   void _syncThemes(ThemeData theme) {
     if (identical(_cachedBaseTheme, theme) || _cachedBaseTheme == theme) return;
     _cachedBaseTheme = theme;
-    _desktopTheme = theme.copyWith(scrollbarTheme: desktopScrollbars(theme));
+    final scrollbars = desktopScrollbars(theme);
+    _desktopTheme = theme.copyWith(scrollbarTheme: scrollbars);
+    // Keep the sidebar scrollbar thumb clear of the 4px resize strip that overlaps its right edge.
+    _sidebarScrollbarTheme = scrollbars.copyWith(crossAxisMargin: _Edge.hitExtent + 2);
     _sectionTheme = _desktopTheme.copyWith(pageTransitionsTheme: _quietPush);
   }
 
   @override
   void dispose() {
+    unawaited(_updateCheckRequests?.cancel());
+    _lifecycle.dispose();
     _fold.dispose();
     super.dispose();
   }
@@ -93,6 +126,9 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   NavigatorState? get _front => _navigators[ref.read(desktopSectionProvider)]!.currentState;
 
   void show(DesktopSection section) {
+    if (section == DesktopSection.agents) {
+      unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
+    }
     if (ref.read(desktopSectionProvider) == section) {
       // Again: back to its first page.
       _front?.popUntil((route) => route.isFirst);
@@ -143,6 +179,24 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
 
   /// Settings, and every other page, open beside the sidebar over the part in front.
   void push(Widget page) => unawaited(_front?.push(MaterialPageRoute<void>(builder: (_) => page)));
+
+  void _openFeatures() {
+    ref.read(desktopSectionProvider.notifier).show(DesktopSection.chat);
+    if (_featuresOn) return;
+    final navigator = _navigators[DesktopSection.chat]!.currentState;
+    if (navigator == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(desktopSectionProvider) == DesktopSection.chat) _openFeatures();
+      });
+      return;
+    }
+    _featuresOn = true;
+    unawaited(
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const AllFeaturesPage())).whenComplete(() {
+        _featuresOn = false;
+      }),
+    );
+  }
 
   void _openSettings() {
     final section = ref.read(desktopSectionProvider);
@@ -261,59 +315,86 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
   }
 
   Widget _columns(BuildContext context, DesktopLayout layout, DesktopSection section) {
+    final hairline = DshSurfaces.of(context).chrome.hairline;
     final sidebar = RepaintBoundary(
-      child: DesktopSidebar(
-        foldListenable: _fold,
-        openWidth: layout.sidebarWidth,
-        section: section,
-        onSection: show,
-        onNewChat: _newChat,
-        onChatShown: _showChat,
-        onSettings: _openSettings,
-        onManageWorkspaces: () => push(const WorkspacesPage()),
-        onAgentSignIn: _signInAgent,
+      child: ScrollbarTheme(
+        data: _sidebarScrollbarTheme,
+        child: DesktopSidebar(
+          foldListenable: _fold,
+          openWidth: layout.sidebarWidth,
+          section: section,
+          onSection: show,
+          onNewChat: _newChat,
+          onChatShown: _showChat,
+          onFeatures: _openFeatures,
+          onSettings: _openSettings,
+          onManageWorkspaces: () => push(const WorkspacesPage()),
+          onAgentSignIn: _signInAgent,
+          onUpdate: () => unawaited(showUpdateSheet(context)),
+        ),
       ),
     );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Stack(
       children: [
-        AnimatedBuilder(
-          animation: _fold,
-          child: sidebar,
-          builder: (context, child) => SizedBox(
-            width: lerpDouble(layout.sidebarWidth, DesktopLayout.foldedWidth, _fold.value)!,
-            child: child,
-          ),
-        ),
-        _Edge(folded: layout.folded),
-        Expanded(
-          child: RepaintBoundary(
-            // Pages measure the room beside the sidebar, not the whole window.
-            child: LayoutBuilder(
-              builder: (context, box) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  for (final each in DesktopSection.values)
-                    if (_shown.contains(each))
-                      _Layer(
-                        key: ValueKey(each),
-                        front: each == section,
-                        size: box.biggest,
-                        child: HeroControllerScope.none(
-                          child: Theme(
-                            data: _sectionTheme,
-                            child: Navigator(
-                              key: _navigators[each],
-                              onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => _Root(each)),
-                            ),
-                          ),
-                        ),
-                      ),
-                ],
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AnimatedBuilder(
+              animation: _fold,
+              child: sidebar,
+              builder: (context, child) => SizedBox(
+                width: lerpDouble(layout.sidebarWidth, DesktopLayout.foldedWidth, _fold.value)!,
+                child: child,
               ),
             ),
-          ),
+            // Folded keeps the static hairline; unfolded lets the overlay handle draw it once.
+            SizedBox(width: 1, child: layout.folded ? ColoredBox(color: hairline) : null),
+            Expanded(
+              child: RepaintBoundary(
+                // Pages measure the room beside the sidebar, not the whole window.
+                child: LayoutBuilder(
+                  builder: (context, box) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final each in DesktopSection.values)
+                        if (_shown.contains(each))
+                          _Layer(
+                            key: ValueKey(each),
+                            front: each == section,
+                            size: box.biggest,
+                            child: HeroControllerScope.none(
+                              child: Theme(
+                                data: _sectionTheme,
+                                child: Navigator(
+                                  key: _navigators[each],
+                                  onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => _Root(each)),
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
+        // Mounted in the outer Stack so the full 9px hit strip stays inside its parent bounds.
+        if (!layout.folded)
+          AnimatedBuilder(
+            animation: _fold,
+            child: const _Edge(),
+            builder: (context, child) {
+              final edge = lerpDouble(layout.sidebarWidth, DesktopLayout.foldedWidth, _fold.value)!;
+              return Positioned(
+                left: edge - _Edge.hitExtent,
+                width: _Edge.hitExtent * 2 + 1,
+                top: 0,
+                bottom: 0,
+                child: IgnorePointer(ignoring: _fold.value != 0, child: child),
+              );
+            },
+          ),
       ],
     );
   }
@@ -485,11 +566,11 @@ class _LayerState extends State<_Layer> with SingleTickerProviderStateMixin {
   }
 }
 
-/// The sidebar's edge: a hairline, and a handle to drag it wider or narrower (unfolded).
+/// The sidebar's edge: a 1px hairline centered inside a 9px handle to drag it wider or narrower.
 class _Edge extends ConsumerStatefulWidget {
-  const _Edge({required this.folded});
+  const _Edge();
 
-  final bool folded;
+  static const hitExtent = 4.0;
 
   @override
   ConsumerState<_Edge> createState() => _EdgeState();
@@ -498,54 +579,67 @@ class _Edge extends ConsumerStatefulWidget {
 class _EdgeState extends ConsumerState<_Edge> {
   bool _hover = false;
   bool _dragging = false;
+  // Unclamped width accumulated via delta.dx so pointer overshoot stays aligned and semantics drags work.
+  double? _dragWidth;
+  bool _foldedByDrag = false;
+
+  void _finishDrag(DesktopLayoutController prefs) {
+    final started = _dragWidth != null;
+    _dragWidth = null;
+    final folded = _foldedByDrag;
+    _foldedByDrag = false;
+    if (_dragging) setState(() => _dragging = false);
+    if (started && !folded) unawaited(prefs.keep());
+  }
 
   @override
   Widget build(BuildContext context) {
     final hairline = DshSurfaces.of(context).chrome.hairline;
     final active = _hover || _dragging;
-    final line = Container(width: 1, color: active && !widget.folded ? desktopFocusRing(context) : hairline);
-    if (widget.folded) return line;
     final prefs = ref.read(desktopLayoutProvider.notifier);
-    return SizedBox(
-      width: 1,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(child: line),
-          Positioned(
-            left: -4,
-            width: 9,
-            top: 0,
-            bottom: 0,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeColumn,
-              onEnter: (_) => setState(() => _hover = true),
-              onExit: (_) => setState(() => _hover = false),
-              child: Semantics(
-                label: context.l10n.desktopResizeSidebar,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onHorizontalDragStart: (_) => setState(() => _dragging = true),
-                  onHorizontalDragUpdate: (d) {
-                    final next = ref.read(desktopLayoutProvider).sidebarWidth + d.delta.dx;
-                    // Pulled well past its narrowest: it folds.
-                    if (next < DesktopLayout.minWidth - 64) {
-                      setState(() => _dragging = false);
-                      unawaited(prefs.setFolded(true));
-                      return;
-                    }
-                    prefs.resize(next);
-                  },
-                  onHorizontalDragEnd: (_) {
-                    setState(() => _dragging = false);
-                    unawaited(prefs.keep());
-                  },
-                  onDoubleTap: () => unawaited(prefs.setFolded(true)),
-                ),
-              ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Semantics(
+        label: context.l10n.desktopResizeSidebar,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) {
+            _dragWidth = ref.read(desktopLayoutProvider).sidebarWidth;
+            _foldedByDrag = false;
+            setState(() => _dragging = true);
+          },
+          onHorizontalDragUpdate: (d) {
+            if (_foldedByDrag) return;
+            final next = (_dragWidth ?? ref.read(desktopLayoutProvider).sidebarWidth) + d.delta.dx;
+            _dragWidth = next;
+            // Pulled well past its narrowest: it folds.
+            if (next < DesktopLayout.minWidth - 64) {
+              _foldedByDrag = true;
+              _dragWidth = null;
+              setState(() {
+                _dragging = false;
+                _hover = false;
+              });
+              // Persist the narrowed width too so restarting before unfolding matches this run.
+              unawaited(prefs.keep());
+              unawaited(prefs.setFolded(true));
+              return;
+            }
+            prefs.resize(next);
+          },
+          onHorizontalDragEnd: (_) => _finishDrag(prefs),
+          onHorizontalDragCancel: () => _finishDrag(prefs),
+          onDoubleTap: () => unawaited(prefs.setFolded(true)),
+          child: Center(
+            child: SizedBox(
+              width: 1,
+              height: double.infinity,
+              child: ColoredBox(color: active ? desktopFocusRing(context) : hairline),
             ),
           ),
-        ],
+        ),
       ),
     );
   }

@@ -28,13 +28,15 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_known_state.dart';
 import '../../state/agent_live_state.dart';
-import '../../state/connection_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/hive_state.dart';
+import '../../state/update_state.dart';
 import '../../state/workspaces_state.dart';
 import '../../ui/chat/agent/agent_mark.dart';
 import '../../ui/common/scroll_edge_fade.dart';
 import '../../ui/common/status_dot.dart';
+import '../../ui/remote/channels/agent_route_chip.dart';
+import '../../ui/remote/channels/channel_bits.dart' show agentHasChannels;
 import '../../ui/shell/drawer/drawer_actions.dart' show openDrawerViewOptions;
 import '../../ui/shell/drawer/drawer_filter_bar.dart';
 import '../../ui/shell/sessions_drawer.dart';
@@ -56,9 +58,11 @@ class DesktopSidebar extends ConsumerWidget {
     required this.onSection,
     required this.onNewChat,
     required this.onChatShown,
+    required this.onFeatures,
     required this.onSettings,
     required this.onManageWorkspaces,
     this.onAgentSignIn,
+    this.onUpdate,
   });
 
   /// 0 open, 1 folded; anything between while it moves (used when [foldListenable] is omitted).
@@ -75,11 +79,15 @@ class DesktopSidebar extends ConsumerWidget {
 
   /// A conversation was picked in the list, or an agent engine pill was clicked.
   final VoidCallback onChatShown;
+  final VoidCallback onFeatures;
   final VoidCallback onSettings;
   final VoidCallback onManageWorkspaces;
 
   /// Opens sign-in beside the sidebar when an agent needs an account before use.
   final ValueChanged<String>? onAgentSignIn;
+
+  /// Opens the in-app update dialog when a desktop update pill is clicked.
+  final VoidCallback? onUpdate;
 
   /// Every icon in the column stands on this line, folded or not.
   static const iconCentre = DesktopTitleBar.foldKeyCentre;
@@ -154,7 +162,13 @@ class DesktopSidebar extends ConsumerWidget {
           ),
         ),
         const _SidebarDivider(key: ValueKey('desktop-sidebar-footer-divider')),
-        _Foot(fold: foldAnim, onDevices: () => onSection(DesktopSection.devices), onSettings: onSettings),
+        if (onUpdate != null) _UpdatePill(fold: foldAnim, onTap: onUpdate!),
+        _Foot(
+          fold: foldAnim,
+          onDevices: () => onSection(DesktopSection.devices),
+          onFeatures: onFeatures,
+          onSettings: onSettings,
+        ),
       ],
     );
   }
@@ -412,9 +426,7 @@ class DesktopAgentSwitcher extends ConsumerWidget {
     final effectiveKnown = known.isNotEmpty
         ? known
         : knownAgentsFromBackends(backends ?? const <AgentBackendInfo>[]);
-    final hasNativeDsh = hostHasNativeDsh(
-      connectionHasDsh: ref.watch(activeConnectionProvider.select((c) => c.value?.hasDsh)),
-    );
+    final hasNativeDsh = ref.watch(activeHostHasNativeDshProvider);
     final options = resolveAgentEngineOptions(
       known: effectiveKnown,
       dshLabel: l10n.agentBackendDsh,
@@ -423,6 +435,7 @@ class DesktopAgentSwitcher extends ConsumerWidget {
     if (options.isEmpty) return const SizedBox.shrink();
 
     final choice = ref.watch(agentBackendChoiceProvider);
+    final chosen = backends?.where((b) => b.id == choice).firstOrNull;
     final live = TickerMode.valuesOf(context).enabled
         ? ref.watch(agentLiveProvider).value ?? const <AgentLiveSession>[]
         : const <AgentLiveSession>[];
@@ -464,6 +477,15 @@ class DesktopAgentSwitcher extends ConsumerWidget {
             ],
           ),
         ),
+        // What the chosen agent runs on; a click switches it.
+        if (choice != null && agentHasChannels(chosen))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(DesktopSidebar.edge, 0, DesktopSidebar.edge, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AgentRouteChip(backendId: choice),
+            ),
+          ),
         const _SidebarDivider(key: ValueKey('desktop-sidebar-switcher-divider')),
         const SizedBox(height: 8),
       ],
@@ -576,12 +598,145 @@ class _DesktopAgentPill extends StatelessWidget {
   }
 }
 
+/// Subtle update pill above the footer when a desktop update is waiting or downloading.
+class _UpdatePill extends ConsumerWidget {
+  const _UpdatePill({required this.fold, required this.onTap});
+
+  final Animation<double> fold;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final update = ref.watch(appUpdateProvider);
+    final show = update.hasUpdate &&
+        update.asset != null &&
+        (!update.isSkipped || update.busy || update.task == UpdateTaskPhase.ready);
+    if (!show) return const SizedBox.shrink();
+
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final version = update.latest!.version.name;
+    final label = switch (update.task) {
+      UpdateTaskPhase.downloading => update.progress == null
+          ? l10n.updateTileDownloading
+          : l10n.updateTileDownloadingPercent((update.progress! * 100).floor()),
+      UpdateTaskPhase.verifying => l10n.updateTileVerifying,
+      UpdateTaskPhase.ready => l10n.desktopUpdateReadyPill(version),
+      UpdateTaskPhase.installing => l10n.updateTileInstalling,
+      _ => l10n.desktopUpdateAvailablePill(version),
+    };
+
+    final rest = scheme.primary.withValues(alpha: dark ? 0.14 : 0.09);
+    final border = BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.34 : 0.24), width: 0.75);
+    final hoverBorder = BorderSide(color: scheme.primary.withValues(alpha: dark ? 0.56 : 0.44), width: 0.9);
+    final busy = update.task == UpdateTaskPhase.downloading ||
+        update.task == UpdateTaskPhase.verifying ||
+        update.task == UpdateTaskPhase.installing;
+    final foldedKeyLeft = DesktopSidebar.iconCentre - DesktopSidebar.edge - DesktopKey.defaultSize / 2;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(DesktopSidebar.edge, 8, DesktopSidebar.edge, 0),
+      child: AnimatedBuilder(
+        animation: fold,
+        builder: (context, _) {
+          final words = (1 - fold.value * 1.8).clamp(0.0, 1.0);
+          final open = words > 0;
+          if (!open) {
+            return SizedBox(
+              height: DesktopKey.defaultSize,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: foldedKeyLeft,
+                    top: 0,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        DesktopKey(
+                          key: const ValueKey('desktop-sidebar-update'),
+                          icon: AppIcons.checkUpdate,
+                          tooltip: label,
+                          onPressed: onTap,
+                        ),
+                        Positioned(
+                          right: 4,
+                          top: 4,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+                              child: const SizedBox.square(dimension: 6),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          return Opacity(
+            opacity: words,
+            child: DesktopHover(
+              key: const ValueKey('desktop-sidebar-update'),
+              onTap: onTap,
+              semanticLabel: label,
+              borderRadius: AppShape.radiusMd,
+              rest: rest,
+              border: border,
+              hoverBorder: hoverBorder,
+              child: SizedBox(
+                height: 34,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      if (busy)
+                        SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            value: update.task == UpdateTaskPhase.downloading ? update.progress : null,
+                            color: scheme.primary,
+                          ),
+                        )
+                      else
+                        Icon(AppIcons.checkUpdate, size: 15, color: scheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Icon(AppIcons.pageNext, size: 14, color: scheme.primary.withValues(alpha: 0.72)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// This computer: whether its host runs and who is connected; opens 设备.
 class _Foot extends ConsumerWidget {
-  const _Foot({required this.fold, required this.onDevices, required this.onSettings});
+  const _Foot({required this.fold, required this.onDevices, required this.onFeatures, required this.onSettings});
 
   final Animation<double> fold;
   final VoidCallback onDevices;
+  final VoidCallback onFeatures;
   final VoidCallback onSettings;
 
   @override
@@ -623,11 +778,18 @@ class _Foot extends ConsumerWidget {
         ),
       ],
     );
+    final featuresKey = DesktopKey(
+      key: const ValueKey('desktop-sidebar-features'),
+      icon: AppIcons.allFeatures,
+      tooltip: l10n.hubSettingsAllFeatures,
+      onPressed: onFeatures,
+    );
     final settingsKey = DesktopKey(
       icon: AppIcons.settings,
       tooltip: '${l10n.commonSettings}  ${commandKeys(',')}',
       onPressed: onSettings,
     );
+    final foldedKeyLeft = DesktopSidebar.iconCentre - DesktopSidebar.edge - DesktopKey.defaultSize / 2;
     return Padding(
       padding: const EdgeInsets.fromLTRB(DesktopSidebar.edge, 8, DesktopSidebar.edge, 10),
       child: AnimatedBuilder(
@@ -636,12 +798,12 @@ class _Foot extends ConsumerWidget {
           final words = (1 - fold.value * 1.8).clamp(0.0, 1.0);
           final open = words > 0;
           return SizedBox(
-            height: lerpDouble(44, 44 + 4 + DesktopKey.defaultSize, 1 - words)!,
+            height: lerpDouble(44, 44 + 2 * (4 + DesktopKey.defaultSize), 1 - words)!,
             child: Stack(
               children: [
                 Positioned(
                   left: 0,
-                  right: open ? DesktopKey.defaultSize + 4 : 0,
+                  right: open ? DesktopKey.defaultSize * 2 + 8 : 0,
                   top: 0,
                   height: 44,
                   child: Tooltip(
@@ -667,11 +829,17 @@ class _Foot extends ConsumerWidget {
                     ),
                   ),
                 ),
-                // Beside the name unfolded, under the dot folded.
+                // Beside the name unfolded, stacked under the dot folded.
                 Positioned(
-                  left: open ? null : DesktopSidebar.iconCentre - DesktopSidebar.edge - DesktopKey.defaultSize / 2,
-                  right: open ? 0 : null,
+                  left: open ? null : foldedKeyLeft,
+                  right: open ? DesktopKey.defaultSize + 4 : null,
                   top: open ? (44 - DesktopKey.defaultSize) / 2 : 44 + 4,
+                  child: featuresKey,
+                ),
+                Positioned(
+                  left: open ? null : foldedKeyLeft,
+                  right: open ? 0 : null,
+                  top: open ? (44 - DesktopKey.defaultSize) / 2 : 44 + 4 + DesktopKey.defaultSize + 4,
                   child: settingsKey,
                 ),
               ],

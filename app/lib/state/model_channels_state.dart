@@ -8,14 +8,18 @@ import 'dart:async';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'connection_state.dart';
+import 'agent_backend_state.dart' show agentBackendsConnectionProvider;
+import 'model_channel_presets.dart';
 import 'providers_state.dart';
 
-/// The active Host's channels and the agents they can go to; null without a
-/// connection, or from a Host that predates channels.
+export 'model_channel_presets.dart';
+
+/// The active Host's channels, the agents they can go to and its gateway;
+/// null without a connection that reaches agents, or from a Host that
+/// predates channels.
 final modelChannelsProvider = FutureProvider.autoDispose<ModelChannels?>((ref) async {
-  final connection = ref.watch(activeConnectionProvider.select((connection) => connection.value));
-  if (connection == null) return null;
+  final connection = ref.watch(agentBackendsConnectionProvider);
+  if (connection == null || !connection.client.canReachAgentBackends) return null;
   final channel = connection.client.openAgentChannel();
   try {
     return await channel.modelChannels();
@@ -26,79 +30,6 @@ final modelChannelsProvider = FutureProvider.autoDispose<ModelChannels?>((ref) a
     unawaited(channel.dispose());
   }
 }, retry: (_, _) => null);
-
-/// Where a well-known service answers, per protocol, and what its key is to
-/// pi. [models]: what Claude Code is told to ask it for (its own guide's
-/// name, context tag included); the service's other agents know its models.
-typedef ChannelPreset = ({
-  String id,
-  String name,
-  Map<String, String> endpoints,
-  List<String> models,
-  String? piProvider,
-});
-
-const channelPresets = <ChannelPreset>[
-  (
-    id: 'deepseek',
-    name: 'DeepSeek',
-    endpoints: {'anthropic': 'https://api.deepseek.com/anthropic', 'openai': 'https://api.deepseek.com'},
-    models: ['deepseek-flash[1m]'],
-    piProvider: 'deepseek',
-  ),
-  (
-    id: 'anthropic',
-    name: 'Anthropic',
-    endpoints: {'anthropic': 'https://api.anthropic.com'},
-    models: [],
-    piProvider: 'anthropic',
-  ),
-  (
-    id: 'openai',
-    name: 'OpenAI',
-    endpoints: {'responses': 'https://api.openai.com/v1', 'openai': 'https://api.openai.com/v1'},
-    models: [],
-    piProvider: 'openai',
-  ),
-  (id: 'gemini', name: 'Gemini', endpoints: {'gemini': ''}, models: [], piProvider: 'google'),
-  (
-    id: 'kimi',
-    name: 'Kimi',
-    endpoints: {'anthropic': 'https://api.moonshot.cn/anthropic', 'openai': 'https://api.moonshot.cn/v1'},
-    models: ['kimi-k3[1m]'],
-    piProvider: 'moonshotai-cn',
-  ),
-  (
-    id: 'zhipu',
-    name: '智谱 GLM',
-    endpoints: {'anthropic': 'https://open.bigmodel.cn/api/anthropic'},
-    models: ['glm-5.4[1m]'],
-    piProvider: 'zai-coding-cn',
-  ),
-  (
-    id: 'openrouter',
-    name: 'OpenRouter',
-    endpoints: {'openai': 'https://openrouter.ai/api/v1'},
-    models: [],
-    piProvider: 'openrouter',
-  ),
-];
-
-/// The protocols a channel can answer on, in the order the form lists them.
-const channelProtocols = ['openai', 'anthropic', 'responses', 'gemini'];
-
-String channelProtocolLabel(String protocol) => switch (protocol) {
-  'anthropic' => 'Anthropic',
-  'responses' => 'OpenAI Responses',
-  'gemini' => 'Gemini',
-  _ => 'OpenAI',
-};
-
-/// The preset [channel] was made from, by its addresses; null for a custom one.
-ChannelPreset? presetOf(ModelChannel channel) => channelPresets
-    .where((preset) => preset.endpoints.entries.every((entry) => channel.endpoints[entry.key] == entry.value))
-    .where((preset) => preset.endpoints.length == channel.endpoints.length)
-    .firstOrNull;
 
 /// The DSH engine speaks these; the first one a channel has is the route's.
 ProviderApi? dshApiOf(Map<String, String> endpoints) => switch (endpoints) {
@@ -117,28 +48,29 @@ String _dshProtocol(ProviderApi api) => switch (api) {
 /// Whether DSH can be given the channel as a route of its own: an address of
 /// the person's own, whose models they named. A known service goes into DSH
 /// on its own channels page, which asks the service for its models.
-bool channelFitsDsh(Map<String, String> endpoints, List<String> models, {ChannelPreset? preset}) =>
-    preset == null && dshApiOf(endpoints) != null && models.isNotEmpty;
+bool channelFitsDsh(Map<String, String> endpoints, List<String> models) =>
+    presetOfEndpoints(endpoints) == null && dshApiOf(endpoints) != null && models.isNotEmpty;
 
 /// What the App does to channels on the active Host. Each call opens its own
-/// agent channel; the listing is read again afterwards.
+/// agent channel; the listing is read again after anything that changes it.
 class ModelChannelActions {
   ModelChannelActions(this._ref);
 
   final Ref _ref;
 
-  Future<T> _host<T>(Future<T> Function(AgentChannel channel) run) async {
-    final connection = _ref.read(activeConnectionProvider).value;
+  Future<T> _ask<T>(Future<T> Function(AgentChannel channel) run, {bool changes = true}) async {
+    final connection = _ref.read(agentBackendsConnectionProvider);
     if (connection == null) throw const DshTransportException('not connected');
     final channel = connection.client.openAgentChannel();
     try {
       return await run(channel);
     } finally {
       unawaited(channel.dispose());
-      _ref.invalidate(modelChannelsProvider);
+      if (changes) _ref.invalidate(modelChannelsProvider);
     }
   }
 
+  /// Creates a channel (no [id]) or replaces one whole; a null [key] keeps the stored one.
   Future<ModelChannel> save({
     String? id,
     required String name,
@@ -146,7 +78,14 @@ class ModelChannelActions {
     required List<String> models,
     String? key,
     String? piProvider,
-  }) => _host(
+    String note = '',
+    Map<String, String> modelSlots = const {},
+    String authHeader = 'auto',
+    Map<String, String> headers = const {},
+    Map<String, String> extraEnv = const {},
+    String transport = 'gateway',
+    List<String> fallbackIds = const [],
+  }) => _ask(
     (channel) => channel.saveModelChannel(
       id: id,
       name: name,
@@ -154,27 +93,75 @@ class ModelChannelActions {
       models: models,
       key: key,
       piProvider: piProvider,
+      note: note,
+      modelSlots: modelSlots,
+      authHeader: authHeader,
+      headers: headers,
+      extraEnv: extraEnv,
+      transport: transport,
+      fallbackIds: fallbackIds,
     ),
   );
 
-  /// The models the service lists; the Host asks, with [key] or the saved channel's.
-  Future<List<String>> models(Map<String, String> endpoints, {String? key, String? id}) async {
-    final connection = _ref.read(activeConnectionProvider).value;
-    if (connection == null) throw const DshTransportException('not connected');
-    final channel = connection.client.openAgentChannel();
-    try {
-      return await channel.listChannelModels(endpoints, key: key, id: id);
-    } finally {
-      unawaited(channel.dispose());
-    }
-  }
+  /// The models the service lists; the Host asks with [key], or with the saved [channelId]'s.
+  Future<List<String>> models(
+    Map<String, String> endpoints, {
+    String? key,
+    String? channelId,
+    String? authHeader,
+    Map<String, String>? headers,
+  }) => _ask(
+    (channel) =>
+        channel.listChannelModels(endpoints, key: key, channelId: channelId, authHeader: authHeader, headers: headers),
+    changes: false,
+  );
 
-  Future<ModelChannel> use(String id, String backend, {required bool on}) =>
-      _host((channel) => channel.useModelChannel(id, backend, on: on));
+  /// Asks the service whether it answers, and how fast: a saved [channelId],
+  /// or the draft's address and key.
+  Future<ModelChannelTestResult> test({
+    String? channelId,
+    String? protocol,
+    String? baseUrl,
+    String? key,
+    String? model,
+    String? authHeader,
+    Map<String, String>? headers,
+  }) => _ask(
+    (channel) => channel.testModelChannel(
+      channelId: channelId,
+      protocol: protocol,
+      baseUrl: baseUrl,
+      key: key,
+      model: model,
+      authHeader: authHeader,
+      headers: headers,
+    ),
+    changes: false,
+  );
+
+  /// Hands [channelId] to [backend] or takes it back; for an agent that holds
+  /// several at once (pi).
+  Future<ModelChannel> use(String channelId, String backend, {required bool on}) =>
+      _ask((channel) => channel.useModelChannel(channelId, backend, on: on));
+
+  /// Switches [backend] to [channelId], or back to its official sign-in when
+  /// null. A Host from before the switch takes the current channel back instead.
+  Future<ModelChannelUseResult> switchChannel({required String backend, String? channelId, String? current}) =>
+      _ask((channel) async {
+        try {
+          return await channel.switchModelChannel(channelId: channelId, backend: backend);
+        } on DshRemoteException catch (error) {
+          if (channelId != null || current == null || error.code != 'agent-backends/bad-request') rethrow;
+          await channel.useModelChannel(current, backend, on: false);
+          return ModelChannelUseResult(state: await channel.modelChannels());
+        }
+      });
+
+  Future<AgentGatewayStatus> gatewayStatus() => _ask((channel) => channel.gatewayStatus(), changes: false);
 
   Future<void> remove(ModelChannel channel) async {
     if (channel.dsh != null) await _dropDshRoute(channel.dsh!);
-    await _host((host) => host.removeModelChannel(channel.id));
+    await _ask((host) => host.removeModelChannel(channel.id));
   }
 
   /// Gives [channel] to DSH as a route of its own, with [key] (the engine
@@ -197,12 +184,12 @@ class ModelChannelActions {
       ),
       existing: existing,
     );
-    return _host((host) => host.noteModelChannelDsh(channel.id, route));
+    return _ask((host) => host.noteModelChannelDsh(channel.id, route));
   }
 
   Future<ModelChannel> takeFromDsh(ModelChannel channel) async {
     if (channel.dsh != null) await _dropDshRoute(channel.dsh!);
-    return _host((host) => host.noteModelChannelDsh(channel.id, null));
+    return _ask((host) => host.noteModelChannelDsh(channel.id, null));
   }
 
   CustomProvider? _dshRoute(String? id) =>

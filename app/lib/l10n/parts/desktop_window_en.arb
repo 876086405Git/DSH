@@ -1,6 +1,9 @@
 {
+  "desktopWindowTrayHardwareRender": "Restore hardware rendering & restart",
   "desktopWindowTrayOpen": "Open",
   "desktopWindowTrayPair": "Pair a phone",
   "desktopWindowTrayQuit": "Quit",
-  "desktopWindowTrayTip": "DSH Go"
+  "desktopWindowTraySoftwareRender": "Restart with software rendering",
+  "desktopWindowTrayTip": "DSH Go",
+  "desktopWindowTrayCheckUpdate": "Check for updates"
 }

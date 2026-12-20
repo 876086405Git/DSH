@@ -310,6 +310,12 @@ def main() -> None:
         help="explicit previous arm64 APK(s) to generate delta patches from (checked for matching package)",
     )
     parser.add_argument(
+        "--desktop-setup",
+        type=pathlib.Path,
+        metavar="PATH",
+        help="Windows x64 desktop installer (-setup.exe) or portable zip to include under assets['windows-x64']",
+    )
+    parser.add_argument(
         "apks",
         nargs="*",
         metavar="FLAVOR=PATH",
@@ -368,6 +374,29 @@ def main() -> None:
         if args.base_url:
             entry["url"] = args.base_url.rstrip("/") + "/" + asset
         assets[flavor] = entry
+
+    if args.desktop_setup is not None:
+        if channel != "release":
+            sys.exit("--desktop-setup is only supported for --channel release")
+        desk_src = args.desktop_setup
+        if not desk_src.is_file():
+            sys.exit(f"desktop setup not found: {desk_src}")
+        suffix = desk_src.suffix.lower()
+        if suffix == ".exe":
+            desk_asset = f"{prefix}-windows-x64-{name}-setup.exe"
+        elif suffix == ".zip":
+            desk_asset = f"{prefix}-windows-x64-{name}.zip"
+        else:
+            sys.exit(f"--desktop-setup must be a .exe or .zip file: {desk_src}")
+        desk_target = args.out / desk_asset
+        if desk_src.resolve() != desk_target.resolve():
+            shutil.copyfile(desk_src, desk_target)
+        desk_digest = sha256(desk_target)
+        sums.append(f"{desk_digest}  {desk_asset}")
+        desk_entry = {"name": desk_asset, "size": desk_target.stat().st_size, "sha256": desk_digest}
+        if args.base_url:
+            desk_entry["url"] = args.base_url.rstrip("/") + "/" + desk_asset
+        assets["windows-x64"] = desk_entry
 
     tag = f"v{name}"
     for stale in args.out.glob("*.dshdelta"):

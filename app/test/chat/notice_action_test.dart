@@ -32,9 +32,9 @@ NoticeChatItem notice({String kind = 'error', String code = 'TIMEOUT', String me
 TurnTrace turn() =>
     TurnTrace(turn: 1, startSeq: 0, start: DateTime(2026), endSeq: 10, end: DateTime(2026), spans: const []);
 
-Future<ChatHarness> mount(WidgetTester tester, ChatState state) async {
+Future<ChatHarness> mount(WidgetTester tester, ChatState state, {ModelCatalog? catalog}) async {
   usePhoneView(tester);
-  final harness = ChatHarness(session: 's1', states: {'s1': state});
+  final harness = ChatHarness(session: 's1', states: {'s1': state}, catalog: catalog);
   await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
   await pumpFrames(tester, 3);
   return harness;
@@ -376,6 +376,180 @@ void main() {
       expect(find.byType(pi ? ProvidersPage : ApiKeyPage), findsOneWidget);
     });
   }
+  group('DeepSeek account route recovery on MISSING_CREDENTIAL', () {
+    const officialLow = ModelSelection(provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoningEffort: 'low');
+    const officialMax = ModelSelection(provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoningEffort: 'max');
+    const officialFlash = ModelSelection(
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+      reasoningEffort: 'high',
+    );
+    const onAccount = ModelSelection(provider: deepSeekAccountRoute, model: 'deepseek-v4-pro', reasoningEffort: 'low');
+
+    ChatState missingKeyChat({ModelSelection? model, String message = 'missing'}) => ChatState(
+      loading: false,
+      model: model,
+      items: [
+        user(1, '原文'),
+        notice(code: 'MISSING_CREDENTIAL', message: message),
+      ],
+      turns: [turn()],
+    );
+
+    test('deepSeekKeyMissing distinguishes DeepSeek key, pi-ai routes, lapsed subscriptions, and null failure', () {
+      expect(deepSeekKeyMissing(notice(code: 'MISSING_CREDENTIAL', message: 'missing')), isTrue);
+      expect(deepSeekKeyMissing(notice(code: 'MISSING_CREDENTIAL', message: 'llm-pi-ai missing')), isFalse);
+      expect(
+        deepSeekKeyMissing(
+          notice(code: 'MISSING_CREDENTIAL', message: 'no credential for provider route "openai-codex"'),
+        ),
+        isFalse,
+      );
+      expect(deepSeekKeyMissing(const NoticeChatItem(seq: 10, kind: 'error', text: 'missing')), isFalse);
+      expect(deepSeekKeyMissing(notice(code: 'TIMEOUT', message: 'timeout')), isFalse);
+    });
+
+    test('accountRouteFor keeps supported effort, falls back to startingEffort, and returns null when absent', () {
+      expect(accountRouteFor(null, officialLow), isNull);
+      expect(accountRouteFor(testCatalog, officialLow), isNull);
+      expect(accountRouteFor(testAccountCatalog, officialFlash), isNull);
+
+      final kept = accountRouteFor(testAccountCatalog, officialLow);
+      expect(kept?.provider, deepSeekAccountRoute);
+      expect(kept?.model, 'deepseek-v4-pro');
+      expect(kept?.reasoningEffort, 'low');
+
+      final fallback = accountRouteFor(testAccountCatalog, officialMax);
+      expect(fallback?.provider, deepSeekAccountRoute);
+      expect(fallback?.model, 'deepseek-v4-pro');
+      expect(fallback?.reasoningEffort, 'high');
+    });
+
+    testWidgets('moves a chat still on the API key channel to the account and sends the turn again', (tester) async {
+      final harness = await mount(tester, missingKeyChat(model: officialLow), catalog: testAccountCatalog);
+      expect(find.text('这段对话还在走 API Key 渠道'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '改用 DeepSeek 账号'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '去设置'), findsNothing);
+
+      await tester.tap(find.widgetWithText(TextButton, '改用 DeepSeek 账号'));
+      await pumpFrames(tester, 4);
+
+      final chat = harness.controllers['s1']!;
+      expect(chat.models, hasLength(1));
+      expect(chat.models.single.provider, deepSeekAccountRoute);
+      expect(chat.models.single.model, 'deepseek-v4-pro');
+      expect(chat.models.single.reasoningEffort, 'low');
+      expect(chat.sent, ['原文']);
+      expect(find.text('没有 API Key，已改走 DeepSeek 账号'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '重试'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '改用 DeepSeek 账号'), findsNothing);
+    });
+
+    testWidgets('falls back to the account model default effort when the previous effort is unsupported', (
+      tester,
+    ) async {
+      final harness = await mount(tester, missingKeyChat(model: officialMax), catalog: testAccountCatalog);
+
+      await tester.tap(find.widgetWithText(TextButton, '改用 DeepSeek 账号'));
+      await pumpFrames(tester, 4);
+
+      final chat = harness.controllers['s1']!;
+      expect(chat.models.single.provider, deepSeekAccountRoute);
+      expect(chat.models.single.model, 'deepseek-v4-pro');
+      expect(chat.models.single.reasoningEffort, 'high');
+      expect(chat.sent, ['原文']);
+    });
+
+    testWidgets('once on the account the row offers the retry, not the key settings', (tester) async {
+      final harness = await mount(tester, missingKeyChat(model: onAccount), catalog: testAccountCatalog);
+      expect(find.text('没有 API Key，已改走 DeepSeek 账号'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '重试'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '去设置'), findsNothing);
+      expect(find.widgetWithText(TextButton, '改用 DeepSeek 账号'), findsNothing);
+
+      await tester.tap(find.widgetWithText(TextButton, '重试'));
+      await tester.pump();
+      expect(harness.controllers['s1']!.sent, ['原文']);
+    });
+
+    testWidgets('without the account or without a matching account model the row still asks for the key', (
+      tester,
+    ) async {
+      await mount(tester, missingKeyChat(model: officialLow), catalog: testCatalog);
+      expect(find.text('还没有 DeepSeek API Key'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '去设置'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '改用 DeepSeek 账号'), findsNothing);
+
+      await mount(tester, missingKeyChat(model: officialFlash), catalog: testAccountCatalog);
+      expect(find.text('还没有 DeepSeek API Key'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '去设置'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '改用 DeepSeek 账号'), findsNothing);
+    });
+
+    testWidgets('third-party pi-ai missing credential never offers DeepSeek account switch', (tester) async {
+      await mount(
+        tester,
+        missingKeyChat(model: officialLow, message: 'llm-pi-ai: missing key for custom-provider'),
+        catalog: testAccountCatalog,
+      );
+      expect(find.text('该渠道还没填 API Key'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '去设置'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '改用 DeepSeek 账号'), findsNothing);
+      expect(find.text('这段对话还在走 API Key 渠道'), findsNothing);
+    });
+
+    testWidgets('double-tapping Use DeepSeek account while switching sends the turn only once', (tester) async {
+      final harness = await mount(tester, missingKeyChat(model: officialLow), catalog: testAccountCatalog);
+      final chat = harness.controllers['s1']!;
+      final hold = Completer<void>();
+      chat.setModelHold = hold;
+
+      final button = find.widgetWithText(TextButton, '改用 DeepSeek 账号');
+      await tester.tap(button);
+      await tester.tap(button);
+      expect(chat.models, hasLength(1));
+      expect(chat.sent, isEmpty);
+
+      hold.complete();
+      await pumpFrames(tester, 4);
+      expect(chat.models, hasLength(1));
+      expect(chat.sent, ['原文']);
+    });
+
+    testWidgets('tapping retry manually while setModel is in flight does not resend a second time', (tester) async {
+      final harness = await mount(tester, missingKeyChat(model: officialLow), catalog: testAccountCatalog);
+      final chat = harness.controllers['s1']!;
+      final hold = Completer<void>();
+      chat.setModelHold = hold;
+
+      await tester.tap(find.widgetWithText(TextButton, '改用 DeepSeek 账号'));
+      await pumpFrames(tester, 4);
+      expect(find.text('没有 API Key，已改走 DeepSeek 账号'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '重试'), findsOneWidget);
+      expect(chat.sent, isEmpty);
+
+      await tester.tap(find.widgetWithText(TextButton, '重试'));
+      await tester.pump();
+      expect(chat.sent, ['原文']);
+
+      hold.complete();
+      await pumpFrames(tester, 4);
+      expect(chat.sent, ['原文']);
+    });
+
+    testWidgets('a failed setModel does not resend the turn', (tester) async {
+      final harness = await mount(tester, missingKeyChat(model: officialLow), catalog: testAccountCatalog);
+      final chat = harness.controllers['s1']!;
+      chat.setModelSucceeds = false;
+
+      await tester.tap(find.widgetWithText(TextButton, '改用 DeepSeek 账号'));
+      await pumpFrames(tester, 4);
+
+      expect(chat.models, hasLength(1));
+      expect(chat.sent, isEmpty);
+      expect(find.text('这段对话还在走 API Key 渠道'), findsOneWidget);
+    });
+  });
   testWidgets('raw failure details are disclosed only on request', (tester) async {
     await tester.pumpWidget(testApp(Scaffold(body: NoticeRow(item: notice()))));
     expect(find.textContaining('raw English error'), findsNothing);

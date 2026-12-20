@@ -47,6 +47,9 @@ String marketFeatureText(L10n l10n, String feature) => switch (feature) {
   'native-cards' => l10n.marketFeatureNativeCards,
   'media' => l10n.marketFeatureMedia,
   'settings-page' => l10n.marketFeatureSettingsPage,
+  'native-canvas' => l10n.marketFeatureNativeCanvas,
+  'native-theme' => l10n.marketFeatureNativeTheme,
+  'native-hooks' => l10n.marketFeatureNativeHooks,
   _ => feature,
 };
 
@@ -87,9 +90,11 @@ class MarketMetaChips extends StatelessWidget {
   'install-scripts' => (l10n.marketFlagInstallScripts, l10n.marketFlagInstallScriptsBody),
   'native-code' => (l10n.marketFlagNativeCode, l10n.marketFlagNativeCodeBody),
   'shell' => (l10n.marketFlagShell, l10n.marketFlagShellBody),
+  'before-send' => (l10n.marketFlagBeforeSend, l10n.marketFlagBeforeSendBody),
   'network' => (l10n.marketFlagNetwork, l10n.marketFlagNetworkBody),
   'filesystem' => (l10n.marketFlagFilesystem, l10n.marketFlagFilesystemBody),
   'obfuscated' => (l10n.marketFlagObfuscated, l10n.marketFlagObfuscatedBody),
+  'canvas' => (l10n.marketFlagCanvas, l10n.marketFlagCanvasBody),
   'not-adapted' => (l10n.marketFlagNotAdapted, l10n.marketFlagNotAdaptedBody),
   _ => (flag, l10n.marketFlagOtherBody),
 };

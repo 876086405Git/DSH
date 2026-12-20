@@ -16,15 +16,19 @@ import '../agents/header_agents.dart' show HeaderBack;
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../../diagnostics/app_error_log.dart';
+import '../../desktop/clipboard_attachments.dart';
 import '../../desktop/platform.dart';
+import '../../desktop/ui/file_drop_overlay.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/computer/computer_link.dart' show ComputerLink;
+import '../../remote/computer/unified_computer_link.dart' show UnifiedComputerLink;
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
 import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../speech/read_aloud.dart';
+import '../remote/agents_page.dart' show AgentsPage;
 import '../speech/voice_call_page.dart';
 import '../../state/agents_state.dart' show subagentParentProvider;
 import '../../state/attachments.dart';
@@ -77,8 +81,20 @@ import '../onboarding/local_install.dart';
 import '../pets/pet_perch.dart';
 import '../pets/pet_stage.dart';
 import '../plugins/native/composer_strip.dart' show ComposerStripSlot;
+import '../../plugins/native/native_state.dart'
+    show
+        emitNativeSessionOpened,
+        nativeAuthorizedBeforeSendPluginsProvider,
+        nativeBridgeProvider,
+        nativeComposerMentionsProvider,
+        nativeLocaleProvider,
+        nativePluginTitleProvider;
+import '../plugins/native/native_before_send_guard.dart';
 import '../plugins/native/native_composer_bar.dart';
-import '../plugins/native/native_taps.dart' show NativeComposerHost, NativeComposerScope, runNativeAction;
+import '../plugins/native/native_dock_slot.dart';
+import '../plugins/native/native_empty_starters.dart';
+import '../plugins/native/native_taps.dart'
+    show NativeAttachmentComposerHost, NativeBackendComposerHost, NativeComposerScope, runNativeAction;
 import '../plugins/seats/plugin_overlay_layer.dart';
 import '../remote/host_status.dart';
 import '../safe_mode/engine_failure_card.dart';
@@ -228,6 +244,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     sessionId: () => ref.read(currentSessionProvider),
     localSessions: () => ref.read(sessionsProvider.future),
     recents: ref.read(mentionRecentsProvider),
+    backend: () => 'dsh',
+    pluginSources: () => ref.read(nativeComposerMentionsProvider('dsh')),
+    pluginTitleOf: (pkg) => ref.read(nativePluginTitleProvider(pkg)),
+    queryPluginMentions: ({required query, prefix, required scope}) {
+      final bridge = ref.read(nativeBridgeProvider);
+      if (bridge == null) return Future.value(DshGoMentionResult.empty);
+      return bridge.queryMentions(
+        query: query,
+        prefix: prefix,
+        scope: scope,
+        locale: ref.read(nativeLocaleProvider),
+      );
+    },
   );
 
   /// Dictation into [_input]. Made in [initState], not on first use: a
@@ -586,10 +615,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _input.addListener(_updateSlashDraft);
     _showDraft(ref.read(draftStoreProvider).drafts[_draftKey]);
     _input.addListener(_saveDraft);
-    ref.listenManual(currentSessionProvider, (_, next) {
+    ref.listenManual(currentSessionProvider, (previous, next) {
       // Another conversation: nothing of this one is read aloud any more.
       ref.read(readAloudProvider.notifier).stop();
       _switchDraft(next);
+      if (next != null && next != previous) {
+        emitNativeSessionOpened(ref, sessionId: next, backend: 'dsh');
+      }
     });
     ref.listenManual(activeConnectionProvider.select((c) => c.value?.client), (_, _) {
       _dropPreparedPhoneSkill();
@@ -623,6 +655,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // Opening the chat counts as "open" for the balance (throttled to 1/min).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(balanceProvider.notifier).refresh();
+      if (mounted) {
+        if (ref.read(currentSessionProvider) case final sid?) {
+          emitNativeSessionOpened(ref, sessionId: sid, backend: 'dsh');
+        }
+      }
       // Asked for from another page before this one was built.
       if (mounted && ref.read(repairDraftProvider) != null) _takeRepairDraft();
       if (mounted && ref.read(composerInsertProvider) != null) {
@@ -671,9 +708,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
     _switchDraft(insert.sessionId);
     if (insert.skill case final name?) _handedSkills.add(name);
-    _input.value = insertComposerToken(_input.value, insert.token);
-    _focus.requestFocus();
-    _composerToast(composerInsertedText);
+    if (insert.attachments.isNotEmpty) {
+      _addPluginDrafts(insert.attachments);
+    }
+    if (insert.token.isNotEmpty) {
+      _input.value = insertComposerToken(_input.value, insert.token);
+      _focus.requestFocus();
+      _composerToast(composerInsertedText);
+    }
+  }
+
+  /// Accepts plugin `attach` drafts under the same file/image staging rules as
+  /// manual drops and pastes; never auto-sends.
+  void _addPluginDrafts(List<DraftAttachment> drafts) {
+    if (drafts.isEmpty) return;
+    final allowFiles = canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider));
+    final accepted = allowFiles ? drafts : [for (final d in drafts) if (d.isImage) d];
+    final droppedNonImage = !allowFiles && accepted.length < drafts.length;
+    _addDrafts(accepted, problem: droppedNonImage ? appL10n.stateShareImagesOnly : null);
   }
 
   /// A toast about the composer (a fork's 「返回原对话」, an inserted skill): above
@@ -954,6 +1006,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       }
     }
 
+    var sendText = text;
+    if (ref.read(nativeAuthorizedBeforeSendPluginsProvider).isNotEmpty) {
+      final decision = await runNativeBeforeSendGuard(
+        context,
+        ref,
+        text: text,
+        attachments: drafts,
+        sessionId: ref.read(currentSessionProvider),
+        backend: 'dsh',
+        stillCurrent: () =>
+            ownsDraft() &&
+            _input.text.trim() == typed &&
+            identical(_drafts, drafts) &&
+            ref.read(composerQuoteProvider)[_draftKey] == quote,
+      );
+      switch (decision) {
+        case BeforeSendCancel():
+          return;
+        case BeforeSendProceed(:final text):
+          sendText = text;
+      }
+    }
+
     final sessionId = await _ensureSession(isCurrent: ownsDraft);
     if (sessionId == null || !ownsDraft() || _draftKey != sessionId) return;
     final chat = ref.read(chatProvider(sessionId).notifier);
@@ -1004,9 +1079,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             generate == null &&
             mode == SendMode.now &&
             current.openApproval == null) {
-      ok = await chat.answer(request, [QuestionAnswer(request.questions.single.id, custom: text)]);
+      ok = await chat.answer(request, [QuestionAnswer(request.questions.single.id, custom: sendText)]);
     } else {
-      ok = await _sendVersionPrompt(chat, sessionId, text, client, attachments: drafts, mode: mode);
+      ok = await _sendVersionPrompt(chat, sessionId, sendText, client, attachments: drafts, mode: mode);
       // A generation request, counted on top of its turn.
       if (ok && generate != null && mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.gen);
     }
@@ -1412,6 +1487,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _addDrafts([picture]);
   }
 
+  /// Desktop Ctrl/Cmd+V or right-click Paste: reads clipboard files or image.
+  /// Returns `false` when clipboard has no attachment so plain text pastes.
+  Future<bool> _pasteDesktop() async {
+    final connection = ref.read(activeConnectionProvider).value;
+    final host = ref.read(activeHostProvider);
+    final client = connection?.client;
+    final scope = _draftScope;
+    final generation = client?.mux.generation;
+    final readyNumber = client?.mux.lastReadyGenerationNumber;
+    var hostRetired = false;
+    bool ownsDraft() =>
+        mounted &&
+        !hostRetired &&
+        identical(_draftScope, scope) &&
+        identical(ref.read(activeConnectionProvider).value?.client, client) &&
+        identical(client?.mux.generation, generation) &&
+        client?.mux.lastReadyGenerationNumber == readyNumber;
+    final hostChanges = ref.listenManual(activeHostProvider, (previous, next) {
+      if (previous != next) hostRetired = true;
+    });
+    try {
+      final picked = await readDesktopClipboardAttachments(
+        ref.read(desktopClipboardProvider),
+        limit: maxAttachments - _drafts.length,
+        heldBytes: totalAttachmentBytes(_drafts),
+        imagesOnly: !canStageFiles(connection, host),
+      );
+      if (picked == null) return false;
+      if (!ownsDraft()) return true;
+      if (picked.attachments.isNotEmpty) Feel.tick();
+      _addDrafts(picked.attachments, problem: picked.problem);
+      return true;
+    } finally {
+      hostChanges.close();
+    }
+  }
+
+  /// Files dropped onto the desktop chat window from Explorer.
+  Future<void> _dropFiles(List<String> paths) async {
+    if (paths.isEmpty) return;
+    final connection = ref.read(activeConnectionProvider).value;
+    final host = ref.read(activeHostProvider);
+    final client = connection?.client;
+    final scope = _draftScope;
+    final generation = client?.mux.generation;
+    final readyNumber = client?.mux.lastReadyGenerationNumber;
+    var hostRetired = false;
+    bool ownsDraft() =>
+        mounted &&
+        !hostRetired &&
+        identical(_draftScope, scope) &&
+        identical(ref.read(activeConnectionProvider).value?.client, client) &&
+        identical(client?.mux.generation, generation) &&
+        client?.mux.lastReadyGenerationNumber == readyNumber;
+    final hostChanges = ref.listenManual(activeHostProvider, (previous, next) {
+      if (previous != next) hostRetired = true;
+    });
+    try {
+      final picked = await readAttachmentFilePaths(
+        paths,
+        limit: maxAttachments - _drafts.length,
+        heldBytes: totalAttachmentBytes(_drafts),
+        imagesOnly: !canStageFiles(connection, host),
+      );
+      if (!ownsDraft()) return;
+      if (picked.attachments.isNotEmpty) Feel.tick();
+      _addDrafts(picked.attachments, problem: picked.problem);
+    } finally {
+      hostChanges.close();
+    }
+  }
+
   void _addDrafts(List<DraftAttachment> picked, {String? problem}) {
     final (:ok, problem: said) = admitDrafts(_drafts, picked, problem: problem);
     if (ok.isNotEmpty) {
@@ -1719,6 +1866,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         }
       case SlashCommandKind.skill:
         _pick(command);
+      case SlashCommandKind.plugin:
+        final native = command.nativeCommand;
+        if (native == null) return;
+        final rest = parseSlashInput(line)?.rest?.trim() ?? '';
+        _input.clear();
+        await runNativeSlashCommand(
+          context,
+          ref,
+          native,
+          args: rest,
+          sessionId: ref.read(currentSessionProvider),
+          backend: 'dsh',
+          composer: _nativeHost,
+        );
       case SlashCommandKind.host:
         final client = ref.read(activeConnectionProvider).value?.client;
         if (client == null) return;
@@ -1869,23 +2030,39 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     };
   }
 
-  /// What a computer without DSH offers: start it, or install it first.
+  /// What a host without DSH offers: start/install on a computer, open external agents on SSH,
+  /// or show an explanatory message on agents-only DSH Remote hosts.
   ChatIdleAction _noDshAction(HostRef host) {
     final l10n = context.l10n;
     final link = ref.read(hostLinkProvider(host));
-    final install = link is ComputerLink && !link.dshInstalled;
-    return ChatIdleAction(
-      message: install ? l10n.computerNoDshTitle : l10n.computerDshIdleTitle,
-      label: install ? l10n.computerInstallDsh : l10n.computerStartDsh,
-      onTap: () async {
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        try {
-          await (link as ComputerLink).useDsh(install: install);
-        } catch (e) {
-          messenger?.showSnackBar(SnackBar(content: Text(l10n.computerDshFailed('$e'))));
-        }
-      },
-    );
+    final ComputerLink? computerLink = switch (link) {
+      ComputerLink() => link,
+      UnifiedComputerLink() => link.activeComputerLink,
+      _ => null,
+    };
+    if (computerLink != null) {
+      final install = !computerLink.dshInstalled;
+      return ChatIdleAction(
+        message: install ? l10n.computerNoDshTitle : l10n.computerDshIdleTitle,
+        label: install ? l10n.computerInstallDsh : l10n.computerStartDsh,
+        onTap: () async {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          try {
+            await computerLink.useDsh(install: install);
+          } catch (e) {
+            messenger?.showSnackBar(SnackBar(content: Text(l10n.computerDshFailed('$e'))));
+          }
+        },
+      );
+    }
+    if (host.kind == HostKind.ssh) {
+      return ChatIdleAction(
+        message: l10n.remoteAgentsOnlyConnected,
+        label: l10n.agentBackendGroup,
+        onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage()))),
+      );
+    }
+    return ChatIdleAction(message: l10n.computerNoDshTitle);
   }
 
   @override
@@ -2225,7 +2402,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 ChatEmptyState(
                                   connected: connected,
                                   suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
-                                      ? defaultSuggestions
+                                      ? mergedEmptyStateSuggestions(
+                                          context,
+                                          ref,
+                                          defaults: defaultSuggestions,
+                                          backend: 'dsh',
+                                          sessionId: sessionId,
+                                        )
                                       : const [],
                                   tips: defaultTips(hidden: ref.watch(slimModeProvider.select((s) => s.hidden))),
                                   connecting: connAsync.isLoading,
@@ -2311,6 +2494,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   status: status,
                   sessionStatus: local ? null : sessionStatus,
                   detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
+                  sessionId: sessionId,
+                  backend: 'dsh',
                   onOpenDrawer: widget.onOpenDrawer,
                   back: widget.back,
                   onNewChat: sessionId == null || isChild || widget.back != null
@@ -2500,6 +2685,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     child: BackdropGroup(
                       child: DockStack(
                         cards: [
+                          ...nativeDockSlots(sessionId: sessionId, backend: 'dsh', visible: !readOnly),
                           if (sessionId != null) ...[
                             TimelineDockSlot(sessionId: sessionId),
                             TodoDockSlot(sessionId: sessionId),
@@ -2634,27 +2820,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                           voice: _voice,
                           onKeyEvent: _composerKey,
                           onContentInserted: connected ? _pasteContent : null,
-                            onStop: _stop,
-                            hasAttachments: _drafts.isNotEmpty,
-                            enhance: PromptEnhanceButton(
-                              controller: _input,
-                              phase: enhanceState.phase,
-                              undoResult: enhanceState.result,
-                              connected: connected,
-                              // 增强是桥的一次独立调用，不参与会话的发送/同步状态：
-                              // 回复生成中、会话同步中都应当照常可用。只有真正的连接
-                              // 建立（connected）才决定能不能点。
-                              ready: true,
-                              onEnhance: () => _enhancePrompt(
-                                sessionId,
-                                sessionId == null ? pendingModel : chat?.model,
-                              ),
-                              onCancel: _cancelEnhance,
-                              onUndo: _undoEnhance,
+                          onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
+                          hasDesktopClipboardAttachment:
+                              isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
+                          onStop: _stop,
+                          hasAttachments: _drafts.isNotEmpty,
+                          enhance: PromptEnhanceButton(
+                            controller: _input,
+                            phase: enhanceState.phase,
+                            undoResult: enhanceState.result,
+                            connected: connected,
+                            // 增强是桥的一次独立调用，不参与会话的发送/同步状态：
+                            // 回复生成中、会话同步中都应当照常可用。只有真正的连接
+                            // 建立（connected）才决定能不能点。
+                            ready: true,
+                            onEnhance: () => _enhancePrompt(
+                              sessionId,
+                              sessionId == null ? pendingModel : chat?.model,
                             ),
-                            leading: TextFieldTapRegion(
-                              groupId: _composerGroup,
-                              child: AttachButton(
+                            onCancel: _cancelEnhance,
+                            onUndo: _undoEnhance,
+                          ),
+                          leading: TextFieldTapRegion(
+                            groupId: _composerGroup,
+                            child: AttachButton(
                               onPressed: connected ? _attach : null,
                               onExpand: _creating == null && _syncWait == null ? () => _setDraftEditor(true) : null,
                               contextFraction: contextFraction,
@@ -2696,7 +2885,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         ),
       ),
     );
-    return UiTrace(scope: 'chat', child: screen);
+    final droppable = DesktopDropOverlay(
+      enabled: connected && !readOnly,
+      imagesOnly: !canStageFiles(ref.read(activeConnectionProvider).value, host),
+      onDrop: (paths) => unawaited(_dropFiles(paths)),
+      child: screen,
+    );
+    return UiTrace(scope: 'chat', child: droppable);
   }
 
   /// What sits on the composer's top-left edge: 「自动允许中 ×」 while this
@@ -2808,13 +3003,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 }
 
 /// The chat screen's composer, lent to plugin controls and capsules.
-class _ChatComposerHost implements NativeComposerHost {
+class _ChatComposerHost implements NativeAttachmentComposerHost, NativeBackendComposerHost {
   _ChatComposerHost(this._state);
 
   final _ChatScreenState _state;
 
   @override
   String? get sessionId => _state.ref.read(currentSessionProvider);
+
+  @override
+  String get backend => 'dsh';
 
   @override
   Object get draftOwner => _state._draftScope;
@@ -2824,6 +3022,23 @@ class _ChatComposerHost implements NativeComposerHost {
 
   @override
   void insert(String text) => _state._insertText(text);
+
+  @override
+  void attach(List<DraftAttachment> drafts) => _state._addPluginDrafts(drafts);
+
+  @override
+  String? replyMessageId(Object item) {
+    final sid = sessionId;
+    if (sid == null || item is! AssistantChatItem) return null;
+    return _state.ref.read(chatProvider(sid).notifier).replyMessageId(item);
+  }
+
+  @override
+  String? userMessageId(Object item) {
+    final sid = sessionId;
+    if (sid == null || item is! UserChatItem) return null;
+    return _state.ref.read(chatProvider(sid).notifier).userMessageId(item);
+  }
 
   @override
   BuildContext? get context => _state.mounted ? _state.context : null;

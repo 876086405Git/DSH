@@ -10,9 +10,10 @@ import type {
   ViewCompareComponent, ViewStepsComponent, ViewCalloutComponent, ViewOptionsComponent, ViewConfirmComponent,
   ViewListComponent, ViewKeyValueComponent, ViewProgressComponent, ViewTableComponent, ViewActionsComponent,
   ViewImageComponent, ViewNodeBase,
-  Manifest, ManifestAction, ManifestStrip, ManifestPanel, ManifestText,
-  InvokeEffect, InvokeStaticEffect, InvokeScope, InvokeInsert, InvokeCommand, InvokeOpen, InvokeLink,
-  InvokeToast, InvokeCopy, InvokeRefresh, InvokePatch, InvokePickFile, InvokePickImage, InvokeFileSelection,
+  Manifest, ManifestAction, ManifestFeature, ManifestStrip, ManifestPanel, ManifestText,
+  InvokeEffect, InvokeStaticEffect, InvokeScope, InvokeRequest, InvokeInsert, InvokeCommand, InvokeOpen, InvokeLink,
+  InvokeToast, InvokeCopy, InvokeRefresh, InvokePatch, InvokePickFile, InvokePickImage, InvokeHostRoot, InvokeFileSelection,
+  InvokeAttach, InvokePrompt, InvokePromptField, InvokeMentionItem, InvokeAttachmentDescriptor, InvokeBeforeSendResponse,
   ContributionsIssue, ContributionsPlugin, StreamStripData,
 } from './schema.js'
 
@@ -27,31 +28,39 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [key:
 export type { View, ViewNode, ViewBinding as Binding, Manifest, ContributionsIssue as Issue }
 export type Effect = InvokeEffect
 export type StaticEffect = InvokeStaticEffect
-export type Surface = 'composer.actions' | 'message.actions' | 'composer.strip' | 'panels' | 'composer.tools' | 'session.actions' | 'turn.note'
+export type Surface =
+  | 'composer.actions' | 'message.actions' | 'composer.strip' | 'panels' | 'composer.tools' | 'session.actions' | 'turn.note'
+  | 'settings.items' | 'chat.header.actions' | 'emptyState.starters' | 'quickPanel.entries' | 'drawer.shortcuts'
+  | 'drawer.sessionBadge' | 'overview.cards' | 'files.actions' | 'diff.actions' | 'artifacts.actions' | 'terminal.toolbar'
+  | 'composer.commands' | 'composer.mentions' | 'message.fences' | 'composer.docks' | 'themes' | 'canvases'
 export type Component = ViewNode['type']
 export type Tone = Exclude<ViewTone, ViewBinding>
 export type Icon = Exclude<ViewIcon, ViewBinding>
 
-/** `{ sessionId?, turnId?, messageId?, callId? }` — where the tap or the panel is. */
+/** `{ sessionId?, turnId?, messageId?, callId?, path?, artifactId?, hunk?, cwd?, backend? }` — where the tap or view is. */
 export type Scope = InvokeScope
 
 /** What an invoke handler receives: the scope plus the content the manifest's `wants` asked for. */
 export interface InvokeScopeWithContext extends Scope {
-  /** composer.actions or composer.tools, with `wants: ["draft"]`: the composer text. */
+  /** composer.actions, composer.tools or composer.commands, with `wants: ["draft"]`: the composer text. */
   draft?: string
-  /** composer.actions or composer.tools, with `wants: ["clipboard"]`: the clipboard text. */
+  /** composer.actions, composer.tools or composer.commands, with `wants: ["clipboard"]`: the clipboard text. */
   clipboard?: string
   /** message.actions, with `wants: ["message"]`: the long-pressed reply's text. */
   message?: string
+  /** diff.actions, with `wants: ["diff"]`: the selected diff hunk or patch text. */
+  diff?: string
 }
 
-/** What the app can draw (protocol §2.2). */
+/** Capabilities a plugin may declare in `dshGo.capabilities`. */
 export type Capability = NonNullable<Manifest['capabilities']>[number]
+/** Negotiated app features usable in `requires` and `Caps.features` (includes `prompt` and `open-params`). */
+export type Feature = ManifestFeature
 export interface MicroData { text?: string; progress?: number | null }
 /** signal follows the lease. After final terminal dispatch it is aborted, including in async continuations; record the event before awaiting and do not use it to extend ownership. */
 export interface CapabilityEvent { instance: string; event: 'audio.ended' | 'audio.stopped' | 'audio.error' | 'voice.speechStart' | 'voice.speechEnd' | 'voice.stopped' | 'voice.error' | 'overlay.closed'; reason?: string; seq: number; signal: AbortSignal }
 export interface Caps {
-  features?: Capability[]
+  features?: Feature[]
   protocol: number
   /** App version, "x.y.z". */
   app: string
@@ -63,13 +72,39 @@ export interface Caps {
 
 export type FileSelection = InvokeFileSelection
 
-export interface InvokeEvent {
-  surface: 'composer.actions' | 'message.actions' | 'composer.strip' | 'panel' | 'composer.tools' | 'session.actions'
-  /** Contribution id (the panel id for taps inside a panel). */
+/** Plugin-registered stdio MCP server for external agent backends (env forbidden; trusted is always false). */
+export interface McpServerSpec {
+  /** Server name (^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$); reserved names (phone, peers, dsh, ask_dsh, dsh-go) are rejected. */
+  name: string
+  /** Optional executable; defaults to process.execPath and must strictly equal process.execPath when provided. */
+  command?: string
+  /** Non-empty argv; args[0] must resolve to a file inside the calling plugin package directory. */
+  args: readonly string[]
+  /** Forbidden: env must not be supplied (keeps Claude < 2.1.326 argv delivery compatible). */
+  env?: never
+  /** Optional declared capability required before exposing this server (e.g. 'host-root'). */
+  capability?: Capability
+  /** Optional runtime predicate; returning false or throwing hides the server. */
+  available?: () => boolean
+}
+
+/** Resolved MCP server entry returned by the bridge's NativeCore.agentMcpServers() / TestHost.mcpServers(). */
+export interface RegisteredMcpServer {
+  pkg: string
   id: string
-  /** Panel taps: the view's action id (button, list row, options, confirm). */
+  name: string
+  command: string
+  args: string[]
+  trusted: false
+}
+
+export interface InvokeEvent {
+  surface: InvokeRequest['surface']
+  /** Contribution id (the panel / card / dock / canvas id for taps inside it). */
+  id: string
+  /** Panel/card/dock/canvas taps or prompt submit callback: the action id. */
   action?: string
-  /** Panel taps: the action's args; options → { value } / { values }, confirm → { confirmed }. */
+  /** Tap payload; options → { value } / { values }, confirm → { confirmed }, prompt → { submitted, values? }. */
   value?: unknown
   locale: string
   signal?: AbortSignal
@@ -81,7 +116,7 @@ export interface EffectShorthand {
   toast?: string
   copy?: string
   link?: string
-  open?: string
+  open?: string | { page: string; params?: InvokeOpen['params'] }
   command?: string | { name: string; args?: string }
   refresh?: true | string
   patch?: Record<string, unknown>
@@ -89,8 +124,8 @@ export interface EffectShorthand {
 
 export type ImmediateResult = void | undefined | null | Effect | EffectShorthand | Array<Effect | EffectShorthand>
 
-/** What a deferred result may finally carry: insert, copy, toast, patch only. */
-export type DeferredEffect = InvokeInsert | InvokeCopy | InvokeToast | InvokePatch
+/** What a deferred result may finally carry: insert, copy, toast, patch, attach. */
+export type DeferredEffect = InvokeInsert | InvokeCopy | InvokeToast | InvokePatch | InvokeAttach
 export type DeferredValue =
   | void | undefined | null | DeferredEffect | Pick<EffectShorthand, 'insert' | 'copy' | 'toast' | 'patch'>
   | Array<DeferredEffect | Pick<EffectShorthand, 'insert' | 'copy' | 'toast' | 'patch'>>
@@ -125,6 +160,69 @@ export interface PanelDefinition<D = Record<string, unknown>> {
   actions?: Record<string, InvokeHandler>
 }
 
+export interface CanvasDefinition<D = Record<string, unknown>> {
+  data?: DataFunction<D>
+  actions?: Record<string, InvokeHandler>
+}
+
+export type LifecycleEventName = 'session.opened' | 'turn.completed' | 'agent.toolDone' | 'app.foreground'
+
+export interface LifecycleEventPayload {
+  type: LifecycleEventName
+  scope: Scope
+  at: number
+  reason?: 'completed' | 'stopped' | 'failed' | 'refused'
+  usage?: { inputTokens?: number; outputTokens?: number }
+  toolName?: string
+  isError?: boolean
+}
+
+export interface BeforeSendInput {
+  text: string
+  scope: Scope
+  attachments: InvokeAttachmentDescriptor[]
+  locale: string
+}
+
+export interface BeforeSendDecision {
+  allow: boolean
+  modifiedText?: string
+  warning?: string
+  confirmPrompt?: string
+}
+
+export interface SettingsItemState {
+  checked?: boolean
+  value?: string
+  subtitle?: string
+  disabled?: boolean
+}
+
+export interface SessionBadgeValue {
+  text: string
+  tone?: 'good' | 'warn' | 'bad' | 'info' | 'muted'
+  icon?: string
+}
+
+export interface MentionCandidate {
+  label: string
+  insertText: string
+  detail?: string
+  icon?: string
+}
+
+export interface PluginStorageScope {
+  get<T = JsonValue>(key: string): Promise<T | undefined>
+  set(key: string, value: unknown): Promise<void>
+  delete(key: string): Promise<boolean>
+  list(prefix?: string): Promise<string[]>
+  clear(): Promise<void>
+}
+
+export interface PluginStorage extends PluginStorageScope {
+  session(sessionId: string): PluginStorageScope
+}
+
 /** The `dshGo` service the bridge provides; only inside `ctx.inject(['dshGo'], …)`. */
 export interface DshGoService {
   readonly v: 1
@@ -139,11 +237,35 @@ export interface DshGoService {
    * Older bridges don't have this; to run on them, check `typeof ctx.dshGo.turnNote === 'function'` first.
    */
   turnNote(id: string, data: DataFunction<Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' | 'muted' }>>): Cancel
+  /** Live state feed for declared `settings.items`: emit `{ [itemId]: { checked?, value?, subtitle?, disabled? } }`. */
+  settings(data: DataFunction<Record<string, SettingsItemState>> | { data: DataFunction<Record<string, SettingsItemState>> }): Cancel
+  /** Live per-session badges for `drawer.sessionBadge`: emit `{ [sessionId]: { text, tone?, icon? } }`. */
+  sessionBadge(id: string, data: DataFunction<Record<string, SessionBadgeValue>> | { data: DataFunction<Record<string, SessionBadgeValue>> }): Cancel
+  /** Declarative view card for `overview.cards` (≤ 16 KiB, ≤ 40 nodes, depth ≤ 6). */
+  overviewCard<D = Record<string, unknown>>(id: string, def: PanelDefinition<D>): Cancel
+  /** Declarative dock view for `composer.docks` (≤ 12 KiB, ≤ 24 nodes, depth ≤ 4). */
+  dock<D = Record<string, unknown>>(id: string, def: PanelDefinition<D>): Cancel
+  /** Data feed & action handlers for an offline `canvases` entry. */
+  canvas<D = Record<string, unknown>>(id: string, def: CanvasDefinition<D>): Cancel
+  /** Candidate provider for a declared `composer.mentions` prefix. */
+  mention(id: string, handler: (query: string, scope: Scope, event: { surface: 'composer.mentions'; id: string; prefix: string; locale: string; signal: AbortSignal }) => MentionCandidate[] | Promise<MentionCandidate[]>): Cancel
+  /** Custom code-fence renderer for a declared `message.fences` entry. */
+  fence(id: string, handler: (input: { language: string; content: string }, scope: Scope, event: { surface: 'message.fences'; id: string; locale: string; signal: AbortSignal }) => View | { view: View; data?: Record<string, unknown> } | Promise<View | { view: View; data?: Record<string, unknown> }>): Cancel
+  /** Read-only asynchronous lifecycle event listener (requires `hooks` capability). */
+  onEvent(event: LifecycleEventName, handler: (payload: LifecycleEventPayload, ctx: { signal: AbortSignal }) => void | Promise<void>): Cancel
+  /** Opt-in before-send hook (requires `before-send` capability; 300 ms fail-open). */
+  onBeforeSend(handler: (input: BeforeSendInput, ctx: { signal: AbortSignal }) => BeforeSendDecision | void | null | undefined | Promise<BeforeSendDecision | void | null | undefined>): Cancel
   on(id: string, handler: InvokeHandler): Cancel
-  /** A panel's view changed: the app reads it again. Strips and turn notes have no view. */
+  /** A panel, overview card or dock view changed: the app reads it again. */
   refresh(id: string, scope?: Scope): void
+  /** Register a package-local stdio MCP server shared with external agent backends (env forbidden; trusted: false). */
+  mcpServer(id: string, spec: McpServerSpec): Cancel
+  /** Stage a byte buffer (≤ 8 MiB) for a single-use `attach` effect; returns `stage:<32-char>` (requires `attach` capability). */
+  stageAttachment(spec: { name: string; body: Uint8Array; mediaType?: string }): string
   /** Read a copy of selected bytes during the awaited selection callback. Throws after completion/revocation. */
   readPickedFile(handle: string): Uint8Array
+  /** Plugin-private lightweight KV storage (global + `.session(sessionId)`, 1 MiB quota). */
+  readonly storage: PluginStorage
 }
 
 // ── builders (lib/view.js) ────────────────────────────────────────────────
@@ -225,8 +347,9 @@ export function adaptView<T extends ViewNode>(view: T, caps: Partial<Caps> | und
 export namespace effects {
   function insert(text: string): InvokeInsert
   function command(name: string, args?: string): InvokeCommand
-  function open(page: string): InvokeOpen
-  function openPanel(id: string): InvokeOpen
+  function open(page: string, params?: InvokeOpen['params']): InvokeOpen
+  function openPanel(id: string, params?: InvokeOpen['params']): InvokeOpen
+  function openCanvas(id: string, params?: InvokeOpen['params']): InvokeOpen
   function link(url: string): InvokeLink
   function toast(text: string): InvokeToast
   function copy(text: string): InvokeCopy
@@ -234,6 +357,9 @@ export namespace effects {
   function patch(data: Record<string, unknown>, id?: string): InvokePatch
   function pickFile(action: string, options?: { maxFiles?: number }): InvokePickFile
   function pickImage(action: string, options?: { maxFiles?: number }): InvokePickImage
+  function hostRoot(op: InvokeHostRoot['op']): InvokeHostRoot
+  function attach(src: string, name: string, mediaType?: string): InvokeAttach
+  function prompt(spec: { action: string; title: string; fields: InvokePromptField[]; description?: string; submitLabel?: string }): InvokePrompt
   /** Wrap slow work as a deferred result: `effects.deferred(async (signal) => ({ insert }), { label: '正在翻译' })`. */
   function deferred(work: Deferred['result'], options?: { label?: string; timeoutMs?: number }): Deferred
 }
@@ -241,7 +367,7 @@ export namespace effects {
 // ── checking handler results (lib/effect-check.js, the bridge's own code) ──
 
 /** The shorthand expanded and every effect checked, as the bridge does before answering the app. */
-export function checkEffects(result: unknown, options?: { panels?: Iterable<string>; source?: string; deferred?: boolean; userGesture?: boolean; fileResult?: boolean; capabilities?: { declared: Capability[]; features: Capability[]; media?: string[]; overlays?: string[] } }): {
+export function checkEffects(result: unknown, options?: { panels?: Iterable<string>; canvases?: Iterable<string>; canvasFallbacks?: Map<string, string>; source?: string; deferred?: boolean; userGesture?: boolean; fileResult?: boolean; promptResult?: boolean; capabilities?: { declared: Capability[]; features: Feature[]; media?: string[]; overlays?: string[] } }): {
   effects: Effect[]
   issues: ContributionsIssue[]
   /** Counts toward the 5-in-a-row that degrades the plugin. */

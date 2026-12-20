@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_gate_checking">Conectando el canal de pantalla en segundo plano…</string>
+    <string name="background_setup_old_service">Un servicio en segundo plano anterior a una actualización sigue activo y no se pudo reemplazar. Detén el servicio de DSH Go en Shizuku y vuelve a conectar.</string>
+    <string name="background_setup_bind_timeout">Se agotó el tiempo de conexión con Shizuku. Comprueba que esté en ejecución y vuelve a conectar.</string>
+    <string name="background_setup_unbind_wait">La conexión anterior todavía se está cerrando. Vuelve a conectar en unos segundos.</string>
+    <string name="background_setup_unbind_failed">No se pudo liberar la conexión anterior. Reinicia el servicio de DSH Go en Shizuku.</string>
+    <string name="background_setup_bind_failed">No se pudo conectar al servicio en segundo plano de Shizuku. Vuelve a conectar.</string>
+</resources>

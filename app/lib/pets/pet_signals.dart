@@ -448,8 +448,7 @@ class PetRunsController extends Notifier<List<PetRun>> {
       _hosts.clear();
     });
     ref.listen(localConnectionProvider, (_, next) => _attach(HostRef.local, next.value), fireImmediately: true);
-    ref.listen(activeConnectionProvider, (_, next) {
-      final conn = next.value;
+    ref.listen(passiveActiveConnectionProvider, (_, conn) {
       final host = conn == null || conn.isLocal ? null : ref.read(activeHostProvider);
       for (final other in [..._hosts.keys]) {
         if (!other.isLocal && other != host) _attach(other, null);
@@ -699,8 +698,7 @@ class PetHostPendingController extends Notifier<List<PetPending>> {
       _hosts.clear();
     });
     ref.listen(localConnectionProvider, (_, next) => _attach(HostRef.local, next.value, settle), fireImmediately: true);
-    ref.listen(activeConnectionProvider, (_, next) {
-      final conn = next.value;
+    ref.listen(passiveActiveConnectionProvider, (_, conn) {
       final host = conn == null || conn.isLocal ? null : ref.read(activeHostProvider);
       for (final other in [..._hosts.keys]) {
         if (!other.isLocal && other != host) _attach(other, null, settle);

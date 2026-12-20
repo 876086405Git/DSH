@@ -10,7 +10,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:flutter/widgets.dart' show Locale, WidgetsBinding;
 
 import 'platform.dart';
 import 'window.dart';
@@ -29,8 +29,7 @@ Future<Object?> _handleNotifyChannel(String method, Object? arguments) async {
   if (method == 'updateChannels') {
     final locale = arguments is Map ? arguments['locale'] : null;
     final resolved = switch (locale) {
-      'en' => AppLocale.en,
-      'zh' => AppLocale.zhCN,
+      String code when code.isNotEmpty => AppLocale.resolve(Locale(code), null),
       // AppLanguage.system sends null before MaterialApp rebuilds AppLocale.current.
       _ => AppLocale.resolve(null, WidgetsBinding.instance.platformDispatcher.locales),
     };
@@ -62,6 +61,7 @@ abstract final class DesktopChannels {
     'dsh/phone/preview',
     'dsh/phone_link/events',
     'dsh/native-media/events',
+    'dsh/root/events',
     'dsh/runtime/events',
     'dsh/voice/events',
   };

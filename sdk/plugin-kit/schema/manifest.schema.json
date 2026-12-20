@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://go.dshtui.com/schema/plugin-kit/v1/manifest.schema.json",
   "title": "dsh-go native plugin manifest (package.json \"dshGo\"), protocol v1",
-  "description": "docs/design/native-plugins-protocol.md §1. Unknown keys and surfaces are ignored with a warning by the bridge, so they are allowed here; the SDK check reports them. Serialized size <= 16 KiB.",
+  "description": "docs/design/native-plugins-protocol.md §1, §14. Unknown keys and surfaces are ignored with a warning by the bridge, so they are allowed here; the SDK check reports them. Serialized size <= 16 KiB.",
   "type": "object",
   "required": [
     "v",
@@ -31,10 +31,11 @@
         "enum": [
           "draft",
           "clipboard",
-          "message"
+          "message",
+          "diff"
         ]
       },
-      "description": "Content attached to taps: draft/clipboard on composer.actions and composer.tools, message on message.actions."
+      "description": "Content attached to taps: draft/clipboard on composer.actions, composer.tools and composer.commands; message on message.actions; diff on diff.actions."
     },
     "assets": {
       "$ref": "#/$defs/relativePath",
@@ -178,9 +179,131 @@
             "properties": {
               "id": {
                 "$ref": "#/$defs/id"
+              },
+              "backends": {
+                "$ref": "#/$defs/backends"
               }
             },
             "additionalProperties": false
+          }
+        },
+        "settings.items": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/settingsItem"
+          }
+        },
+        "chat.header.actions": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/headerAction"
+          }
+        },
+        "emptyState.starters": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/starter"
+          }
+        },
+        "quickPanel.entries": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/quickPanelEntry"
+          }
+        },
+        "drawer.shortcuts": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/tool"
+          }
+        },
+        "drawer.sessionBadge": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/sessionBadge"
+          }
+        },
+        "overview.cards": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/overviewCard"
+          }
+        },
+        "files.actions": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/fileAction"
+          }
+        },
+        "diff.actions": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/tool"
+          }
+        },
+        "artifacts.actions": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/fileAction"
+          }
+        },
+        "terminal.toolbar": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/tool"
+          }
+        },
+        "composer.commands": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/command"
+          }
+        },
+        "composer.mentions": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/mention"
+          }
+        },
+        "message.fences": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/fence"
+          }
+        },
+        "composer.docks": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/dock"
+          }
+        },
+        "themes": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/theme"
+          }
+        },
+        "canvases": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/canvas"
           }
         }
       }
@@ -189,13 +312,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": [
-          "audio",
-          "voice",
-          "micro",
-          "overlay",
-          "files"
-        ]
+        "$ref": "#/$defs/capability"
       }
     }
   },
@@ -213,6 +330,52 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$",
       "description": "App icon name; unknown names render a generic plugin icon."
+    },
+    "capability": {
+      "enum": [
+        "audio",
+        "voice",
+        "micro",
+        "overlay",
+        "files",
+        "host-root",
+        "canvas",
+        "hooks",
+        "before-send",
+        "attach"
+      ]
+    },
+    "feature": {
+      "enum": [
+        "audio",
+        "voice",
+        "micro",
+        "overlay",
+        "files",
+        "host-root",
+        "canvas",
+        "hooks",
+        "before-send",
+        "attach",
+        "prompt",
+        "open-params"
+      ],
+      "description": "App-negotiated feature names usable in `requires` and WS hello/welcome `features` (includes app-side features `prompt` and `open-params` that are not declared in `capabilities`)."
+    },
+    "backends": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*|[a-z0-9][a-z0-9_.:-]{0,63})$"
+      },
+      "description": "Optional backend filter (dsh, external, * or backend id); omitted means [\"dsh\"]."
+    },
+    "fileExtension": {
+      "type": "string",
+      "pattern": "^\\.[a-z0-9]{1,12}$"
     },
     "text": {
       "description": "A string, or a locale -> string map resolved by the bridge (exact, language, en, zh, first).",
@@ -239,6 +402,22 @@
       "pattern": "^(\\./)?[^/\\\\][^\\\\]*$",
       "description": "Relative to the package directory; must stay inside it."
     },
+    "staticEffectValue": {
+      "description": "Static effect(s) executed by the app without invoke.",
+      "oneOf": [
+        {
+          "$ref": "invoke.schema.json#/$defs/staticEffect"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "invoke.schema.json#/$defs/staticEffect"
+          }
+        }
+      ]
+    },
     "action": {
       "type": "object",
       "required": [
@@ -256,33 +435,17 @@
           "$ref": "#/$defs/iconName"
         },
         "effect": {
-          "description": "Static effect(s) executed by the app without invoke.",
-          "oneOf": [
-            {
-              "$ref": "invoke.schema.json#/$defs/staticEffect"
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 4,
-              "items": {
-                "$ref": "invoke.schema.json#/$defs/staticEffect"
-              }
-            }
-          ]
+          "$ref": "#/$defs/staticEffectValue"
         },
         "requires": {
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "audio",
-              "voice",
-              "micro",
-              "overlay",
-              "files"
-            ]
+            "$ref": "#/$defs/feature"
           }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
         }
       }
     },
@@ -305,6 +468,9 @@
         "panel": {
           "$ref": "#/$defs/id",
           "description": "Own panel opened on tap."
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
         }
       }
     },
@@ -354,6 +520,9 @@
             "sheet"
           ],
           "description": "How the panel opens: a pushed page (default) or a sheet."
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
         }
       }
     },
@@ -369,39 +538,23 @@
         },
         "label": {
           "$ref": "#/$defs/text",
-          "description": "<= 8 characters"
+          "description": "<= 8 characters on composer.tools and terminal.toolbar; <= 12 on drawer.shortcuts and diff.actions"
         },
         "icon": {
           "$ref": "#/$defs/iconName"
         },
         "effect": {
-          "description": "Static effect(s) executed by the app without invoke.",
-          "oneOf": [
-            {
-              "$ref": "invoke.schema.json#/$defs/staticEffect"
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 4,
-              "items": {
-                "$ref": "invoke.schema.json#/$defs/staticEffect"
-              }
-            }
-          ]
+          "$ref": "#/$defs/staticEffectValue"
         },
         "requires": {
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "audio",
-              "voice",
-              "micro",
-              "overlay",
-              "files"
-            ]
+            "$ref": "#/$defs/feature"
           }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
         },
         "panel": {
           "$ref": "#/$defs/id",
@@ -416,6 +569,812 @@
       "then": {
         "properties": {
           "effect": false
+        }
+      }
+    },
+    "settingsOption": {
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "settingsItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "group",
+        "kind",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "group": {
+          "enum": [
+            "ai",
+            "appearance",
+            "general",
+            "phone",
+            "host",
+            "plugins"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "toggle",
+            "select",
+            "action",
+            "panel"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 16 characters"
+        },
+        "subtitle": {
+          "$ref": "#/$defs/text",
+          "description": "<= 40 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/settingsOption"
+          }
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "effect": {
+          "$ref": "#/$defs/staticEffectValue"
+        },
+        "defaultValue": {
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "select"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "options"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "panel"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "panel"
+            ],
+            "properties": {
+              "effect": false
+            }
+          }
+        }
+      ]
+    },
+    "headerAction": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "icon"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 8 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "$ref": "#/$defs/staticEffectValue"
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      },
+      "if": {
+        "required": [
+          "panel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "effect": false
+        }
+      }
+    },
+    "starter": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "<= 20 characters"
+        },
+        "subtitle": {
+          "$ref": "#/$defs/text",
+          "description": "<= 40 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "$ref": "#/$defs/staticEffectValue"
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      },
+      "if": {
+        "required": [
+          "panel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "effect": false
+        }
+      }
+    },
+    "quickPanelEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 12 characters"
+        },
+        "subtitle": {
+          "$ref": "#/$defs/text",
+          "description": "<= 24 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "$ref": "#/$defs/staticEffectValue"
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      },
+      "if": {
+        "required": [
+          "panel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "effect": false
+        }
+      }
+    },
+    "sessionBadge": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      }
+    },
+    "overviewCard": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "<= 16 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "view": {
+          "$ref": "#/$defs/relativePath",
+          "description": "Static view JSON file (<= 16 KiB, <= 40 nodes, depth <= 6)."
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      }
+    },
+    "fileAction": {
+      "type": "object",
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 12 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "extensions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/fileExtension"
+          }
+        },
+        "effect": {
+          "$ref": "#/$defs/staticEffectValue"
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      },
+      "if": {
+        "required": [
+          "panel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "effect": false
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "label",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 12 characters"
+        },
+        "description": {
+          "$ref": "#/$defs/text",
+          "description": "<= 48 characters"
+        },
+        "hint": {
+          "$ref": "#/$defs/text",
+          "description": "<= 32 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "$ref": "#/$defs/staticEffectValue"
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      },
+      "if": {
+        "required": [
+          "panel"
+        ]
+      },
+      "then": {
+        "properties": {
+          "effect": false
+        }
+      }
+    },
+    "mention": {
+      "type": "object",
+      "required": [
+        "id",
+        "prefix",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "prefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,15}$"
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 12 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      }
+    },
+    "fence": {
+      "type": "object",
+      "required": [
+        "id",
+        "languages",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9.+-]{0,23}$"
+          }
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 16 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      }
+    },
+    "dock": {
+      "type": "object",
+      "required": [
+        "id",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "<= 16 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "view": {
+          "$ref": "#/$defs/relativePath",
+          "description": "Static view JSON file (<= 12 KiB, <= 24 nodes, depth <= 4)."
+        },
+        "collapsible": {
+          "type": "boolean",
+          "default": true
+        },
+        "defaultCollapsed": {
+          "type": "boolean",
+          "default": false
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
+        }
+      }
+    },
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "hexColorAlpha": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+    },
+    "themeColors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backdropTop": { "$ref": "#/$defs/hexColor" },
+        "backdropBottom": { "$ref": "#/$defs/hexColor" },
+        "glowPrimary": { "$ref": "#/$defs/hexColor" },
+        "glowSecondary": { "$ref": "#/$defs/hexColor" },
+        "surface": { "$ref": "#/$defs/hexColor" },
+        "onSurface": { "$ref": "#/$defs/hexColor" },
+        "onSurfaceVariant": { "$ref": "#/$defs/hexColor" },
+        "outline": { "$ref": "#/$defs/hexColor" },
+        "outlineVariant": { "$ref": "#/$defs/hexColor" },
+        "primary": { "$ref": "#/$defs/hexColor" },
+        "onPrimary": { "$ref": "#/$defs/hexColor" },
+        "primaryContainer": { "$ref": "#/$defs/hexColor" },
+        "onPrimaryContainer": { "$ref": "#/$defs/hexColor" },
+        "userBubble": { "$ref": "#/$defs/hexColor" },
+        "onUserBubble": { "$ref": "#/$defs/hexColor" },
+        "assistantBubble": { "$ref": "#/$defs/hexColor" },
+        "onAssistantBubble": { "$ref": "#/$defs/hexColor" },
+        "codeWellBg": { "$ref": "#/$defs/hexColor" },
+        "codeWellHeader": { "$ref": "#/$defs/hexColor" },
+        "codeWellFg": { "$ref": "#/$defs/hexColor" },
+        "codeWellBorder": { "$ref": "#/$defs/hexColor" },
+        "link": { "$ref": "#/$defs/hexColor" },
+        "heading": { "$ref": "#/$defs/hexColor" },
+        "rule": { "$ref": "#/$defs/hexColor" },
+        "userBubbleBorder": { "$ref": "#/$defs/hexColor" },
+        "assistantBorder": { "$ref": "#/$defs/hexColor" },
+        "composerFill": { "$ref": "#/$defs/hexColor" },
+        "composerBorder": { "$ref": "#/$defs/hexColor" },
+        "sendButton": { "$ref": "#/$defs/hexColor" },
+        "onSendButton": { "$ref": "#/$defs/hexColor" },
+        "inlineCodeBg": { "$ref": "#/$defs/hexColor" },
+        "inlineCodeFg": { "$ref": "#/$defs/hexColor" },
+        "patternInk": { "$ref": "#/$defs/hexColor" },
+        "cardFill": { "$ref": "#/$defs/hexColorAlpha" },
+        "chromeFill": { "$ref": "#/$defs/hexColorAlpha" },
+        "sheetFill": { "$ref": "#/$defs/hexColorAlpha" },
+        "hairline": { "$ref": "#/$defs/hexColor" },
+        "textTertiary": { "$ref": "#/$defs/hexColor" },
+        "success": { "$ref": "#/$defs/hexColor" },
+        "warning": { "$ref": "#/$defs/hexColor" },
+        "danger": { "$ref": "#/$defs/hexColor" },
+        "info": { "$ref": "#/$defs/hexColor" },
+        "syntaxKeyword": { "$ref": "#/$defs/hexColor" },
+        "syntaxString": { "$ref": "#/$defs/hexColor" },
+        "syntaxNumber": { "$ref": "#/$defs/hexColor" },
+        "syntaxComment": { "$ref": "#/$defs/hexColor" },
+        "syntaxFunction": { "$ref": "#/$defs/hexColor" },
+        "syntaxType": { "$ref": "#/$defs/hexColor" }
+      }
+    },
+    "themeSurface": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "enum": ["glass", "paper", "flat", "outlined", "elevated"]
+        },
+        "pattern": {
+          "enum": ["none", "dots", "grid", "lines", "diagonal", "grain", "cross", "waves"]
+        },
+        "patternOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.15
+        },
+        "backdropGradient": {
+          "enum": ["vertical", "diagonal", "horizontal", "radial"]
+        },
+        "glowLayout": {
+          "enum": ["corners", "top", "bottom", "center"]
+        }
+      }
+    },
+    "themeBubble": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "userStyle": {
+          "enum": ["soft", "outlined", "accent", "minimal", "gradient"]
+        },
+        "assistantStyle": {
+          "enum": ["plain", "card", "leftRule", "quote", "glass"]
+        },
+        "cornerStyle": {
+          "enum": ["squircle", "round", "bevel"]
+        },
+        "bubbleCorners": {
+          "enum": ["uniform", "tail", "leaf"]
+        },
+        "headerStyle": {
+          "enum": ["glass", "ghost", "outlined", "minimal"]
+        },
+        "composerStyle": {
+          "enum": ["floatingGlass", "solidPaper", "outlined"]
+        },
+        "sendButtonStyle": {
+          "enum": ["primary", "ink", "tonal", "outlined"]
+        },
+        "sendButtonShape": {
+          "enum": ["circle", "squircle", "square"]
+        },
+        "codeBlockStyle": {
+          "enum": ["well", "outlined", "card"]
+        },
+        "turnDivider": {
+          "enum": ["none", "hairline", "dashed", "dots", "fade"]
+        },
+        "corners": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 36
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "description": "<= 24 characters"
+        },
+        "description": {
+          "$ref": "#/$defs/text",
+          "description": "<= 80 characters"
+        },
+        "extends": {
+          "enum": ["paper", "bamboo-celadon", "terminal-noir", "sakura-card", "amber-cafe"]
+        },
+        "seed": {
+          "$ref": "#/$defs/hexColor"
+        },
+        "seedDark": {
+          "$ref": "#/$defs/hexColor"
+        },
+        "tintHue": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360
+        },
+        "tintChroma": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "glowOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "light": {
+          "$ref": "#/$defs/themeColors"
+        },
+        "dark": {
+          "$ref": "#/$defs/themeColors"
+        },
+        "surface": {
+          "$ref": "#/$defs/themeSurface"
+        },
+        "bubble": {
+          "$ref": "#/$defs/themeBubble"
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "root"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "<= 16 characters"
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "root": {
+          "type": "string",
+          "pattern": "^[^./\\\\][^\\\\]*$",
+          "description": "Non-root subdirectory inside the package; <= 50 files, <= 2 MiB per file, <= 4 MiB total."
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^[^./\\\\][^\\\\]*\\.[hH][tT][mM][lL]?$",
+          "default": "index.html",
+          "description": "Relative .html/.htm entry file inside root."
+        },
+        "placement": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "session.tab",
+              "features",
+              "chat.panel",
+              "plugin"
+            ]
+          },
+          "default": [
+            "session.tab"
+          ]
+        },
+        "presentation": {
+          "enum": [
+            "page",
+            "sheet"
+          ]
+        },
+        "fallbackPanel": {
+          "$ref": "#/$defs/id",
+          "description": "Own panel opened when the client does not support offline canvases."
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "#/$defs/backends"
         }
       }
     }

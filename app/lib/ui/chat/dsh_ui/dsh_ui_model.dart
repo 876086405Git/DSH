@@ -1275,7 +1275,15 @@ String formatDshUiCompact(double value) {
   if (!value.isFinite) return '—';
   final abs = value.abs();
   if (abs >= 1e16) return value.toStringAsExponential(0);
-  if (AppLocale.isEnglish) {
+  final catalogLang = appL10n.localeName.split('_').first;
+  if (catalogLang == 'zh' || catalogLang == 'ja' || catalogLang == 'ko') {
+    if (abs >= 1e8) {
+      return appL10n.viewUiHundredMillion(formatDshUiNumber(value / 1e8));
+    }
+    if (abs >= 1e4) {
+      return appL10n.viewUiTenThousand(formatDshUiNumber(value / 1e4));
+    }
+  } else {
     if (abs >= 1e9) {
       return appL10n.viewUiHundredMillion(formatDshUiNumber(value / 1e9));
     }
@@ -1284,13 +1292,6 @@ String formatDshUiCompact(double value) {
     }
     if (abs >= 1e3) {
       return appL10n.viewUiTenThousand(formatDshUiNumber(value / 1e3));
-    }
-  } else {
-    if (abs >= 1e8) {
-      return appL10n.viewUiHundredMillion(formatDshUiNumber(value / 1e8));
-    }
-    if (abs >= 1e4) {
-      return appL10n.viewUiTenThousand(formatDshUiNumber(value / 1e4));
     }
   }
   return formatDshUiNumber(value);

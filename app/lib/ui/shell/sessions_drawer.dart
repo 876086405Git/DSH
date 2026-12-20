@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../remote/agent_engine_bar.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/native/native_model.dart' show NativeAction;
+import '../../plugins/native/native_state.dart' show nativePluginTitleProvider, nativeSessionActionsProvider;
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
@@ -45,6 +47,8 @@ import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../onboarding/local_install.dart';
 import '../modes/mode_switch.dart';
+import '../plugins/native/native_drawer_seams.dart' show NativeDrawerShortcuts;
+import '../plugins/native/native_taps.dart' show nativeControlKey, nativeWorkOfProvider, runNativeAction;
 import '../remote/host_status.dart';
 import '../remote/host_switcher.dart' show showHostSheet;
 import '../remote/network_details_sheet.dart' show showRemoteNetworkDetails;
@@ -235,6 +239,7 @@ class SessionsDrawer extends ConsumerWidget {
             Future<void>.delayed(AppMotion.slow, onClose);
           },
         ),
+      if (!selecting) NativeDrawerShortcuts(onClose: onClose),
       // The workspace switcher (once the host's workspace list has
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an
@@ -611,7 +616,7 @@ class DrawerSessionList extends ConsumerWidget {
     final organization = ref.read(drawerOrganizationProvider);
     final pinned = organization.isPinned(s.sessionId);
     final inFolder = organization.folderIdFor(s.sessionId) != null;
-    final action = await showAppSheet<String>(
+    final action = await showAppSheet<Object>(
       context,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
@@ -667,6 +672,11 @@ class DrawerSessionList extends ConsumerWidget {
                     ),
                   ],
                 ),
+                _SessionPluginActionGroups(
+                  sessionId: s.sessionId,
+                  owner: deletionOwner,
+                  onPick: (picked) => Navigator.pop(sheet, picked),
+                ),
                 const SizedBox(height: 12),
               ],
             ),
@@ -675,6 +685,17 @@ class DrawerSessionList extends ConsumerWidget {
       ),
     );
     if (!context.mounted || action == null) return;
+    if (action is NativeAction) {
+      if (deletionOwner?.isCurrent(ref) != false) {
+        // DrawerSessionList stays mounted after the sheet closes and across
+        // drawer closes (maintainState) / desktop sidebar folds; never pass
+        // an active chat's composer since the tile may be another session.
+        unawaited(
+          runNativeAction(context, ref, action, scope: DshGoScope(sessionId: s.sessionId), onReveal: onClose),
+        );
+      }
+      return;
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     switch (action) {
       case 'pin' || 'unpin':
@@ -723,6 +744,60 @@ class DrawerSessionList extends ConsumerWidget {
       initial: initial,
       hint: context.l10n.shellChatTitle,
       maxLength: 80,
+    );
+  }
+}
+
+/// Plugin `session.actions` inside a conversation's long-press/context sheet,
+/// grouped by plugin under its display title after the built-in actions.
+class _SessionPluginActionGroups extends ConsumerWidget {
+  const _SessionPluginActionGroups({required this.sessionId, required this.owner, required this.onPick});
+
+  final String sessionId;
+  final SessionDeletionOwner? owner;
+  final ValueChanged<NativeAction> onPick;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pluginActions = ref.watch(nativeSessionActionsProvider);
+    if (pluginActions.isEmpty) return const SizedBox.shrink();
+    final grouped = <String, List<NativeAction>>{};
+    for (final action in pluginActions) {
+      (grouped[action.package] ??= []).add(action);
+    }
+    final current = owner?.isCurrent(ref) != false;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final MapEntry(key: pkg, value: actions) in grouped.entries)
+          SheetGroup(
+            title: ref.watch(nativePluginTitleProvider(pkg)),
+            children: [for (final action in actions) _tile(context, ref, action, current: current)],
+          ),
+      ],
+    );
+  }
+
+  Widget _tile(BuildContext context, WidgetRef ref, NativeAction action, {required bool current}) {
+    final work = action.effects.isEmpty
+        ? ref.watch(
+            nativeWorkOfProvider(nativeControlKey(action.package, action.surface, action.id, sessionId: sessionId)),
+          )
+        : null;
+    final busy = work != null;
+    final enabled = current && !busy;
+    return ListTile(
+      key: ValueKey('drawer-session-action|${action.package}|${action.id}'),
+      enabled: enabled,
+      leading: Icon(action.icon ?? AppIcons.plugin),
+      title: Text(action.label),
+      subtitle: busy ? Text(work.label ?? context.l10n.plugslotsWorking) : null,
+      trailing: busy ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 1.8)) : null,
+      onTap: enabled
+          ? () {
+              if (owner?.isCurrent(ref) != false) onPick(action);
+            }
+          : null,
     );
   }
 }

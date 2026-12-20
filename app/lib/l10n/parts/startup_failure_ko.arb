@@ -1,0 +1,6 @@
+{
+  "phoneStartupFailureStopping": "시작 실패, 중지 중",
+  "phoneStartupFailureStoppingDetail": "시작하지 못해 중지하고 있어요. {reason}",
+  "phoneStartupTokenTimeout": "시작 시간이 초과되었어요(180초 동안 시작 토큰을 받지 못함). 로그를 확인해 주세요.",
+  "phoneStartupPortNotReady": "시작 토큰은 받았지만 로컬 서비스 포트가 준비되지 않았어요. 로그를 확인해 주세요."
+}

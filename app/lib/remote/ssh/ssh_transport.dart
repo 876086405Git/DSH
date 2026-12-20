@@ -17,7 +17,8 @@ import 'windows_shell.dart';
 /// A byte pipe to `host:port` on the remote side of the SSH connection.
 abstract class TunnelChannel {
   Stream<Uint8List> get stream;
-  StreamSink<List<int>> get sink;
+  Future<void> write(List<int> bytes);
+  Future<void> end();
   void destroy();
 }
 
@@ -623,7 +624,10 @@ class _ForwardChannel implements TunnelChannel {
   Stream<Uint8List> get stream => _channel.stream;
 
   @override
-  StreamSink<List<int>> get sink => _channel.sink;
+  Future<void> write(List<int> bytes) async => _channel.sink.add(bytes);
+
+  @override
+  Future<void> end() => _channel.sink.close();
 
   @override
   void destroy() => _channel.destroy();

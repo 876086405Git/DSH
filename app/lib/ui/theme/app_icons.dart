@@ -225,6 +225,7 @@ abstract final class AppIcons {
   static const stepSkipped = DshGlyphs.minusCircle;
   static const loading = DshGlyphs.hourglass;
   static const waiting = DshGlyphs.hourglassHigh;
+  static const expired = DshGlyphs.timer;
   static const running = DshGlyphs.lightning;
   static const cannotDisplay = DshGlyphs.prohibit;
   static const empty = DshGlyphs.tray;

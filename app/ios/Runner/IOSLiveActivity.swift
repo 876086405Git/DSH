@@ -458,7 +458,6 @@ private final class LiveActivityEngine {
     func color(_ value: Any?) -> UInt32? { (value as? NSNumber).map { UInt32(truncatingIfNeeded: $0.int64Value) } }
     let labels = args["labels"] as? [String: Any] ?? [:]
     let locale = (args["locale"] as? String) ?? (activity["locale"] as? String)
-    let chinese = (locale?.hasPrefix("zh")) ?? (Locale.preferredLanguages.first?.hasPrefix("zh") == true)
     let started = (activity["sinceMs"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
     let runKey = "\(host)|\(session)"
     // How long it took, from the start it showed while running (tracked per session).
@@ -479,16 +478,16 @@ private final class LiveActivityEngine {
     let rawBadge = (args["badgeCount"] as? NSNumber)?.intValue ?? (activity["badgeCount"] as? NSNumber)?.intValue ?? 0
     let badgeCount = max(0, min(rawBadge, 99))
     let art = args["packId"] is String ? (args["artKey"] as? String).flatMap { $0.count <= 200 ? $0 : nil } : nil
-    let stopLabel = nonEmpty(labels["stop"], 16) ?? (chinese ? "停止" : "Stop")
-    let staleLabel = nonEmpty(labels["stale"], 60) ?? (chinese ? "暂停更新 · 打开 App 查看" : "Not updating · open the app")
+    let stopLabel = nonEmpty(labels["stop"], 16) ?? AppLocalizer.string("Stop", locale: locale)
+    let staleLabel = nonEmpty(labels["stale"], 60) ?? AppLocalizer.string("Not updating · open the app", locale: locale)
     let approveLabel = nonEmpty(args["approveLabel"], 20)
       ?? nonEmpty(activity["approveLabel"], 20)
       ?? nonEmpty(labels["approve"], 20)
-      ?? (chinese ? "允许本次" : "Allow")
+      ?? AppLocalizer.string("Allow", locale: locale)
     let declineLabel = nonEmpty(args["declineLabel"], 20)
       ?? nonEmpty(activity["declineLabel"], 20)
       ?? nonEmpty(labels["decline"], 20)
-      ?? (chinese ? "拒绝" : "Deny")
+      ?? AppLocalizer.string("Deny", locale: locale)
     return State(
       kind: kind,
       mood: text(activity["mood"], 24),

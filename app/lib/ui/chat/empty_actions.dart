@@ -422,6 +422,15 @@ class SuggestionCard extends StatelessWidget {
                             style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
                           ),
                         ],
+                        if (suggestion.source case final source?) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            context.l10n.plugslotsPluginSource(source),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -578,6 +587,15 @@ class _DesktopGlassSuggestionCardState extends State<_DesktopGlassSuggestionCard
                                 style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
                               ),
                             ],
+                            if (widget.suggestion.source case final source?) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                context.l10n.plugslotsPluginSource(source),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -661,7 +679,7 @@ class SuggestionCards extends StatelessWidget {
                 enabled: enabled,
                 showDetail: showDetails,
                 detailMaxLines: wrapDetails ? 2 : 1,
-                onTap: () => onSuggestion(s),
+                onTap: () => s.onTap != null ? s.onTap!() : onSuggestion(s),
               ),
             ),
           );

@@ -173,6 +173,7 @@ class VoiceCallController extends ChangeNotifier {
   String _heard = '';
   String _reply = '';
   Object? _error;
+  bool _errorListening = true;
   bool _hinted = false;
 
   /// The person began speaking over her: she is quieter until it is known what they said.
@@ -246,6 +247,9 @@ class VoiceCallController extends ChangeNotifier {
   /// The last thing that went wrong without ending the call (recognition,
   /// sending, the voice); cleared when the next turn starts.
   Object? get error => _error;
+
+  /// Whether [error] came from speech recognition rather than TTS / playback output.
+  bool get errorListening => _errorListening;
 
   /// The recognition setting changed: what is said next goes to what it names
   /// now (if that can listen; else to the one already in use).
@@ -443,6 +447,7 @@ class VoiceCallController extends ChangeNotifier {
         return;
       }
       _error = error;
+      _errorListening = true;
       _set(CallPhase.listening);
       return;
     }
@@ -487,6 +492,7 @@ class VoiceCallController extends ChangeNotifier {
     if (!sent) {
       _replyDone = true;
       _error = const CallSendFailed();
+      _errorListening = true;
       _set(CallPhase.listening);
     }
   }
@@ -595,6 +601,7 @@ class VoiceCallController extends ChangeNotifier {
           _clearVoice(out);
           _voiced = false;
           _error = error;
+          _errorListening = false;
           if (_phase == CallPhase.speaking || _phase == CallPhase.thinking) _set(CallPhase.listening);
       }
     });
@@ -707,6 +714,7 @@ class VoiceCallController extends ChangeNotifier {
       // The existing call error state is safe for the UI's unawaited control.
       // Keep the previous preference; the requested value was not accepted.
       _error = _speakerError = error;
+      _errorListening = false;
       if (_initialSpeaker != null) {
         // There is no acknowledged preference for this new call yet.
         _end(CallEnd.failed);

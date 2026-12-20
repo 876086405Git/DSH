@@ -15,16 +15,20 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_remote/dsh_remote.dart' show GatewayException, GatewayPairLink;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/hosts_state.dart' show HostKind, SshDshMode, SshHostConfig;
 import '../../ui/common/app_dialog.dart';
 import '../../ui/common/empty_view.dart';
 import '../../ui/common/expand_reveal.dart';
 import '../../ui/common/status_dot.dart';
 import '../../ui/hive/hive_bits.dart' show hiveAgo;
+import '../../ui/remote/host_status.dart' show hostKindIcon;
+import '../../ui/remote/ssh_host_form.dart';
 import '../../ui/shell/page_frame.dart';
 import '../../ui/theme/app_icons.dart';
 import '../../ui/theme/theme.dart';
@@ -32,6 +36,9 @@ import '../../ui/workspace/text_prompt.dart';
 import '../this_computer.dart';
 import 'desktop_bits.dart';
 import 'pair_card.dart';
+import 'relay_card.dart';
+import 'remote_account_card.dart';
+import 'ssh_hosts_card.dart';
 
 class DevicesPage extends ConsumerWidget {
   const DevicesPage({super.key});
@@ -64,7 +71,11 @@ class DevicesPage extends ConsumerWidget {
         ? gateway.addresses.first
         : null;
     final pair = const _PairPane();
-    final list = _DeviceList(devices: gateway?.devices ?? const []);
+    final list = _DeviceList(
+      devices: gateway?.devices ?? const [],
+      relay: gateway?.relay,
+      remoteAccount: computer.remoteAccount,
+    );
     return AppBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -430,12 +441,24 @@ class _FirewallNoticeState extends ConsumerState<_FirewallNotice> {
 }
 
 /// A frosted glass pane for the pairing QR code, cohesive with [_DeviceList] and [DesktopFirstRun].
-class _PairPane extends StatelessWidget {
+class _PairPane extends ConsumerWidget {
   const _PairPane();
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n, theme = Theme.of(context);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context);
+    final relay = ref.watch(thisComputerProvider.select((c) => c.gateway?.relay));
+    final remoteSignedIn = ref.watch(thisComputerProvider.select((c) => c.remoteAccount?.signedIn == true));
+    final hasRelay = relay != null && relay.enabled && (relay.url?.trim().isNotEmpty ?? false);
+    final scopeIcon = hasRelay ? AppIcons.pathRelay : AppIcons.pathLan;
+    final scopeColor = hasRelay
+        ? (relay.status == GatewayRelayStatus.connected ? colors.success : theme.colorScheme.primary)
+        : colors.textTertiary;
+    final scopeText = hasRelay
+        ? l10n.desktopPairScopeRelay
+        : remoteSignedIn
+        ? l10n.desktopPairScopeLanWithRemote
+        : l10n.desktopPairScopeLanOnly;
     return GlassSurface(
       key: const ValueKey('devices-pair-pane'),
       tier: GlassTier.card,
@@ -448,10 +471,43 @@ class _PairPane extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             l10n.desktopPairHint,
-            style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
           ),
           const SizedBox(height: 18),
           const PairCard(size: DevicesPage.pairWidth - 44),
+          const SizedBox(height: 12),
+          DecoratedBox(
+            key: const ValueKey('devices-pair-scope'),
+            decoration: ShapeDecoration(
+              color: desktopWell(context),
+              shape: Squircle.border(
+                AppShape.md,
+                side: BorderSide(color: DshSurfaces.of(context).card.hairline, width: 0.5),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1.5),
+                    child: Icon(scopeIcon, size: 13.5, color: scopeColor),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      scopeText,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: hasRelay ? theme.colorScheme.onSurfaceVariant : colors.textTertiary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -459,9 +515,11 @@ class _PairPane extends StatelessWidget {
 }
 
 class _DeviceList extends ConsumerStatefulWidget {
-  const _DeviceList({required this.devices});
+  const _DeviceList({required this.devices, this.relay, this.remoteAccount});
 
   final List<GatewayDevice> devices;
+  final GatewayRelayState? relay;
+  final RemoteAccountState? remoteAccount;
 
   @override
   ConsumerState<_DeviceList> createState() => _DeviceListState();
@@ -559,15 +617,59 @@ class _DeviceListState extends ConsumerState<_DeviceList> {
           ),
         ),
         const SizedBox(height: 12),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: _JoinComputerButton(
-            label: l10n.desktopJoin,
-            onPressed: () => unawaited(_join(context, ref)),
-          ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            _DeviceActionButton(
+              icon: AppIcons.link,
+              label: l10n.desktopJoin,
+              onPressed: () => unawaited(_join(context, ref)),
+            ),
+            _DeviceActionButton(
+              key: const ValueKey('devices-add-ssh'),
+              icon: hostKindIcon(HostKind.ssh),
+              label: l10n.remoteAddSshHost,
+              onPressed: () => unawaited(
+                Navigator.of(context).push<SshHostConfig>(
+                  MaterialPageRoute(builder: (_) => const SshHostFormPage(initialDshMode: SshDshMode.none)),
+                ),
+              ),
+            ),
+          ],
         ),
+        const SizedBox(height: 14),
+        const SshHostsCard(),
+        if (widget.relay != null || widget.remoteAccount != null) ...[
+          const SizedBox(height: 22),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              l10n.desktopCrossNetworkSection,
+              style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500, color: colors.textTertiary),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (widget.relay case final relay?) RelayCard(relay: relay),
+        if (widget.remoteAccount case final remoteAccount?) ...[
+          if (widget.relay != null) const SizedBox(height: 14),
+          RemoteAccountCard(account: remoteAccount),
+        ],
       ],
     );
+  }
+
+  static bool _isRelayAuthError(Object error) {
+    if (error is GatewayException && error.code == 'relay-auth') return true;
+    if (error is DshHttpException && error.statusCode == 502) {
+      final lower = error.message.toLowerCase();
+      return lower.contains('unauthorized') ||
+          lower.contains('relay-auth') ||
+          lower.contains('relay token') ||
+          lower.contains('invalid token');
+    }
+    return false;
   }
 
   static Future<void> _join(BuildContext context, WidgetRef ref) async {
@@ -578,12 +680,43 @@ class _DeviceListState extends ConsumerState<_DeviceList> {
       hint: l10n.desktopJoinHint,
       confirm: l10n.desktopJoinAction,
       mono: true,
-      validate: (text) => text.isEmpty ? l10n.desktopJoinHint : null,
+      validate: (text) => text.isEmpty
+          ? l10n.desktopJoinHint
+          : GatewayPairLink.tryParse(text) == null
+          ? l10n.computerPairErrNotLink
+          : null,
     );
     if (link == null || link.trim().isEmpty) return;
+    final trimmed = link.trim();
+    final parsed = GatewayPairLink.tryParse(trimmed);
     try {
-      await ref.read(thisComputerProvider.notifier).join(link.trim());
-    } catch (_) {
+      await ref.read(thisComputerProvider.notifier).join(trimmed);
+    } catch (error) {
+      if (parsed?.relay != null && _isRelayAuthError(error) && context.mounted) {
+        final token = await showTextPrompt(
+          context,
+          title: l10n.computerPairRelayTokenTitle,
+          caption: l10n.desktopJoinRelayTokenBody,
+          hint: l10n.computerPairRelayTokenHint,
+          confirm: l10n.desktopJoinAction,
+          obscure: true,
+          validate: (text) => text.isEmpty ? l10n.computerPairRelayTokenHint : null,
+        );
+        if (token == null || token.trim().isEmpty) return;
+        try {
+          await ref.read(thisComputerProvider.notifier).join(trimmed, relayToken: token.trim());
+          return;
+        } catch (retryError) {
+          messenger?.showSnackBar(
+            SnackBar(
+              content: Text(
+                _isRelayAuthError(retryError) ? l10n.desktopJoinRelayAuthFailed : l10n.desktopJoinFailed,
+              ),
+            ),
+          );
+          return;
+        }
+      }
       messenger?.showSnackBar(SnackBar(content: Text(l10n.desktopJoinFailed)));
     }
   }
@@ -629,9 +762,10 @@ class _NoDevices extends StatelessWidget {
   }
 }
 
-class _JoinComputerButton extends StatelessWidget {
-  const _JoinComputerButton({required this.label, required this.onPressed});
+class _DeviceActionButton extends StatelessWidget {
+  const _DeviceActionButton({super.key, required this.icon, required this.label, required this.onPressed});
 
+  final IconData icon;
   final String label;
   final VoidCallback onPressed;
 
@@ -657,7 +791,7 @@ class _JoinComputerButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 7,
             children: [
-              Icon(AppIcons.link, size: 16, color: scheme.primary),
+              Icon(icon, size: 16, color: scheme.primary),
               Text(
                 label,
                 style: theme.textTheme.labelLarge?.copyWith(color: scheme.primary, fontWeight: FontWeight.w500),

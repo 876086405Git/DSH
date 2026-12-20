@@ -1,0 +1,19 @@
+{
+  "companionHiveLineDecide": "「{room}」があなたの判断を待っているよ：{question}",
+  "companionHiveLineChoose": "「{room}」があなたの判断を待っているよ：{question}（{options}）",
+  "companionHiveLineAllow": "{agent}が「{room}」で許可を待って止まっているよ。見に行く？",
+  "companionHiveLineTrouble": "「{room}」で{agent}が続けられなくなったみたい：{reason}",
+  "companionHiveLineStuck": "「{room}」が「{task}」で止まっているよ。声をかけてみようか？",
+  "companionHiveLinePaused": "「{room}」でやり取りが何度も続いたから一度止めたみたい。続ける？",
+  "companionHiveLineDone": "「{room}」が終わったよ：{result}",
+  "companionHiveLineDonePlain": "「{room}」が終わったよ。見てみる？",
+  "companionHiveAway": "{device}に接続されていません",
+  "companionHiveCard": "ルーム「{room}」、{status}",
+  "companionHiveHelpers": "デフォルトで頼む相手",
+  "companionHiveHelpersAbout": "彼女にエージェントへ作業を頼むとき、相手を指定しない場合はこのメンバーに頼みます。",
+  "companionHiveHelpersAll": "サインイン済みの全員",
+  "companionHiveHelpersAllAbout": "使用中のデバイス上",
+  "companionHiveHelpersCount": "{count}人",
+  "companionHiveHelpersNotHere": "このデバイスにはありません",
+  "companionHiveHelpersNobody": "エージェントのあるデバイスに接続すると、ここで選べるようになります。"
+}

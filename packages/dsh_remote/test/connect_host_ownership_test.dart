@@ -31,46 +31,57 @@ void main() {
         return client;
       }, onError: (Object error) => error);
 
-  test('sequential selections retire the old client and publish the ready one', () async {
+  test('sequential connections to distinct hosts stay open; reconnecting same host retires old client', () async {
     final alpha = await select('Alpha') as DshClient;
     final beta = await select('Beta') as DshClient;
-    expect(alpha.mux.state, DshConnectionState.closed);
+    expect(alpha.mux.state, DshConnectionState.connected);
     expect(beta.mux.state, DshConnectionState.connected);
+    expect(account.clientForHost(targets['Alpha']!.id), same(alpha));
+    expect(account.clientForHost(targets['Beta']!.id), same(beta));
     expect(account.activeClient, same(beta));
+
+    final alpha2 = await select('Alpha') as DshClient;
+    expect(alpha.mux.state, DshConnectionState.closed);
+    expect(alpha2.mux.state, DshConnectionState.connected);
+    expect(beta.mux.state, DshConnectionState.connected);
+    expect(account.clientForHost(targets['Alpha']!.id), same(alpha2));
+    expect(account.activeClient, same(alpha2));
     expect(server.protocolErrors, isEmpty);
   });
 
-  test('the newest selection wins while the previous client is retiring', () async {
-    final previous = await select('Previous') as DshClient;
-    final published = <String>[];
+  test('the newest selection for the same host wins while the previous client is retiring', () async {
+    final previous = await select('Alpha') as DshClient;
+    final published = <RemoteConnectionPhase>[];
     final states = account.connectionStates.listen((state) {
-      if (state.phase == RemoteConnectionPhase.connecting) published.add(state.hostId);
+      if (state.hostId == targets['Alpha']!.id && state.phase == RemoteConnectionPhase.connecting) {
+        published.add(state.phase);
+      }
     });
     addTearDown(states.cancel);
-    // The next choice is made during the real session's close, before Alpha can open.
-    final beta = previous.remoteCarrier!.states
+    // A third connect for Alpha starts during the first client's close, before the second can open.
+    final third = previous.remoteCarrier!.states
         .firstWhere((state) => state.phase == RemoteConnectionPhase.closed)
-        .then((_) => select('Beta'));
-    final alpha = await select('Alpha');
-    final last = await beta;
-    expect(published, [targets['Beta']!.id]);
-    expect(alpha, isA<RemoteConnectException>());
+        .then((_) => select('Alpha'));
+    final second = await select('Alpha');
+    final last = await third;
+    expect(published, [RemoteConnectionPhase.connecting]);
+    expect(second, isA<RemoteConnectException>());
     expect(last, isA<DshClient>());
-    expect(account.activeClient, same(last));
+    expect(account.clientForHost(targets['Alpha']!.id), same(last));
     expect((last as DshClient).mux.state, DshConnectionState.connected);
     expect(server.protocolErrors, isEmpty);
   });
 
-  test('only the last selection may open while the account restores', () async {
+  test('only the last selection for the same host may open while the account restores', () async {
     await account.close();
     account = RemoteAccount(secrets: secrets, serverUrl: server.url);
     addTearDown(account.close);
-    final alphaStates = <RemoteConnectionState>[];
-    final selections = await Future.wait([select('Alpha', onState: alphaStates.add), select('Beta')]);
-    expect(alphaStates, isEmpty);
+    final firstStates = <RemoteConnectionState>[];
+    final selections = await Future.wait([select('Alpha', onState: firstStates.add), select('Alpha')]);
+    expect(firstStates, isEmpty);
     expect(selections.first, isA<RemoteConnectException>());
     expect(selections.last, isA<DshClient>());
-    expect(account.activeClient, same(selections.last));
+    expect(account.clientForHost(targets['Alpha']!.id), same(selections.last));
     expect(server.protocolErrors, isEmpty);
   });
 
@@ -81,10 +92,10 @@ void main() {
       final retired = previous.remoteCarrier!.states
           .firstWhere((state) => state.phase == RemoteConnectionPhase.closed)
           .then((_) => action == 'close' ? account.close() : account.logout());
-      final alpha = await select('Alpha', onState: states.add);
+      final reconnect = await select('Previous', onState: states.add);
       await retired;
       expect(states, isEmpty);
-      expect(alpha, isA<RemoteConnectException>());
+      expect(reconnect, isA<RemoteConnectException>());
       expect(account.activeClient, isNull);
       if (action == 'logout') expect(await account.currentUser(), isNull);
       expect(server.protocolErrors, isEmpty);

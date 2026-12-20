@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../root/root_terminal_backend.dart' show rootTerminalOwner;
 import '../../state/android_features.dart';
 import '../../state/runtime_capabilities_state.dart';
 import '../../state/terminal_state.dart';
@@ -223,8 +224,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     final selected = state.selected;
     final padding = MediaQuery.paddingOf(context);
     final cwd = selected?.info?.cwd ?? state.environment?.cwd ?? '';
+    // The phone's own UID 0 terminals: no Host, so no Host capabilities to ask.
+    final root = widget.sessionId == rootTerminalOwner;
+    final revoked = root && (!state.supported || _isRevokedTab(selected));
     // HarmonyOS's own engine has no PTY and says so; asked before the first attach fails.
-    final ohos = ref.watch(operatingSystemProvider) == 'ohos';
+    final ohos = !root && ref.watch(operatingSystemProvider) == 'ohos';
     final capabilities = ohos ? ref.watch(runtimeCapabilitiesProvider) : null;
     final noPty = capabilities?.value?.shell.pty == RuntimeSupport.unsupported;
 
@@ -232,6 +236,17 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     if (state.offline) {
       body = Center(
         child: EmptyView(icon: AppIcons.offline, title: TerminalCopy.offline),
+      );
+    } else if (revoked) {
+      // Revoked (plugin off or removed, safe mode): native already ended every
+      // Root process; only re-enabling the plugin brings the terminal back.
+      body = Center(
+        child: EmptyView(
+          key: const ValueKey('root-terminal-revoked'),
+          art: const FeatureTile(FeatureKind.terminal, size: FeatureTile.empty),
+          title: l10n.rootTerminalRevokedTitle,
+          message: l10n.rootTerminalRevokedBody,
+        ),
       );
     } else if (!state.supported || noPty) {
       body = Center(
@@ -273,6 +288,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
           tab: selected,
           focusNode: _focus,
           modifiers: _modifiers,
+          cwd: cwd,
+          allowPluginToolbar: !root,
         ),
       );
     }
@@ -290,10 +307,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _TopBar(
+                    root: root,
                     subtitle: _directoryName(cwd),
-                    onMore: selected == null ? null : () => unawaited(_showActions(selected)),
+                    onMore: selected == null || revoked ? null : () => unawaited(_showActions(selected)),
                   ),
-                  if (state.tabs.isNotEmpty)
+                  if (state.tabs.isNotEmpty && !revoked)
                     _TabsRow(
                       tabs: state.tabs,
                       selectedId: selected?.id,
@@ -328,15 +346,23 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     if (trimmed == '/') return '/';
     return trimmed.split('/').last;
   }
+
+  static const _revokedReasons = {'revoked', 'rootPluginRequired', 'safeMode', 'runtimeMaintenance'};
+
+  static bool _isRevokedTab(TerminalTab? tab) =>
+      tab != null && tab.phase == TerminalPhase.ended && _revokedReasons.contains(tab.info?.error);
 }
 
 /// Back · 「终端」 over the directory · more. The two round keys mirror each
 /// other so the title stays centred.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.subtitle, required this.onMore});
+  const _TopBar({required this.subtitle, required this.onMore, this.root = false});
 
   final String subtitle;
   final VoidCallback? onMore;
+
+  /// UID 0 on this phone: named so, with a badge, never mistaken for a Host's.
+  final bool root;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +386,24 @@ class _TopBar extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(l10n.botsTerminal, maxLines: 1, style: theme.textTheme.titleMedium),
+                    if (root)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const _RootBadge(),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              l10n.rootTerminalTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(l10n.botsTerminal, maxLines: 1, style: theme.textTheme.titleMedium),
                     if (subtitle.isNotEmpty)
                       Text(
                         subtitle,
@@ -384,6 +427,27 @@ class _TopBar extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「ROOT」 in the danger colour, beside the Root terminal's title.
+class _RootBadge extends StatelessWidget {
+  const _RootBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final danger = DshColors.of(context).danger;
+    return DecoratedBox(
+      key: const ValueKey('root-terminal-badge'),
+      decoration: ShapeDecoration(color: danger.withValues(alpha: 0.14), shape: AppShape.pill),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        child: Text(
+          'ROOT',
+          style: AppType.monoLabel(color: danger).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
         ),
       ),
     );

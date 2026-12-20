@@ -57,7 +57,16 @@ export class FileUploads {
   }
 
   dispose() {
-    for (const part of this.#unfinished.values()) rmSync(part.file, { force: true });
-    this.#unfinished.clear();
+    const failures = [];
+    for (const [id, part] of this.#unfinished) {
+      try {
+        rmSync(part.file, { force: true });
+        this.#unfinished.delete(id);
+      } catch (error) {
+        // A locked part stays owned until the hub's shutdown pass.
+        failures.push({ id, error });
+      }
+    }
+    return failures;
   }
 }

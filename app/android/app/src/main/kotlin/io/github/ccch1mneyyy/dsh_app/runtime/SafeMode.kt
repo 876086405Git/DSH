@@ -29,11 +29,21 @@ object SafePolicy {
     const val HEALTHY_MS = 120_000L
 
     /**
-     * Delay before restarting a run that was killed from outside after more than a minute up, or
-     * null: at most three tries (5 s, 15 s, 45 s) in ten minutes. [recent] holds the earlier tries.
+     * Delay before restarting an unexpected external exit after more than a minute up, or null:
+     * at most three tries (5 s, 15 s, 45 s) in ten minutes. [recent] holds the earlier tries.
+     * Intentional stops ([expected]) never restart, whereas unexpected external kills do even
+     * when a wrapper such as tawcroot/proot exits 0 after the system reaps the guest process.
      */
-    fun autoRestartDelay(kind: FailureKind, exitCode: Int, upMs: Long?, recent: List<Long>, now: Long): Long? {
-        if (kind != FailureKind.KILLED || exitCode == 0 || upMs == null || upMs <= 60_000L) return null
+    @Suppress("UNUSED_PARAMETER")
+    fun autoRestartDelay(
+        kind: FailureKind,
+        exitCode: Int,
+        upMs: Long?,
+        recent: List<Long>,
+        now: Long,
+        expected: Boolean = false,
+    ): Long? {
+        if (expected || kind != FailureKind.KILLED || upMs == null || upMs <= 60_000L) return null
         val count = recent.count { now - it < 600_000L }
         return listOf(5_000L, 15_000L, 45_000L).getOrNull(count)
     }

@@ -1,0 +1,11 @@
+{
+  "petActionSending": "전송 중…",
+  "petActionTargetChanged": "호스트가 변경되었어요. '빠른 질문'을 다시 열어 주세요. 입력한 내용은 유지돼요.",
+  "petActionSendFailed": "전송하지 못했어요. 입력한 내용은 유지되니 다시 시도해 주세요.",
+  "petActionBusy": "이 채팅은 지금 응답 중이에요. '새 채팅'을 선택해 주세요.",
+  "petActionVoiceMissing": "먼저 앱에서 오프라인 음성 모델을 다운로드해 주세요.",
+  "petActionVoiceTitle": "음성으로 빠른 질문",
+  "petActionVoiceReturn": "펫으로 돌아가기",
+  "petActionVoiceStop": "녹음 종료",
+  "petActionVoiceStart": "녹음 시작"
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="companion_widget_label">컴패니언 방</string>
+    <string name="companion_widget_description">홈 화면에 있어요. 탭해서 만나러 가세요</string>
+    <string name="companion_widget_name">고래 소녀</string>
+    <string name="companion_widget_waiting">방에서 기다리고 있어요</string>
+    <string name="companion_widget_asleep">잠들었어요</string>
+</resources>

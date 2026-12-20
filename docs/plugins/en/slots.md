@@ -5,7 +5,7 @@ Beyond tool cards, a plugin can appear in four native places in dsh-go. The plac
 | Slot (surface) | Native place | Entry fields | Per plugin | Text limit | Tap |
 |---|---|---|---|---|---|
 | `composer.actions` | The capsule row above the composer, shared with the person's ui.json capsules | `id`, `label`, `icon?`, `effect?` | 2 | `label` 10 | `effect` → the app runs it; otherwise invoke `on(id)` |
-| `message.actions` | A reply's long-press menu, grouped per plugin under its `title` | same | 2 | `label` 12 | same |
+| `message.actions` | Assistant and user message menus and the message text selection toolbar, grouped per plugin under its `title` | same | 2 | `label` 12 | same |
 | `composer.strip` | One line above the composer; steps aside while replying; plugins take turns | `id`, `icon?`, `text?`, `panel?` | 1 | `text` 24 | `panel` → opens it; otherwise invoke `on(id)` |
 | `panels` | Chat details › Plugins, All features, the chat panel | `id`, `title`, `icon?`, `placement?`, `view?` | 4 | `title` 16 | Buttons, rows, options in the view → invoke |
 
@@ -39,7 +39,7 @@ Tool cards (`presentationMeta`) take no slot and need no manifest: see the [Quic
 | `minApp` | no | `"x.y.z"`. On older apps the native part is not shown |
 | `title` | no | Display name, ≤ 24 characters; defaults to the package name |
 | `icon` | no | An icon name (below); unknown names draw a generic icon |
-| `wants` | no | What taps carry: `draft` (composer text) and `clipboard` — `composer.actions` and `composer.tools` only; `message` (the long-pressed reply's text) — `message.actions` only. The app asks the person once before the first tap |
+| `wants` | no | What taps carry: `draft` (composer text) and `clipboard` — `composer.actions` and `composer.tools` only; `message` (the target assistant or user message text, or the selected text when triggered from the message text selection toolbar) — `message.actions` only. The app asks the person once before the first tap |
 | `assets` | no | Image directory (relative to the package) for the `image` component |
 | `contributes` | yes | Slot name → array |
 
@@ -93,7 +93,7 @@ The bridge contains throws, 3 s timeouts and malformed returns and counts a viol
 |---|---|
 | A fixed sentence into the composer | `composer.actions` + a static `effect`, no host code |
 | To transform the clipboard or the draft | `composer.actions` + `wants` + `on(id)` |
-| To act on one reply: copy, archive, send elsewhere | `message.actions` + `wants: ["message"]` |
+| To act on a message or selected text: copy, archive, send elsewhere | `message.actions` + `wants: ["message"]` |
 | A number always in sight: usage, balance, context | `composer.strip` + `strip(id)`, opening a `panel` |
 | A page: charts, details, lists, buttons | `panels` + `panel(id)` |
 | A tool result as a card | A tool card; no slot |
@@ -119,7 +119,7 @@ These need a newer app. Check with `hasSurface(caps, 'composer.tools')`. Where t
 | Slot | Place | Entry fields | Per plugin | Text | Tap |
 |---|---|---|---|---|---|
 | `composer.tools` | The composer's plus panel, on the attachment tiles' grid | `id`, `label`, `icon?`, `effect?`, `panel?`, `requires?` | 2 (the panel shows at most 8) | `label` 8 | `panel` or `effect` runs in the app; with neither, invoke `on(id)`. Write `panel` or `effect`, not both |
-| `session.actions` | An action row in the side panel's Info, with the plugin's name on the right | `id`, `label`, `icon?`, `effect?`, `requires?` | 2 | `label` 12 | As capsules; `scope` has `sessionId` |
+| `session.actions` | An action row in the side panel's Info (with the plugin's name on the right) and the session drawer/sidebar long-press/context menu (including non-active sessions) | `id`, `label`, `icon?`, `effect?`, `requires?` | 2 | `label` 12 | As capsules; `scope` has the target session's `sessionId` |
 | `turn.note` | The end of each turn's footnote | `id` | 1 (a turn shows at most 2 plugins) | 16 each | Not tappable; tapping the footnote still opens the trajectory |
 
 ```jsonc

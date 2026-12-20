@@ -32,7 +32,6 @@ import '../../state/agent_backend_state.dart';
 import '../../state/agent_install_state.dart';
 import '../../state/agent_settings_state.dart';
 import '../../state/model_channels_state.dart';
-import '../../state/connection_state.dart';
 import '../bots/bots_page.dart' show BotTag;
 import '../chat/agent/agent_mark.dart';
 import '../chat/agent/agent_mode_sheet.dart' show agentModeSubtitle;
@@ -53,25 +52,30 @@ import 'agent_api_keys_page.dart';
 import 'agent_custom_page.dart';
 import 'agent_inventory_pages.dart';
 import 'agent_providers_page.dart' show agentSignsInPerService;
+import 'agent_scan_widgets.dart';
 import 'agent_sign_in_page.dart';
+import 'channels/channel_bits.dart' show agentRouteLabel;
 import 'model_channels_page.dart';
 
 /// The host sheet's dot and word for [backend].
-(StatusTone, String) agentBackendStatus(L10n l10n, AgentBackendInfo backend, {bool installing = false}) => installing
-    ? (StatusTone.busy, l10n.agentBackendInstalling)
-    : !backend.installed
-    ? (StatusTone.idle, l10n.agentBackendNotInstalled)
-    : backend.installVersion != null
-    ? (StatusTone.warn, l10n.agentBackendInstallComponent)
-    : backend.stale
-    ? (StatusTone.warn, l10n.agentBackendStale)
-    : backend.signInMissing
-    ? (StatusTone.warn, l10n.agentBackendNeedsLogin)
-    : (StatusTone.ok, l10n.agentBackendReady);
+(StatusTone, String) agentBackendStatus(L10n l10n, AgentBackendInfo backend, {bool installing = false}) {
+  if (installing) return (StatusTone.busy, l10n.agentBackendInstalling);
+  if (backend.isChecking) return (StatusTone.busy, l10n.agentBackendChecking);
+  if (backend.stale) return (StatusTone.warn, l10n.agentBackendStale);
+  if (backend.isBroken) return (StatusTone.error, l10n.agentBackendBroken);
+  if (backend.isNeedsComponent) return (StatusTone.warn, l10n.agentBackendNeedsComponent);
+  if (!backend.installed) return (StatusTone.idle, l10n.agentBackendNotInstalled);
+  if (backend.signInMissing) return (StatusTone.warn, l10n.agentBackendNeedsLogin);
+  return (StatusTone.ok, l10n.agentBackendReady);
+}
 
 /// The agents the Host can install (again) itself; agy only on Linux, which
 /// the Host says when asked.
 const _installable = {'claude', 'codex', 'acp:pi', 'acp:agy'};
+
+/// Whether the Host can install or update [backend] automatically.
+bool agentBackendCanInstall(AgentBackendInfo backend) =>
+    _installable.contains(backend.id) || backend.installVersion != null;
 
 /// Installs [backend] on the active Host and says how it went, if whoever
 /// asked is still on screen (the install itself carries on either way).
@@ -90,7 +94,7 @@ Future<void> installAgentWithNotice(BuildContext context, WidgetRef ref, AgentBa
   );
 }
 
-class AgentSettingsPage extends ConsumerWidget {
+class AgentSettingsPage extends ConsumerStatefulWidget {
   const AgentSettingsPage({super.key, required this.backendId});
 
   static Route<void> route(String backendId) =>
@@ -98,11 +102,24 @@ class AgentSettingsPage extends ConsumerWidget {
 
   final String backendId;
 
-  String get _id => backendId;
+  @override
+  ConsumerState<AgentSettingsPage> createState() => _AgentSettingsPageState();
+}
+
+class _AgentSettingsPageState extends ConsumerState<AgentSettingsPage> {
+  String get _id => widget.backendId;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) unawaited(ref.read(agentBackendsScanProvider.notifier).maybeRefresh());
+    });
+  }
 
   /// Chats run on this agent from now on; back to the conversation. One that
   /// still has to sign in does that first.
-  Future<void> _use(BuildContext context, WidgetRef ref, AgentBackendInfo backend) async {
+  Future<void> _use(BuildContext context, AgentBackendInfo backend) async {
     final navigator = Navigator.of(context);
     if (backend.signInMissing) {
       unawaited(navigator.push(AgentSignInPage.route(_id, choose: true)));
@@ -114,25 +131,50 @@ class AgentSettingsPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final colors = DshColors.of(context);
     void push(Route<void> route) => unawaited(Navigator.of(context).push(route));
+    final connection = ref.watch(agentBackendsConnectionProvider);
     final snapshot = ref.watch(agentBackendsProvider);
     final backend = snapshot.value?.backends.where((b) => b.id == _id).firstOrNull;
     if (backend == null) {
       return AppPage.list(
         title: l10n.agentSettingsTitle,
+        actions: [if (connection != null) const AgentRescanAction(buttonKey: ValueKey('agent-settings-rescan'))],
         children: [
-          if (ref.watch(activeConnectionProvider).value == null)
+          if (connection == null)
             const FeatureOffline()
           else if (snapshot.isLoading)
             const FeatureLoading()
-          else if (snapshot.hasError)
-            FeatureMessage.error(
+          else if (snapshot.hasError) ...[
+            FeatureMessage(
+              icon: AppIcons.error,
               title: l10n.agentBackendDetectFailed,
-              error: snapshot.error!,
-              onRetry: () => ref.read(agentBackendsRefreshProvider.notifier).refresh(),
-            )
+              body: agentDetectErrorReason(l10n, snapshot.error!),
+              action: (l10n.commonRetry, () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan())),
+            ),
+            ListPageCard(
+              key: const ValueKey('agent-settings-manual-fallback-card'),
+              children: [
+                if (!_id.startsWith('acp:custom-'))
+                  ListPageRow(
+                    key: const ValueKey('agent-settings-error-manual-path'),
+                    icon: AppIcons.enterPath,
+                    title: l10n.agentScanCustomPath,
+                    subtitle: l10n.agentScanManualConfigHint,
+                    onTap: () => unawaited(showManualAgentPathSheet(context, ref, initialBackendId: _id)),
+                  ),
+                ListPageRow(
+                  key: const ValueKey('agent-settings-error-custom-agent'),
+                  icon: AppIcons.configure,
+                  title: l10n.agentCustomTitle,
+                  subtitle: l10n.agentCustomEntryHint,
+                  onTap: () => push(AgentCustomAgentsPage.route()),
+                ),
+              ],
+            ),
+          ]
           else
             FeatureMessage(
               icon: AppIcons.unsupported,
@@ -150,43 +192,116 @@ class AgentSettingsPage extends ConsumerWidget {
     final keyHint = agentApiKeyHint(l10n, _id);
     final channels = ref.watch(modelChannelsProvider).value;
     final current = ref.watch(agentBackendChoiceProvider) == _id;
-    final canInstall = _installable.contains(_id) || backend.installVersion != null;
+    final canInstall = agentBackendCanInstall(backend);
+    final allowOverride = !_id.startsWith('acp:custom-');
+    final source = agentSourceLabel(l10n, backend.source);
+    final isStale = backend.stale;
+    final showBrokenCard = backend.isBroken && !isStale;
     const gap = SizedBox(height: 24);
 
     return AppPage(
       title: backend.label,
+      actions: const [AgentRescanAction(buttonKey: ValueKey('agent-settings-rescan'))],
       hero: PageHero(
         leading: AgentMark(id: _id, label: backend.label, size: 56),
         title: backend.label,
         subtitle: Row(
           children: [
-            ProviderDot(tone),
+            if (backend.isChecking) const AgentRowSpinner() else ProviderDot(tone),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                [state, ?backend.version, if (backend.acp) l10n.agentBackendAcp].join(' · '),
+                [
+                  state,
+                  ?backend.version,
+                  if (source != null && source != 'PATH') source,
+                  if (backend.offPath) l10n.agentScanOffPathTag,
+                  if (backend.acp) l10n.agentBackendAcp,
+                ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
         ),
-        trailing: !backend.installed
+        trailing: !backend.installed || backend.isChecking || showBrokenCard
             ? null
             : current
             ? BotTag(l10n.agentsInUse)
             : FilledButton.tonal(
                 style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                onPressed: () => unawaited(_use(context, ref, backend)),
+                onPressed: () => unawaited(_use(context, backend)),
                 child: Text(l10n.agentsUse),
               ),
       ),
       slivers: [
         SliverList.list(
           children: [
+            if (showBrokenCard) ...[
+              ListPageCard(
+                children: [
+                  ListPageRow(
+                    key: const ValueKey('agent-broken-diagnostic'),
+                    icon: AppIcons.error,
+                    iconColor: colors.danger,
+                    title: l10n.agentBackendBroken,
+                    subtitle: backend.diagnostic ?? backend.hint ?? l10n.agentScanBrokenFallback,
+                    subtitleColor: colors.danger,
+                    subtitleMaxLines: 4,
+                    trailing: TextButton(
+                      onPressed: () => unawaited(ref.read(agentBackendsScanProvider.notifier).rescan()),
+                      child: Text(l10n.commonRetry),
+                    ),
+                    chevron: false,
+                  ),
+                ],
+              ),
+              gap,
+            ],
             if (!backend.installed) ...[
               // Nothing else applies until it is on the Host.
-              if (canInstall)
+              if (isStale && canInstall)
+                ListPageCard(
+                  children: [
+                    ListPageRow(
+                      key: const ValueKey('agent-update-stale'),
+                      icon: AppIcons.refresh,
+                      title: installing ? l10n.agentSettingsUpdating : l10n.agentSettingsUpdate,
+                      subtitle: installing && progress.isNotEmpty
+                          ? progress
+                          : (backend.diagnostic ?? l10n.agentSettingsUpdateHint),
+                      subtitleMaxLines: 3,
+                      trailing: installing ? const AgentRowSpinner() : null,
+                      chevron: false,
+                      onTap: installing ? null : () => unawaited(installAgentWithNotice(context, ref, backend)),
+                    ),
+                  ],
+                )
+              else if (isStale) ...[
+                FeatureNote(backend.diagnostic ?? l10n.agentSettingsUpdateHint),
+                if (backend.hint case final hint? when hint.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: AgentCommandBox(command: hint),
+                  ),
+              ] else if (backend.isNeedsComponent && canInstall)
+                ListPageCard(
+                  children: [
+                    ListPageRow(
+                      key: const ValueKey('agent-install-component'),
+                      icon: AppIcons.download,
+                      title: installing ? state : l10n.agentScanInstallComponent,
+                      subtitle: installing && progress.isNotEmpty
+                          ? progress
+                          : l10n.agentScanNeedsComponentHint(backend.label),
+                      subtitleMaxLines: 2,
+                      trailing: installing ? const AgentRowSpinner() : null,
+                      chevron: false,
+                      onTap: installing ? null : () => unawaited(installAgentWithNotice(context, ref, backend)),
+                    ),
+                  ],
+                )
+              else if (canInstall && !showBrokenCard && !backend.isChecking)
                 ListPageCard(
                   children: [
                     ListPageRow(
@@ -199,7 +314,7 @@ class AgentSettingsPage extends ConsumerWidget {
                     ),
                   ],
                 )
-              else ...[
+              else if (!showBrokenCard && !backend.isChecking) ...[
                 FeatureNote(l10n.agentBackendHowToInstall(backend.label)),
                 if (backend.hint case final hint? when hint.isNotEmpty)
                   Padding(
@@ -207,7 +322,9 @@ class AgentSettingsPage extends ConsumerWidget {
                     child: AgentCommandBox(command: hint),
                   ),
               ],
-              FeatureNote(l10n.agentsAfterInstall),
+              if (!showBrokenCard && !backend.isChecking && !isStale) FeatureNote(l10n.agentsAfterInstall),
+              gap,
+              AgentCliDetailsSection(backend: backend, allowOverride: allowOverride),
             ] else ...[
               ListPageCard(
                 title: l10n.agentSettingsSignInGroup,
@@ -221,17 +338,21 @@ class AgentSettingsPage extends ConsumerWidget {
                     onTap: () => push(AgentSignInPage.route(_id)),
                   ),
                   // The Host's shared channels, where it has them; else the agent's own keys.
-                  if (channels?.targets.any((target) => target.backend == _id) ?? false)
+                  if (channels?.targets.where((target) => target.backend == _id).firstOrNull case final target?)
                     ListPageRow(
+                      key: const ValueKey('agent-settings-channels'),
                       icon: AppIcons.apiKey,
                       title: l10n.agentSettingsChannels,
-                      subtitle: switch ([
-                        for (final channel in channels!.channels)
-                          if (channel.uses.contains(_id)) channel.name,
-                      ]) {
-                        [] => keyHint,
-                        final used => used.join('、'),
-                      },
+                      // What new chats run on now: the official sign-in or a channel.
+                      subtitle: !target.many
+                          ? agentRouteLabel(l10n, backend.activeChannel)
+                          : switch ([
+                              for (final channel in channels!.channels)
+                                if (channel.uses.contains(_id)) channel.name,
+                            ]) {
+                              [] => keyHint,
+                              final used => used.join('、'),
+                            },
                       onTap: () => push(ModelChannelsPage.route(_id)),
                     )
                   else if (agentTakesKeys(_id))
@@ -272,6 +393,8 @@ class AgentSettingsPage extends ConsumerWidget {
                     ),
                 ],
               ),
+              gap,
+              AgentCliDetailsSection(backend: backend, allowOverride: allowOverride),
             ],
             if (_id.startsWith('acp:custom-')) ...[
               gap,

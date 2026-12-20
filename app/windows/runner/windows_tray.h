@@ -63,6 +63,7 @@ class WindowsTray {
   NOTIFYICONDATAW nid_{};
   HICON icon_ = nullptr;
   HMENU menu_ = nullptr;
+  bool wanted_ = false;
   bool added_ = false;
   bool menu_open_ = false;
   bool pending_destroy_ = false;

@@ -4,6 +4,8 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../plugins/native/native_model.dart';
+import '../plugins/native/native_state.dart';
 import 'android_features.dart';
 import 'connection_state.dart';
 import 'features_state.dart';
@@ -20,6 +22,9 @@ enum SlashCommandKind {
   /// A skill (`skills/list`): `/name …` is sent as a normal message and
   /// the Host loads the skill, like the official "/" menu's skill group.
   skill,
+
+  /// A native plugin command (`composer.commands`), invoked via the bridge.
+  plugin,
 }
 
 /// One row of the slash palette.
@@ -32,6 +37,8 @@ class SlashCommand {
     this.kind = SlashCommandKind.host,
     this.acceptsAttachments = false,
     this.group,
+    this.nativeCommand,
+    this.pluginTitle,
   });
 
   /// Registered name without the slash (`compact`); what gets executed.
@@ -49,8 +56,14 @@ class SlashCommand {
   /// The heading the bare "/" list shows it under; null for one plain list.
   final String? group;
 
+  /// Backing plugin contribution when [kind] is [SlashCommandKind.plugin].
+  final NativeCommand? nativeCommand;
+
+  /// Display name of the plugin providing this command, for provenance.
+  final String? pluginTitle;
+
   /// Commands without an input descriptor run as soon as they are picked.
-  bool get takesInput => hint != null;
+  bool get takesInput => hint != null || (nativeCommand?.takesInput ?? false);
 }
 
 /// App-level commands, always available.
@@ -176,23 +189,26 @@ List<SlashCommand> parseCommandList(Object? value) {
   ];
 }
 
-/// App commands + [host] + [skills], in palette order; a host command never
-/// shadows an app one with the same name, and a skill never shadows either.
+/// App commands + [host] + [plugins] + [skills], in palette order; priority is
+/// strictly `app > host > plugin > skill` so plugins can never shadow built-ins.
 List<SlashCommand> mergeSlashCommands(
   List<SlashCommand> host, {
+  List<SlashCommand> plugins = const [],
   List<SlashCommand> skills = const [],
   bool harmony = false,
 }) {
   final app = appSlashCommands(harmony: harmony);
-  final appNames = {for (final c in app) c.name};
-  final hostNames = {for (final c in host) c.name};
-  final all = [
-    ...app,
-    for (final c in host)
-      if (!appNames.contains(c.name)) c,
-    for (final c in skills)
-      if (!appNames.contains(c.name) && !hostNames.contains(c.name)) c,
-  ];
+  final seen = <String>{for (final c in app) c.name.toLowerCase()};
+  final all = <SlashCommand>[...app];
+  for (final c in host) {
+    if (seen.add(c.name.toLowerCase())) all.add(c);
+  }
+  for (final c in plugins) {
+    if (seen.add(c.name.toLowerCase())) all.add(c);
+  }
+  for (final c in skills) {
+    if (seen.add(c.name.toLowerCase())) all.add(c);
+  }
   int rank(SlashCommand c) {
     final i = _order.indexOf(c.name);
     return i < 0 ? _order.length : i;
@@ -313,11 +329,30 @@ final skillCommandsProvider = Provider.autoDispose.family<List<SlashCommand>, St
   ];
 });
 
+/// Native plugin slash commands for [backend] mapped to [SlashCommand] rows.
+/// Reusable by both DSH and external-agent chat screens.
+final nativeSlashCommandsProvider = Provider.autoDispose.family<List<SlashCommand>, String>((ref, backend) {
+  final commands = ref.watch(nativeComposerCommandsProvider(backend));
+  return [
+    for (final c in commands)
+      SlashCommand(
+        name: c.name,
+        label: c.label,
+        description: c.description,
+        hint: c.hint,
+        kind: SlashCommandKind.plugin,
+        nativeCommand: c,
+        pluginTitle: ref.watch(nativePluginTitleProvider(c.package)),
+      ),
+  ];
+});
+
 /// Everything the palette offers for [sessionId].
 final slashCommandsProvider = Provider.autoDispose.family<List<SlashCommand>, String?>((ref, sessionId) {
   final host = ref.watch(hostCommandsProvider(sessionId)).value ?? const [];
   return mergeSlashCommands(
     host,
+    plugins: ref.watch(nativeSlashCommandsProvider('dsh')),
     skills: ref.watch(skillCommandsProvider(sessionId)),
     harmony: ref.watch(operatingSystemProvider) == 'ohos',
   );

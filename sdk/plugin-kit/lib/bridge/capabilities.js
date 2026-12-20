@@ -1,13 +1,21 @@
 // Optional v1.2 capabilities (docs/design/native-plugins-protocol.md §11): manifest declarations,
 // capability effects and the micro data model. Pure; vendored byte for byte into the plugin kit.
 // A plugin that declares none of this parses, renders and validates exactly as under v1.1.
-import { ID } from "./limits.js";
+import { ID, RESERVED_CONTRIBUTION_IDS } from "./limits.js";
 import { chars, isPlainObject, toJson } from "./util.js";
 
-export const FEATURES = ["audio", "voice", "micro", "overlay", "files"];
+/** Capabilities a plugin may declare in `dshGo.capabilities`. */
+export const MANIFEST_CAPABILITIES = [
+  "audio", "voice", "micro", "overlay", "files", "host-root",
+  "canvas", "hooks", "before-send", "attach",
+];
+/** App-negotiated feature flags usable in `requires` without declaring in `dshGo.capabilities`. */
+export const APP_FEATURES = ["prompt", "open-params"];
+export const FEATURES = [...MANIFEST_CAPABILITIES, ...APP_FEATURES];
 /** Capability effect types (`micro` is a data channel, not an effect). */
 export const EFFECT_FEATURES = ["audio", "voice", "overlay"];
 export const PICKER_TYPES = ["pickFile", "pickImage"];
+export const HOST_ROOT_OPS = ["authorize", "terminal", "settings"];
 // Policy budgets, not measured platform limits. Keep one selection small enough for a
 // phone and a remote host; account allocated upload buffers against the global budget.
 export const FILE_LIMITS = Object.freeze({
@@ -29,6 +37,7 @@ export const CAP_EVENTS = Object.freeze({
 });
 /** Events that end their role (each role ends at most once per lease). */
 export const TERMINAL_EVENTS = new Set(["audio.ended", "audio.stopped", "audio.error", "voice.stopped", "voice.error", "overlay.closed"]);
+export const manifestCapabilitiesOf = (value) => (Array.isArray(value) ? MANIFEST_CAPABILITIES.filter((x) => value.includes(x)) : []);
 export const featuresOf = (value) => (Array.isArray(value) ? FEATURES.filter((x) => value.includes(x)) : []);
 export const KEY = /^[A-Za-z0-9_-]{1,128}$/;
 const FEATURE_OF = { media: "audio", micro: "micro", overlays: "overlay" };
@@ -53,63 +62,78 @@ export function microModel(value) {
 export function parseCapabilities(raw, out) {
   const ptr = (...parts) => `/dshGo/${parts.map((p) => String(p).replaceAll("~", "~0").replaceAll("/", "~1")).join("/")}`;
   const push = (path, code, severity, message) => out.issues.push({ path, code, severity, message });
+  let caps = new Set();
   if (raw.capabilities === undefined) {
     for (const kind of RESOURCE_KINDS) {
       if (raw.contributes[kind] !== undefined) push(ptr("contributes", kind), "unknown-surface", "warn", `unknown surface ${kind}; declare dshGo.capabilities to use it`);
     }
-    return;
-  }
-  if (!Array.isArray(raw.capabilities)) {
-    push(ptr("capabilities"), "invalid-field", "error", "capabilities must be an array");
-    out.capabilities = [];
   } else {
-    out.capabilities = featuresOf(raw.capabilities);
-    raw.capabilities.forEach((x, i) => {
-      if (!FEATURES.includes(x)) push(ptr("capabilities", i), "invalid-field", "warn", `unknown capability ${String(x).slice(0, 40)}; ignored`);
-    });
-  }
-  const caps = new Set(out.capabilities);
-  for (const kind of RESOURCE_KINDS) {
-    const list = raw.contributes[kind];
-    if (list === undefined) continue;
-    out.items[kind] = [];
-    const feature = FEATURE_OF[kind];
-    if (!Array.isArray(list)) { push(ptr("contributes", kind), "invalid-field", "error", `${kind} must be an array`); continue; }
-    if (!caps.has(feature)) { push(ptr("contributes", kind), "invalid-field", "error", `${kind} needs the ${feature} capability`); continue; }
-    list.forEach((it, i) => {
-      const at = (...p) => ptr("contributes", kind, i, ...p);
-      if (!isPlainObject(it) || typeof it.id !== "string" || !ID.test(it.id)) { push(at("id"), "invalid-field", "error", "id must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$"); return; }
-      if (out.ids.has(it.id)) { push(at("id"), "duplicate-id", "error", `id ${it.id} is already used by ${out.ids.get(it.id)}`); return; }
-      if (out.items[kind].length >= CAP_LIMITS.perKind) { push(at(), "too-many", "warn", `${kind} allows ${CAP_LIMITS.perKind} per plugin; the rest are ignored`); return; }
-      const item = { id: it.id };
-      if (kind === "overlays") {
-        if (it.channel !== undefined) {
-          if (!caps.has("micro") || !(out.items.micro ?? []).some((x) => x.id === it.channel)) { push(at("channel"), "invalid-field", "error", "channel must name one of this plugin's micro contributions (declared before it)"); return; }
-          item.channel = it.channel;
+    if (!Array.isArray(raw.capabilities)) {
+      push(ptr("capabilities"), "invalid-field", "error", "capabilities must be an array");
+      out.capabilities = [];
+    } else {
+      out.capabilities = manifestCapabilitiesOf(raw.capabilities);
+      raw.capabilities.forEach((x, i) => {
+        if (!MANIFEST_CAPABILITIES.includes(x)) {
+          const msg = APP_FEATURES.includes(x)
+            ? `${x} is an app-negotiated feature and does not need to be declared in capabilities; ignored`
+            : `unknown capability ${String(x).slice(0, 40)}; ignored`;
+          push(ptr("capabilities", i), "invalid-field", "warn", msg);
         }
-        if (it.text !== undefined) {
-          if (typeof it.text !== "string" || chars(it.text) > CAP_LIMITS.textChars || Buffer.byteLength(it.text) > CAP_LIMITS.microBytes) { push(at("text"), "invalid-field", "error", "text is at most 240 characters"); return; }
-          item.text = it.text;
+      });
+    }
+    caps = new Set(out.capabilities);
+    for (const kind of RESOURCE_KINDS) {
+      const list = raw.contributes[kind];
+      if (list === undefined) continue;
+      out.items[kind] = [];
+      const feature = FEATURE_OF[kind];
+      if (!Array.isArray(list)) { push(ptr("contributes", kind), "invalid-field", "error", `${kind} must be an array`); continue; }
+      if (!caps.has(feature)) { push(ptr("contributes", kind), "invalid-field", "error", `${kind} needs the ${feature} capability`); continue; }
+      list.forEach((it, i) => {
+        const at = (...p) => ptr("contributes", kind, i, ...p);
+        if (!isPlainObject(it) || typeof it.id !== "string" || !ID.test(it.id)) { push(at("id"), "invalid-field", "error", "id must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$"); return; }
+        if (RESERVED_CONTRIBUTION_IDS.has(it.id)) { push(at("id"), "invalid-field", "error", `id ${it.id} is reserved`); return; }
+        if (out.ids.has(it.id)) { push(at("id"), "duplicate-id", "error", `id ${it.id} is already used by ${out.ids.get(it.id)}`); return; }
+        if (out.items[kind].length >= CAP_LIMITS.perKind) { push(at(), "too-many", "warn", `${kind} allows ${CAP_LIMITS.perKind} per plugin; the rest are ignored`); return; }
+        const item = { id: it.id };
+        if (kind === "overlays") {
+          if (it.channel !== undefined) {
+            if (!caps.has("micro") || !(out.items.micro ?? []).some((x) => x.id === it.channel)) { push(at("channel"), "invalid-field", "error", "channel must name one of this plugin's micro contributions (declared before it)"); return; }
+            item.channel = it.channel;
+          }
+          if (it.text !== undefined) {
+            if (typeof it.text !== "string" || chars(it.text) > CAP_LIMITS.textChars || Buffer.byteLength(it.text) > CAP_LIMITS.microBytes) { push(at("text"), "invalid-field", "error", "text is at most 240 characters"); return; }
+            item.text = it.text;
+          }
+          if (item.channel === undefined && item.text === undefined) { push(at(), "missing-field", "error", "an overlay needs a channel or a text"); return; }
         }
-        if (item.channel === undefined && item.text === undefined) { push(at(), "missing-field", "error", "an overlay needs a channel or a text"); return; }
-      }
-      out.ids.set(it.id, kind);
-      out.items[kind].push(item);
-    });
+        out.ids.set(it.id, kind);
+        out.items[kind].push(item);
+      });
+    }
   }
-  for (const surface of ["composer.actions", "message.actions", "composer.tools", "session.actions"]) {
+  const requireSurfaces = [
+    "composer.actions", "message.actions", "composer.tools", "session.actions",
+    "settings.items", "chat.header.actions", "emptyState.starters", "quickPanel.entries", "drawer.shortcuts",
+    "drawer.sessionBadge", "overview.cards", "files.actions", "diff.actions", "artifacts.actions",
+    "terminal.toolbar", "composer.commands", "composer.mentions", "message.fences", "composer.docks", "canvases",
+  ];
+  for (const surface of requireSurfaces) {
     const list = Array.isArray(raw.contributes[surface]) ? raw.contributes[surface] : [];
     for (const item of out.items[surface] ?? []) {
       if (item === null) continue;
       const i = out.rawIndex.get(item.id);
       const input = list[i];
       if (input?.requires === undefined) continue;
-      // An unsatisfiable requirement fails closed: the action never becomes ready.
-      const ok = Array.isArray(input.requires) && input.requires.length > 0 && input.requires.every((x) => caps.has(x));
+      // An unsatisfiable requirement fails closed: the entry never becomes ready.
+      const ok = Array.isArray(input.requires) && input.requires.length > 0
+        && input.requires.every((x) => caps.has(x) || APP_FEATURES.includes(x));
       item.requires = ok ? featuresOf(input.requires) : ["unsupported"];
-      if (!ok) push(ptr("contributes", surface, i, "requires"), "invalid-field", "error", "requires must list capabilities this plugin declares");
+      if (!ok) push(ptr("contributes", surface, i, "requires"), "invalid-field", "error", "requires must list capabilities this plugin declares or app-negotiated features");
     }
   }
+  if (raw.capabilities === undefined) return;
   const panels = Array.isArray(raw.contributes.panels) ? raw.contributes.panels : [];
   for (const item of out.items.panels) {
     if (item === null) continue;
@@ -168,4 +192,16 @@ export function pickerEffect(e, opts) {
   const maxFiles = e.maxFiles ?? 1;
   if (!Number.isInteger(maxFiles) || maxFiles < 1 || maxFiles > FILE_LIMITS.count) return bad(`picker.maxFiles must be 1..${FILE_LIMITS.count}`);
   return { effect: { type: e.type, action: e.action, maxFiles } };
+}
+
+/** v1.4: host-root UI handoff is an immediate, explicitly tapped action, never a data emission. */
+export function hostRootEffect(e, opts = {}) {
+  const unknown = (message) => ({ issue: { code: "unknown-effect", message, violation: false } });
+  const bad = (message) => ({ issue: { code: "bad-effect", message, violation: true } });
+  if (!(opts.capabilities?.declared ?? []).includes("host-root")) return unknown(`unknown effect type ${JSON.stringify(e.type)}`);
+  if (opts.static || opts.deferred || opts.fileResult) return bad(`${e.type} is only allowed in an immediate invoke result`);
+  if (!(opts.capabilities?.features ?? []).includes("host-root")) return unknown("host-root is not supported by this app; dropped");
+  if (opts.userGesture !== true) return bad("hostRoot needs an explicit user gesture");
+  if (typeof e.op !== "string" || !HOST_ROOT_OPS.includes(e.op)) return bad(`hostRoot.op must be ${HOST_ROOT_OPS.join(", ")}`);
+  return { effect: { type: "hostRoot", op: e.op } };
 }

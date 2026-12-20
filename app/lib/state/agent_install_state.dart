@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n.dart';
 import 'agent_backend_state.dart';
 import 'agent_settings_state.dart';
-import 'connection_state.dart';
 import 'hosts_state.dart';
 
 /// By backend id: the installer's latest line, '' before its first.
@@ -28,7 +27,7 @@ class AgentInstalls extends Notifier<Map<String, String>> {
   /// afterwards, else what went wrong in a line ('' when the Host gave none).
   /// A second call while one runs returns null at once.
   Future<String?> install(AgentBackendInfo backend) async {
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null || state.containsKey(backend.id)) return null;
     final host = _host;
     void put(String? line) {

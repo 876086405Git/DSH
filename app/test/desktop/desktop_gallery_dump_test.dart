@@ -250,7 +250,7 @@ void main() {
     );
     shot('40-first-scan-en', _laptop, locale: AppLocale.en, overrides: first, act: (t, f) => _run(t, 1500));
     shot(
-      '41-first-phone',
+      '41-first-prefs',
       _laptop,
       overrides: first,
       act: (tester, frame) async {
@@ -260,18 +260,32 @@ void main() {
       },
     );
     shot(
-      '42-first-ready',
+      '42-first-phone',
       _laptop,
       overrides: first,
       act: (tester, frame) async {
         await _run(tester, 1500);
         await tester.tap(find.text('下一步'));
         await _run(tester, 800);
+        await tester.tap(find.text('下一步'));
+        await _run(tester, 800);
+      },
+    );
+    shot(
+      '43-first-ready',
+      _laptop,
+      overrides: first,
+      act: (tester, frame) async {
+        await _run(tester, 1500);
+        await tester.tap(find.text('下一步'));
+        await _run(tester, 800);
+        await tester.tap(find.text('下一步'));
+        await _run(tester, 800);
         await tester.tap(find.text('跳过'));
         await _run(tester, 800);
       },
     );
-    shot('43-first-small', _small, overrides: first, act: (t, f) => _run(t, 1500));
+    shot('44-first-small', _small, overrides: first, act: (t, f) => _run(t, 1500));
 
     // Keys.
     shot(

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_gate_checking">백그라운드 화면 채널 연결 중…</string>
+    <string name="background_setup_old_service">앱 업데이트 이전의 구 백그라운드 서비스가 아직 실행 중이어서 교체할 수 없습니다. Shizuku에서 DSH Go 서비스를 중지한 뒤 다시 연결하세요.</string>
+    <string name="background_setup_bind_timeout">Shizuku 연결 시간이 초과되었습니다. 실행 중인지 확인하고 다시 연결하세요.</string>
+    <string name="background_setup_unbind_wait">이전 연결이 아직 종료 중입니다. 잠시 후 다시 연결하세요.</string>
+    <string name="background_setup_unbind_failed">이전 연결을 해제할 수 없습니다. Shizuku에서 DSH Go 서비스를 다시 시작하세요.</string>
+    <string name="background_setup_bind_failed">Shizuku 백그라운드 서비스에 연결할 수 없습니다. 다시 연결하세요.</string>
+</resources>

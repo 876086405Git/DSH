@@ -4,6 +4,8 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'theme_contrast_guard.dart';
+
 const userThemePrefix = 'user-';
 
 bool isUserThemeId(String id) => id.startsWith(userThemePrefix);
@@ -110,8 +112,8 @@ String? _imageAsset(Object? value, String path) {
   return value as String;
 }
 
-/// Short copy a pack supplies itself. Packs only carry zh and en, so every
-/// other locale reads zh first.
+/// Short copy a pack supplies itself. Packs only carry zh and en: Chinese
+/// reads zh first and every other locale reads en first.
 @immutable
 class ThemeLocalizedText {
   const ThemeLocalizedText({this.zh, this.en});
@@ -119,7 +121,8 @@ class ThemeLocalizedText {
   final String? zh;
   final String? en;
 
-  String? resolve(String? languageCode) => languageCode == 'en' ? (en ?? zh) : (zh ?? en);
+  String? resolve(String? languageCode) =>
+      languageCode == null || languageCode.startsWith('zh') ? (zh ?? en) : (en ?? zh);
 
   static ThemeLocalizedText? parse(Object? raw, String path, int maxRunes) {
     if (raw == null) return null;
@@ -1605,11 +1608,16 @@ class ThemePack {
 
   String get publicId => folderPath != null ? publicThemeIdFor(id) : id;
 
+  bool get isPluginTheme => id.startsWith('plugin:');
+
+  /// Returns a WCAG-compliant view of this pack (4.5:1 text, 3:1 UI boundaries).
+  ThemePack sanitizeContrast() => sanitizeThemePackContrast(this);
+
   String displayName([String? languageCode]) {
-    if (languageCode == 'en' && titleEn != null && titleEn!.trim().isNotEmpty) {
+    if (languageCode != null && !languageCode.startsWith('zh') && titleEn != null && titleEn!.trim().isNotEmpty) {
       return titleEn!.trim();
     }
-    if (languageCode == 'zh' && titleZh != null && titleZh!.trim().isNotEmpty) {
+    if (languageCode != null && languageCode.startsWith('zh') && titleZh != null && titleZh!.trim().isNotEmpty) {
       return titleZh!.trim();
     }
     return name;

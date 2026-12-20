@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_confirm_title">DSH Go · Confirmación Root (UID 0)</string>
+    <string name="root_confirm_allow_once">Permitir una vez</string>
+    <string name="root_confirm_reject">Denegar</string>
+    <string name="root_confirm_remaining">Quedan %1$d s · sin respuesta se denegará la solicitud</string>
+    <string name="root_confirm_exec">Origen: %1$s\nPrivilegio: UID 0 (root)\nEjecutar comando:\n\n%2$s</string>
+    <string name="root_confirm_fs_op">Origen: %1$s\nPrivilegio: UID 0 (root)\nOperación: %2$s\nDestino: %3$s</string>
+    <string name="root_confirm_fs_write">Origen: %1$s\nPrivilegio: UID 0 (root)\nEscribir %2$d bytes en:\n%3$s</string>
+    <string name="root_confirm_channel">Confirmación Root</string>
+    <string name="root_confirm_notify_title">DSH Go · Solicitud Root pendiente</string>
+    <string name="root_confirm_notify_text">Toca para abrir DSH Go y revisar esta solicitud UID 0 de %1$s.</string>
+    <string name="root_session_channel">Sesión Root temporal</string>
+    <string name="root_session_notify_title">DSH Go · Sesión Root temporal activa</string>
+    <string name="root_session_notify_text">Toca para abrir DSH Go y gestionar o bloquear el acceso Root.</string>
+    <string name="root_session_notify_stop">Bloquear ahora</string>
+</resources>

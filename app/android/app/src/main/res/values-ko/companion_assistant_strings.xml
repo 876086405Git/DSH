@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="companion_assistant_label">DSH Go 컴패니언</string>
+    <string name="companion_channel">컴패니언</string>
+    <string name="companion_reply">답장</string>
+    <string name="companion_always_here">언제나 곁에</string>
+    <string name="companion_open_task">작업 열기</string>
+    <string name="companion_you">나</string>
+    <string name="companion_is_here">컴패니언이 여기 있어요</string>
+</resources>

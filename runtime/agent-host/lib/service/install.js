@@ -7,8 +7,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { callHost, findHost } from '../instance.js';
-import { readAutostart, setAutostart } from './autostart.js';
+import { callHost, claimInstall, findHost } from '../instance.js';
+import { readAutostart, refreshAutostart, setAutostart } from './autostart.js';
 
 const PACKAGE = fileURLToPath(new URL('../../', import.meta.url));
 const PARTS = ['bin', 'lib', 'package.json'];
@@ -51,29 +51,56 @@ async function replace(file, text) {
   await rename(next, file);
 }
 
+function absent(failure) {
+  if (failure.code === 'ENOENT') return false;
+  throw failure;
+}
+
 /** Makes the package this file is in the version to run; a running host moves to it once no agent is working. */
 export async function install({ id, dataRoot }) {
-  const hash = await contentHash(), state = await readInstalled();
   await mkdir(versions, { recursive: true, mode: 0o700 });
-  if (state?.current.hash !== hash) {
+  const release = await claimInstall(join(PROGRAM_ROOT, 'install.lock'));
+  try { return await publish(id, dataRoot); }
+  finally { await release(); }
+}
+
+const AUTOSTART_REFRESH_MS = 2_000;
+
+async function refreshAutostartBounded(script) {
+  const ac = new AbortController();
+  const timeout = delay(AUTOSTART_REFRESH_MS, undefined, { ref: false, signal: ac.signal }).catch(() => {});
+  try {
+    await Promise.race([refreshAutostart(script, { timeoutMs: AUTOSTART_REFRESH_MS }).catch(() => {}), timeout]);
+  } finally {
+    ac.abort();
+  }
+}
+
+async function publish(id, dataRoot) {
+  const hash = await contentHash(), state = await readInstalled(), target = join(versions, hash);
+  const present = name => stat(join(target, name)).then(info => info.isFile(), absent);
+  if (!await present('bin/dsh-go-agents.js') || !await present('lib/server.js') || !await present('package.json')) {
     const copy = join(versions, `.${randomUUID()}`);
-    for (const part of PARTS) await cp(join(PACKAGE, part), join(copy, part), { recursive: true });
-    await rm(join(versions, hash), { recursive: true, force: true });
-    await rename(copy, join(versions, hash));
+    try {
+      for (const part of PARTS) await cp(join(PACKAGE, part), join(copy, part), { recursive: true });
+      await rm(target, { recursive: true, force: true });
+      await rename(copy, target);
+    } finally { await rm(copy, { recursive: true, force: true }); }
   }
   const previous = state?.current.hash === hash ? state.previous : state?.current;
-  await replace(RUNNER, await readFile(new URL('./run.mjs', import.meta.url), 'utf8'));
+  const runner = await readFile(new URL('./run.mjs', import.meta.url), 'utf8');
+  if (await readFile(RUNNER, 'utf8').catch(absent) !== runner) await replace(RUNNER, runner);
   await replace(stateFile, JSON.stringify({ current: { id, hash }, ...(previous ? { previous } : {}) }));
-  // A Node upgrade may have moved the one the login item names.
-  if ((await readAutostart()).on) await setAutostart(true, RUNNER);
+  // Best-effort bounded refresh: a slow/restricted registry or cron policy must not block installation.
+  await refreshAutostartBounded(RUNNER);
   const running = await findHost(dataRoot);
   if (running && running.build !== hash) await ask(running, 'restart-idle');
-  // A copy that was cut short, and versions neither running nor next.
+  // Only published versions: a staging directory is not ours to remove.
   const kept = new Set([hash, previous?.hash, running?.build]);
-  for (const name of await readdir(versions)) if (!kept.has(name)) await rm(join(versions, name), { recursive: true, force: true }).catch(() => {});
+  for (const name of await readdir(versions)) if (/^[0-9a-f]{16}$/.test(name) && !kept.has(name)) await rm(join(versions, name), { recursive: true, force: true }).catch(() => {});
   // What the app sent to get here, and uploads that were cut short (app/lib/remote/ssh/agent_host_link.dart).
   for (const name of await readdir(dirname(PROGRAM_ROOT))) {
-    if (!/^incoming-[0-9a-f]{1,8}(\.tgz)?$/.test(name)) continue;
+    if (!/^incoming-[0-9a-f]{1,16}(\.tgz)?$/.test(name)) continue;
     const path = join(dirname(PROGRAM_ROOT), name);
     // Another phone may be sending its own right now.
     const own = name.replace('.tgz', '') === basename(PACKAGE);
@@ -86,6 +113,8 @@ export async function install({ id, dataRoot }) {
 export async function start(dataRoot, args = []) {
   let running = await findHost(dataRoot);
   if (running) return running;
+  // Best-effort bounded refresh: a slow/restricted registry or cron policy must never stall cold-start.
+  await refreshAutostartBounded(RUNNER);
   const child = spawn(process.execPath, [RUNNER, ...args], { detached: true, stdio: 'ignore', windowsHide: true, cwd: homedir() });
   let ended;
   child.once('error', failure => { ended = failure.message; });

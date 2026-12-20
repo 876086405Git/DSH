@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://go.dshtui.com/schema/plugin-kit/v1/stream.schema.json",
   "title": "WS /dsh-go/v1/stream messages, protocol v1",
-  "description": "docs/design/native-plugins-protocol.md §4.3. One JSON object per text frame; `t` is the type. $defs.up = app -> bridge (<= 4 KiB per frame), $defs.down = bridge -> app (<= 48 KiB). Unknown `t` values and fields are ignored by both sides. v1.1: welcome.conn, up `cancel`, down `done` / `void` (deferred results, §4.7).",
+  "description": "docs/design/native-plugins-protocol.md §4.3, §14. One JSON object per text frame; `t` is the type. $defs.up = app -> bridge (<= 4 KiB per frame), $defs.down = bridge -> app (<= 48 KiB). Unknown `t` values and fields are ignored by both sides.",
   "oneOf": [
     {
       "$ref": "#/$defs/up"
@@ -51,13 +51,7 @@
               "type": "array",
               "uniqueItems": true,
               "items": {
-                "enum": [
-                  "audio",
-                  "voice",
-                  "micro",
-                  "overlay",
-                  "files"
-                ]
+                "$ref": "manifest.schema.json#/$defs/feature"
               }
             }
           }
@@ -135,7 +129,7 @@
               "maxLength": 64
             }
           },
-          "description": "v1.1: cancel a deferred result started on this connection"
+          "description": "Cancel a deferred result started on this connection"
         },
         {
           "type": "object",
@@ -215,6 +209,50 @@
               "maxLength": 120
             }
           }
+        },
+        {
+          "type": "object",
+          "required": [
+            "t",
+            "event"
+          ],
+          "properties": {
+            "t": {
+              "const": "lifecycle.event"
+            },
+            "event": {
+              "enum": [
+                "session.opened",
+                "app.foreground"
+              ]
+            },
+            "scope": {
+              "$ref": "invoke.schema.json#/$defs/scope"
+            }
+          },
+          "if": {
+            "properties": {
+              "event": {
+                "const": "session.opened"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "required": [
+              "scope"
+            ],
+            "properties": {
+              "scope": {
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          },
+          "description": "App-originated read-only lifecycle event forwarded to plugins declaring hooks."
         }
       ]
     },
@@ -244,19 +282,13 @@
             "conn": {
               "type": "string",
               "maxLength": 64,
-              "description": "v1.1: id of this connection; send it as invoke.stream"
+              "description": "Id of this connection; send it as invoke.stream"
             },
             "features": {
               "type": "array",
               "uniqueItems": true,
               "items": {
-                "enum": [
-                  "audio",
-                  "voice",
-                  "micro",
-                  "overlay",
-                  "files"
-                ]
+                "$ref": "manifest.schema.json#/$defs/feature"
               }
             }
           }
@@ -431,7 +463,7 @@
             "pending",
             "effects"
           ],
-          "description": "v1.1: deferred result delivered",
+          "description": "Deferred result delivered",
           "properties": {
             "t": {
               "const": "done"
@@ -461,7 +493,7 @@
             "pending",
             "reason"
           ],
-          "description": "v1.1: deferred result void; nothing else will arrive for this id",
+          "description": "Deferred result void; nothing else will arrive for this id",
           "properties": {
             "t": {
               "const": "void"
@@ -581,7 +613,7 @@
     "microRev": {
       "type": "string",
       "pattern": "^[0-9a-f]{16}\\.(?:[1-9][0-9]{0,14}|[1-8][0-9]{15}|900[0-6][0-9]{12}|90070[0-9]{11}|90071[0-8][0-9]{10}|900719[0-8][0-9]{9}|9007199[0-1][0-9]{8}|90071992[0-4][0-9]{7}|900719925[0-3][0-9]{6}|9007199254[0-6][0-9]{5}|90071992547[0-3][0-9]{4}|9007199254740[0-8][0-9]{2}|90071992547409[0-8][0-9]{1}|9007199254740990|9007199254740991)$",
-      "description": "v1.2 only: 16 lowercase hexadecimal epoch, dot, canonical positive decimal seq <=9007199254740991. Bind epoch per subscription; accept only larger seq."
+      "description": "16 lowercase hexadecimal epoch, dot, canonical positive decimal seq <=9007199254740991. Bind epoch per subscription; accept only larger seq."
     }
   }
 }

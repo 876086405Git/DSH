@@ -92,10 +92,11 @@ class _Pair {
 
   void start() {
     _up = socket.listen(
-      channel.sink.add,
-      onDone: () {
-        unawaited(channel.sink.close().catchError((_) {}));
+      (bytes) {
+        // Do not read the next TCP chunk until the gateway has credit for this one.
+        _up!.pause(channel.write(bytes).catchError((_) => destroy()));
       },
+      onDone: () => unawaited(channel.end().catchError((_) => destroy())),
       onError: (_) => destroy(),
       cancelOnError: true,
     );

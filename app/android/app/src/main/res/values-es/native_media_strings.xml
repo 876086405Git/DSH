@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_media_listening">%1$s está escuchando</string>
+    <string name="native_media_stop">Detener</string>
+    <string name="native_media_close_caption">Cerrar subtítulos</string>
+</resources>

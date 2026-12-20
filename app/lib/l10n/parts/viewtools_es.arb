@@ -1,0 +1,22 @@
+{
+  "viewUiTimerStart": "Iniciar",
+  "viewUiTimerPause": "Pausar",
+  "viewUiTimerResume": "Reanudar",
+  "viewUiTimerReset": "Reiniciar",
+  "viewUiTimerPaused": "En pausa",
+  "viewUiTimerDone": "Tiempo cumplido",
+  "viewUiTimerDays": "{count, plural, one{día} other{días}}",
+  "viewUiTimerLeftTitle": "Cuenta regresiva",
+  "viewUiTimerSinceTitle": "Transcurrido",
+  "viewUiTimerLeft": "{days, plural, one{Falta 1 día} other{Faltan {days} días}} {rest}",
+  "viewUiTimerSince": "Hace {days, plural, one{1 día} other{{days} días}} {rest}",
+  "viewUiTimerUntil": "La cuenta regresiva necesita una fecha y hora válida (como 2026-12-31T00:00:00+08:00)",
+  "viewUiTimerSeconds": "La duración del temporizador debe estar entre 1 segundo y 1 día",
+  "viewUiSummaryTimer": "Temporizador: {value}",
+  "viewUiChecklistFirst": "Mostrando los primeros {limit} elementos",
+  "viewUiChecklistProgress": "{done}/{total}",
+  "viewUiChecklistAllDone": "Todo completado",
+  "viewUiChecklistClear": "Desmarcar todo",
+  "viewUiSummaryChecklist": "Lista: {value}",
+  "viewUiSummaryApp": "[Miniaplicación] {value}"
+}

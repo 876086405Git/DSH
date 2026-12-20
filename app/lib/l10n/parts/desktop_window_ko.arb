@@ -1,0 +1,9 @@
+{
+  "desktopWindowTrayHardwareRender": "하드웨어 렌더링으로 복원 후 다시 시작",
+  "desktopWindowTrayOpen": "열기",
+  "desktopWindowTrayPair": "휴대폰 페어링",
+  "desktopWindowTrayQuit": "종료",
+  "desktopWindowTraySoftwareRender": "소프트웨어 렌더링으로 다시 시작",
+  "desktopWindowTrayTip": "DSH Go",
+  "desktopWindowTrayCheckUpdate": "업데이트 확인"
+}

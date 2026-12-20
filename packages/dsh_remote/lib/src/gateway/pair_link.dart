@@ -6,10 +6,17 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as hashes;
 
 import '../util/bytes.dart';
+import 'relay_channel.dart';
 
-/// The host's key, one-time secret, name and the addresses to try.
+/// The host's key, one-time secret, name and the addresses or relay to try.
 class GatewayPairLink {
-  const GatewayPairLink({required this.key, required this.secret, this.name = '', this.addresses = const []});
+  const GatewayPairLink({
+    required this.key,
+    required this.secret,
+    this.name = '',
+    this.addresses = const [],
+    this.relay,
+  });
 
   /// The host's X25519 public key, base64url.
   final String key;
@@ -20,6 +27,9 @@ class GatewayPairLink {
 
   /// `ip:port`, in the order to try them.
   final List<String> addresses;
+
+  /// Optional canonical `http(s)://...` relay URL (query parameter `r`).
+  final String? relay;
 
   /// Null for anything that is not a version 1 pair link.
   static GatewayPairLink? tryParse(String text) {
@@ -32,13 +42,31 @@ class GatewayPairLink {
       for (final each in (query['a'] ?? '').split(','))
         if (parseGatewayAddress(each.trim()) != null) each.trim(),
     ];
-    return GatewayPairLink(key: key, secret: secret, name: query['n'] ?? '', addresses: addresses);
+    String? relay;
+    if (query.containsKey('r')) {
+      final rawRelay = query['r'];
+      if (rawRelay == null || rawRelay.isEmpty) return null;
+      try {
+        relay = normalizeGatewayRelayUrl(rawRelay);
+      } on ArgumentError {
+        return null;
+      }
+    }
+    if (addresses.isEmpty && relay == null) return null;
+    return GatewayPairLink(key: key, secret: secret, name: query['n'] ?? '', addresses: addresses, relay: relay);
   }
 
   Uri toUri() => Uri(
     scheme: 'dshgo',
     host: 'pair',
-    queryParameters: {'v': '1', 'k': key, 's': secret, if (name.isNotEmpty) 'n': name, 'a': addresses.join(',')},
+    queryParameters: {
+      'v': '1',
+      'k': key,
+      's': secret,
+      if (name.isNotEmpty) 'n': name,
+      if (addresses.isNotEmpty) 'a': addresses.join(','),
+      if (relay != null) 'r': normalizeGatewayRelayUrl(relay!),
+    },
   );
 }
 

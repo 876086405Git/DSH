@@ -47,7 +47,7 @@ enum PendingKind {
 typedef PendingSource = ({Stream<HostEvent> events, List<HostEvent> Function() pending});
 
 final pendingSourceProvider = Provider<PendingSource?>((ref) {
-  final conn = ref.watch(activeConnectionProvider).value;
+  final conn = ref.watch(passiveActiveConnectionProvider);
   if (conn == null) return null;
   return (events: conn.client.hostEvents, pending: () => conn.client.mux.pendingRequests);
 });

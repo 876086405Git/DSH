@@ -1,0 +1,8 @@
+{
+  "seamsTitle": "앱 내 인터페이스",
+  "seamsOverlay": "채팅 오버레이",
+  "seamsOverlayNote": "채팅 화면 위에 유지되며, 메모리가 부족하면 자동으로 자리를 비워요",
+  "seamsSidebarPage": "사이드바 항목",
+  "seamsSettingsPage": "플러그인 설정 페이지",
+  "seamsDetailPage": "플러그인 상세 확장"
+}

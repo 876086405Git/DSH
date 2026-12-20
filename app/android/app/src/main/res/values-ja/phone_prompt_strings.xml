@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_prompt_approval_title">DSH Go · 承認</string>
+    <string name="phone_prompt_review_title">DSH Go · 確認が必要</string>
+    <string name="phone_prompt_native_title">DSH Go · スマホ操作</string>
+    <string name="phone_confirm_plan_apps">このタスク中に DSH が次のアプリを操作することを許可しますか？\n%1$s</string>
+    <string name="phone_prompt_handoff_title">DSH Go · あなたの番</string>
+    <string name="phone_prompt_allow_once">今回のみ許可</string>
+    <string name="phone_prompt_allow_app">このターンで許可</string>
+    <string name="phone_prompt_reject">キャンセル</string>
+    <string name="phone_prompt_open">アプリで確認</string>
+    <string name="phone_prompt_later">あとで</string>
+    <string name="phone_prompt_stop">タスクを停止</string>
+    <string name="phone_prompt_continue">続行</string>
+    <string name="phone_prompt_remaining">残り %1$d 秒・無応答の場合は許可されません</string>
+    <string name="phone_prompt_result_channel">スマホ操作の結果</string>
+    <string name="phone_prompt_result_title">DSH Go · タスク完了</string>
+    <string name="phone_prompt_result_text">結果を見る</string>
+    <string name="phone_skill_draft_title">DSH が新しい手順を覚えました：%1$s</string>
+    <string name="phone_skill_draft_open">タップしてこのチャットで下書きを確認。</string>
+</resources>

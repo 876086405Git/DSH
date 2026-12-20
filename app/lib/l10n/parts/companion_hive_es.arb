@@ -1,0 +1,19 @@
+{
+  "companionHiveLineDecide": "En «{room}» esperan tu decisión: {question}",
+  "companionHiveLineChoose": "En «{room}» esperan tu decisión: {question} ({options})",
+  "companionHiveLineAllow": "{agent} espera tu permiso en «{room}». ¿Echas un vistazo?",
+  "companionHiveLineTrouble": "{agent} no puede seguir en «{room}»: {reason}",
+  "companionHiveLineStuck": "«{room}» se detuvo en «{task}». ¿Quieres que les dé un toque?",
+  "companionHiveLinePaused": "Dieron muchas vueltas en «{room}» y se detuvieron. ¿Continuar?",
+  "companionHiveLineDone": "«{room}» terminó: {result}",
+  "companionHiveLineDonePlain": "«{room}» terminó. ¿Echas un vistazo?",
+  "companionHiveAway": "{device} no está conectado",
+  "companionHiveCard": "Sala «{room}», {status}",
+  "companionHiveHelpers": "A quién pide ayuda",
+  "companionHiveHelpersAbout": "Cuando le pides que ponga agentes a trabajar sin nombrar a ninguno, llama a estos.",
+  "companionHiveHelpersAll": "Todos los conectados",
+  "companionHiveHelpersAllAbout": "En el dispositivo en uso",
+  "companionHiveHelpersCount": "{count, plural, one{{count} elegido} other{{count} elegidos}}",
+  "companionHiveHelpersNotHere": "No está en este dispositivo",
+  "companionHiveHelpersNobody": "Conecta un dispositivo con agentes para elegirlos aquí."
+}

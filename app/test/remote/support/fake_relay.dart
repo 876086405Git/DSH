@@ -5,8 +5,9 @@ import 'package:dsh_app/remote/relay/relay_backend.dart';
 import 'package:dsh_client/dsh_client.dart';
 
 /// Scriptable stand-in for the `dsh_remote` adapter.
-class FakeRelayBackend implements RelayBackend {
-  FakeRelayBackend({this.user, List<RelayHost>? hosts, this.available = true}) : hosts = hosts ?? sampleRelayHosts;
+class FakeRelayBackend implements RelayBackend, RelayHostRemovalBackend {
+  FakeRelayBackend({this.user, List<RelayHost>? hosts, this.available = true})
+    : hosts = List.of(hosts ?? sampleRelayHosts);
 
   RelayUser? user;
   List<RelayHost> hosts;
@@ -25,8 +26,10 @@ class FakeRelayBackend implements RelayBackend {
   final List<Object> connectErrors = [];
   final Set<DshClient> closedClients = {};
   Object? listError;
+  Object? removeError;
   final Set<String> approved = {};
   final List<String> forgotten = [];
+  final List<String> removedHosts = [];
 
   @override
   String get serverLabel => 'dsh.r2049.cn';
@@ -66,6 +69,16 @@ class FakeRelayBackend implements RelayBackend {
   Future<void> forgetHost(RelayHost host) async {
     forgotten.add(host.id);
     approved.add(host.id);
+  }
+
+  @override
+  Future<void> removeHost(RelayHost host) async {
+    if (removeError case final error?) throw error;
+    removedHosts.add(host.id);
+    hosts = [
+      for (final item in hosts)
+        if (item.id != host.id) item,
+    ];
   }
 
   /// Password logins seen (self-hosted server flow).

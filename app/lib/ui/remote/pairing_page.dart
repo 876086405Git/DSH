@@ -7,7 +7,7 @@
 
 import 'dart:async';
 
-import 'package:dsh_remote/dsh_remote.dart' show formatPairingFingerprint;
+import 'package:dsh_remote/dsh_remote.dart' show GatewayPairLink, formatPairingFingerprint;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +22,7 @@ import '../../state/android_features.dart' show operatingSystemProvider;
 import '../../state/computers_state.dart' show PairedComputer;
 import '../../state/hosts_state.dart';
 import '../../state/remote_pairing_state.dart';
+import '../../state/unified_hosts.dart';
 import '../account/account_widgets.dart' show AccountTile;
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
@@ -40,26 +41,26 @@ final pairingScannerProvider = Provider<PairingScannerBuilder>((ref) {
   return (context, onCode) => _CameraScanner(onCode: onCode);
 });
 
-/// Whether the current Remote Server pairs by scanning (the entry shows only
-/// then).
-final relayPairingSupportProvider = FutureProvider.autoDispose<bool>((ref) async {
-  final backend = ref.watch(relayBackendProvider);
-  if (!backend.available || backend is! RelayPairingBackend) return false;
-  return (backend as RelayPairingBackend).supportsPairing();
-});
-
 class RemotePairingPage extends ConsumerStatefulWidget {
-  const RemotePairingPage({super.key, this.computers = false, this.link});
+  const RemotePairingPage({super.key, this.computers = false, this.link, this.unified = false});
 
   /// Pairs a computer running DSH Go (its `dshgo://pair` code), which needs no account; else the page is
-  /// for DSH Remote's codes.
+  /// for DSH Remote's codes (or both when [unified] is true).
   final bool computers;
 
   /// A `dshgo://pair` link that came by itself: shown for confirming at once.
   final String? link;
 
+  /// Unified scan mode: opens the scanner immediately without requiring a DeepSeek
+  /// account up front, auto-detecting both `dshgo://pair` and DSH Remote pairing codes.
+  final bool unified;
+
   static Route<void> route({bool computers = false, String? link}) => MaterialPageRoute<void>(
-    builder: (_) => RemotePairingPage(computers: computers || link != null, link: link),
+    builder: (_) => RemotePairingPage(
+      computers: computers || link != null,
+      link: link,
+      unified: !computers && link == null,
+    ),
   );
 
   @override
@@ -93,6 +94,12 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     _finishing = true;
     setState(() => _switchFailed = false);
     final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final relayHosts = ref.read(relayAccountProvider).value?.signedIn == true
+        ? ref.read(relayAccountProvider).value!.hosts
+        : const <RelayHost>[];
+    final lanOnly = !computerHasCrossNetwork(computer, matchingRelay: matchingRelayHost(computer, relayHosts));
+    final lanNotice = context.l10n.computerPairedLanOnlyNotice(computer.name);
     var ok = false;
     try {
       ok = await activateHost(context, ref, HostRef.computer(computer.id));
@@ -102,7 +109,15 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
       _finishing = false;
     }
     if (ok) {
-      if (navigator.mounted) navigator.pop();
+      if (navigator.mounted) {
+        final popped = navigator.canPop();
+        navigator.pop();
+        if (popped && lanOnly) {
+          messenger
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(lanNotice)));
+        }
+      }
     } else if (mounted) {
       setState(() => _switchFailed = true);
     }
@@ -153,14 +168,20 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     });
     final notifier = ref.read(remotePairingProvider.notifier);
     // A shown code stays even if the account state flickers. A computer's code needs no account.
-    final gated = !account.signedIn && flow.step.index < PairingStep.claiming.index && !widget.computers;
+    // In unified scan mode the camera opens immediately; DeepSeek sign-in is only required once
+    // a DSH Remote code (flow.link == null) is resolved and ready to claim.
+    final gated = !account.signedIn &&
+        flow.link == null &&
+        !widget.computers &&
+        (widget.unified ? flow.step == PairingStep.confirming : flow.step.index < PairingStep.claiming.index);
     final Widget body = gated
         ? const _DeepSeekGate()
         : switch (flow.step) {
             PairingStep.scanning => _ScanStep(onCode: widget.computers ? notifier.scannedComputer : notifier.scanned),
             PairingStep.resolving => _Busy(label: l10n.remotePairReading),
-            PairingStep.confirming => _ConfirmStep(offer: flow.offer!, computer: flow.link != null),
+            PairingStep.confirming => _ConfirmStep(offer: flow.offer!, link: flow.link),
             PairingStep.claiming => _Busy(label: l10n.remotePairClaiming),
+            PairingStep.needsRelayToken => _RelayTokenStep(link: flow.link!, error: flow.error),
             PairingStep.showingCode => _CodeStep(flow: flow),
             PairingStep.done when _switchFailed => _SwitchFailed(
               hostName: flow.computer?.name ?? flow.host?.name ?? '',
@@ -171,7 +192,13 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
           };
     return AppPage.list(
       title: l10n.remotePairTitle,
-      subtitle: Text(widget.computers ? l10n.computerPairSubtitle : l10n.remotePairSubtitle),
+      subtitle: Text(
+        widget.computers
+            ? l10n.computerPairSubtitle
+            : widget.unified
+            ? l10n.computerScanConnectSubtitle
+            : l10n.remotePairSubtitle,
+      ),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -319,15 +346,16 @@ class _ScanStep extends ConsumerWidget {
 /// "Is this your computer?" — the Server, the computer's name and the full
 /// fingerprint the computer's Remote plugin shows.
 class _ConfirmStep extends ConsumerWidget {
-  const _ConfirmStep({required this.offer, this.computer = false});
+  const _ConfirmStep({required this.offer, this.link});
 
   final RelayPairingOffer offer;
 
-  /// A computer's own code: its addresses, no Server and no fingerprint to compare.
-  final bool computer;
+  /// A computer's own code: its addresses/relay, no Server and no fingerprint to compare.
+  final GatewayPairLink? link;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final computer = link != null;
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
@@ -364,7 +392,20 @@ class _ConfirmStep extends ConsumerWidget {
               ),
               const SizedBox(height: 14),
               fact(l10n.remotePairComputer, offer.hostName.isEmpty ? l10n.remoteHostFallback : offer.hostName),
-              fact(computer ? l10n.computerPairAddress : l10n.remotePairServer, offer.server),
+              if (link case final computerLink?) ...[
+                if (computerLink.addresses.isNotEmpty)
+                  fact(l10n.computerPairAddress, computerLink.addresses.join('\n')),
+                if (computerLink.relay != null) fact(l10n.computerPairRelay, computerLink.relay!),
+                fact(
+                  l10n.computerPairScope,
+                  computerLink.relay != null
+                      ? '${l10n.computerScopeCrossNetwork} · ${l10n.computerScopeRelay}'
+                      : l10n.computerScopeLanOnly,
+                ),
+              ] else ...[
+                fact(l10n.remotePairServer, offer.server),
+                fact(l10n.computerPairScope, '${l10n.computerScopeCrossNetwork} · DSH Remote'),
+              ],
               const SizedBox(height: 2),
               if (!computer) ...[
                 Text(
@@ -386,6 +427,40 @@ class _ConfirmStep extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
+              ] else ...[
+                Container(
+                  key: const ValueKey('pairing-computer-scope-note'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: ShapeDecoration(
+                    color: colors.codeWellBg,
+                    shape: Squircle.border(AppShape.md, side: BorderSide(color: colors.codeWellBorder, width: 0.5)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1.5),
+                        child: Icon(
+                          link!.relay != null ? AppIcons.pathRelay : AppIcons.pathLan,
+                          size: 15,
+                          color: link!.relay != null ? theme.colorScheme.primary : colors.textTertiary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          link!.relay != null ? l10n.computerPairRelayCrossNetHint : l10n.computerPairLanOnlyHint,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
               ],
               Text(
                 computer ? l10n.computerPairHint : l10n.remotePairFingerprintHint,
@@ -401,6 +476,117 @@ class _ConfirmStep extends ConsumerWidget {
         ),
         const SizedBox(height: 4),
         TextButton(onPressed: notifier.restart, child: Text(l10n.remotePairNotThis)),
+      ],
+    );
+  }
+}
+
+/// Self-hosted relay requested an access token: ask for it and retry without re-scanning.
+class _RelayTokenStep extends ConsumerStatefulWidget {
+  const _RelayTokenStep({required this.link, this.error});
+
+  final GatewayPairLink link;
+  final RelayPairingError? error;
+
+  @override
+  ConsumerState<_RelayTokenStep> createState() => _RelayTokenStepState();
+}
+
+class _RelayTokenStepState extends ConsumerState<_RelayTokenStep> {
+  final _token = TextEditingController();
+  bool _obscure = true;
+  String? _localError;
+
+  @override
+  void didUpdateWidget(_RelayTokenStep oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.error != oldWidget.error) _localError = null;
+  }
+
+  @override
+  void dispose() {
+    _token.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _token.text.trim();
+    if (text.isEmpty) {
+      setState(() => _localError = context.l10n.computerPairRelayTokenHint);
+      return;
+    }
+    setState(() => _localError = null);
+    unawaited(ref.read(remotePairingProvider.notifier).submitRelayToken(text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final notifier = ref.read(remotePairingProvider.notifier);
+    final relay = widget.link.relay;
+    final errorText = _localError ?? widget.error?.message;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(AppIcons.lock, size: 20, color: theme.colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(l10n.computerPairRelayTokenTitle, style: theme.textTheme.titleMedium)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (relay != null) ...[
+                Text(
+                  relay,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.mono(size: 12.5, color: colors.textTertiary),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                l10n.computerPairRelayTokenBody,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.5),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('pairing-relay-token-input'),
+                controller: _token,
+                autofocus: true,
+                obscureText: _obscure,
+                autocorrect: false,
+                enableSuggestions: false,
+                onChanged: (_) {
+                  if (_localError != null) setState(() => _localError = null);
+                },
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  hintText: l10n.computerPairRelayTokenHint,
+                  errorText: errorText,
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscure ? AppIcons.showSecret : AppIcons.hideSecret, size: 18),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          key: const ValueKey('pairing-relay-token-submit'),
+          onPressed: _submit,
+          child: Text(l10n.computerPairRelayTokenSubmit),
+        ),
+        const SizedBox(height: 4),
+        TextButton(onPressed: notifier.restart, child: Text(l10n.commonCancel)),
       ],
     );
   }

@@ -45,9 +45,16 @@ class PeerFrame {
 }
 
 class GatewayPeer {
-  GatewayPeer({X25519KeyPair? keys, this.pairSecret, this.error, this.version = 1, Set<String>? knownDevices})
-    : keys = keys ?? X25519KeyPair.generate(),
-      knownDevices = knownDevices ?? {};
+  GatewayPeer({
+    X25519KeyPair? keys,
+    this.pairSecret,
+    this.error,
+    this.version = 1,
+    this.caps = const [],
+    this.iceServers = const [],
+    Set<String>? knownDevices,
+  }) : keys = keys ?? X25519KeyPair.generate(),
+       knownDevices = knownDevices ?? {};
 
   final X25519KeyPair keys;
 
@@ -57,6 +64,12 @@ class GatewayPeer {
   /// Answers every handshake with this error.
   final String? error;
   final int version;
+
+  /// Optional capabilities advertised in the handshake reply (e.g. `['p2p']`).
+  final List<String> caps;
+
+  /// Optional ICE servers advertised in the handshake reply.
+  final List<RemoteIceServer> iceServers;
 
   /// Device keys (base64url) that are known; a pair secret adds to them.
   final Set<String> knownDevices;
@@ -121,6 +134,8 @@ class GatewayPeer {
               'platform': 'windows',
               'version': '2.0.0',
               'token': 'tok-1',
+              if (caps.isNotEmpty) 'caps': caps,
+              if (iceServers.isNotEmpty) 'iceServers': [for (final server in iceServers) server.toJson()],
             };
       _channel!.write(gatewayFrame(noise.writeHandshake(utf8.encode(jsonEncode(answer)))));
       if (failure != null) {

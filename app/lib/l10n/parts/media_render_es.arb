@@ -1,0 +1,7 @@
+{
+  "mediaImageLoading": "Cargando imagen",
+  "mediaImageReload": "Recargar imagen",
+  "mediaImageReloadHint": "Solo vuelve a leer el archivo; no regenera ni genera cargos",
+  "mediaVideoNoPoster": "Toca para reproducir el video",
+  "mediaSavedFilesCount": "Archivos guardados en la galería: {count}"
+}

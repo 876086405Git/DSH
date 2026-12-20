@@ -30,6 +30,21 @@ class SelfUpdatePolicyTest {
             error("unsupportedIdentity") { SelfUpdatePolicy.requireIdentity(uid) }
     }
 
+    @Test fun backendScopedIdentityAllowsUidZeroOnlyForRoot() {
+        SelfUpdatePolicy.requireIdentity("shizuku", 2000)
+        SelfUpdatePolicy.requireIdentity("adb", 2000)
+        SelfUpdatePolicy.requireIdentity("root", 0)
+        for ((backend, uid) in listOf(
+            "shizuku" to 0, "adb" to 0, "root" to 2000, "root" to 1000, "unknown" to 0, "unknown" to 2000,
+        )) {
+            error("unsupportedIdentity") { SelfUpdatePolicy.requireIdentity(backend, uid) }
+        }
+        assertEquals(
+            listOf("su", "-c", "exec /system/bin/cmd package install -r --user 0 -S 4096 -"),
+            SelfUpdatePolicy.rootInstallCommand(0, 4096),
+        )
+    }
+
     @Test fun packageSignerVersionMustAllMatch() {
         SelfUpdatePolicy.validate(newer, old, 11)
         error("packageMismatch") { SelfUpdatePolicy.validate(newer.copy(packageName = "another.app"), old, 11) }

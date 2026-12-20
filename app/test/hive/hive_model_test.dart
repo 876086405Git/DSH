@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/desktop/this_computer.dart';
+import 'package:dsh_app/state/computer_introductions.dart';
 import 'package:dsh_app/state/computers_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hive_state.dart';
@@ -42,7 +43,13 @@ class _HiveWsServer {
           void Function(List<Object?>)? onFrame;
           void Function()? closeLink;
           void send(Object? message) {
-            if (socket.readyState == WebSocket.open) socket.add(jsonEncode(message));
+            if (socket.readyState == WebSocket.open) {
+              try {
+                socket.add(jsonEncode(message));
+              } on StateError {
+                // Socket closed concurrently while tearing down a test.
+              }
+            }
           }
 
           socket.listen(
@@ -176,6 +183,45 @@ class _FixedComputers extends ComputersController {
 
   @override
   ComputersState build() => ComputersState(computers: _computers, loaded: true);
+}
+
+class _FixedHosts extends HostsController {
+  _FixedHosts(this._ssh);
+
+  final List<SshHostConfig> _ssh;
+
+  @override
+  HostsState build() => HostsState(ssh: _ssh, loaded: true);
+}
+
+class _RecordingIntroducer extends ComputerIntroducer {
+  final runs = <Set<String>>[];
+
+  @override
+  Future<List<String>> run(Map<String, DshConnection> agents) async {
+    runs.add(agents.keys.toSet());
+    return const [];
+  }
+}
+
+class _FakeGatewayConnection extends DshConnection {
+  _FakeGatewayConnection(this.gatewayId) : super(Uri.parse('http://127.0.0.1:1'));
+
+  final String gatewayId;
+
+  @override
+  Future<DshHttpResponse> get(
+    String path, {
+    Map<String, String>? query,
+    Map<String, String>? headers,
+    Duration? timeout,
+    bool followRedirects = true,
+    int? maxResponseBytes,
+  }) async => DshHttpResponse(
+    200,
+    'application/json',
+    utf8.encode(jsonEncode({'id': gatewayId, 'devices': <Object?>[]})),
+  );
 }
 
 Future<void> _waitFor(bool Function() check, {Duration timeout = const Duration(seconds: 5)}) async {
@@ -610,5 +656,385 @@ void main() {
     settings.setAcross(false);
     await _waitFor(() => desktopWatch.view.neighbours.isEmpty);
     expect(desktopHost.node.reaches('phone-engine-node'), isFalse);
+  });
+
+  test('HiveModel hides deleted rooms and preserves past messages from removed seats via formerSeats (#3873, #3905)', () {
+    final log = RoomLog();
+    for (final raw in <Map<String, Object?>>[
+      {
+        'id': '1.pc.a',
+        'at': [1, 'pc'],
+        'time': hiveNow - 60_000,
+        'by': 'you',
+        'open': {'title': 'seat cleanup', 'cwd': '/w'},
+      },
+      {
+        'id': '2.pc.a',
+        'at': [2, 'pc'],
+        'time': hiveNow - 59_000,
+        'by': 'you',
+        'seat': {'id': 'claude', 'agent': 'claude', 'node': 'pc-1', 'label': 'Claude'},
+      },
+      {
+        'id': '3.pc.a',
+        'at': [3, 'pc'],
+        'time': hiveNow - 58_000,
+        'by': 'you',
+        'seat': {'id': 'codex', 'agent': 'codex', 'node': 'pc-1', 'label': 'Codex'},
+      },
+      {
+        'id': '4.pc.a',
+        'at': [4, 'pc'],
+        'time': hiveNow - 55_000,
+        'by': 'codex',
+        'say': 'leaving a note before removal',
+        'to': <String>[],
+      },
+      {'id': '5.pc.a', 'at': [5, 'pc'], 'time': hiveNow - 50_000, 'by': 'you', 'seatRemove': 'codex'},
+    ]) {
+      log.know(RoomRecord.fromJson(raw)!);
+    }
+
+    final deletedLog = RoomLog();
+    deletedLog.know(
+      RoomRecord.fromJson({
+        'id': '1.pc.b',
+        'at': [1, 'pc'],
+        'time': hiveNow - 40_000,
+        'by': 'you',
+        'open': {'title': 'deleted room', 'cwd': '/w'},
+      })!,
+    );
+    deletedLog.know(
+      RoomRecord.fromJson({'id': '2.pc.b', 'at': [2, 'pc'], 'time': hiveNow - 30_000, 'by': 'you', 'deleted': true})!,
+    );
+
+    final peerTombstoneLog = RoomLog();
+    peerTombstoneLog.know(
+      RoomRecord.fromJson({
+        'id': '1.pc.c',
+        'at': [1, 'pc'],
+        'time': hiveNow - 35_000,
+        'by': 'you',
+        'open': {'title': 'remote deleted', 'cwd': '/w'},
+      })!,
+    );
+
+    final src1 = HiveSource(
+      host: HostRef.local,
+      name: 'Phone',
+      phone: true,
+      view: HiveHostView(
+        id: 'pc-1',
+        name: 'Phone',
+        agents: const [(id: 'claude', label: 'Claude')],
+        sessions: const [],
+        rooms: {'r-keep': log, 'r-del': deletedLog, 'r-peer-del': peerTombstoneLog},
+        talk: const [],
+      ),
+    );
+    final src2 = HiveSource(
+      host: const HostRef.computer('pc-2'),
+      name: 'PC',
+      phone: false,
+      view: const HiveHostView(
+        id: 'pc-2',
+        name: 'PC',
+        agents: [],
+        sessions: [],
+        rooms: {},
+        talk: [],
+        deletedRooms: {'r-peer-del'},
+      ),
+    );
+
+    final model = HiveModel.of([src1, src2]);
+    expect(model.rooms.map((r) => r.id), ['r-keep']);
+    final kept = model.room('r-keep')!;
+    expect(kept.cells.keys, ['you', 'claude']);
+    final codexMsg = model.events.singleWhere((e) => e.text == 'leaving a note before removal');
+    expect(model.who(codexMsg.from)?.agent, 'codex');
+  });
+
+  test('hiveSourcesProvider discovers agent-host-enabled SSH hosts, deduplicates against paired computers, and links them (#3896)', () async {
+    SharedPreferences.setMockInitialValues({'agent_host.on.ssh-enabled': true, 'agent_host.on.ssh-dup': true});
+    debugDesktop = false;
+
+    final phone = await _HiveWsServer.start('phone-ssh-test');
+    final sshServer = await _HiveWsServer.start('ssh-enabled-node');
+    final pairedDup = await _HiveWsServer.start('paired-dup-node');
+    addTearDown(() async {
+      await phone.close();
+      await sshServer.close();
+      await pairedDup.close();
+    });
+    phone.publishHere(id: 'phone-1', name: 'localhost', phone: true, agents: const [{'id': 'dsh', 'label': 'DSH'}]);
+    sshServer.publishHere(id: 'ssh-host-1', name: 'ProdBox', agents: const [{'id': 'codex', 'label': 'Codex'}]);
+    pairedDup.publishHere(id: 'dup-host-1', name: 'DualBox', agents: const [{'id': 'claude', 'label': 'Claude'}]);
+
+    final phoneClient = phone.client();
+    final sshClient = sshServer.client();
+    final dupClient = pairedDup.client();
+    final dupSshClient = pairedDup.client();
+    addTearDown(() async {
+      await phoneClient.close();
+      await sshClient.close();
+      await dupClient.close();
+      await dupSshClient.close();
+    });
+
+    final hosts = [
+      const SshHostConfig(id: 'ssh-enabled', name: 'ProdBox', host: '10.0.0.10', user: 'dev'),
+      const SshHostConfig(id: 'ssh-disabled', name: 'PlainBox', host: '10.0.0.11', user: 'dev'),
+      const SshHostConfig(
+        id: 'ssh-attach',
+        name: 'AttachBox',
+        host: '10.0.0.12',
+        user: 'dev',
+        dshMode: SshDshMode.attachOnly,
+      ),
+      const SshHostConfig(id: 'ssh-dup', name: 'DualBoxSSH', host: '10.0.0.13', user: 'dev'),
+    ];
+    const paired = [PairedComputer(id: 'pc-dup', name: 'DualBox', key: 'k-dup')];
+    final settings = _FixedSettings(true);
+
+    final container = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(() => settings),
+        activeHostProvider.overrideWith(() => _FixedActiveHost(HostRef.local)),
+        activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: phoneClient, isLocal: true))),
+        localConnectionProvider.overrideWith(() => _FixedLocal(HostConnection(client: phoneClient, isLocal: true))),
+        hostsProvider.overrideWith(() => _FixedHosts(hosts)),
+        computersProvider.overrideWith(() => _FixedComputers(paired)),
+        remoteConnectionProvider(const HostRef.computer('pc-dup')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.computer('pc-dup'),
+            HostConnection(client: dupClient, name: 'DualBox', isLocal: false, kind: HostKind.computer, hostId: 'pc-dup'),
+          ),
+        ),
+        remoteConnectionProvider(const HostRef.ssh('ssh-enabled')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.ssh('ssh-enabled'),
+            HostConnection(client: sshClient, name: 'ProdBox', isLocal: false, kind: HostKind.ssh, hostId: 'ssh-enabled'),
+          ),
+        ),
+        remoteConnectionProvider(const HostRef.ssh('ssh-dup')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.ssh('ssh-dup'),
+            HostConnection(client: dupSshClient, name: 'DualBoxSSH', isLocal: false, kind: HostKind.ssh, hostId: 'ssh-dup'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final sub = container.listen(hiveSourcesProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    await _waitFor(() {
+      final list = container.read(hiveSourcesProvider);
+      return list.any((s) => s.host == const HostRef.ssh('ssh-enabled') && s.view.id == 'ssh-host-1') &&
+          list.any((s) => s.host == const HostRef.computer('pc-dup') && s.view.id == 'dup-host-1');
+    });
+
+    final sources = container.read(hiveSourcesProvider);
+    expect(sources.map((s) => s.host).toList(), [
+      HostRef.local,
+      const HostRef.computer('pc-dup'),
+      const HostRef.ssh('ssh-enabled'),
+    ]);
+    expect(container.read(hiveHasCrossDeviceHostsProvider), isTrue);
+
+    // Turning hiveAcross off hides non-active SSH hosts too.
+    settings.setAcross(false);
+    expect(container.read(hiveSourcesProvider).map((s) => s.host).toList(), [HostRef.local]);
+  });
+
+  test('mobile hiveAcrossBridgeProvider bridges active SSH agent-host and skips plain SSH without agent-host (#3896)', () async {
+    SharedPreferences.setMockInitialValues({'agent_host.on.ssh-1': true});
+    debugDesktop = false;
+
+    final phoneEngine = await _HiveWsServer.start('phone-ssh-bridge');
+    final sshHost = await _HiveWsServer.start('ssh-host-bridge');
+    addTearDown(() async {
+      await phoneEngine.close();
+      await sshHost.close();
+    });
+    phoneEngine.publishHere(id: 'phone-1', name: 'localhost', phone: true, agents: const [{'id': 'dsh', 'label': 'DSH'}]);
+    sshHost.publishHere(id: 'ssh-1', name: 'ProdBox', agents: const [{'id': 'codex', 'label': 'Codex'}]);
+
+    final localClient = phoneEngine.client();
+    final sshAgentConn = DshConnection(Uri.parse('http://127.0.0.1:${sshHost.server.port}'));
+    final sshClient = sshHost.client()..agentHost = () async => sshAgentConn;
+    final plainSshClient = sshHost.client();
+    final observerClient = sshHost.client();
+    final observerWatch = HiveWatch(observerClient.openAgentChannel());
+    addTearDown(() async {
+      await observerWatch.dispose();
+      await observerClient.close();
+      await localClient.close();
+      await sshClient.close();
+      await plainSshClient.close();
+      sshAgentConn.close();
+    });
+    expect(await observerWatch.start(), isTrue);
+
+    // Plain SSH host without agent-host must not bridge or open a Hive WebSocket.
+    final plainContainer = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(() => _FixedSettings(true)),
+        activeHostProvider.overrideWith(() => _FixedActiveHost(const HostRef.ssh('ssh-plain'))),
+        activeConnectionProvider.overrideWithValue(
+          AsyncData(HostConnection(client: plainSshClient, name: 'PlainBox', isLocal: false, kind: HostKind.ssh, hostId: 'ssh-plain')),
+        ),
+        localConnectionProvider.overrideWith(() => _FixedLocal(HostConnection(client: localClient, isLocal: true))),
+        hostsProvider.overrideWith(
+          () => _FixedHosts(const [SshHostConfig(id: 'ssh-plain', name: 'PlainBox', host: '10.0.0.9', user: 'dev')]),
+        ),
+      ],
+    );
+    addTearDown(plainContainer.dispose);
+    final plainSub = plainContainer.listen(hiveAcrossBridgeProvider, (_, _) {});
+    addTearDown(plainSub.close);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(observerWatch.view.neighbours, isEmpty);
+
+    // Managed SSH host with agent-host enabled bridges phone + SSH without HivePage open.
+    final settings = _FixedSettings(true);
+    final container = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(() => settings),
+        activeHostProvider.overrideWith(() => _FixedActiveHost(const HostRef.ssh('ssh-1'))),
+        activeConnectionProvider.overrideWithValue(
+          AsyncData(HostConnection(client: sshClient, name: 'ProdBox', isLocal: false, kind: HostKind.ssh, hostId: 'ssh-1')),
+        ),
+        localConnectionProvider.overrideWith(() => _FixedLocal(HostConnection(client: localClient, isLocal: true))),
+        hostsProvider.overrideWith(
+          () => _FixedHosts(const [SshHostConfig(id: 'ssh-1', name: 'ProdBox', host: '10.0.0.10', user: 'dev')]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final sub = container.listen(hiveAcrossBridgeProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    await _waitFor(() => observerWatch.view.neighbours.any((n) => n.id == 'phone-1'));
+    expect(observerWatch.view.neighbours.single.agents.single.id, 'dsh');
+  });
+
+  test('paired computers and SSH agent-host are introduced in a single pass and tolerate disposal mid-await (#3896)', () async {
+    SharedPreferences.setMockInitialValues({'agent_host.on.ssh-1': true});
+    debugDesktop = false;
+
+    final gwConn = _FakeGatewayConnection('ssh-gw-id');
+    addTearDown(gwConn.close);
+
+    final phone = await _HiveWsServer.start('phone-intro');
+    final pc1 = await _HiveWsServer.start('pc1-intro');
+    final pc2 = await _HiveWsServer.start('pc2-intro');
+    final ssh = await _HiveWsServer.start('ssh-intro');
+    addTearDown(() async {
+      await phone.close();
+      await pc1.close();
+      await pc2.close();
+      await ssh.close();
+    });
+    phone.publishHere(id: 'phone-1', name: 'localhost', phone: true, agents: const [{'id': 'dsh', 'label': 'DSH'}]);
+    pc1.publishHere(id: 'pc-1', name: 'PC1', agents: const [{'id': 'codex', 'label': 'Codex'}]);
+    pc2.publishHere(id: 'pc-2', name: 'PC2', agents: const [{'id': 'claude', 'label': 'Claude'}]);
+    ssh.publishHere(id: 'ssh-1', name: 'ProdBox', agents: const [{'id': 'codex', 'label': 'Codex'}]);
+
+    final phoneClient = phone.client();
+    final pc1Client = pc1.client()..agentHost = () async => gwConn;
+    final pc2Client = pc2.client()..agentHost = () async => gwConn;
+    final sshClient = ssh.client()..agentHost = () async => gwConn;
+    addTearDown(() async {
+      await phoneClient.close();
+      await pc1Client.close();
+      await pc2Client.close();
+      await sshClient.close();
+    });
+
+    final introducer = _RecordingIntroducer();
+    final container = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(() => _FixedSettings(true)),
+        computerIntroducerProvider.overrideWithValue(introducer),
+        activeHostProvider.overrideWith(() => _FixedActiveHost(HostRef.local)),
+        activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: phoneClient, isLocal: true))),
+        localConnectionProvider.overrideWith(() => _FixedLocal(HostConnection(client: phoneClient, isLocal: true))),
+        computersProvider.overrideWith(
+          () => _FixedComputers(const [
+            PairedComputer(id: 'pc-1', name: 'PC1', key: 'k1'),
+            PairedComputer(id: 'pc-2', name: 'PC2', key: 'k2'),
+          ]),
+        ),
+        hostsProvider.overrideWith(
+          () => _FixedHosts(const [SshHostConfig(id: 'ssh-1', name: 'ProdBox', host: '10.0.0.10', user: 'dev')]),
+        ),
+        remoteConnectionProvider(const HostRef.computer('pc-1')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.computer('pc-1'),
+            HostConnection(client: pc1Client, name: 'PC1', isLocal: false, kind: HostKind.computer, hostId: 'pc-1'),
+          ),
+        ),
+        remoteConnectionProvider(const HostRef.computer('pc-2')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.computer('pc-2'),
+            HostConnection(client: pc2Client, name: 'PC2', isLocal: false, kind: HostKind.computer, hostId: 'pc-2'),
+          ),
+        ),
+        remoteConnectionProvider(const HostRef.ssh('ssh-1')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.ssh('ssh-1'),
+            HostConnection(client: sshClient, name: 'ProdBox', isLocal: false, kind: HostKind.ssh, hostId: 'ssh-1'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final sub = container.listen(hiveSourcesProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    await _waitFor(() => introducer.runs.any((ids) => ids.containsAll(const ['pc-1', 'pc-2', 'ssh-gw-id'])));
+    expect(introducer.runs.last, {'pc-1', 'pc-2', 'ssh-gw-id'});
+
+    // Disposal mid-await must not throw StateError from ref.read after unmount.
+    final gate = Completer<DshConnection?>();
+    final slowSsh = ssh.client()..agentHost = () => gate.future;
+    addTearDown(slowSsh.close);
+    final c2 = ProviderContainer(
+      overrides: [
+        settingsProvider.overrideWith(() => _FixedSettings(true)),
+        computerIntroducerProvider.overrideWithValue(_RecordingIntroducer()),
+        activeHostProvider.overrideWith(() => _FixedActiveHost(HostRef.local)),
+        activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: phoneClient, isLocal: true))),
+        localConnectionProvider.overrideWith(() => _FixedLocal(HostConnection(client: phoneClient, isLocal: true))),
+        computersProvider.overrideWith(() => _FixedComputers(const [PairedComputer(id: 'pc-1', name: 'PC1', key: 'k1')])),
+        hostsProvider.overrideWith(
+          () => _FixedHosts(const [SshHostConfig(id: 'ssh-1', name: 'ProdBox', host: '10.0.0.10', user: 'dev')]),
+        ),
+        remoteConnectionProvider(const HostRef.computer('pc-1')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.computer('pc-1'),
+            HostConnection(client: pc1Client, name: 'PC1', isLocal: false, kind: HostKind.computer, hostId: 'pc-1'),
+          ),
+        ),
+        remoteConnectionProvider(const HostRef.ssh('ssh-1')).overrideWith(
+          () => _FixedRemote(
+            const HostRef.ssh('ssh-1'),
+            HostConnection(client: slowSsh, name: 'ProdBox', isLocal: false, kind: HostKind.ssh, hostId: 'ssh-1'),
+          ),
+        ),
+      ],
+    );
+    final sub2 = c2.listen(hiveSourcesProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    sub2.close();
+    c2.dispose();
+    gate.complete(gwConn);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
   });
 }

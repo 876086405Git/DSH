@@ -6,9 +6,10 @@ HarmonyOS 同进程 Node 24.22.1（`--jitless`）引擎运行时组件。整体�
 
 宿主通过 `dsh_node_start` 启动锁定 DSH 主入口，并仅传入单一 `--import /绝对路径/runtime/ohos/preload.mjs`（拒绝非空 `NODE_OPTIONS`）。`preload.mjs` 按固定顺序完成初始化：
 
-1. **进程边界**：在 `process.platform === 'openharmony'` 时封锁 `child_process`（抛 `ERR_OHOS_NO_SPAWN`），捕获 `DSH_GO_OHOS_LINUX_DIRECTORY`、`DSH_GO_OHOS_NATIVE_LIBRARY_DIR` 与目录授权 `files/process-authority.mjs`。
-2. **网络基础层**：等待 `net/dsh-preload.mjs` 建立基于 `node:http(s)` 的安全 dispatcher（见 [net/README.md](net/README.md)）。
-3. **原子发布接缝**：加载 `publication/` 持久账本与防覆盖发布服务。
+1. **small-icu `Intl.Segmenter` 保护**：加载 `intl-segmenter.mjs`；当 `process.config.variables.icu_small` 为真或原生 `Intl.Segmenter` 缺失/抛错时安装纯 JS 回退（正常模式、安全模式与继承 `--import` 的 Worker 均覆盖；full-ICU 保持原生不变）。
+2. **进程边界**：在 `process.platform === 'openharmony'` 时封锁 `child_process`（抛 `ERR_OHOS_NO_SPAWN`），捕获 `DSH_GO_OHOS_LINUX_DIRECTORY`、`DSH_GO_OHOS_NATIVE_LIBRARY_DIR` 与目录授权 `files/process-authority.mjs`。
+3. **网络基础层**：等待 `net/dsh-preload.mjs` 建立基于 `node:http(s)` 的安全 dispatcher（见 [net/README.md](net/README.md)）。
+4. **原子发布接缝**：加载 `publication/` 持久账本与防覆盖发布服务。
 
 所有生产分支只认真实 `process.platform === 'openharmony'` 或测试专用 preload 设置的 `Symbol.for('dsh.go.ohos.sim') === true`，不读取旧环境变量开关。Worker 继承 `--import` 时跳过主引擎独占服务。
 

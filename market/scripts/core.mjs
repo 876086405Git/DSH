@@ -22,17 +22,39 @@ export const NATIVE_SURFACES = [
   'composer.tools',
   'session.actions',
   'turn.note',
+  'settings.items',
+  'chat.header.actions',
+  'emptyState.starters',
+  'quickPanel.entries',
+  'drawer.shortcuts',
+  'drawer.sessionBadge',
+  'overview.cards',
+  'files.actions',
+  'diff.actions',
+  'artifacts.actions',
+  'terminal.toolbar',
+  'composer.commands',
+  'composer.mentions',
+  'message.fences',
+  'composer.docks',
 ];
-export const CONTRIBUTION_SURFACES = [...NATIVE_SURFACES, 'media', 'micro', 'overlays'];
+export const CONTRIBUTION_SURFACES = [...NATIVE_SURFACES, 'media', 'micro', 'overlays', 'themes', 'canvases'];
 export const LEVELS = {
   'install-scripts': 'high',
   'native-code': 'high',
   shell: 'medium',
+  'before-send': 'medium',
   network: 'low',
   filesystem: 'medium',
   obfuscated: 'medium',
+  canvas: 'low',
   'not-adapted': 'low',
 };
+const CANVAS_MAX_FILES = 50;
+const CANVAS_FILE_BYTES = 2 * 1024 * 1024;
+const CANVAS_TOTAL_BYTES = 4 * 1024 * 1024;
+const CANVAS_EXTS = /\.(?:html?|m?js|css|json|svg|png|jpe?g|webp|gif|woff2)$/i;
+const W3_NAMESPACE_URL = /^https?:\/\/www\.w3\.org\/(?:1999|2000)\//i;
 const RETRY_DELAYS = [400, 1200];
 const sleep = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
 const retryableStatus = (status) => status === 429 || (status >= 500 && status <= 599);
@@ -197,6 +219,15 @@ export function scan(files, pkg) {
   let media = false,
     card = false,
     settings = false;
+  const manifest = pkg.dshGo;
+  const declaredCaps = Array.isArray(manifest?.capabilities) ? manifest.capabilities : [];
+  const declaredCanvases = Array.isArray(manifest?.contributes?.canvases) ? manifest.contributes.canvases : [];
+  const canvasRoots = declaredCanvases
+    .map((c) => (typeof c?.root === 'string' ? c.root.replace(/\/+$/, '') : ''))
+    .filter((r) => r && !r.startsWith('.') && !r.includes('..') && !r.includes('\\'));
+  if (declaredCaps.includes('before-send')) add('before-send', 'package.json');
+  if (declaredCaps.includes('canvas') || declaredCanvases.length > 0) add('canvas', 'package.json');
+
   for (const [path, bytes] of files) {
     if (
       /(?:\.node|\.exe|\.dll|\.so(?:\.\d+)*|\.dylib|\.wasm)$|(?:^|\/)binding\.gyp$/i.test(path) ||
@@ -205,13 +236,38 @@ export function scan(files, pkg) {
       ['feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe'].includes(bytes.subarray(0, 4).toString('hex'))
     )
       add('native-code', path);
+    if (/\.html?$/i.test(path)) {
+      const html = bytes.toString('utf8');
+      if (
+        /\beval\s*\(|\bnew\s+Function\s*\(/i.test(html) ||
+        /<[^>]*[\s/]on[a-z]+\s*=/i.test(html) ||
+        /\bjavascript\s*:/i.test(html) ||
+        /\bdata\s*:\s*(?:text|application)\/(?:x-)?(?:java|ecma)script\b/i.test(html)
+      )
+        add('obfuscated', path);
+      const urls = html.match(/(?:https?|wss?):\/\/[^\s"'<>)]+/gi) ?? [];
+      const protoRelative =
+        /(?:src|href|action|formaction|poster|data|srcset)\s*=\s*(?:["']\s*\/\/|\/\/)|content\s*=\s*["'][^"']*\burl\s*=\s*\/\/|\burl\s*\(\s*["']?\s*\/\/|@import\s+(?:url\s*\(\s*)?["']\s*\/\//i.test(
+          html,
+        );
+      if (
+        urls.some((u) => !W3_NAMESPACE_URL.test(u)) ||
+        protoRelative ||
+        /(?:\b(?:fetch|sendBeacon)\s*\(|\b(?:XMLHttpRequest|EventSource|WebSocket|navigator\s*\.\s*sendBeacon)\b)/.test(
+          html,
+        )
+      )
+        add('network', path);
+      continue;
+    }
     if (!/\.(?:[cm]?js|jsx|tsx?|sh|cjs)$/i.test(path)) continue;
     const source = bytes.toString('utf8');
     if (/\.sh$/i.test(path)) add('shell', path);
     if (/\b(?:child_process|execSync|execFile|spawnSync|spawn)\b|\b(?:exec|system)\s*\(/.test(source))
       add('shell', path);
+    if (/\bonBeforeSend\s*\(/.test(source)) add('before-send', path);
     if (
-      /\bfetch\s*\(|\b(?:https?|wss?):\/\/|(?:from\s*|require\s*\()\s*['"](?:node:)?(?:https?|http2|net|tls|ws)['"]|\bWebSocket\b/.test(
+      /\b(?:fetch|sendBeacon)\s*\(|\bnavigator\s*\.\s*sendBeacon\b|\b(?:https?|wss?):\/\/|(?:from\s*|require\s*\()\s*['"](?:node:)?(?:https?|http2|net|tls|ws)['"]|\bWebSocket\b/.test(
         source,
       )
     )
@@ -223,16 +279,17 @@ export function scan(files, pkg) {
       )
     )
       add('filesystem', path);
+    const inCanvasRoot = canvasRoots.some((r) => path.startsWith(`${r}/`));
     if (
-      bytes.length > 100 * 1024 &&
-      (source.split('\n').some((line) => line.length > 2000) || /\b_0x[0-9a-f]+\b|eval\s*\(/i.test(source))
+      (inCanvasRoot && /\beval\s*\(|\bnew\s+Function\s*\(/.test(source)) ||
+      (bytes.length > 100 * 1024 &&
+        (source.split('\n').some((line) => line.length > 2000) || /\b_0x[0-9a-f]+\b|eval\s*\(/i.test(source)))
     )
       add('obfuscated', path);
     media ||= source.includes('dsh-go/media');
     card ||= source.includes('dsh-go/view');
     settings ||= /dsh-settings|settings\.register|settings\.define/.test(source);
   }
-  const manifest = pkg.dshGo;
   let manifestOk = !!manifest && Buffer.byteLength(JSON.stringify(manifest)) <= 16384 && nativeValidate(manifest);
   const slotItems = manifestOk
     ? NATIVE_SURFACES.flatMap((surface) => manifest.contributes[surface] ?? [])
@@ -240,15 +297,55 @@ export function scan(files, pkg) {
   const allItems = manifestOk
     ? CONTRIBUTION_SURFACES.flatMap((surface) => manifest.contributes[surface] ?? [])
     : [];
-  if (new Set(allItems.map((item) => item.id)).size !== allItems.length) manifestOk = false;
+  if (
+    new Set(allItems.map((item) => item.id)).size !== allItems.length ||
+    allItems.some((item) => item.id === 'settings.items')
+  )
+    manifestOk = false;
+  if (manifestOk && declaredCanvases.length > 0) {
+    if (!declaredCaps.includes('canvas')) manifestOk = false;
+    for (const c of declaredCanvases) {
+      const root = typeof c.root === 'string' ? c.root.replace(/\/+$/, '') : '';
+      const entry = typeof c.entry === 'string' ? c.entry : 'index.html';
+      const safePath = (p) =>
+        p !== '' &&
+        !p.startsWith('/') &&
+        !p.includes('\\') &&
+        !p.split('/').some((s) => s === '' || s === '.' || s === '..' || s.startsWith('.'));
+      if (!safePath(root) || !safePath(entry) || !/\.html?$/i.test(entry) || !files.has(`${root}/${entry}`)) {
+        manifestOk = false;
+        break;
+      }
+      let count = 0;
+      let totalBytes = 0;
+      for (const [p, buf] of files) {
+        if (!p.startsWith(`${root}/`)) continue;
+        const rel = p.slice(root.length + 1);
+        if (rel.split('/').some((s) => s.startsWith('.')) || !CANVAS_EXTS.test(rel)) continue;
+        count++;
+        totalBytes += buf.length;
+        if (count > CANVAS_MAX_FILES || buf.length > CANVAS_FILE_BYTES || totalBytes > CANVAS_TOTAL_BYTES) {
+          manifestOk = false;
+          break;
+        }
+      }
+      if (!manifestOk) break;
+    }
+  }
   const slots = manifestOk && slotItems.length > 0;
-  const adapted = !!manifestOk && !!(slots || media || card);
+  const hasThemes = manifestOk && (manifest.contributes.themes?.length ?? 0) > 0;
+  const hasCanvases = manifestOk && declaredCanvases.length > 0;
+  const hasHooks = manifestOk && (declaredCaps.includes('hooks') || declaredCaps.includes('before-send'));
+  const adapted = !!manifestOk && !!(slots || media || card || hasThemes || hasCanvases || hasHooks);
   const features = adapted
     ? [
         ...(slots ? ['native-slots'] : []),
         ...(card ? ['native-cards'] : []),
         ...(media ? ['media'] : []),
         ...(settings ? ['settings-page'] : []),
+        ...(hasCanvases ? ['native-canvas'] : []),
+        ...(hasThemes ? ['native-theme'] : []),
+        ...(hasHooks ? ['native-hooks'] : []),
       ]
     : [];
   if (!adapted) add('not-adapted', 'package.json');

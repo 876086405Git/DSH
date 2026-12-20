@@ -32,8 +32,10 @@ import 'peer_message.dart';
 import 'hive/room.dart';
 import 'session_api.dart';
 
+part 'agent_backends_channels_api.dart';
 part 'agent_backends_feeds.dart';
 part 'agent_backends_remote.dart';
+part 'agent_backends_wsl.dart';
 part 'agent_host_ops.dart';
 part 'hive_watch.dart';
 
@@ -58,12 +60,23 @@ class AgentBackendInfo {
     this.installVersion,
     this.resumable = false,
     this.apiKey,
-  });
+    this.activeChannel,
+    this.oauth,
+    this.status,
+    this.executablePath,
+    this.source,
+    this.offPath = false,
+    this.diagnostic,
+    this.overridePath,
+    bool? cliFound,
+    this.wslMatches = const [],
+  }) : _cliFound = cliFound;
 
   factory AgentBackendInfo.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
     final id = asString(map['id']);
     if (id == null || id.isEmpty) throw const FormatException('agent-backends: backend without id');
+    final activeChannelMap = asMap(map['activeChannel']);
     return AgentBackendInfo(
       id: id,
       label: asString(map['label']) ?? id,
@@ -77,6 +90,19 @@ class AgentBackendInfo {
       installVersion: asString(asMapOrEmpty(map['install'])['version']),
       resumable: asBool(map['resumable']) ?? false,
       apiKey: map['apiKey'] == null ? null : AgentApiKey.fromJson(map['apiKey']),
+      activeChannel: activeChannelMap == null ? null : AgentActiveChannelSummary.fromJson(activeChannelMap),
+      oauth: asString(map['oauth']),
+      status: _nonEmptyString(map['status']),
+      executablePath: _nonEmptyString(map['executablePath']),
+      source: _nonEmptyString(map['source']),
+      offPath: asBool(map['offPath']) ?? false,
+      diagnostic: _nonEmptyString(map['diagnostic']),
+      overridePath: _nonEmptyString(map['overridePath']),
+      cliFound: asBool(map['cliFound']),
+      wslMatches: [
+        for (final row in asListOrEmpty(map['wslMatches']))
+          if (_nonEmptyString(asMap(row)?['distro']) != null) AgentWslMatch.fromJson(row),
+      ],
     );
   }
 
@@ -108,7 +134,94 @@ class AgentBackendInfo {
   /// The API key new sessions run on instead of the account sign-in (no tail here).
   final AgentApiKey? apiKey;
 
-  bool get signInMissing => auth == 'missing' && apiKey == null;
+  /// The model channel new sessions run on instead of the account sign-in.
+  final AgentActiveChannelSummary? activeChannel;
+
+  /// Independent local official OAuth state (`ok`, `missing` or `unknown`), null on older Hosts.
+  final String? oauth;
+
+  /// Explicit Host probe state: `ready`, `needs-component`, `broken`, `not-installed` or `checking`.
+  final String? status;
+
+  /// Resolved executable path found on the Host, when known.
+  final String? executablePath;
+
+  /// Discovery source tag (`override`, `npm`, `bun`, `fnm`, `local-bin`, `path`, …).
+  final String? source;
+
+  /// Found via fallback scan outside the user's normal terminal PATH.
+  final bool offPath;
+
+  /// Actionable diagnostic detail when probing or running the CLI failed.
+  final String? diagnostic;
+
+  /// User-configured CLI path override saved on the Host for this built-in backend.
+  final String? overridePath;
+
+  final bool? _cliFound;
+
+  /// Matching CLI installations observed in WSL distributions (Windows Hosts only).
+  final List<AgentWslMatch> wslMatches;
+
+  /// Whether a local CLI binary was found on disk (even if an auxiliary SDK is missing or probe failed).
+  bool get cliFound =>
+      _cliFound ??
+      (installed ||
+          (executablePath != null && executablePath!.isNotEmpty) ||
+          status == 'needs-component' ||
+          status == 'broken' ||
+          (installVersion != null && version != null && version!.isNotEmpty));
+
+  /// Effective 5-state classification, compatible with older Hosts that omit [status].
+  String get effectiveStatus {
+    if (status case final s? when s.isNotEmpty) return s;
+    if (installed) return 'ready';
+    if (installVersion != null && cliFound) return 'needs-component';
+    return 'not-installed';
+  }
+
+  bool get isReady => effectiveStatus == 'ready';
+  bool get isNeedsComponent => effectiveStatus == 'needs-component';
+  bool get isBroken => effectiveStatus == 'broken';
+  bool get isChecking => effectiveStatus == 'checking';
+  bool get isNotInstalled => effectiveStatus == 'not-installed';
+  bool get hasWslMatches => wslMatches.isNotEmpty;
+
+  bool get signInMissing => auth == 'missing' && apiKey == null && activeChannel == null;
+
+  /// Non-sensitive summary payload suitable for local stale-while-revalidate caching.
+  Map<String, Object?> toSummaryJson() => {
+    'id': id,
+    'label': label,
+    'kind': acp ? 'acp' : 'native',
+    'installed': installed,
+    'auth': ?auth,
+    'version': ?version,
+    'hint': ?hint,
+    if (stale) 'stale': true,
+    if (loginInSession) 'loginInSession': true,
+    if (installVersion != null) 'install': {'version': installVersion},
+    if (resumable) 'resumable': true,
+    if (apiKey case final key?)
+      'apiKey': {'id': key.id, 'name': key.name, 'keyTail': ?key.keyTail},
+    if (activeChannel case final channel?)
+      'activeChannel': {
+        'id': channel.id,
+        'name': channel.name,
+        'transport': channel.transport,
+        'protocol': ?channel.protocol,
+        'host': ?channel.host,
+      },
+    'oauth': ?oauth,
+    'status': ?status,
+    'executablePath': ?executablePath,
+    'source': ?source,
+    if (offPath) 'offPath': true,
+    'diagnostic': ?diagnostic,
+    'overridePath': ?overridePath,
+    if (_cliFound != null) 'cliFound': _cliFound,
+    if (wslMatches.isNotEmpty) 'wslMatches': [for (final match in wslMatches) match.toJson()],
+  };
 }
 
 /// A session running on the Host.
@@ -204,24 +317,45 @@ class AgentLiveSession {
 }
 
 class AgentBackendsSnapshot {
-  const AgentBackendsSnapshot({required this.backends, required this.live});
+  const AgentBackendsSnapshot({required this.backends, required this.live, this.wsl});
 
   factory AgentBackendsSnapshot.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
     return AgentBackendsSnapshot(
       backends: asListOrEmpty(map['backends']).map(AgentBackendInfo.fromJson).toList(growable: false),
       live: asListOrEmpty(map['live']).map(AgentLiveSession.fromJson).toList(growable: false),
+      wsl: AgentWslSnapshot.fromJson(map['wsl']),
     );
   }
 
   final List<AgentBackendInfo> backends;
   final List<AgentLiveSession> live;
+
+  /// Optional WSL discovery snapshot (Windows Hosts; null on older or non-Windows Hosts).
+  final AgentWslSnapshot? wsl;
+
+  AgentBackendsSnapshot copyWith({
+    List<AgentBackendInfo>? backends,
+    List<AgentLiveSession>? live,
+    Object? wsl = _keep,
+  }) => AgentBackendsSnapshot(
+    backends: backends ?? this.backends,
+    live: live ?? this.live,
+    wsl: identical(wsl, _keep) ? this.wsl : wsl as AgentWslSnapshot?,
+  );
+
+  /// Non-sensitive summary payload suitable for local stale-while-revalidate caching.
+  Map<String, Object?> toSummaryJson() => {
+    'backends': [for (final backend in backends) backend.toSummaryJson()],
+    'live': const <Object?>[],
+    if (wsl != null) 'wsl': wsl!.toJson(),
+  };
 }
 
 /// How long the Host keeps an idle session nobody watches before ending it
 /// (0: at once), and how many may be live together.
 class AgentHostSettings {
-  const AgentHostSettings({required this.idleMinutes, required this.maxLive, this.phone = false});
+  const AgentHostSettings({required this.idleMinutes, required this.maxLive, this.phone = false, this.scanWsl});
 
   factory AgentHostSettings.fromJson(Object? json) {
     final map = asMapOrEmpty(json);
@@ -229,6 +363,7 @@ class AgentHostSettings {
       idleMinutes: asInt(map['idleMinutes']) ?? 10,
       maxLive: asInt(map['maxLive']) ?? 2,
       phone: asBool(map['phone']) ?? false,
+      scanWsl: asBool(map['scanWsl']),
     );
   }
 
@@ -239,6 +374,9 @@ class AgentHostSettings {
 
   /// The Host is this phone's own runtime.
   final bool phone;
+
+  /// Whether WSL CLI scanning is enabled on this Host; null on older Hosts.
+  final bool? scanWsl;
 }
 
 /// A saved session of one backend (the resume list).
@@ -683,8 +821,21 @@ class AgentChannel {
   /// WS installation updates; Remote installs currently return only their final result.
   Stream<AgentInstallProgress> get installProgress => _installProgress.stream;
 
-  Future<AgentBackendsSnapshot> list({String lang = 'zh', bool refresh = false}) async =>
-      AgentBackendsSnapshot.fromJson(await request('list', {'lang': lang, 'refresh': refresh}));
+  Future<AgentBackendsSnapshot> list({
+    String lang = 'zh',
+    bool refresh = false,
+    List<String>? only,
+    String? mode,
+    bool? wsl,
+  }) async => AgentBackendsSnapshot.fromJson(
+    await request('list', {
+      'lang': lang,
+      'refresh': refresh,
+      'only': ?only,
+      if (mode != null && mode.isNotEmpty) 'mode': mode,
+      'wsl': ?wsl,
+    }),
+  );
 
   /// A null [cwd] starts in the Host's home folder.
   Future<AgentAttachment> create(String backend, {String? cwd, String lang = 'zh', String? mode}) =>
@@ -777,9 +928,20 @@ class AgentChannel {
   Future<int> closeAll({String? backend}) async =>
       asInt(asMapOrEmpty(await request('close-all', {'backend': ?backend}))['closed']) ?? 0;
 
-  /// The Host's session limits; given a value, sets it first.
-  Future<AgentHostSettings> settings({int? idleMinutes, int? maxLive}) async =>
-      AgentHostSettings.fromJson(await request('settings', {'idleMinutes': ?idleMinutes, 'maxLive': ?maxLive}));
+  /// The Host's session limits and scan preferences; given a value, sets it first.
+  Future<AgentHostSettings> settings({int? idleMinutes, int? maxLive, bool? scanWsl}) async =>
+      AgentHostSettings.fromJson(
+        await request('settings', {'idleMinutes': ?idleMinutes, 'maxLive': ?maxLive, 'scanWsl': ?scanWsl}),
+      );
+
+  /// Enables or disables WSL CLI discovery on this Host.
+  Future<AgentHostSettings> setAgentHostScanWsl(bool enabled) => settings(scanWsl: enabled);
+
+  /// Sets or clears (`path` null or empty) a built-in backend's custom CLI path override.
+  Future<AgentBackendPathResult> setAgentBackendPath(String backendId, String? path) async =>
+      AgentBackendPathResult.fromJson(
+        await request('backend-path-set', {'backend': backendId, 'path': path}, timeout: const Duration(seconds: 30)),
+      );
 
   /// [placement] while a turn runs: `steer` (told at its next step) or
   /// `followup` (after it); `turn` when idle. [images] must already be within
@@ -1022,65 +1184,6 @@ class AgentChannel {
   Future<AgentApiKeys> apiKeys(String backend) async =>
       AgentApiKeys.fromJson(await request('api-keys', {'backend': backend}));
 
-  /// The Host's model channels and the agents they can be handed to.
-  Future<ModelChannels> modelChannels() async => ModelChannels.fromJson(await request('channels', {}));
-
-  /// Creates a channel (no [id]; [key] required) or replaces one whole: name, addresses, models and
-  /// [piProvider] as given, the stored key kept when [key] is null. A change reaches every agent that uses it.
-  Future<ModelChannel> saveModelChannel({
-    String? id,
-    required String name,
-    required Map<String, String> endpoints,
-    List<String> models = const [],
-    String? key,
-    String? piProvider,
-  }) async => ModelChannel.fromJson(
-    asMapOrEmpty(
-      await request('channel-save', {
-        'channelId': ?id,
-        'name': name,
-        'endpoints': endpoints,
-        'models': models,
-        'key': ?key,
-        'piProvider': ?piProvider,
-      }, timeout: const Duration(minutes: 2)),
-    )['channel'],
-  );
-
-  /// Hands the channel to [backend], or takes it back. An agent that runs on one route switches to it; taken
-  /// back, it returns to its account sign-in.
-  Future<ModelChannel> useModelChannel(String id, String backend, {required bool on}) async => ModelChannel.fromJson(
-    asMapOrEmpty(
-      await request('channel-use', {
-        'channelId': id,
-        'backend': backend,
-        'on': on,
-      }, timeout: const Duration(minutes: 2)),
-    )['channel'],
-  );
-
-  /// Forgets the channel, taking it back from every agent first.
-  Future<void> removeModelChannel(String id) =>
-      request('channel-remove', {'channelId': id}, timeout: const Duration(minutes: 2));
-
-  /// The models the service at [endpoints] lists, asked by the Host with [key], or with the key of the saved
-  /// channel [id] when none is typed. Throws `agent-backends/models-unavailable` when the service lists none.
-  Future<List<String>> listChannelModels(Map<String, String> endpoints, {String? key, String? id}) async => [
-    ...?asList(
-      asMapOrEmpty(
-        await request('channel-models', {
-          'channelId': ?id,
-          'endpoints': endpoints,
-          'key': ?key,
-        }, timeout: const Duration(seconds: 40)),
-      )['models'],
-    )?.whereType<String>(),
-  ];
-
-  /// Records the DSH engine route the App also gave the channel to (null: none any more).
-  Future<ModelChannel> noteModelChannelDsh(String id, String? route) async =>
-      ModelChannel.fromJson(asMapOrEmpty(await request('channel-dsh', {'channelId': id, 'route': route}))['channel']);
-
   /// Saves [key] (one already saved under [name] is replaced) and runs new sessions on it.
   /// An agy (Gemini) key has no [baseUrl] or [model].
   /// pi: a custom endpoint, whose [model] ids (comma-separated) are required and [api] is its protocol.
@@ -1233,8 +1336,16 @@ extension AgentBackendsApi on DshClient {
 
   /// [only]: detect just these backends (the rest keep what the Host last
   /// found); empty detects none, which is how to read [AgentBackendsSnapshot.live]
-  /// without starting anything. An older Host ignores it and detects them all.
-  Future<AgentBackendsSnapshot> agentBackends({String lang = 'zh', bool refresh = false, List<String>? only}) async {
+  /// without starting anything. [mode]: `'fast'` for zero-subprocess file locate
+  /// or `'full'` for full probe. [wsl]: explicitly enable/disable WSL scan for
+  /// this request. Older Hosts ignore unknown parameters.
+  Future<AgentBackendsSnapshot> agentBackends({
+    String lang = 'zh',
+    bool refresh = false,
+    List<String>? only,
+    String? mode,
+    bool? wsl,
+  }) async {
     if (carrier is! DshHttpCarrier) {
       return AgentBackendsSnapshot.fromJson(
         await _agentRemoteCall(this, {
@@ -1242,15 +1353,57 @@ extension AgentBackendsApi on DshClient {
           'lang': lang,
           'refresh': refresh,
           'only': ?only,
+          if (mode != null && mode.isNotEmpty) 'mode': mode,
+          'wsl': ?wsl,
         }, const Duration(seconds: 45)),
       );
     }
     final response = await (await _agentConnection()).get(
       agentBackendsPath,
-      query: {'lang': lang, if (refresh) 'refresh': '1', if (only != null) 'only': jsonEncode(only)},
+      query: {
+        'lang': lang,
+        if (refresh) 'refresh': '1',
+        if (only != null) 'only': jsonEncode(only),
+        if (mode != null && mode.isNotEmpty) 'mode': mode,
+        if (wsl != null) 'wsl': wsl ? '1' : '0',
+      },
       timeout: const Duration(seconds: 45),
     );
     return AgentBackendsSnapshot.fromJson(_agentJson(agentBackendsPath, response));
+  }
+
+  /// Sets or clears (`path` null/empty) a custom CLI path override for [backendId].
+  Future<AgentBackendPathResult> setAgentBackendPath(String backendId, String? path) async {
+    if (carrier is! DshHttpCarrier) {
+      return AgentBackendPathResult.fromJson(
+        await _agentRemoteCall(this, {
+          'op': 'backend-path-set',
+          'backend': backendId,
+          'path': path,
+        }, const Duration(seconds: 30)),
+      );
+    }
+    final channel = openAgentChannel();
+    try {
+      return await channel.setAgentBackendPath(backendId, path);
+    } finally {
+      unawaited(channel.dispose());
+    }
+  }
+
+  /// Persists whether the Host scans WSL distributions for Agent CLIs.
+  Future<AgentHostSettings> setAgentHostScanWsl(bool enabled) async {
+    if (carrier is! DshHttpCarrier) {
+      return AgentHostSettings.fromJson(
+        await _agentRemoteCall(this, {'op': 'settings', 'scanWsl': enabled}, const Duration(seconds: 30)),
+      );
+    }
+    final channel = openAgentChannel();
+    try {
+      return await channel.setAgentHostScanWsl(enabled);
+    } finally {
+      unawaited(channel.dispose());
+    }
   }
 
   Future<List<AgentSessionSummary>> agentBackendSessions(String backend, {String? cwd, String lang = 'zh'}) async {

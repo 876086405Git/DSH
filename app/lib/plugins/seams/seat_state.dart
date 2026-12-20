@@ -15,7 +15,8 @@ import '../../ui/plugins/islands/island_host.dart' show liveIslandBudgetProvider
 import '../../ui/plugins/seats/seat_island.dart';
 import '../../ui/plugins/seats/seat_links.dart';
 import '../../ui_config/ui_config_state.dart' show uiConfigProvider, uiSeatOverridesProvider;
-import '../native/native_state.dart' show nativePanelsProvider;
+import '../native/native_model.dart' show NativeSurface;
+import '../native/native_state.dart' show nativeContributionsProvider, nativePanelsProvider, nativeSurfaceOnProvider;
 import 'seat_inventory.dart';
 import 'seat_models.dart';
 import 'seat_planner.dart';
@@ -61,11 +62,21 @@ final seatInventoryProvider = Provider.autoDispose<SeatInventory?>((ref) {
   final boot = ref.watch(webBootProvider.select((s) => s.value));
   final bridge = ref.watch(bridgeInventoryProvider.select((s) => s.value));
   final namespaces = ref.watch(engineSettingsProvider.select((s) => s.value?.namespaces));
+  final contributions = ref.watch(nativeContributionsProvider);
+  final nativeSurfaces = <String, Set<NativeSurface>>{
+    for (final p in contributions.plugins)
+      if (p.native && p.declared.isNotEmpty)
+        p.package: {
+          for (final s in p.declared)
+            if (ref.watch(nativeSurfaceOnProvider((p.package, s)))) s,
+        },
+  }..removeWhere((_, surfaces) => surfaces.isEmpty);
   return SeatInventory.from(
     ClientInventory.combine(bundles: bundles, boot: boot, bridge: bridge),
     namespaces: namespaces,
     webReachable: client.canReadWebBoot,
     nativePanels: ref.watch(nativePanelsProvider),
+    nativeSurfacesByPackage: nativeSurfaces,
   );
 });
 

@@ -57,6 +57,20 @@ void main() {
     expect(sent.reduce((a, b) => a + b) + up, lessThan(up), reason: 'ends above where it turned');
   });
 
+  test('another pane, mouse or view never inherits a wheel tail', () {
+    for (final event in const [
+      PointerScrollEvent(position: Offset(500, 0), scrollDelta: Offset(0, 100)),
+      PointerScrollEvent(device: 5, scrollDelta: Offset(0, 100)),
+      PointerScrollEvent(viewId: 7, scrollDelta: Offset(0, 100)),
+    ]) {
+      glide.take(wheel(300));
+      sent.clear();
+      glide.take(event);
+      run();
+      expect(sent.reduce((a, b) => a + b), closeTo(100, 1e-6));
+    }
+  });
+
   test('a touchpad, a precise wheel and other events are left as they are', () {
     expect(glide.take(wheel(6)), isFalse);
     expect(glide.take(wheel(100, kind: PointerDeviceKind.trackpad)), isFalse);

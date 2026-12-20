@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_confirm_title">DSH Go · Подтверждение Root (UID 0)</string>
+    <string name="root_confirm_allow_once">Разрешить один раз</string>
+    <string name="root_confirm_reject">Отклонить</string>
+    <string name="root_confirm_remaining">Осталось %1$d с · без ответа запрос будет отклонён</string>
+    <string name="root_confirm_exec">Источник: %1$s\nПрава: UID 0 (root)\nВыполнить команду:\n\n%2$s</string>
+    <string name="root_confirm_fs_op">Источник: %1$s\nПрава: UID 0 (root)\nОперация: %2$s\nЦель: %3$s</string>
+    <string name="root_confirm_fs_write">Источник: %1$s\nПрава: UID 0 (root)\nЗаписать %2$d байт в:\n%3$s</string>
+    <string name="root_confirm_channel">Подтверждение Root</string>
+    <string name="root_confirm_notify_title">DSH Go · Требуется подтверждение Root</string>
+    <string name="root_confirm_notify_text">Нажмите, чтобы открыть DSH Go и проверить запрос UID 0 от %1$s.</string>
+    <string name="root_session_channel">Временная сессия Root</string>
+    <string name="root_session_notify_title">DSH Go · Активна временная сессия Root</string>
+    <string name="root_session_notify_text">Нажмите, чтобы открыть DSH Go и управлять доступом или заблокировать Root.</string>
+    <string name="root_session_notify_stop">Заблокировать</string>
+</resources>

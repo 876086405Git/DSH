@@ -1,0 +1,20 @@
+{
+  "slimTitle": "간편 모드",
+  "slimFooter": "켜 둔 기능만 표시되고, 끈 기능은 사이드바, 설정, 팁에서 숨겨져요. 데이터는 그대로 남아 다시 켜면 돌아와요. 컴패니언 하우스를 숨기면 '늘 곁에 있기'도 함께 꺼져요.",
+  "slimInterfaceValue": "{mode} · 간편",
+  "slimPets": "데스크톱 펫",
+  "slimWhaleIsland": "고래섬 카드",
+  "slimCompanionDetail": "함께 이야기하고 나를 기억해 주는 컴패니언",
+  "slimTavernDetail": "캐릭터 카드를 불러와 이야기를 시작해요",
+  "slimPetsDetail": "채팅 화면에서 함께 작업하는 작은 펫",
+  "slimWhaleIslandDetail": "세상에 하나뿐인 나만의 3D 작은 섬",
+  "slimCommunityDetail": "포럼과 커뮤니티 그룹",
+  "slimStepTitle": "화면을 좀 더 간편하게 쓸까요?",
+  "slimStepMessage": "DSH Go에는 기능이 많아요. 당장 안 쓰는 기능은 숨겨 두고, 언제든 설정 › 인터페이스에서 다시 켤 수 있어요.",
+  "slimStepFull": "전체",
+  "slimStepFullDetail": "모든 기능 표시",
+  "slimStepSlimDetail": "안 쓰는 기능 숨기기",
+  "slimPickTitle": "어떤 기능을 숨길까요?",
+  "slimPickMessage": "선택한 기능은 데이터는 유지한 채 숨겨지며, 설정 › 인터페이스에서 언제든 다시 켤 수 있어요.",
+  "slimPickConfirm": "선택 항목 숨기기"
+}

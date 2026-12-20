@@ -8,6 +8,7 @@ void main() {
   test('agentHostPing sends ?ping=1 on /dsh-go/v1/agent-host and throws on HTTP error', () async {
     final seen = <Uri>[];
     var status = 200;
+    String? other;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     server.listen((request) async {
@@ -15,13 +16,14 @@ void main() {
       request.response.statusCode = status;
       request.response.headers.contentType = ContentType.json;
       request.response.write(
-        jsonEncode(
-          status == 200
-              ? {'v': 1, 'version': '0.1.0', 'build': 'abc', 'startedAt': 1, 'restarting': false}
-              : {
-                  'error': {'code': 'disposed', 'message': 'agent host is closing'},
-                },
-        ),
+        other ??
+            jsonEncode(
+              status == 200
+                  ? {'v': 1, 'version': '0.1.0', 'build': 'abc', 'startedAt': 1, 'restarting': false}
+                  : {
+                      'error': {'code': 'disposed', 'message': 'agent host is closing'},
+                    },
+            ),
       );
       await request.response.close();
     });
@@ -33,6 +35,10 @@ void main() {
     expect(seen.single.path, '/dsh-go/v1/agent-host');
     expect(seen.single.queryParameters, {'ping': '1'});
 
+    for (other in ['<html>Welcome</html>', '{}', '{"v":"1","version":"1"}', '{"v":1,"version":1}']) {
+      await expectLater(connection.agentHostPing(), throwsA(isA<DshProtocolException>()));
+    }
+    other = null;
     status = 503;
     await expectLater(
       connection.agentHostPing(),

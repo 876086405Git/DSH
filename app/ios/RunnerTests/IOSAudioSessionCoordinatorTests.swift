@@ -699,18 +699,145 @@ final class IOSAudioSessionCoordinatorTests: XCTestCase {
     }
   }
 
-  func testForeignMicrophoneCategoriesStillBlockEveryNewRole() {
+  func testForeignMicrophoneCategoriesBlockNonMicRolesButAllowCallAndRecordingWithSafeBaseline() throws {
     for category in [AVAudioSession.Category.record, .playAndRecord] {
       let backend = AudioCoordinatorRecordingBackend()
       backend.configuration = IOSAudioSessionConfiguration(category: category, mode: .default, options: [])
       let coordinator = IOSAudioSessionCoordinator(session: backend)
-      for role in [IOSAudioSessionRole.recording, .nativeMedia, .companion, .pictureInPicture, .silentVideo] {
+      for role in [IOSAudioSessionRole.nativeMedia, .companion, .pictureInPicture, .silentVideo, .backgroundProtection] {
         XCTAssertEqual(coordinator.blocker(for: role), .busy)
         XCTAssertThrowsError(try coordinator.acquire(role) { _, _ in })
       }
       XCTAssertTrue(backend.configurations.isEmpty)
       XCTAssertTrue(backend.activations.isEmpty)
+
+      for micRole in [IOSAudioSessionRole.call, .recording] {
+        let micBackend = AudioCoordinatorRecordingBackend()
+        micBackend.configuration = IOSAudioSessionConfiguration(category: category, mode: .default, options: [])
+        let micCoordinator = IOSAudioSessionCoordinator(session: micBackend)
+        XCTAssertNil(micCoordinator.blocker(for: micRole))
+        let held = lease(micRole, micCoordinator)
+        try held.acquire()
+        XCTAssertTrue(held.isValid)
+        XCTAssertEqual(micBackend.activations, [true])
+        held.release()
+        XCTAssertEqual(micBackend.configuration, .sharedOutput)
+        XCTAssertEqual(micBackend.activations, [true, false])
+      }
     }
+  }
+
+  func testCompanionJoinsActiveCallGroupWithoutReconfiguringOrPreemptingCall() throws {
+    let backend = AudioCoordinatorRecordingBackend()
+    let baseline = backend.configuration
+    let coordinator = IOSAudioSessionCoordinator(session: backend)
+    let call = lease(.call, coordinator)
+    var callRevoked = false
+    call.onRevoked = { _ in callRevoked = true }
+    try call.acquire()
+    XCTAssertEqual(backend.configurations, [.call])
+    XCTAssertEqual(backend.activations, [true])
+
+    XCTAssertNil(coordinator.blocker(for: .companion))
+    let voice = lease(.companion, coordinator)
+    try voice.acquire()
+    XCTAssertTrue(call.isValid && voice.isValid)
+    XCTAssertFalse(callRevoked)
+    XCTAssertEqual(backend.configurations, [.call])
+    XCTAssertEqual(backend.activations, [true])
+
+    // Releasing companion keeps the call active; only releasing call restores baseline.
+    voice.release()
+    XCTAssertTrue(call.isValid)
+    XCTAssertEqual(backend.configuration, .call)
+    XCTAssertEqual(backend.activations, [true])
+
+    // PiP and silentVideo still cannot join an active call.
+    XCTAssertEqual(coordinator.blocker(for: .pictureInPicture), .busy)
+    XCTAssertEqual(coordinator.blocker(for: .silentVideo), .busy)
+
+    call.release()
+    XCTAssertEqual(backend.configuration, baseline)
+    XCTAssertEqual(backend.activations, [true, false])
+  }
+
+  func testCallPreemptsSharedOutputAndNativeMediaButNotActiveRecordingOrCall() throws {
+    for prior in [IOSAudioSessionRole.companion, .pictureInPicture, .silentVideo, .nativeMedia] {
+      let backend = AudioCoordinatorRecordingBackend()
+      let coordinator = IOSAudioSessionCoordinator(session: backend)
+      let existing = lease(prior, coordinator)
+      var revokedReason: IOSAudioSessionRevocation?
+      existing.onRevoked = { revokedReason = $0 }
+      try existing.acquire()
+      XCTAssertNil(coordinator.blocker(for: .call))
+      let call = lease(.call, coordinator)
+      try call.acquire()
+      XCTAssertEqual(revokedReason, .preempted)
+      XCTAssertFalse(existing.isValid)
+      XCTAssertTrue(call.isValid)
+      XCTAssertEqual(backend.configuration, .call)
+      call.release()
+    }
+
+    // Active recording or active call blocks another call.
+    for blockerRole in [IOSAudioSessionRole.recording, .call] {
+      let backend = AudioCoordinatorRecordingBackend()
+      let coordinator = IOSAudioSessionCoordinator(session: backend)
+      let active = lease(blockerRole, coordinator)
+      try active.acquire()
+      XCTAssertEqual(coordinator.blocker(for: .call), .busy)
+      active.release()
+    }
+
+    // Foreign spokenAudio/moviePlayback does not block an explicit call.
+    for mode in [AVAudioSession.Mode.moviePlayback, .spokenAudio] {
+      let backend = AudioCoordinatorRecordingBackend()
+      let prior = IOSAudioSessionConfiguration(category: .playback, mode: mode, options: .mixWithOthers)
+      backend.configuration = prior
+      let coordinator = IOSAudioSessionCoordinator(session: backend)
+      XCTAssertNil(coordinator.blocker(for: .call))
+      let call = lease(.call, coordinator)
+      try call.acquire()
+      XCTAssertEqual(backend.configuration, .call)
+      call.release()
+      XCTAssertEqual(backend.configuration, prior)
+    }
+  }
+
+  func testAdoptSessionConfigurationPreservesCallAcrossInCategoryVPIOMutations() throws {
+    let backend = AudioCoordinatorRecordingBackend()
+    let baseline = backend.configuration
+    let coordinator = IOSAudioSessionCoordinator(session: backend)
+    let call = lease(.call, coordinator)
+    var revoked: [IOSAudioSessionRevocation] = []
+    call.onRevoked = { revoked.append($0) }
+    try call.acquire()
+
+    // VPIO setVoiceProcessingEnabled / speaker override can mutate options/mode
+    // while keeping category .playAndRecord.
+    backend.configuration = IOSAudioSessionConfiguration(
+      category: .playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .mixWithOthers])
+    coordinator.adoptSessionConfiguration()
+    XCTAssertTrue(call.isValid)
+    coordinator.poll()
+    XCTAssertTrue(revoked.isEmpty)
+    XCTAssertNil(coordinator.blocker(for: .companion))
+
+    // Cross-category takeover still revokes the call as replaced without restoring over it.
+    let foreign = IOSAudioSessionConfiguration(category: .playback, mode: .default, options: [])
+    backend.configuration = foreign
+    coordinator.poll()
+    XCTAssertEqual(revoked, [.replaced])
+    XCTAssertFalse(call.isValid)
+    XCTAssertEqual(backend.configuration, foreign)
+
+    // Releasing a call after an in-category VPIO mutation still cleanly restores baseline.
+    backend.configuration = baseline
+    let call2 = lease(.call, coordinator)
+    try call2.acquire()
+    backend.configuration = IOSAudioSessionConfiguration(category: .playAndRecord, mode: .default, options: [])
+    call2.release()
+    XCTAssertEqual(backend.configuration, baseline)
   }
 
   func testFailedDeactivationDoesNotInstallSoloAmbientAndRetainsTheOriginalBaseline() throws {

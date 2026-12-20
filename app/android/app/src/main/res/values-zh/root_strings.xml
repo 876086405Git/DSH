@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_confirm_title">DSH Go · Root 高危确认（UID 0）</string>
+    <string name="root_confirm_allow_once">仅允许这一次</string>
+    <string name="root_confirm_reject">拒绝</string>
+    <string name="root_confirm_remaining">剩余 %1$d 秒 · 不回应将自动拒绝</string>
+    <string name="root_confirm_exec">调用方：%1$s\n权限：UID 0（root）\n执行命令：\n\n%2$s</string>
+    <string name="root_confirm_fs_op">调用方：%1$s\n权限：UID 0（root）\n操作：%2$s\n目标路径：%3$s</string>
+    <string name="root_confirm_fs_write">调用方：%1$s\n权限：UID 0（root）\n写入 %2$d 字节到：\n%3$s</string>
+    <string name="root_confirm_channel">Root 操作确认</string>
+    <string name="root_confirm_notify_title">DSH Go · Root 请求需要确认</string>
+    <string name="root_confirm_notify_text">点击打开 DSH Go，核对来自 %1$s 的 UID 0 请求。</string>
+    <string name="root_session_channel">Root 限时会话</string>
+    <string name="root_session_notify_title">DSH Go · 限时 Root 会话生效中</string>
+    <string name="root_session_notify_text">点击打开 DSH Go 管理或立即锁定 Root 权限。</string>
+    <string name="root_session_notify_stop">立即锁定</string>
+</resources>

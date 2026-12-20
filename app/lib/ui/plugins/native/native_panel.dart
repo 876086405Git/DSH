@@ -24,12 +24,16 @@ import 'native_taps.dart';
 /// One panel, signed: the plugin's name over its view in a glass card
 /// (loading, unreachable or broken in the same card).
 class NativePanelView extends ConsumerWidget {
-  const NativePanelView({super.key, required this.panel, this.sessionId});
+  const NativePanelView({super.key, required this.panel, this.sessionId, this.backend = 'dsh'});
 
   final NativePanel panel;
   final String? sessionId;
+  final String backend;
 
-  NativeSurfaceKey get surfaceKey => nativePanelKey(panel, DshGoScope(sessionId: sessionId));
+  NativeSurfaceKey get surfaceKey => nativePanelKey(
+    panel,
+    backend == 'dsh' ? DshGoScope(sessionId: sessionId) : DshGoScope(sessionId: sessionId, backend: backend),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -131,8 +135,10 @@ class NativePanelView extends ConsumerWidget {
 /// A panel as a page of its own: its title in the bar, the signed panel
 /// under it.
 /// Opens [panel] the way it asked: a sheet over what the person was doing, or a page.
-Future<void> openNativePanel(BuildContext context, NativePanel panel, {String? sessionId}) {
-  if (!panel.sheet) return Navigator.of(context).push(NativePanelPage.route(panel: panel, sessionId: sessionId));
+Future<void> openNativePanel(BuildContext context, NativePanel panel, {String? sessionId, String backend = 'dsh'}) {
+  if (!panel.sheet) {
+    return Navigator.of(context).push(NativePanelPage.route(panel: panel, sessionId: sessionId, backend: backend));
+  }
   return showAppSheet<void>(
     context,
     isScrollControlled: true,
@@ -144,7 +150,7 @@ Future<void> openNativePanel(BuildContext context, NativePanel panel, {String? s
         child: SingleChildScrollView(
           key: ValueKey('native-panel-sheet|${panel.package}|${panel.id}'),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: NativePanelView(panel: panel, sessionId: sessionId),
+          child: NativePanelView(panel: panel, sessionId: sessionId, backend: backend),
         ),
       ),
     ),
@@ -152,14 +158,16 @@ Future<void> openNativePanel(BuildContext context, NativePanel panel, {String? s
 }
 
 class NativePanelPage extends StatelessWidget {
-  const NativePanelPage({super.key, required this.panel, this.sessionId});
+  const NativePanelPage({super.key, required this.panel, this.sessionId, this.backend = 'dsh'});
 
   final NativePanel panel;
   final String? sessionId;
+  final String backend;
 
-  static Route<void> route({required NativePanel panel, String? sessionId}) => MaterialPageRoute<void>(
-    builder: (_) => NativePanelPage(panel: panel, sessionId: sessionId),
-  );
+  static Route<void> route({required NativePanel panel, String? sessionId, String backend = 'dsh'}) =>
+      MaterialPageRoute<void>(
+        builder: (_) => NativePanelPage(panel: panel, sessionId: sessionId, backend: backend),
+      );
 
   @override
   Widget build(BuildContext context) => AppPage.list(
@@ -167,7 +175,7 @@ class NativePanelPage extends StatelessWidget {
     children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        child: NativePanelView(panel: panel, sessionId: sessionId),
+        child: NativePanelView(panel: panel, sessionId: sessionId, backend: backend),
       ),
     ],
   );

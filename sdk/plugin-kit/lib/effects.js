@@ -6,10 +6,12 @@
 export const insert = (text) => ({ type: 'insert', text })
 /** Run a slash command in the current chat: command('compact'), command('goal', 'ship it'). */
 export const command = (name, args) => (args === undefined ? { type: 'command', name } : { type: 'command', name, args })
-/** Open an app page id (feature catalog) or `panel:<id>` of this plugin. */
-export const open = (page) => ({ type: 'open', page })
-/** Open one of this plugin's panels. */
-export const openPanel = (id) => ({ type: 'open', page: `panel:${id}` })
+/** Open an app page id (feature catalog), `panel:<id>` or `canvas:<id>`, optionally with structured params. */
+export const open = (page, params) => (params === undefined ? { type: 'open', page } : { type: 'open', page, params })
+/** Open one of this plugin's panels, optionally with scalar params. */
+export const openPanel = (id, params) => open(`panel:${id}`, params)
+/** Open one of this plugin's offline canvases (falls back to fallbackPanel on older apps). */
+export const openCanvas = (id, params) => open(`canvas:${id}`, params)
 /** Open an https URL in the browser after the person confirms. */
 export const link = (url) => ({ type: 'link', url })
 /** One-line notice (≤ 40 characters). */
@@ -25,6 +27,19 @@ export const patch = (data, id) => (id === undefined ? { type: 'patch', data } :
 export const pickFile = (action, { maxFiles = 1 } = {}) => ({ type: 'pickFile', action, maxFiles })
 /** System gallery chooser; the same read-only snapshot and callback lifetime as pickFile. */
 export const pickImage = (action, { maxFiles = 1 } = {}) => ({ type: 'pickImage', action, maxFiles })
+/** Open an app-owned host-root UI flow (authorize, terminal or settings) after a direct tap. */
+export const hostRoot = (op) => ({ type: 'hostRoot', op })
+/** Attach a declared asset (`asset:<path>`) or staged buffer (`stage:<token>`) to the composer draft. Never sends. */
+export const attach = (src, name, mediaType) => (mediaType === undefined ? { type: 'attach', src, name } : { type: 'attach', src, name, mediaType })
+/** Collect 1–3 lightweight inputs after a direct tap and continue via invoke(action) with promptId. */
+export const prompt = ({ action, title, fields, description, submitLabel }) => ({
+  type: 'prompt',
+  action,
+  title,
+  fields,
+  ...(description === undefined ? {} : { description }),
+  ...(submitLabel === undefined ? {} : { submitLabel }),
+})
 
 /**
  * A deferred result (protocol §4.7): the tap answers at once (the app shows a

@@ -1,6 +1,7 @@
 // Pairing a computer by its `dshgo://pair` code: the flow, the page that needs no account, and
 // the link that opens it.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dsh_app/links/computer_links.dart';
@@ -11,7 +12,9 @@ import 'package:dsh_app/state/computers_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/remote_pairing_state.dart';
 import 'package:dsh_app/ui/remote/pairing_page.dart';
-import 'package:dsh_remote/dsh_remote.dart' show GatewayDialer, GatewayPairLink, X25519KeyPair;
+import 'package:dsh_client/dsh_client.dart' show GatewayPath;
+import 'package:dsh_remote/dsh_remote.dart'
+    show GatewayDialer, GatewayException, GatewayHostInfo, GatewayPairLink, GatewaySession, GatewayStream, GatewayTarget, X25519KeyPair;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -21,12 +24,58 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../account/support.dart' show FixedAccount;
 import '../chat/support/harness.dart';
 
-String _link({List<String> addresses = const ['10.0.0.9:47116']}) => GatewayPairLink(
+String _link({List<String> addresses = const ['10.0.0.9:47116'], String? relay}) => GatewayPairLink(
   key: X25519KeyPair.generate().publicKeyBase64Url,
   secret: 'c2VjcmV0',
   name: 'Desk',
   addresses: addresses,
+  relay: relay,
 ).toUri().toString();
+
+class _StubSession implements GatewaySession {
+  _StubSession(this.host);
+
+  @override
+  final GatewayHostInfo host;
+
+  final _done = Completer<void>();
+
+  @override
+  bool get closed => _done.isCompleted;
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  Stream<GatewayStream> get incoming => const Stream.empty();
+
+  @override
+  GatewayStream open(String service) => throw UnimplementedError();
+
+  @override
+  Future<void> close() async {
+    if (!_done.isCompleted) _done.complete();
+  }
+}
+
+class _ScriptedDialer extends GatewayDialer {
+  _ScriptedDialer({
+    required super.identity,
+    required super.name,
+    required super.platform,
+    required this.onDial,
+  });
+
+  final Future<GatewaySession> Function(GatewayTarget target, String? pair) onDial;
+
+  @override
+  Future<GatewaySession> dial(
+    GatewayTarget target, {
+    String? pair,
+    void Function(String address)? onAddress,
+    void Function(GatewayPath path)? onPath,
+  }) => onDial(target, pair);
+}
 
 /// Phones that cannot get through to anything.
 final _unreachable = gatewayDialerFactoryProvider.overrideWithValue(
@@ -113,6 +162,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Desk'), findsOneWidget);
       expect(find.text('10.0.0.9:47116'), findsOneWidget);
+      expect(find.text('仅局域网'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pairing-computer-scope-note')), findsOneWidget);
+      expect(find.textContaining('自建中继（免登录）'), findsOneWidget);
       expect(find.textContaining('只配对你自己的电脑'), findsOneWidget);
       expect(find.textContaining('指纹'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -124,6 +176,85 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Desk'), findsOneWidget);
       expect(find.text('stand-in camera'), findsNothing);
+    });
+
+    testWidgets('relay-only link shows relay URL and handles relay-auth token prompt & retry without re-scanning', (
+      tester,
+    ) async {
+      usePhoneView(tester);
+      final secrets = MemorySecretStore();
+      final seenTokens = <String?>[];
+      const relayUrl = 'https://relay.example.com/gw';
+      final relayLink = _link(addresses: const [], relay: relayUrl);
+
+      await tester.pumpWidget(
+        testApp(
+          RemotePairingPage(computers: true, link: relayLink),
+          overrides: [
+            secretStoreProvider.overrideWithValue(secrets),
+            gatewayDeviceProvider.overrideWithValue((name: 'Phone', platform: 'android')),
+            accountProvider.overrideWith(() => FixedAccount(signedOut)),
+            gatewayDialerFactoryProvider.overrideWithValue(
+              (identity, device) => _ScriptedDialer(
+                identity: identity,
+                name: device.name,
+                platform: device.platform,
+                onDial: (target, pair) async {
+                  seenTokens.add(target.relayToken);
+                  if (target.relayToken != 'right-token') {
+                    throw const GatewayException('relay-auth', 'invalid relay token');
+                  }
+                  return _StubSession(
+                    const GatewayHostInfo(
+                      name: 'Desk',
+                      id: 'host-1',
+                      platform: 'windows',
+                      version: '2.1.0',
+                      token: 'http-tok',
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Confirm screen displays relay URL and cross-network scope without an empty address row.
+      expect(find.text('Desk'), findsOneWidget);
+      expect(find.text('中继'), findsOneWidget);
+      expect(find.text(relayUrl), findsOneWidget);
+      expect(find.text('支持跨网 · 自建中继'), findsOneWidget);
+      expect(find.text('地址'), findsNothing);
+
+      // Confirm without token -> relay-auth transitions cleanly into token prompt keeping the scanned link.
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect(seenTokens, [null]);
+      expect(find.text('需要中继访问令牌'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pairing-relay-token-input')), findsOneWidget);
+
+      // Wrong token stays on token prompt with inline error and never loses the link.
+      await tester.enterText(find.byKey(const ValueKey('pairing-relay-token-input')), 'wrong-token');
+      await tester.tap(find.byKey(const ValueKey('pairing-relay-token-submit')));
+      await tester.pumpAndSettle();
+      expect(seenTokens, [null, 'wrong-token']);
+      expect(find.text('中继访问令牌无效，请检查后重试。'), findsOneWidget);
+
+      // Right token succeeds and saves relay + token in SecretStore.
+      await tester.enterText(find.byKey(const ValueKey('pairing-relay-token-input')), 'right-token');
+      await tester.tap(find.byKey(const ValueKey('pairing-relay-token-submit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(seenTokens, [null, 'wrong-token', 'right-token']);
+
+      final container = ProviderScope.containerOf(tester.element(find.byType(RemotePairingPage)));
+      final paired = container.read(computersProvider).computers.single;
+      expect(paired.relay, relayUrl);
+      expect(await secrets.read(ComputersController.relayTokenKey(paired.id)), 'right-token');
+      final prefsRaw = (await SharedPreferences.getInstance()).getString(ComputersController.prefsKey)!;
+      expect(prefsRaw, isNot(contains('right-token')));
     });
   });
 

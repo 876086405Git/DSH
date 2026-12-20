@@ -113,15 +113,18 @@ test('a channel fits the agents its protocols reach; a one-route agent runs on i
   assert.deepEqual(off.result.channel.uses, []);
   assert.deepEqual(f.native('claude'), { channels: [] });
 
-  // As the backend list last detected them.
+  // As the backend list last detected them, with independent OAuth and runtime metadata.
   await f.hub.list();
   const listed = await f.run({ op: 'channels' });
-  assert.deepEqual(listed.result.targets, [
-    { backend: 'claude', label: 'claude', installed: true, mode: 'one', account: 'missing' },
-    { backend: 'codex', label: 'codex', installed: true, mode: 'one', account: 'missing' },
-    { backend: 'acp:agy', label: 'acp:agy', installed: true, mode: 'one', account: 'missing' },
-    { backend: 'acp:pi', label: 'acp:pi', installed: true, mode: 'many', account: 'missing' },
+  assert.deepEqual(listed.result.targets.map(({ backend, label, installed, mode, account, active, nativeProtocol, gatewayActive, liveCount }) => ({
+    backend, label, installed, mode, account, active, nativeProtocol, gatewayActive, liveCount,
+  })), [
+    { backend: 'claude', label: 'claude', installed: true, mode: 'one', account: 'missing', active: null, nativeProtocol: 'anthropic', gatewayActive: false, liveCount: 0 },
+    { backend: 'codex', label: 'codex', installed: true, mode: 'one', account: 'missing', active: null, nativeProtocol: 'responses', gatewayActive: false, liveCount: 0 },
+    { backend: 'acp:agy', label: 'acp:agy', installed: true, mode: 'one', account: 'missing', active: null, nativeProtocol: 'gemini', gatewayActive: false, liveCount: 0 },
+    { backend: 'acp:pi', label: 'acp:pi', installed: true, mode: 'many', account: 'missing', active: null, nativeProtocol: 'multi', gatewayActive: false, liveCount: 0 },
   ]);
+  assert.ok(listed.result.targets.every(t => ['ok', 'missing', 'unknown'].includes(t.oauth)));
 });
 
 test('pi holds a channel as its own provider key or as a custom endpoint, and lets either go', async t => {

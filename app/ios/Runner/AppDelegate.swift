@@ -13,6 +13,8 @@ import UserNotifications
   ) -> Bool {
     // Before launch finishes, or the tap that launched the app is lost.
     UNUserNotificationCenter.current().delegate = NotifyTaps.shared
+    IOSBackgroundProtection.playAudioPlayer = { DshAudioTryAudioPlayerPlay($0) == nil }
+    IOSBackgroundProtection.stopAudioPlayer = { _ = DshAudioTryAudioPlayerStop($0) }
     // 停止 on the live activity can launch the app in the background.
     IOSLiveActivity.shared.prepare()
     forgetPreviousInstall()

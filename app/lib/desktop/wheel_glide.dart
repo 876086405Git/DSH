@@ -37,6 +37,13 @@ class WheelGlide {
     if (event is! PointerScrollEvent || event.kind != PointerDeviceKind.mouse) return false;
     final delta = event.scrollDelta;
     if (delta.distance < _notch) return false;
+    final from = _from;
+    if (from != null &&
+        (from.viewId != event.viewId ||
+            from.device != event.device ||
+            (from.position - event.position).distance > 80)) {
+      _left = Offset.zero;
+    }
     // Turned the other way: what was left of the old way is dropped.
     _left = Offset(
       _left.dx * delta.dx < 0 ? delta.dx : _left.dx + delta.dx,

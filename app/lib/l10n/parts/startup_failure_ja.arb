@@ -1,0 +1,6 @@
+{
+  "phoneStartupFailureStopping": "起動に失敗しました。停止しています",
+  "phoneStartupFailureStoppingDetail": "起動に失敗しました。停止しています。{reason}",
+  "phoneStartupTokenTimeout": "起動がタイムアウトしました（180秒間起動トークンを受信できませんでした）。ログを確認してください。",
+  "phoneStartupPortNotReady": "起動トークンは受信しましたが、ローカルポートの準備が整っていません。ログを確認してください。"
+}

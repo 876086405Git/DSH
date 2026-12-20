@@ -1,0 +1,10 @@
+{
+  "fileImageName": "이미지",
+  "fileSharedText": "공유된 텍스트.txt",
+  "fileChatFallback": "채팅",
+  "fileUploadToHost": "컴퓨터로 파일 전송",
+  "fileUploadToHostHint": "컴퓨터의 이 채팅 워크스페이스로 압축 없이 원본 그대로 보내요",
+  "fileUploadProgress": "전송 중 {done}/{total}: {name}",
+  "fileUploadDone": "컴퓨터로 전송 완료: {names}",
+  "fileUploadFailed": "컴퓨터로 전송하지 못했어요"
+}

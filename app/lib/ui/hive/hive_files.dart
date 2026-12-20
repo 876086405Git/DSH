@@ -20,6 +20,36 @@ import '../theme/theme.dart';
 String hiveFileSize(int bytes) =>
     bytes >= 1 << 20 ? '${(bytes / (1 << 20)).toStringAsFixed(1)} MB' : '${(bytes / 1024).ceil()} KB';
 
+/// Admits [picked] into a Hive room tray already holding [held] under [limits],
+/// returning what fits and the first problem message for anything rejected.
+({List<DraftAttachment> ok, String? problem}) admitHiveDrafts(
+  HiveAttachmentLimits limits,
+  List<DraftAttachment> held,
+  Iterable<DraftAttachment> picked, {
+  String? problem,
+}) {
+  final room = limits.maxFiles - held.length;
+  var total = totalAttachmentBytes(held);
+  final ok = <DraftAttachment>[];
+  for (final file in picked) {
+    if (file.size == 0) {
+      problem ??= appL10n.stateAttachmentEmpty(file.name);
+      continue;
+    }
+    if (file.size > limits.maxFileBytes || total + file.size > limits.maxMessageBytes) {
+      problem ??= appL10n.hiveFilesTooBig(hiveFileSize(limits.maxFileBytes));
+      continue;
+    }
+    if (ok.length < room) {
+      total += file.size;
+      ok.add(file);
+    } else {
+      problem ??= appL10n.hiveFilesTooMany(limits.maxFiles);
+    }
+  }
+  return (ok: ok, problem: problem);
+}
+
 /// The + key: asks for pictures or files and hands over what fits [limits]; what does not
 /// is said in a line.
 class HiveAttachKey extends ConsumerWidget {
@@ -58,7 +88,7 @@ class HiveAttachKey extends ConsumerWidget {
         ],
       ),
     );
-    if (images == null) return;
+    if (!context.mounted || images == null) return;
     final picker = ref.read(attachmentPickerProvider);
     final List<DraftAttachment> picked;
     try {
@@ -66,25 +96,16 @@ class HiveAttachKey extends ConsumerWidget {
           ? await picker.pickImages(limit: room)
           : (await picker.pickFiles(limit: room, heldBytes: totalAttachmentBytes(held))).attachments;
     } catch (_) {
+      if (!context.mounted) return;
       messenger?.showSnackBar(SnackBar(content: Text(l10n.hiveFilesFailed)));
       return;
     }
-    // What the Host would refuse stays out, and is said.
-    var total = totalAttachmentBytes(held);
-    final taken = <DraftAttachment>[];
-    var left = 0;
-    for (final file in picked.take(room)) {
-      if (file.size > limits.maxFileBytes || total + file.size > limits.maxMessageBytes) {
-        left++;
-        continue;
-      }
-      total += file.size;
-      taken.add(file);
+    if (!context.mounted) return;
+    final (:ok, :problem) = admitHiveDrafts(limits, held, picked);
+    if (problem != null) {
+      messenger?.showSnackBar(SnackBar(content: Text(problem)));
     }
-    if (left > 0) {
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.hiveFilesTooBig(hiveFileSize(limits.maxFileBytes)))));
-    }
-    if (taken.isNotEmpty) onPicked(taken);
+    if (ok.isNotEmpty) onPicked(ok);
   }
 
   @override

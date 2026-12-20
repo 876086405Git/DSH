@@ -927,7 +927,7 @@ void main() {
       expect(await other.listSessions(), hasLength(1), reason: 'the winner keeps working');
     });
 
-    test('connecting another Host closes the previous client', () async {
+    test('connecting another Host keeps both live; reconnecting the same Host replaces it', () async {
       final target = await signInAndFindHost();
       final second = await FakeRemoteHost.start(server, name: 'Second');
       addTearDown(second.close);
@@ -935,10 +935,20 @@ void main() {
       final first = await account.connectHost(target, muxOptions: fastMux);
       final hosts = await account.listHosts();
       final client = await account.connectHost(hosts.firstWhere((h) => h.id == second.deviceId), muxOptions: fastMux);
-      expect(first.mux.state, DshConnectionState.closed);
+      expect(first.mux.state, DshConnectionState.connected);
+      expect(account.clientForHost(target.id), same(first));
+      expect(account.clientForHost(second.deviceId), same(client));
       expect(account.activeClient, same(client));
+      expect(await first.listSessions(), hasLength(1));
       expect(await client.listSessions(), hasLength(1));
+
+      final replaced = await account.connectHost(target, muxOptions: fastMux);
+      expect(first.mux.state, DshConnectionState.closed);
+      expect(replaced.mux.state, DshConnectionState.connected);
+      expect(client.mux.state, DshConnectionState.connected);
+
       await client.close();
+      await replaced.close();
       await _eventually(() => account.activeClient == null);
     });
   });

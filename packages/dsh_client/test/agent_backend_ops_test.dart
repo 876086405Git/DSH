@@ -542,6 +542,425 @@ void main() {
       {'op': 'mode', 'key': 'claude/s1', 'mode': 'default'},
     ]);
   });
+
+  test('model channels parse legacy defaults and extended gateway/slot/header/oauth fields', () async {
+    final (socket, channel) = fixture();
+
+    // Legacy Host payload: omits new channel/target fields and gateway status.
+    socket.result = {
+      'channels': [
+        {
+          'id': 'legacy-key',
+          'name': 'Legacy',
+          'endpoints': {'anthropic': 'https://api.example.com'},
+          'models': ['m1'],
+          'keyTail': 'abcd',
+          'fits': ['claude'],
+          'uses': ['claude'],
+        },
+        {
+          'id': 'empty-key',
+          'name': 'NoKey',
+          'endpoints': {'openai': 'https://open.example.com/v1'},
+          'keyTail': '',
+        },
+      ],
+      'targets': [
+        {'backend': 'claude', 'label': 'Claude', 'installed': true, 'mode': 'one', 'account': 'ok'},
+        {'backend': 'codex', 'label': 'Codex', 'installed': true, 'mode': 'one', 'account': 'missing'},
+        {'backend': 'acp:agy', 'label': 'AGY', 'installed': true, 'mode': 'one'},
+        {'backend': 'acp:gemini', 'label': 'Gemini', 'installed': false, 'mode': 'one', 'account': 'missing'},
+        {'backend': 'acp:qwen', 'label': 'Qwen', 'installed': true, 'mode': 'one', 'account': 'unknown'},
+        {'backend': 'acp:pi', 'label': 'Pi', 'installed': true, 'mode': 'many', 'account': 'ok'},
+        {'backend': 'acp:custom-foo', 'label': 'Custom', 'installed': true, 'mode': 'one'},
+      ],
+    };
+    final legacy = await channel.modelChannels();
+    expect(legacy.gateway, isNull);
+    final c0 = legacy.channels[0];
+    expect((c0.note, c0.authHeader, c0.transport, c0.hasKey), ('', 'auto', 'direct', true));
+    expect(c0.modelSlots, isEmpty);
+    expect(c0.headers, isEmpty);
+    expect(c0.extraEnv, isEmpty);
+    expect(c0.fallbackIds, isEmpty);
+    expect(legacy.channels[1].hasKey, isFalse);
+    expect(
+      legacy.targets.map((t) => (t.backend, t.oauth, t.oauthDetail, t.nativeProtocol, t.active, t.gatewayActive, t.liveCount)),
+      [
+        ('claude', 'ok', null, 'anthropic', null, false, 0),
+        ('codex', 'missing', null, 'responses', null, false, 0),
+        ('acp:agy', 'unknown', null, 'gemini', null, false, 0),
+        ('acp:gemini', 'missing', null, 'gemini', null, false, 0),
+        ('acp:qwen', 'unknown', null, 'openai', null, false, 0),
+        ('acp:pi', 'ok', null, 'multi', null, false, 0),
+        ('acp:custom-foo', 'unknown', null, 'multi', null, false, 0),
+      ],
+    );
+
+    // Const constructors default to gateway transport and derive hasKey/oauth/nativeProtocol.
+    const draft = ModelChannel(id: 'draft', name: 'Draft', keyTail: '9999');
+    expect((draft.transport, draft.authHeader, draft.hasKey, draft.note), ('gateway', 'auto', true, ''));
+    const noKeyDraft = ModelChannel(id: 'draft2', name: 'Draft2');
+    expect(noKeyDraft.hasKey, isFalse);
+    const targetDraft = ModelChannelTarget(backend: 'codex', label: 'Codex', account: 'ok');
+    expect((targetDraft.oauth, targetDraft.nativeProtocol, targetDraft.gatewayActive, targetDraft.liveCount), ('ok', 'responses', false, 0));
+
+    // Full new Host payload with gateway status, routes, slots, headers, env, fallbacks, independent OAuth.
+    socket.result = {
+      'channels': [
+        {
+          'id': 'relay',
+          'name': 'My Relay',
+          'endpoints': {'openai': 'https://relay.example.com/v1'},
+          'models': ['gpt-5', 'claude-sonnet'],
+          'keyTail': '1234',
+          'hasKey': true,
+          'fits': ['claude', 'codex', 'acp:qwen'],
+          'uses': ['claude', 'codex'],
+          'note': 'primary pool',
+          'modelSlots': {'default': 'claude-sonnet', 'opus': 'claude-opus', 'fast': 'claude-haiku'},
+          'authHeader': 'x-api-key',
+          'headers': {'X-Tenant': 'team-a', 'bad': 42},
+          'extraEnv': {'DISABLE_TELEMETRY': '1'},
+          'transport': 'gateway',
+          'fallbackIds': ['backup-1', 'backup-2'],
+        },
+      ],
+      'targets': [
+        {
+          'backend': 'claude',
+          'label': 'Claude Code',
+          'installed': true,
+          'mode': 'one',
+          'active': 'relay',
+          'account': 'ok',
+          'oauth': 'missing',
+          'oauthDetail': 'no local credentials',
+          'nativeProtocol': 'anthropic',
+          'gatewayActive': true,
+          'liveCount': 2,
+        },
+      ],
+      'gateway': {
+        'running': true,
+        'host': '127.0.0.1',
+        'port': 43120,
+        'routes': [
+          {
+            'backend': 'claude',
+            'channelId': 'relay',
+            'channelName': 'My Relay',
+            'upstreamProtocol': 'openai',
+            'translated': true,
+            'requests': 14,
+            'failovers': 1,
+            'lastError': 'HTTP 429',
+            'lastLatencyMs': 185.6,
+          },
+        ],
+      },
+    };
+    final full = await channel.modelChannels();
+    final relay = full.channels.single;
+    expect((relay.note, relay.authHeader, relay.transport, relay.hasKey), ('primary pool', 'x-api-key', 'gateway', true));
+    expect(relay.fallbackIds, ['backup-1', 'backup-2']);
+    expect(relay.modelSlots, {'default': 'claude-sonnet', 'opus': 'claude-opus', 'fast': 'claude-haiku'});
+    expect(relay.headers, {'X-Tenant': 'team-a'});
+    expect(relay.extraEnv, {'DISABLE_TELEMETRY': '1'});
+
+    final claudeTarget = full.targets.single;
+    expect(
+      (claudeTarget.backend, claudeTarget.active, claudeTarget.account, claudeTarget.oauth, claudeTarget.oauthDetail,
+          claudeTarget.nativeProtocol, claudeTarget.gatewayActive, claudeTarget.liveCount),
+      ('claude', 'relay', 'ok', 'missing', 'no local credentials', 'anthropic', true, 2),
+    );
+
+    final gw = full.gateway!;
+    expect((gw.running, gw.host, gw.port), (true, '127.0.0.1', 43120));
+    final route = gw.routeFor('claude')!;
+    expect(
+      (route.backend, route.channelId, route.channelName, route.upstreamProtocol, route.translated, route.requests,
+          route.failovers, route.lastError, route.lastLatencyMs),
+      ('claude', 'relay', 'My Relay', 'openai', true, 14, 1, 'HTTP 429', 186),
+    );
+    expect(gw.routeFor('codex'), isNull);
+  });
+
+  test('saveModelChannel, switchModelChannel, listChannelModels, testModelChannel and gatewayStatus wire contract', () async {
+    final (socket, channel) = fixture();
+    const savedRow = {
+      'id': 'relay',
+      'name': 'Relay',
+      'endpoints': {'openai': 'https://relay.example.com/v1'},
+      'models': ['m1'],
+      'keyTail': 'wxyz',
+      'transport': 'gateway',
+      'uses': ['codex'],
+    };
+
+    // saveModelChannel omits null optional params and sends explicitly provided ones (including empty clearing values).
+    socket.result = {'channel': savedRow};
+    await channel.saveModelChannel(name: 'Relay', endpoints: {'openai': 'https://relay.example.com/v1'}, key: 'sk-1');
+    await channel.saveModelChannel(
+      id: 'relay',
+      name: 'Relay',
+      endpoints: {'openai': 'https://relay.example.com/v1'},
+      models: ['m1'],
+      note: 'corp relay',
+      modelSlots: {'default': 'm1', 'fast': 'm-fast'},
+      authHeader: 'bearer',
+      headers: {'X-Org': 'eng'},
+      extraEnv: {'FOO': 'bar'},
+      transport: 'gateway',
+      fallbackIds: ['backup'],
+    );
+    await channel.saveModelChannel(
+      id: 'relay',
+      name: 'Relay',
+      endpoints: {'openai': 'https://relay.example.com/v1'},
+      note: '',
+      headers: const {},
+      fallbackIds: const [],
+    );
+
+    expect(socket.sent[0]..remove('id'), {
+      'op': 'channel-save',
+      'name': 'Relay',
+      'endpoints': {'openai': 'https://relay.example.com/v1'},
+      'models': <String>[],
+      'key': 'sk-1',
+    });
+    expect(socket.sent[1]..remove('id'), {
+      'op': 'channel-save',
+      'channelId': 'relay',
+      'name': 'Relay',
+      'endpoints': {'openai': 'https://relay.example.com/v1'},
+      'models': ['m1'],
+      'note': 'corp relay',
+      'modelSlots': {'default': 'm1', 'fast': 'm-fast'},
+      'authHeader': 'bearer',
+      'headers': {'X-Org': 'eng'},
+      'extraEnv': {'FOO': 'bar'},
+      'transport': 'gateway',
+      'fallbackIds': ['backup'],
+    });
+    expect(socket.sent[2]..remove('id'), {
+      'op': 'channel-save',
+      'channelId': 'relay',
+      'name': 'Relay',
+      'endpoints': {'openai': 'https://relay.example.com/v1'},
+      'models': <String>[],
+      'note': '',
+      'headers': <String, String>{},
+      'fallbackIds': <String>[],
+    });
+
+    // switchModelChannel switches to a channel and back to official OAuth (channelId: null).
+    socket.result = {
+      'channels': [savedRow],
+      'targets': [
+        {'backend': 'codex', 'label': 'Codex', 'installed': true, 'mode': 'one', 'active': 'relay', 'oauth': 'ok'},
+      ],
+      'hotSwitched': true,
+      'restartRequired': false,
+      'closedLive': 0,
+    };
+    final switched = await channel.switchModelChannel(channelId: 'relay', backend: 'codex');
+    expect((switched.hotSwitched, switched.restartRequired, switched.closedLive), (true, false, 0));
+    expect(switched.state.usedBy('codex')?.id, 'relay');
+    expect(switched.state.targets.single.active, 'relay');
+
+    // Legacy useModelChannel also handles a Host reply containing only {channels, targets}.
+    final legacyUse = await channel.useModelChannel('relay', 'codex', on: true);
+    expect(legacyUse.id, 'relay');
+
+    socket.result = {
+      'channels': <Object?>[],
+      'targets': [
+        {'backend': 'codex', 'label': 'Codex', 'installed': true, 'mode': 'one', 'active': null, 'oauth': 'ok'},
+      ],
+      'hotSwitched': false,
+      'restartRequired': true,
+      'closedLive': 2,
+    };
+    final toOauth = await channel.switchModelChannel(channelId: null, backend: 'codex', restartLive: true);
+    expect((toOauth.hotSwitched, toOauth.restartRequired, toOauth.closedLive), (false, true, 2));
+    expect(toOauth.state.targets.single.active, isNull);
+
+    expect(socket.sent[3]..remove('id'), {
+      'op': 'channel-use',
+      'channelId': 'relay',
+      'backend': 'codex',
+      'on': true,
+      'restartLive': false,
+    });
+    expect(socket.sent[5]..remove('id'), {
+      'op': 'channel-use',
+      'channelId': null,
+      'backend': 'codex',
+      'on': false,
+      'restartLive': true,
+    });
+
+    // listChannelModels accepts channelId, authHeader, headers without key.
+    socket.result = {'models': ['m1', 'm2']};
+    expect(
+      await channel.listChannelModels(
+        {'openai': 'https://relay.example.com/v1'},
+        channelId: 'relay',
+        authHeader: 'x-api-key',
+        headers: {'X-Org': 'eng'},
+      ),
+      ['m1', 'm2'],
+    );
+    expect(socket.sent[6]..remove('id'), {
+      'op': 'channel-models',
+      'channelId': 'relay',
+      'endpoints': {'openai': 'https://relay.example.com/v1'},
+      'authHeader': 'x-api-key',
+      'headers': {'X-Org': 'eng'},
+    });
+
+    // testModelChannel: saved channel success & draft failure.
+    socket.result = {
+      'ok': true,
+      'status': 200,
+      'latencyMs': 94,
+      'method': 'models',
+      'protocol': 'openai',
+      'models': ['m1', 'm2'],
+    };
+    final okTest = await channel.testModelChannel(channelId: 'relay');
+    expect(
+      (okTest.ok, okTest.status, okTest.latencyMs, okTest.method, okTest.protocol, okTest.modelCount),
+      (true, 200, 94, 'models', 'openai', 2),
+    );
+    expect(okTest.models, ['m1', 'm2']);
+    socket.result = {
+      'ok': false,
+      'status': 401,
+      'latencyMs': 41,
+      'method': 'chat',
+      'protocol': 'anthropic',
+      'error': 'unauthorized',
+      'hint': 'check auth header',
+    };
+    final failTest = await channel.testModelChannel(
+      protocol: 'anthropic',
+      baseUrl: 'https://relay.example.com',
+      key: 'sk-bad',
+      model: 'claude-sonnet',
+      authHeader: 'x-api-key',
+      headers: {'X-Env': 'prod'},
+      probe: 'chat',
+    );
+    expect(
+      (failTest.ok, failTest.status, failTest.latencyMs, failTest.method, failTest.protocol, failTest.modelCount,
+          failTest.error, failTest.hint),
+      (false, 401, 41, 'chat', 'anthropic', null, 'unauthorized', 'check auth header'),
+    );
+    expect(socket.sent[7]..remove('id'), {'op': 'channel-test', 'channelId': 'relay', 'probe': 'auto'});
+    expect(socket.sent[8]..remove('id'), {
+      'op': 'channel-test',
+      'protocol': 'anthropic',
+      'baseUrl': 'https://relay.example.com',
+      'key': 'sk-bad',
+      'model': 'claude-sonnet',
+      'authHeader': 'x-api-key',
+      'headers': {'X-Env': 'prod'},
+      'probe': 'chat',
+    });
+
+    // gatewayStatus parses running and stopped payloads.
+    socket.result = {
+      'running': true,
+      'host': '127.0.0.1',
+      'port': 51000,
+      'routes': [
+        {'backend': 'codex', 'channelId': 'relay', 'channelName': 'Relay', 'upstreamProtocol': 'openai', 'translated': true},
+      ],
+    };
+    final running = await channel.gatewayStatus();
+    expect((running.running, running.host, running.port, running.routes.single.translated), (true, '127.0.0.1', 51000, true));
+
+    socket.result = <String, Object?>{};
+    final stopped = await channel.gatewayStatus();
+    expect((stopped.running, stopped.host, stopped.port), (false, '127.0.0.1', 0));
+    expect(stopped.routes, isEmpty);
+    expect(socket.sent[9]..remove('id'), {'op': 'gateway-status'});
+  });
+
+  test('AgentBackendInfo activeChannel suppresses signInMissing and preserves independent oauth state', () {
+    const base = {'id': 'claude', 'label': 'Claude Code', 'kind': 'native', 'installed': true, 'auth': 'missing'};
+    final legacy = AgentBackendInfo.fromJson(base);
+    expect((legacy.activeChannel, legacy.oauth, legacy.signInMissing), (null, null, true));
+
+    final viaChannel = AgentBackendInfo.fromJson({
+      ...base,
+      'oauth': 'missing',
+      'activeChannel': {
+        'id': 'deepseek',
+        'name': 'DeepSeek',
+        'transport': 'gateway',
+        'protocol': 'anthropic',
+        'host': 'api.deepseek.com',
+      },
+    });
+    expect(viaChannel.signInMissing, isFalse);
+    expect(viaChannel.oauth, 'missing');
+    expect(
+      (viaChannel.activeChannel?.id, viaChannel.activeChannel?.name, viaChannel.activeChannel?.transport,
+          viaChannel.activeChannel?.protocol, viaChannel.activeChannel?.host),
+      ('deepseek', 'DeepSeek', 'gateway', 'anthropic', 'api.deepseek.com'),
+    );
+  });
+
+  test('new model-channel and gateway ops forward cleanly over remote carrier', () async {
+    final calls = <Map<String, Object?>>[];
+    Object? nextResult = <String, Object?>{};
+    final carrier = _RemoteCarrier((endpoint, args) {
+      expect(endpoint, agentBackendsCallEndpoint);
+      final req = (args['request']! as Map).cast<String, Object?>();
+      calls.add(req);
+      return {'ok': true, 'result': nextResult};
+    });
+    final client = DshClient.withCarrier(carrier);
+    addTearDown(client.close);
+    final channel = client.openAgentChannel();
+    addTearDown(channel.dispose);
+
+    nextResult = {'ok': true, 'latencyMs': 33, 'method': 'models', 'protocol': 'openai', 'models': ['m1']};
+    expect((await channel.testModelChannel(channelId: 'relay')).ok, isTrue);
+
+    nextResult = {'running': true, 'port': 40001, 'routes': <Object?>[]};
+    expect((await channel.gatewayStatus()).port, 40001);
+
+    nextResult = {'channels': <Object?>[], 'targets': <Object?>[], 'hotSwitched': true, 'closedLive': 0};
+    expect((await channel.switchModelChannel(channelId: null, backend: 'claude')).hotSwitched, isTrue);
+
+    expect(calls, [
+      {'op': 'channel-test', 'channelId': 'relay', 'probe': 'auto'},
+      {'op': 'gateway-status'},
+      {'op': 'channel-use', 'channelId': null, 'backend': 'claude', 'on': false, 'restartLive': false},
+    ]);
+  });
+
+  test('listChannelModels omits empty endpoints for a saved channel so the Host uses stored endpoints', () async {
+    final (socket, channel) = fixture();
+    socket.result = {'models': ['m1']};
+
+    expect(await channel.listChannelModels(const {}, channelId: 'relay'), ['m1']);
+    expect(await channel.listChannelModels(const {}, id: 'relay', authHeader: 'bearer'), ['m1']);
+    expect(await channel.listChannelModels(const {}, key: 'sk-draft'), ['m1']);
+    expect(await channel.listChannelModels({'openai': 'https://override.example.com/v1'}, channelId: 'relay'), ['m1']);
+
+    expect(socket.sent.map((r) => {...r}..remove('id')), [
+      {'op': 'channel-models', 'channelId': 'relay'},
+      {'op': 'channel-models', 'channelId': 'relay', 'authHeader': 'bearer'},
+      {'op': 'channel-models', 'endpoints': <String, String>{}, 'key': 'sk-draft'},
+      {'op': 'channel-models', 'channelId': 'relay', 'endpoints': {'openai': 'https://override.example.com/v1'}},
+    ]);
+  });
 }
 
 class _RemoteCarrier extends DshCarrier {

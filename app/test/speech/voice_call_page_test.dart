@@ -39,6 +39,7 @@ void main() {
     bool still = false,
     void Function()? opened,
     String said = '这周末北京天气怎么样',
+    FakeCloud? cloud,
   }) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
@@ -68,7 +69,7 @@ void main() {
         ),
         overrides: [
           speechAudioProvider.overrideWithValue(audio),
-          callRecognizerProvider.overrideWithValue(() async => FakeCloud(said)),
+          callRecognizerProvider.overrideWithValue(() async => cloud ?? FakeCloud(said)),
           voiceBridgeProvider.overrideWithValue(FakeVoiceBridge()),
           deepSeekSpeechProvider.overrideWithValue(() async => FakeDeepSeek()),
           ...extra,
@@ -571,6 +572,38 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('call-hang-up')));
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 200));
+    }
+  });
+
+  testWidgets('TTS playback failure shows 朗读失败 instead of 识别失败, while ASR failure shows 识别失败', (tester) async {
+    final cloud = FakeCloud('这周末北京天气怎么样');
+    final (audio, conversation) = await pumpCall(tester, cloud: cloud);
+    audio.emit(const SpeechStart(over: false));
+    audio.emit(Utterance(Uint8List(32044), const Duration(seconds: 2)));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    conversation.reply('北京晴，最高二十度。', done: true);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    final id = RegExp(r'^open:(\S+):call=true$').firstMatch(audio.calls.lastWhere((c) => c.startsWith('open:')))![1]!;
+    audio.emit(PlayEvent(id, PlayPhase.error));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('call-error'))).data, '朗读失败');
+
+    // A subsequent recognition failure still reports 识别失败.
+    cloud.fail = const DeepSeekSpeechError(DeepSeekSpeechFailure.protocol);
+    audio.emit(const SpeechStart(over: false));
+    audio.emit(Utterance(Uint8List(32044), const Duration(seconds: 2)));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(tester.widget<Text>(find.byKey(const ValueKey('call-error'))).data, '识别失败');
+
+    await tester.tap(find.byKey(const ValueKey('call-hang-up')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
     }
   });
 }

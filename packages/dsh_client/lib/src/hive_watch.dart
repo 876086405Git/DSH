@@ -79,6 +79,7 @@ class HiveHostView {
     this.attachments,
     this.isPhone = false,
     this.neighbours = const [],
+    this.deletedRooms = const {},
   });
 
   static const empty = HiveHostView(id: '', name: '', agents: [], sessions: [], rooms: {}, talk: []);
@@ -104,6 +105,9 @@ class HiveHostView {
 
   /// Other reachable Hosts discovered behind this Host over the [HiveNode] mesh.
   final List<HiveHostView> neighbours;
+
+  /// Room ids tombstoned as deleted on this Host so stale copies on other devices do not resurrect them.
+  final Set<String> deletedRooms;
 }
 
 class _NeighbourWatch {
@@ -112,6 +116,7 @@ class _NeighbourWatch {
   final String nodeId;
   final feeds = <String, FeedSubscription>{};
   final rooms = <String, RoomLog>{};
+  final deletedRooms = <String>{};
   List<HiveTalk> talk = [];
   JsonMap here = const {};
   bool gone = false;
@@ -133,6 +138,7 @@ class HiveWatch {
   final _changes = StreamController<HiveHostView>.broadcast();
   final _feeds = <String, FeedSubscription>{};
   final _rooms = <String, RoomLog>{};
+  final _deletedRooms = <String>{};
   final _neighbours = <String, _NeighbourWatch>{};
   List<HiveTalk> _talk = [];
   JsonMap _here = const {};
@@ -183,6 +189,7 @@ class HiveWatch {
       neighbour.close();
     }
     _neighbours.clear();
+    _deletedRooms.clear();
     _talk = [];
     _host = host;
     final supported = Completer<bool>();
@@ -193,7 +200,13 @@ class HiveWatch {
         for (final entry in entries) {
           final body = asMapOrEmpty(entry.body);
           if (asMap(body['here']) case final here?) _here = here;
-          if (asString(body['room']) case final room?) _followRoom(room);
+          if (asString(body['room']) case final room?) {
+            if (body['deleted'] == true) {
+              _dropRoom(room);
+            } else if (!_deletedRooms.contains(room)) {
+              _followRoom(room);
+            }
+          }
         }
       },
       onGone: () {
@@ -201,8 +214,7 @@ class HiveWatch {
       },
     );
     _follow('talk', (entries, change) {
-      if (change.reset) _talk = [];
-      _talk = [..._talk, for (final entry in entries) ?_talkOf(entry.body)];
+      _talk = _mergeTalk(change.reset ? const [] : _talk, entries);
     }, onGone: () {});
     _syncNeighbours();
     return supported.future.timeout(const Duration(seconds: 20), onTimeout: () => true);
@@ -253,8 +265,7 @@ class HiveWatch {
                 neighbour.feeds['talk'] = node.subscribe(
                   '${neighbour.nodeId}/talk',
                   (talkEntries, change) {
-                    if (change.reset) neighbour.talk = [];
-                    neighbour.talk = [...neighbour.talk, for (final entry in talkEntries) ?_talkOf(entry.body)];
+                    neighbour.talk = _mergeTalk(change.reset ? const [] : neighbour.talk, talkEntries);
                     _tell();
                   },
                   onGone: () => neighbour.feeds.remove('talk'),
@@ -262,7 +273,15 @@ class HiveWatch {
               }
             }
           }
-          if (asString(body['room']) case final room?) _followNeighbourRoom(neighbour, room);
+          if (asString(body['room']) case final room?) {
+            if (body['deleted'] == true) {
+              neighbour.deletedRooms.add(room);
+              neighbour.feeds.remove('t/$room')?.close();
+              neighbour.rooms.remove(room);
+            } else if (!neighbour.deletedRooms.contains(room)) {
+              _followNeighbourRoom(neighbour, room);
+            }
+          }
         }
         _tell();
       },
@@ -277,19 +296,31 @@ class HiveWatch {
   }
 
   void _followNeighbourRoom(_NeighbourWatch neighbour, String id) {
-    if (neighbour.feeds.containsKey('t/$id')) return;
+    if (neighbour.feeds.containsKey('t/$id') || neighbour.deletedRooms.contains(id)) return;
     final log = neighbour.rooms.putIfAbsent(id, RoomLog.new);
     neighbour.feeds['t/$id'] = _channel._feeds.node.subscribe(
       '${neighbour.nodeId}/t/$id',
       (entries, _) {
         for (final entry in entries) {
           // File/made `here` is relative to the directly linked Host that answers `room-file`/`room-made`.
-          if (RoomRecord.fromJson(entry.body, host: () => asString(_here['id'])) case final record?) log.know(record);
+          if (RoomRecord.fromJson(entry.body, host: () => asString(_here['id'])) case final record?) {
+            log.know(record);
+            if (record.deleted) {
+              neighbour.deletedRooms.add(id);
+              neighbour.rooms.remove(id);
+            }
+          }
         }
         _tell();
       },
       onGone: () => neighbour.feeds.remove('t/$id'),
     );
+  }
+
+  void _dropRoom(String id) {
+    _deletedRooms.add(id);
+    _feeds.remove('t/$id')?.close();
+    _rooms.remove(id);
   }
 
   void _follow(String name, void Function(List<FeedEntry>, FeedChange) take, {required void Function() onGone}) {
@@ -300,12 +331,15 @@ class HiveWatch {
   }
 
   void _followRoom(String id) {
-    if (_feeds.containsKey('t/$id')) return;
+    if (_feeds.containsKey('t/$id') || _deletedRooms.contains(id)) return;
     final log = _rooms.putIfAbsent(id, RoomLog.new);
     _follow('t/$id', (entries, _) {
       // A record is known by its id: reading the feed again brings nothing twice.
       for (final entry in entries) {
-        if (RoomRecord.fromJson(entry.body, host: () => asString(_here['id'])) case final record?) log.know(record);
+        if (RoomRecord.fromJson(entry.body, host: () => asString(_here['id'])) case final record?) {
+          log.know(record);
+          if (record.deleted) _dropRoom(id);
+        }
       }
     }, onGone: () {});
   }
@@ -327,6 +361,11 @@ class HiveWatch {
     );
   }
 
+  static List<HiveTalk> _mergeTalk(List<HiveTalk> previous, List<FeedEntry> entries) {
+    final talk = [...previous, for (final entry in entries) ?_talkOf(entry.body)];
+    return talk.length > 500 ? talk.sublist(talk.length - 500) : talk;
+  }
+
   static HiveTalk? _talkOf(Object? json) {
     final map = asMap(json), from = asString(map?['from']), to = asString(map?['to']);
     if (map == null || from == null || to == null) return null;
@@ -345,8 +384,14 @@ class HiveWatch {
     Map<String, RoomLog> rooms,
     List<HiveTalk> talk, {
     List<HiveHostView> neighbours = const [],
+    Set<String> deletedRooms = const {},
   }) {
     int last(RoomLog log) => log.all.lastOrNull?.time ?? 0;
+    final deleted = {
+      ...deletedRooms,
+      for (final entry in rooms.entries)
+        if (entry.value.view().deleted) entry.key,
+    };
     return HiveHostView(
       id: asString(here['id']) ?? '',
       name: asString(here['name']) ?? '',
@@ -381,7 +426,9 @@ class HiveWatch {
               syntheticBypass: session['syntheticBypass'] == true,
             ),
       ],
-      rooms: Map.fromEntries(rooms.entries.toList()..sort((a, b) => last(b.value) - last(a.value))),
+      rooms: Map.fromEntries(
+        rooms.entries.where((e) => !deleted.contains(e.key)).toList()..sort((a, b) => last(b.value) - last(a.value)),
+      ),
       talk: talk,
       attachments: switch (asMap(here['files'])) {
         final files? => (
@@ -393,6 +440,7 @@ class HiveWatch {
       },
       isPhone: here['phone'] == true,
       neighbours: neighbours,
+      deletedRooms: Set.unmodifiable(deleted),
     );
   }
 
@@ -406,9 +454,11 @@ class HiveWatch {
       if (neighbour.gone) continue;
       final id = asString(neighbour.here['id']) ?? '';
       if (id.isEmpty || !seenHosts.add(id)) continue;
-      neighbours.add(_viewOf(neighbour.here, neighbour.rooms, neighbour.talk));
+      neighbours.add(
+        _viewOf(neighbour.here, neighbour.rooms, neighbour.talk, deletedRooms: neighbour.deletedRooms),
+      );
     }
-    view = _viewOf(_here, _rooms, _talk, neighbours: neighbours);
+    view = _viewOf(_here, _rooms, _talk, neighbours: neighbours, deletedRooms: _deletedRooms);
     _changes.add(view);
   });
 
@@ -459,6 +509,31 @@ class HiveWatch {
   /// Changes [seat]'s permission mode in [room] and applies it to its session.
   Future<void> setSeatMode(String room, String seat, String mode) =>
       _channel.request('room-seat-mode', {'room': room, 'seat': seat, 'mode': mode});
+
+  /// Removes [seat] from [room] and frees any tasks it currently holds.
+  Future<void> removeSeat(String room, String seat) =>
+      _channel.request('room-seat-remove', {'room': room, 'seat': seat});
+
+  /// Renames [seat] in [room] without resetting its active session; an empty [name] clears it.
+  Future<void> renameSeat(String room, String seat, String name) =>
+      _channel.request('room-seat-rename', {'room': room, 'seat': seat, 'name': name});
+
+  /// Rebinds [seat] in [room] to a fresh session, another [session] handle, or another [agent].
+  Future<void> rebindSeat(
+    String room,
+    String seat, {
+    String? agent,
+    String? session,
+    String? cwd,
+    String? mode,
+  }) => _channel.request('room-seat-rebind', {
+    'room': room,
+    'seat': seat,
+    'agent': ?agent,
+    'session': ?session,
+    'cwd': ?cwd,
+    'mode': ?mode,
+  });
 
   /// Speaks in a room: to everybody, or to the seat [to], with [attachments] if any. Only for a Host
   /// that takes them ([HiveHostView.attachments]): an older one would drop them without a word.
@@ -521,6 +596,13 @@ class HiveWatch {
 
   /// Everybody in it stops until the person speaks there again.
   Future<void> stopRoom(String room) => _channel.request('room-stop', {'room': room});
+
+  /// Permanently deletes [room] and stops any active work in it.
+  Future<void> deleteRoom(String room) async {
+    await _channel.request('room-delete', {'room': room});
+    _dropRoom(room);
+    _tell();
+  }
 
   Future<void> dispose() async {
     _closed = true;

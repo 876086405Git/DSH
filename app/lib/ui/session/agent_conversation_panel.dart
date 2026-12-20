@@ -36,10 +36,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/native/native_model.dart';
+import '../../plugins/native/native_state.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_settings_state.dart';
 import '../../state/connection_state.dart';
+import '../../state/hosts_state.dart';
 import '../../state/quick_panel_state.dart';
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/workspaces_state.dart';
@@ -67,8 +70,14 @@ import '../common/sheet_title_bar.dart';
 import '../common/side_insets.dart';
 import '../common/status_dot.dart' show StatusTone;
 import '../common/think_glyph.dart';
+import '../plugins/canvas/canvas_view.dart' show NativeCanvasEntryCard, NativeCanvasView;
+import '../plugins/native/native_context_actions.dart' show NativeOverviewCards;
+import '../plugins/native/native_panel.dart' show NativePanelView;
+import '../plugins/native/native_taps.dart';
 import '../remote/agent_live_card.dart' show endAgentSessionsWithNotice;
 import '../remote/agent_settings_page.dart';
+import '../remote/channels/agent_channel_sheet.dart';
+import '../remote/channels/channel_bits.dart' show agentHasChannels, agentRouteLabel;
 import '../shell/adaptive/adaptive_layout.dart';
 import '../shell/adaptive/adaptive_scaffold.dart';
 import '../shell/adaptive/detail_sheet.dart';
@@ -107,6 +116,7 @@ class AgentConversationPanel extends ConsumerWidget {
   static const subagents = 'subagents';
   static const changes = 'changes';
   static const usage = 'usage';
+  static const plugins = 'plugins';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -130,6 +140,20 @@ class AgentConversationPanel extends ConsumerWidget {
         transcript.rateLimits.isNotEmpty ||
         transcript.cost != null ||
         (view.started && view.capabilities.context);
+    final hasBridge = ref.watch(nativeBridgeProvider) != null;
+    final extSessionId = _agentExtSessionId(view);
+    final sessionPanels = hasBridge
+        ? [
+            for (final p in ref.watch(nativePanelsForBackendProvider(view.backendId)))
+              if (p.placement.contains(DshGoPanel.sessionTab)) p,
+          ]
+        : const <NativePanel>[];
+    final sessionCanvases = hasBridge
+        ? [
+            for (final c in ref.watch(nativeCanvasesProvider(view.backendId)))
+              if (c.placement.contains(DshGoPanel.sessionTab)) c,
+          ]
+        : const <NativeCanvas>[];
     final panes = [
       (id: info, icon: AppIcons.info, label: l10n.shellPanelOverview),
       if (goal != null || todos.isNotEmpty || plans.isNotEmpty)
@@ -137,6 +161,8 @@ class AgentConversationPanel extends ConsumerWidget {
       if (lanes.isNotEmpty) (id: subagents, icon: AppIcons.subagents, label: l10n.hubTabSubagents),
       if (files.isNotEmpty) (id: changes, icon: AppIcons.diff, label: l10n.hubTabChanges),
       if (hasUsage) (id: usage, icon: AppIcons.chart, label: l10n.activityUsage),
+      if (sessionPanels.isNotEmpty || sessionCanvases.isNotEmpty)
+        (id: plugins, icon: AppIcons.plugin, label: l10n.plugslotsChatEntry),
     ];
     final picked = ref.watch(agentPaneProvider);
     final pane = panes.any((p) => p.id == picked) ? picked : info;
@@ -167,12 +193,26 @@ class AgentConversationPanel extends ConsumerWidget {
         padding: _paneListPadding,
         children: [AgentUsageBody(inset: 16, onCompacting: toChat)],
       ),
-      changes => ChangesList(files: files, lastTurn: changesLastTurn(files, view.turns), padding: _paneListPadding),
+      changes => ChangesList(
+        files: files,
+        lastTurn: changesLastTurn(files, view.turns),
+        padding: _paneListPadding,
+        sessionId: extSessionId,
+        backend: view.backendId,
+      ),
+      plugins => _AgentPluginsPane(
+        panels: sessionPanels,
+        canvases: sessionCanvases,
+        sessionId: extSessionId,
+        backend: view.backendId,
+      ),
       _ => _Overview(
         view: view,
         label: label,
         version: view.transcript.backendVersion ?? backend?.version,
         started: started,
+        hasBridge: hasBridge,
+        extSessionId: extSessionId,
         files: files,
         todos: todos,
         lanes: lanes,
@@ -394,6 +434,8 @@ class _Overview extends StatelessWidget {
     required this.label,
     required this.version,
     required this.started,
+    required this.hasBridge,
+    required this.extSessionId,
     required this.files,
     required this.todos,
     required this.lanes,
@@ -409,6 +451,8 @@ class _Overview extends StatelessWidget {
   final String label;
   final String? version;
   final bool started;
+  final bool hasBridge;
+  final String? extSessionId;
   final List<FileChange> files;
   final List<TodoItem> todos;
   final List<AgentLane> lanes;
@@ -433,6 +477,8 @@ class _Overview extends StatelessWidget {
             onChanges: files.isEmpty ? null : () => onPane(AgentConversationPanel.changes),
           ),
         _Basics(view: view, version: version, started: started, onHandOff: onHandOff),
+        if (hasBridge && extSessionId != null)
+          NativeOverviewCards(sessionId: extSessionId!, backend: view.backendId),
         if (view.capabilities.account && view.session != null)
           AgentAccountCard(key: ValueKey(view.session!.key), backendId: view.backendId),
         if (goal != null || todos.isNotEmpty)
@@ -635,7 +681,10 @@ class _Basics extends ConsumerWidget {
       if (!started) ref.watch(selectedWorkspaceProvider)?.path,
     ].firstWhere((c) => c?.isNotEmpty ?? false, orElse: () => null);
     final workspace = folderLabel(cwd);
-    final connection = ref.watch(activeConnectionProvider).value;
+    final host = ref.watch(activeHostProvider);
+    final connection = ref.watch(passiveActiveConnectionProvider);
+    final hostDisplay = connection?.label ??
+        (host.isLocal ? l10n.commonThisPhone : hostLabel(host.kind, ref.watch(hostNameProvider(host))));
     final model = view.model;
     final modelName = caps.models.where((o) => o.id == model).firstOrNull?.label ?? agentShortModel(model);
     final effort = switch (view.effort) {
@@ -656,6 +705,14 @@ class _Basics extends ConsumerWidget {
       if (window.utilization > (limit?.utilization ?? -1)) limit = window;
     }
     final cost = transcript.cost;
+    final backendInfo = ref.watch(
+      agentBackendsProvider.select((s) => s.value?.backends.where((b) => b.id == view.backendId).firstOrNull),
+    );
+    final hasBridge = ref.watch(nativeBridgeProvider) != null;
+    final sessionActions = hasBridge
+        ? ref.watch(nativeSessionActionsForBackendProvider(view.backendId))
+        : const <NativeAction>[];
+    final extSessionId = _agentExtSessionId(view);
     VoidCallback sheet(Future<void> Function(BuildContext context) show) =>
         () => unawaited(show(context));
     return LayoutBuilder(
@@ -689,8 +746,17 @@ class _Basics extends ConsumerWidget {
             setting(
               icon: AppIcons.remoteHosts,
               title: l10n.shellPanelHost,
-              value: connection?.label ?? l10n.commonThisPhone,
+              value: hostDisplay,
             ),
+            // Its official sign-in or a channel: a tap switches.
+            if (agentHasChannels(backendInfo))
+              setting(
+                key: const ValueKey('agent-overview-channel'),
+                icon: AppIcons.apiKey,
+                title: l10n.channelCurrent,
+                value: agentRouteLabel(l10n, backendInfo!.activeChannel),
+                onTap: () => unawaited(showAgentChannelSheet(context, ref, view.backendId)),
+              ),
             if (modelName != null)
               setting(
                 key: const ValueKey('agent-overview-model'),
@@ -787,6 +853,22 @@ class _Basics extends ConsumerWidget {
                       status: view.running ? 'running' : 'idle',
                     ),
                   ]),
+                ),
+              ),
+            // What plugins can do to this external-agent conversation, each signed with its source.
+            for (final action in sessionActions)
+              setting(
+                key: ValueKey('agent-overview-action|${action.package}|${action.id}'),
+                icon: action.icon ?? AppIcons.plugin,
+                title: action.label,
+                value: ref.watch(nativePluginTitleProvider(action.package)),
+                onTap: () => unawaited(
+                  runNativeAction(
+                    context,
+                    ref,
+                    action,
+                    scope: DshGoScope(sessionId: extSessionId, backend: view.backendId),
+                  ),
                 ),
               ),
           ],
@@ -1074,4 +1156,47 @@ String? _goalMeta(L10n l10n, AgentGoal goal) {
     if (goal.seconds case final seconds? when seconds > 0) formatSpan(Duration(seconds: seconds)),
   ];
   return parts.isEmpty ? null : parts.join(' · ');
+}
+
+String? _agentExtSessionId(AgentChatView view) =>
+    view.sessionId == null || view.sessionId!.isEmpty ? null : 'ext:${view.backendId}:${view.sessionId}';
+
+/// Native plugin `session.tab` panels and canvases adapted to this external agent backend.
+class _AgentPluginsPane extends StatelessWidget {
+  const _AgentPluginsPane({
+    required this.panels,
+    required this.canvases,
+    required this.sessionId,
+    required this.backend,
+  });
+
+  final List<NativePanel> panels;
+  final List<NativeCanvas> canvases;
+  final String? sessionId;
+  final String backend;
+
+  @override
+  Widget build(BuildContext context) {
+    if (panels.isEmpty && canvases.length == 1) {
+      final canvas = canvases.single;
+      return KeyedSubtree(
+        key: ValueKey('agent-session-canvas|${canvas.package}|${canvas.id}'),
+        child: NativeCanvasView(canvas: canvas, sessionId: sessionId, backend: backend, embedded: true),
+      );
+    }
+    final items = <Widget>[
+      for (final panel in panels) NativePanelView(panel: panel, sessionId: sessionId, backend: backend),
+      for (final canvas in canvases)
+        KeyedSubtree(
+          key: ValueKey('agent-session-canvas|${canvas.package}|${canvas.id}'),
+          child: NativeCanvasEntryCard(canvas: canvas, sessionId: sessionId, backend: backend),
+        ),
+    ];
+    return ListView.separated(
+      padding: _paneListPadding,
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, i) => items[i],
+    );
+  }
 }

@@ -46,12 +46,14 @@ class MentionChip extends StatelessWidget {
     MentionKind.file => AppIcons.document,
     MentionKind.folder => AppIcons.folder,
     MentionKind.session => AppIcons.chat,
+    MentionKind.plugin => AppIcons.plugin,
   };
 
   static String semanticKind(MentionKind kind) => switch (kind) {
     MentionKind.file => appL10n.chatFile,
     MentionKind.folder => appL10n.chatFolder,
     MentionKind.session => appL10n.chatChat,
+    MentionKind.plugin => appL10n.plugslotsChatEntry,
   };
 
   @override

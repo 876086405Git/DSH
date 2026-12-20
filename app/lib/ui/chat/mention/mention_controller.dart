@@ -10,9 +10,18 @@ import 'package:flutter/widgets.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../plugins/native/native_icons.dart';
+import '../../../plugins/native/native_model.dart';
 import '../../../state/mention_state.dart';
 import 'mention_syntax.dart';
 import 'mention_text_controller.dart';
+
+/// Fetches plugin `@` mention candidates for [query] / optional [prefix] in [scope].
+typedef NativeMentionQuery = Future<DshGoMentionResult> Function({
+  required String query,
+  String? prefix,
+  required DshGoScope scope,
+});
 
 /// One row of the picker.
 class MentionItem {
@@ -25,9 +34,10 @@ class MentionItem {
     this.path,
     this.sessionId,
     this.subagent = false,
+    this.icon,
   });
 
-  /// `f:<path>` or `s:<sessionId>`.
+  /// `f:<path>`, `s:<sessionId>`, or `p:<pkg>:<id>:<index>`.
   final String key;
   final MentionKind kind;
 
@@ -45,6 +55,9 @@ class MentionItem {
   final String? path;
   final String? sessionId;
   final bool subagent;
+
+  /// Optional custom icon (used by plugin mention items).
+  final IconData? icon;
 
   bool get drillable => kind == MentionKind.folder;
 }
@@ -69,6 +82,12 @@ class MentionPickerController extends ChangeNotifier {
     required this.localSessions,
     required this.recents,
     this.debounce = const Duration(milliseconds: 120),
+    this.pluginSources,
+    this.queryPluginMentions,
+    this.backend,
+    this.pluginTitleOf,
+    this.pluginDebounce = const Duration(milliseconds: 200),
+    this.pluginTimeout = const Duration(milliseconds: 1500),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
     input.addListener(_onInput);
@@ -93,14 +112,26 @@ class MentionPickerController extends ChangeNotifier {
   final Future<List<SessionSummary>> Function() localSessions;
   final MentionRecents recents;
   final Duration debounce;
+  final List<NativeMentionSource> Function()? pluginSources;
+  final NativeMentionQuery? queryPluginMentions;
+  final String Function()? backend;
+  final String Function(String pkg)? pluginTitleOf;
+  final Duration pluginDebounce;
+  final Duration pluginTimeout;
   final DateTime Function() _clock;
 
   MentionQuery? _query;
   int? _dismissedAt;
+  List<MentionSection> _builtinSections = const [];
+  List<MentionSection> _pluginSections = const [];
+  bool _pluginFirst = false;
   List<MentionSection> _sections = const [];
   int _highlight = -1;
+  bool _builtinLoading = false;
+  bool _pluginLoading = false;
   bool _loading = false;
   Timer? _timer;
+  Timer? _pluginTimer;
   int _generation = 0;
 
   // Per conversation: the session list and the unfiltered candidates, read
@@ -141,8 +172,14 @@ class MentionPickerController extends ChangeNotifier {
     _query = next;
     if (next == null) {
       _timer?.cancel();
+      _pluginTimer?.cancel();
       _generation++;
+      _builtinLoading = false;
+      _pluginLoading = false;
       _loading = false;
+      _builtinSections = const [];
+      _pluginSections = const [];
+      _pluginFirst = false;
       _dismissedAt = null;
       _cacheFor = null;
       if (wasOpen) notifyListeners();
@@ -162,18 +199,64 @@ class MentionPickerController extends ChangeNotifier {
     if (_dismissedAt == next.start) return;
     // The old rows belong to the previous query, including while typing
     // is debounced or the next lookup is still pending.
+    _builtinSections = const [];
+    _pluginSections = const [];
+    _pluginFirst = false;
     _sections = const [];
     _highlight = -1;
-    _loading = true;
     _timer?.cancel();
+    _pluginTimer?.cancel();
     final generation = ++_generation;
+    final hasPlugins = _eligiblePluginQuery(next) != null;
+    _builtinLoading = true;
+    _pluginLoading = hasPlugins;
+    _loading = true;
     // The first listing goes out at once; typing is debounced.
     if (previous == null || previous.start != next.start) {
       unawaited(_fetch(next, generation));
     } else {
       _timer = Timer(debounce, () => unawaited(_fetch(next, generation)));
     }
+    if (hasPlugins) {
+      _pluginTimer = Timer(pluginDebounce, () => unawaited(_fetchPlugins(next, generation)));
+    }
     notifyListeners();
+  }
+
+  /// Extracts `(sources, prefix, query)` when plugin mention sources apply to [q].
+  ({List<NativeMentionSource> sources, String? prefix, String query})? _eligiblePluginQuery(MentionQuery q) {
+    final queryFn = queryPluginMentions;
+    final sourcesFn = pluginSources;
+    if (queryFn == null || sourcesFn == null) return null;
+    final sources = sourcesFn();
+    if (sources.isEmpty) return null;
+    // Check explicit `<prefix>:<rest>` trigger first (even when `<rest>` contains `/`).
+    final colon = q.query.indexOf(':');
+    if (!q.quoted && colon > 0) {
+      final candidate = q.query.substring(0, colon);
+      final matching = [
+        for (final s in sources)
+          if (s.prefix == candidate) s,
+      ];
+      if (matching.isNotEmpty) {
+        return (sources: matching, prefix: candidate, query: q.query.substring(colon + 1));
+      }
+    }
+    if (q.pathOnly) return null;
+    return (sources: sources, prefix: null, query: q.query);
+  }
+
+  void _rebuildSections(MentionQuery q) {
+    _sections = _pluginFirst
+        ? [..._pluginSections, ..._builtinSections]
+        : [..._builtinSections, ..._pluginSections];
+    _loading = (_builtinLoading || _pluginLoading) && _sections.isEmpty;
+    final count = items.length;
+    if (q.query.isEmpty || count == 0) {
+      _highlight = -1;
+    } else if (_highlight < 0 || _highlight >= count) {
+      _highlight = 0;
+    }
   }
 
   Future<void> _fetch(MentionQuery q, int generation) async {
@@ -186,11 +269,74 @@ class MentionPickerController extends ChangeNotifier {
       result = (sections: const <MentionSection>[], cwd: null);
     }
     if (generation != _generation) return;
-    _sections = result.sections;
+    _builtinSections = result.sections;
     _lastCwd = result.cwd;
-    _loading = false;
-    final count = items.length;
-    _highlight = q.query.isEmpty || count == 0 ? -1 : 0;
+    _builtinLoading = false;
+    _rebuildSections(q);
+    notifyListeners();
+  }
+
+  Future<void> _fetchPlugins(MentionQuery q, int generation) async {
+    final matched = _eligiblePluginQuery(q);
+    if (matched == null) {
+      if (generation != _generation) return;
+      _pluginSections = const [];
+      _pluginLoading = false;
+      _rebuildSections(q);
+      notifyListeners();
+      return;
+    }
+    final activeBackend = backend?.call() ?? 'dsh';
+    final sid = sessionId();
+    final scope = DshGoScope(sessionId: sid, backend: activeBackend);
+    DshGoMentionResult result;
+    try {
+      result = await queryPluginMentions!(
+        query: matched.query,
+        prefix: matched.prefix,
+        scope: scope,
+      ).timeout(pluginTimeout);
+    } catch (_) {
+      result = DshGoMentionResult.empty;
+    }
+    if (generation != _generation) return;
+
+    final allowed = <String, NativeMentionSource>{
+      for (final s in matched.sources)
+        if (s.supportsBackend(activeBackend)) '${s.package}|${s.id}': s,
+    };
+    final grouped = <String, (NativeMentionSource, List<MentionItem>)>{};
+    for (final (i, item) in result.items.indexed) {
+      final key = '${item.pkg}|${item.id}';
+      final src = allowed[key];
+      if (src == null) continue;
+      final bucket = grouped.putIfAbsent(key, () => (src, <MentionItem>[]));
+      if (bucket.$2.length >= 8) continue;
+      final pluginName = pluginTitleOf?.call(item.pkg);
+      final detail = switch ((item.detail, pluginName)) {
+        (final d?, final p?) when d.isNotEmpty && p.isNotEmpty && p != src.label => '$d · $p',
+        (final d?, _) when d.isNotEmpty => d,
+        (_, final p?) when p.isNotEmpty && p != src.label => p,
+        _ => null,
+      };
+      bucket.$2.add(
+        MentionItem(
+          key: 'p:${item.pkg}:${item.id}:$i',
+          kind: MentionKind.plugin,
+          label: item.label,
+          detail: detail,
+          mention: item.insertText,
+          icon: nativeIcon(item.icon) ?? src.icon,
+        ),
+      );
+    }
+    _pluginSections = [
+      for (final (src, rows) in grouped.values)
+        if (rows.isNotEmpty) MentionSection(src.label, rows),
+    ];
+    _pluginFirst = matched.prefix != null;
+    _pluginLoading = false;
+    _rebuildSections(q);
     notifyListeners();
   }
 
@@ -485,6 +631,7 @@ class MentionPickerController extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _pluginTimer?.cancel();
     input.removeListener(_onInput);
     super.dispose();
   }

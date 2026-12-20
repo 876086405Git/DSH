@@ -474,7 +474,7 @@
   "activityTraceTitle": "本轮轨迹",
   "activityTraceNotLoaded": "本轮记录尚未加载",
   "activityTraceOutputLimit": "输出达到上限",
-  "activityTraceEngineRestarted": "引擎重启，已中断",
+  "activityTraceEngineRestarted": "本轮已中断",
   "activityTraceBlocked": "已被拦截",
   "activityTraceHeading": "本轮轨迹  ",
   "activityTraceWaiting": "等你",
@@ -1408,6 +1408,266 @@
   "agentLoginBusy": "另一个登录还没结束",
   "agentLoginExpired": "登录码过期了，再试一次吧",
   "agentLoginFailed": "这次没能登录",
+  "agentBackendChecking": "正在检测…",
+  "agentBackendBroken": "检测异常",
+  "agentBackendNeedsComponent": "已找到 CLI · 需装组件",
+  "agentScanRescan": "重新扫描",
+  "agentScanRescanning": "正在扫描…",
+  "agentScanCliGroup": "CLI 与路径",
+  "agentScanExecutablePath": "程序路径",
+  "agentScanSourceOverride": "自定义路径",
+  "agentScanSourceEnv": "环境变量",
+  "agentScanSourceNative": "官方安装",
+  "agentScanOffPathTag": "不在 PATH 中",
+  "agentScanOffPathHint": "这个 CLI 在本机常见工具目录中找到，但不在当前终端的 PATH 中。DSH Go 可以直接调用它。",
+  "agentScanNeedsComponentHint": "已检测到本机 {name} CLI，补装运行组件后即可在 DSH Go 中使用。",
+  "@agentScanNeedsComponentHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentScanInstallComponent": "安装运行组件",
+  "agentScanBrokenFallback": "找到了程序，但检查版本或启动时出错。可以重试扫描，或在下方指定正确的可执行路径。",
+  "agentScanCustomPath": "自定义 CLI 路径",
+  "agentScanAutoDetect": "自动检测",
+  "agentScanCustomPathHint": "填入可执行文件的完整路径，留空将恢复自动检测。",
+  "agentScanBrowseFile": "选择文件",
+  "agentScanSaveAndCheck": "保存并检测",
+  "agentScanResetAuto": "恢复自动检测",
+  "agentScanPathSaved": "已更新 CLI 路径",
+  "agentScanPathReset": "已恢复自动检测",
+  "agentScanManualConfig": "手动配置引擎路径",
+  "agentScanManualConfigHint": "为 Claude、Codex 等指定主机上的可执行文件路径",
+  "agentWslTitle": "WSL 环境",
+  "agentWslScanToggle": "扫描 WSL 中的 CLI",
+  "agentWslNoAutoWake": "仅扫描正在运行的发行版；休眠中的发行版显示上次快照，不会自动唤醒。",
+  "agentWslRunning": "运行中",
+  "agentWslAsleep": "休眠中 · 快照",
+  "agentWslNoClis": "未发现 Agent CLI",
+  "agentWslNoDistros": "未检测到可扫描的 WSL 发行版",
+  "agentWslFoundIn": "WSL 中已安装",
+  "agentWslToggleFailed": "切换失败：{detail}",
+  "@agentWslToggleFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentStartupTitle": "默认启动项",
+  "agentStartupSubtitle": "打开应用时直接进入的引擎",
+  "agentStartupNote": "按主机单独保存；临时切换聊天或打开历史会话不会覆盖此设置。",
+  "agentStartupLastUsed": "跟随上次",
+  "agentStartupLastUsedSubtitle": "启动时回到上次使用的引擎",
+  "agentStartupUnavailable": "当前未检测到，可保留或重新选择",
+  "channelOfficial": "官方登录",
+  "channelOfficialTitle": "官方登录（OAuth）",
+  "channelOfficialHint": "用 Agent 自家的账号或订阅",
+  "channelOfficialGroup": "官方登录",
+  "channelCustomGroup": "自定义与第三方渠道",
+  "channelOauthSignedIn": "已登录",
+  "channelOauthMissing": "未登录",
+  "channelOauthUnknown": "状态未知",
+  "channelInUse": "使用中",
+  "channelTransportGateway": "网关",
+  "channelTransportGatewayLong": "本地网关（推荐）",
+  "channelTransportDirect": "直连",
+  "channelTransportGatewayHint": "经主机本地网关转发：能跨协议互转、切换不用重启、可设故障转移",
+  "channelTransportDirectHint": "把地址和 Key 直接写进 Agent 配置；只给协议对得上的 Agent 用，切换要重启会话",
+  "channelTranslated": "协议转译",
+  "channelTranslatedNote": "经本地网关转译",
+  "channelActions": "更多操作",
+  "channelEdit": "编辑",
+  "channelProbe": "测速",
+  "channelProbeHint": "看看现在能不能连上、要多久",
+  "channelProbeTitle": "测试连接",
+  "channelProbeRun": "测试",
+  "channelProbeIdle": "保存前先试一下能不能连上",
+  "channelProbing": "正在连接…",
+  "channelProbeOk": "连接正常",
+  "channelProbeChat": "对话探活",
+  "channelProbeModels": "/models 返回 {count} 个模型",
+  "@channelProbeModels": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelProbeFailed": "连不上",
+  "channelAddForAgent": "填一个服务商或中转站的 Key，给 {agent} 换条路",
+  "@channelAddForAgent": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "channelAgentNote": "走网关的渠道切换后下条消息就生效；直连或从官方登录切过来，正在进行的会话要重启才换。",
+  "channelAgentSubtitle": "官方登录和下面的渠道，点一下就切换",
+  "channelAllView": "全部渠道",
+  "channelAccountsNote": "官方登录是各家自己的，不能共用；点一下 Agent 看它的全部选择。",
+  "channelProtocolCount": "{count} 种协议",
+  "@channelProtocolCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelGateway": "本地网关",
+  "channelGatewayOff": "没在运行 · 有 Agent 走网关渠道时自动启动",
+  "channelGatewayRoutes": "{count} 条路由",
+  "@channelGatewayRoutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelGatewayTranslated": "跨协议 {count}",
+  "@channelGatewayTranslated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelGatewayFailovers": "故障转移 {count} 次",
+  "@channelGatewayFailovers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelGatewayRequests": "{count} 次请求",
+  "@channelGatewayRequests": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelGatewayIdle": "还没有 Agent 经过网关",
+  "channelSwitchedHot": "已切到 {name}，下条消息生效",
+  "@channelSwitchedHot": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelSwitchedNewChats": "已切到 {name}，新对话生效",
+  "@channelSwitchedNewChats": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelRestartTitle": "正在进行的会话还走旧的路",
+  "channelRestartBody": "{agent} 有会话正在运行。现在重启，它们会改走「{name}」，对话记录和工作目录都保留；也可以只让新对话生效。",
+  "@channelRestartBody": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelRestartLater": "仅新对话生效",
+  "channelRestartNow": "立即重启当前会话",
+  "channelRestarted": "会话已重启，改走 {name}",
+  "@channelRestarted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelSavedRestartHint": "渠道已保存；正在进行的会话重启后改走它",
+  "channelSheetTitle": "切换渠道",
+  "channelSheetTitleOf": "{agent} 走哪条路",
+  "@channelSheetTitleOf": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "channelManage": "管理与新增渠道",
+  "channelCurrent": "当前渠道",
+  "channelCurrentLabel": "当前渠道：{label}，点按切换",
+  "@channelCurrentLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "channelSlashLabel": "切换渠道",
+  "channelSlashHint": "在官方登录和自定义渠道之间切换",
+  "channelSignInRow": "自定义渠道 / API Key",
+  "channelSignInRowHint": "第三方中转、聚合站或自己的 Key，和官方登录随时切换",
+  "channelPreset": "快捷预设",
+  "channelPresetHint": "点一下填好地址和模型，所有内容都还能改",
+  "channelNote": "备注（可选）",
+  "channelNoteHint": "比如：公司账号、按量计费",
+  "channelEndpoints": "接口地址",
+  "channelEndpointOf": "{protocol} 地址",
+  "@channelEndpointOf": {
+    "placeholders": {
+      "protocol": {
+        "type": "String"
+      }
+    }
+  },
+  "channelEndpointAdd": "添加其他协议地址",
+  "channelEndpointAddHint": "聚合中转站可以同时填几种协议，同一把 Key 给多个 Agent 复用",
+  "channelModelsHint": "点「拉取模型」从服务商获取，或在下面手动添加",
+  "channelModelsFetch": "拉取模型",
+  "channelModelsEmpty": "还没有模型",
+  "channelModelTypeHint": "手动添加模型名，回车添加",
+  "channelModelAdd": "添加模型",
+  "channelModelsMissing": "至少要一个模型：拉取或手动添加",
+  "channelNeedsAddressAndKey": "先填好地址和 Key",
+  "channelAdvanced": "高级配置",
+  "channelAdvancedHint": "接入方式、分档模型、鉴权头、故障转移、请求头",
+  "channelTransport": "接入方式",
+  "channelSlots": "分档模型（Claude Code）",
+  "channelSlotsHint": "Claude Code 按档位要模型时各用哪个；留空用默认模型",
+  "channelSlotSubagent": "子代理",
+  "channelSlotFast": "快速",
+  "channelOauthFromFile": "登录凭据在本机配置文件里",
+  "channelOauthFromEnv": "登录令牌来自环境变量",
+  "channelOauthFromKeychain": "登录凭据在系统钥匙串里",
+  "channelOauthFromCli": "登录状态由 CLI 报告",
+  "channelKeyLost": "主机上找不到这条渠道的 Key，请重新填写",
+  "channelKeyLostShort": "缺少 API Key",
+  "channelAuthHeader": "鉴权头",
+  "channelAuthAuto": "自动",
+  "channelFallback": "故障转移备选",
+  "channelFallbackHint": "这条连不上时网关依次改用它们，最多 {count} 条",
+  "@channelFallbackHint": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelHeaders": "自定义请求头",
+  "channelHeadersHint": "随每个请求发给服务商",
+  "channelExtraEnv": "附加环境变量",
+  "channelExtraEnvHint": "启动自定义 ACP 或 CLI Agent 时额外带上",
+  "channelPairAdd": "添加",
+  "channelPairValue": "值",
+  "channelUsers": "启用到哪些 Agent",
+  "channelUsersNote": "开着的 Agent 新对话走这条渠道；走网关时协议不同的 Agent 也能用。",
   "agentSendSteer": "插话中",
   "agentQueued": "排队中",
   "agentCompactedTokens": "已压缩：{before} → {after} tokens",
@@ -4155,9 +4415,12 @@
   },
   "chatProviderKeyMissing": "该渠道还没填 API Key",
   "chatDeepSeekKeyMissing": "还没有 DeepSeek API Key",
+  "chatStillOnApiKeyChannel": "这段对话还在走 API Key 渠道",
+  "chatUseDeepSeekAccount": "改用 DeepSeek 账号",
+  "chatMovedToDeepSeekAccount": "没有 API Key，已改走 DeepSeek 账号",
   "chatOutputLimitReached": "已达单次输出上限",
   "chatTurnBlocked": "本轮已被拦截",
-  "chatTurnEngineRestarted": "引擎重启过，本轮已中断",
+  "chatTurnEngineRestarted": "本轮已中断，或仍在其他引擎进程中运行",
   "chatSignInAgain": "重新登录",
   "chatQuestionsTitle": "有 {count} 个问题想问你",
   "@chatQuestionsTitle": {
@@ -6390,7 +6653,7 @@
   },
   "computerSectionTitle": "电脑",
   "computerSectionFooter": "装有 DSH Go 桌面版的电脑，扫它的配对二维码即可，不需要账号和 SSH。",
-  "computerPairEntry": "扫码配对电脑",
+  "computerPairEntry": "扫一扫连接电脑",
   "computerPairSubtitle": "扫描电脑上 DSH Go 显示的二维码，或粘贴它的配对链接",
   "computerPairAddress": "地址",
   "computerPairHint": "只配对你自己的电脑：这条链接让这台设备获得它的全部 Agent。",
@@ -6409,6 +6672,49 @@
   "computerRemoveBody": "移除后这台设备不再连它；要再连需要重新配对。电脑那边的记录不会自动删除。",
   "computerRemove": "移除",
   "computerRename": "名称",
+  "computerScanConnectSubtitle": "支持桌面版配对码与 DSH Remote 二维码，自动识别",
+  "computerErrRelayAuth": "{name} 的中继访问令牌无效或未提供，请检查令牌后重新配对。",
+  "@computerErrRelayAuth": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "computerErrRelayBusy": "{name} 的中继连接数已满，请稍后重试。",
+  "@computerErrRelayBusy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "computerPairRelay": "中继",
+  "computerPairRelayTokenTitle": "需要中继访问令牌",
+  "computerPairRelayTokenBody": "该自建中继启用了访问令牌校验。请输入中继令牌以继续配对，令牌仅保存在本机安全存储中。",
+  "computerPairRelayTokenHint": "输入中继访问令牌",
+  "computerPairRelayTokenSubmit": "继续配对",
+  "computerPairErrRelayAuthInvalid": "中继访问令牌无效，请检查后重试。",
+  "computerPairErrRelayBusy": "中继当前连接数已达上限，请稍后再试。",
+  "computerPairErrRelayUnreachable": "连不上这台电脑。请确认它在线，且中继服务可用。",
+  "computerRelayUrlLabel": "自建中继地址（可选）",
+  "computerRelayUrlHelp": "留空仅走局域网；免登录，不依赖 DSH Remote",
+  "computerRelayTokenLabel": "中继访问令牌（可选）",
+  "computerScopeLanOnly": "仅局域网",
+  "computerScopeCrossNetwork": "支持跨网",
+  "computerScopeRelay": "自建中继",
+  "computerPairScope": "范围",
+  "computerPairLanOnlyHint": "当前二维码仅支持同一局域网直连；如需移动网络跨网访问，请在电脑端「设备」开启「自建中继（免登录）」或登录「DSH Remote」。",
+  "computerPairRelayCrossNetHint": "同一局域网优先直连，切到外部网络时自动经自建中继端到端加密连接。",
+  "computerSectionLanOnlyFooter": "标有「仅局域网」的电脑需与手机同 Wi-Fi；如需外出跨网，请在电脑端「设备」开启自建中继（免登录）或登录 DSH Remote，也可点右侧设置补填中继地址。",
+  "computerPairedLanOnlyNotice": "已连接「{name}」（仅局域网）· 跨网请在电脑端开启自建中继或 DSH Remote",
+  "@computerPairedLanOnlyNotice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "desktopChats": "对话",
   "desktopDevices": "设备",
   "desktopAgents": "Agent",
@@ -6557,10 +6863,149 @@
   "desktopEnterSends": "按 Enter 发送",
   "desktopEnterSendsHint": "开启后，Enter 发送、Shift+Enter 换行；关闭后，Ctrl/⌘+Enter 发送。",
   "desktopSoundsSection": "声音",
+  "desktopKeyPasteAttachment": "粘贴图片或文件",
+  "desktopDropTitle": "松手添加附件",
+  "desktopDropTitleCount": "松手添加 {count} 个附件",
+  "@desktopDropTitleCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDropHint": "支持图片和常见文件",
+  "desktopDropImagesOnlyHint": "当前仅支持图片",
+  "desktopFoldersNotSupported": "暂不支持直接附加文件夹",
+  "desktopStepPrefs": "偏好",
+  "desktopBack": "上一步",
+  "desktopAutoStart": "开机自动启动",
+  "desktopAutoStartHint": "登录 Windows 时自动启动并最小化到系统托盘，保持本机主机随时在线",
+  "desktopReopenWizard": "重新打开安装向导",
+  "desktopReopenWizardHint": "再次检查本机 Agent、桌面偏好、手机配对与防火墙设置",
+  "desktopPrefsTitle": "按你的习惯配置桌面端",
+  "desktopPrefsText": "现在就能即时预览外观与后台习惯，之后随时可在设置里调整。",
+  "desktopPrefsAutoUpdate": "自动检查桌面端更新",
+  "desktopPrefsAutoUpdateHint": "每天静默检查新版本，支持应用内一键下载并无感覆盖升级",
+  "desktopScanSummaryReady": "{count} 个已就绪",
+  "@desktopScanSummaryReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopScanSummaryInstallable": "{count} 个可一键安装",
+  "@desktopScanSummaryInstallable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopScanSummarySignIn": "{count} 个待登录",
+  "@desktopScanSummarySignIn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopPhoneStepsTitle": "三步完成配对",
+  "desktopPhoneStep1": "打开手机端 DSH Go，进入「设备」页",
+  "desktopPhoneStep2": "点右上角扫码，对准左侧二维码",
+  "desktopPhoneStep3": "同一局域网即扫即连；如需外出跨网，可在「设备」开启自建中继或 DSH Remote",
+  "desktopFirewallAllowed": "已放行局域网入站连接",
+  "desktopReadyCardAgents": "本机 Agent",
+  "desktopReadyCardAgentsNone": "随时可在 Agent 页一键安装",
+  "desktopReadyCardDesktop": "桌面偏好",
+  "desktopReadyCardPhone": "手机配对",
+  "desktopReadyCardPhoneLater": "稍后可在设备页扫码",
+  "desktopUpdateAvailablePill": "发现新版本 {version}",
+  "@desktopUpdateAvailablePill": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopUpdateReadyPill": "新版本 {version} 已就绪",
+  "@desktopUpdateReadyPill": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopCrossNetworkSection": "跨网连接",
+  "desktopRelayTitle": "自建中继",
+  "desktopRelayNoLoginBadge": "免登录",
+  "desktopRelayHint": "无需账号，填自己的中继地址即可跨网加密直连",
+  "desktopRelayDeployNote": "支持 Docker 或 Cloudflare Worker 独立部署，不依赖 DSH Remote",
+  "desktopRelayStatusOff": "已关闭",
+  "desktopRelayStatusStandby": "待机",
+  "desktopRelayStatusConnecting": "正在连接…",
+  "desktopRelayStatusConnected": "已连接",
+  "desktopRelayStatusError": "连接出错",
+  "desktopRelayConfigure": "配置",
+  "desktopRelayUrlLabel": "中继地址",
+  "desktopRelayUrlHint": "https://relay.example.com",
+  "desktopRelayInvalidUrl": "请输入有效的 https:// 中继地址（仅本机或局域网允许 http://）",
+  "desktopRelayTokenLabel": "访问令牌（可选）",
+  "desktopRelayTokenHint": "仅中继启用 RELAY_TOKEN 时填写",
+  "desktopRelayTokenKeepHint": "已配置，留空保持不变",
+  "desktopRelayTokenConfigured": "已配置令牌",
+  "desktopRelayTokenClear": "清除令牌",
+  "desktopRelayTokenWillClear": "保存后将清除已配置令牌",
+  "desktopRelaySaveFailed": "没能保存中继配置，请稍后再试",
+  "desktopJoinRelayTokenBody": "该链接指向的中继需要访问令牌，请输入后继续加入。",
+  "desktopJoinRelayAuthFailed": "中继访问令牌无效，没能加入",
+  "desktopRemoteAccountTitle": "DSH Remote",
+  "desktopRemoteOptionalBadge": "可选",
+  "desktopRemoteAccountHint": "用同一账号跨网连多台电脑，也支持自建服务端",
+  "desktopRemoteHostOnline": "主机已上线",
+  "desktopRemoteHostOnlyBadge": "配对主机模式",
+  "desktopRemoteHostOnlyHint": "当前通过手机扫码配对上线，手机可远程连接此电脑；完整账号登录后可加入其他主机的蜂巢",
+  "desktopRemoteServerLabel": "服务器地址",
+  "desktopRemoteServerApply": "应用",
+  "desktopRemoteInvalidServer": "请输入有效的 https:// 服务器地址（仅本机或局域网允许 http://）",
+  "desktopRemoteOAuthWaiting": "请在浏览器中完成授权登录…",
+  "desktopRemotePairStart": "手机扫码配对",
+  "desktopRemotePairQrHint": "用手机版 DSH Go 扫一扫，输入手机上显示的 8 位验证码完成绑定",
+  "desktopRemotePairClaimedBy": "已由「{name}」扫码",
+  "@desktopRemotePairClaimedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemotePairCodeHint": "输入 8 位验证码",
+  "desktopRemotePairConfirm": "确认绑定",
+  "desktopRemotePasswordLogin": "邮箱密码登录",
+  "desktopRemote2faHint": "请输入两步验证码",
+  "desktopRemote2faSubmit": "验证并登录",
+  "desktopRemoteSiblingHosts": "同账号的其他主机",
+  "desktopRemoteNoSiblingHosts": "暂无其他主机，点刷新获取最新列表",
+  "desktopRemoteJoinHive": "加入蜂巢",
+  "desktopRemoteDisconnectHive": "断开",
+  "desktopRemoteInHive": "已加入蜂巢",
+  "desktopRemoteActionFailed": "操作没能完成，请稍后重试",
+  "desktopRemoteCollapse": "收起",
+  "desktopSshTitle": "SSH 主机",
+  "desktopSshHint": "直连自有服务器，无需中继，也可免装 DSH",
+  "desktopSshLeaveHive": "移出蜂巢",
+  "desktopSshHiveEnabled": "已启用蜂巢",
+  "desktopSshHiveUnverified": "待验证指纹",
+  "desktopPairScopeLanOnly": "当前二维码仅限局域网 · 开启右侧「自建中继」或「DSH Remote」即可跨网",
+  "desktopPairScopeRelay": "已附带自建中继 · 支持跨网连接",
+  "desktopPairScopeLanWithRemote": "二维码仅局域网 · 已通过 DSH Remote 支持跨网",
+  "desktopWindowTrayHardwareRender": "恢复硬件渲染并重启",
   "desktopWindowTrayOpen": "打开",
   "desktopWindowTrayPair": "配对手机",
   "desktopWindowTrayQuit": "退出",
+  "desktopWindowTraySoftwareRender": "使用软件渲染重启",
   "desktopWindowTrayTip": "DSH Go",
+  "desktopWindowTrayCheckUpdate": "检查更新",
   "automaticDiagnosticsRecover": "恢复本地记录",
   "automaticDiagnosticsRecoverHint": "仅恢复本机已有的分析记录，跳过旧故障，不会重新发起请求。",
   "automaticDiagnosticsTitle": "自动故障分析",
@@ -9183,6 +9628,62 @@
     }
   },
   "hiveMsgSessionReset": "原会话未恢复，已在新会话继续",
+  "roomSeatActions": "管理成员 {name}",
+  "@roomSeatActions": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomManage": "管理群",
+  "roomSeatRename": "改名",
+  "roomSeatRenameTitle": "重命名 {name}",
+  "@roomSeatRenameTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomSeatRenameHint": "输入新昵称",
+  "roomSeatRenameCaption": "留空可恢复默认名称；不含空格便于 @提及",
+  "roomSeatRebind": "重绑新会话",
+  "roomSeatRebindAbout": "清除旧会话绑定，下次发言时开新会话接着做",
+  "roomSeatRebindAgent": "更换为其他 Agent",
+  "roomSeatRebindAgentAbout": "保留席位与历史记录，换另一个在线 Agent 接手",
+  "roomSeatRemove": "移出群聊",
+  "roomSeatRemoveTitle": "移出 {name}？",
+  "@roomSeatRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "roomSeatRemoveBody": "它正在处理的任务会放回看板给其他成员；之前的群内发言记录与它的独立对话都会保留。",
+  "roomSeatRemoveConfirm": "移出",
+  "roomDelete": "删除群",
+  "roomDeleteTitle": "删除群「{title}」？",
+  "@roomDeleteTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "roomDeleteBody": "会停止群内正在进行的工作，并删除这个群的讨论记录、任务看板和群内附件；各 Agent 各自的独立对话与工作区文件都会保留。删除后无法恢复。",
+  "roomDeleteConfirm": "删除群",
+  "hivePairSshNode": "配对为电脑节点",
+  "hivePairSshNodeAbout": "直接配对该主机上的 Agent 服务，无须经过 SSH 也能跨设备互通",
+  "hivePairSshNodeDone": "已配对 {name}",
+  "@hivePairSshNodeDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "hostDetailsConnectionType": "连接方式",
   "hostDetailsSshNetworkHint": "通过 SSH 隧道连接。此连接不提供 LAN / P2P 路径检测或延迟测量。",
   "hubSessionDetails": "对话详情",
@@ -10084,6 +10585,10 @@
   "localeSystem": "跟随系统",
   "localeZh": "简体中文",
   "localeEn": "English",
+  "localeJa": "日本語",
+  "localeRu": "Русский",
+  "localeEs": "Español",
+  "localeKo": "한국어",
   "localEnvChooseTitle": "DSH 在哪里运行？",
   "localEnvChooseMessage": "之后可以在设置里更改",
   "localEnvThisPhoneDetail": "存储约 {storage} MB · 内存约 {memory} MB",
@@ -10852,6 +11357,172 @@
   "modeCompanionShort": "伙伴",
   "modeTavernSubtitle": "导入角色卡，开始一段故事",
   "modeStartup": "启动时进入",
+  "plugslotsSurfaceSettingsItems": "设置项",
+  "plugslotsSurfaceChatHeaderActions": "对话顶栏按钮",
+  "plugslotsSurfaceEmptyStateStarters": "新对话推荐",
+  "plugslotsSurfaceQuickPanelEntries": "快捷面板入口",
+  "plugslotsSurfaceDrawerShortcuts": "抽屉快捷入口",
+  "plugslotsSurfaceDrawerSessionBadge": "会话列表徽标",
+  "plugslotsSurfaceOverviewCards": "对话总览卡片",
+  "plugslotsSurfaceFilesActions": "文件操作",
+  "plugslotsSurfaceDiffActions": "代码差异操作",
+  "plugslotsSurfaceArtifactsActions": "产物操作",
+  "plugslotsSurfaceTerminalToolbar": "终端工具栏",
+  "plugslotsSurfaceComposerCommands": "斜杠命令",
+  "plugslotsSurfaceComposerMentions": "@ 提及来源",
+  "plugslotsSurfaceMessageFences": "消息视图块",
+  "plugslotsSurfaceComposerDocks": "输入框停靠条",
+  "plugslotsSurfaceThemes": "外观主题",
+  "plugslotsSurfaceCanvases": "离线画布",
+  "plugslotsPluginSource": "来自「{plugin}」",
+  "@plugslotsPluginSource": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsMoreSettings": "更多插件设置",
+  "plugslotsHeaderMore": "更多插件操作",
+  "plugslotsQuickPanelSection": "插件快捷入口",
+  "plugslotsDrawerShortcuts": "插件快捷方式",
+  "plugslotsTerminalToolbar": "插件命令",
+  "plugslotsTerminalRunConfirmTitle": "在终端执行命令？",
+  "plugslotsTerminalRunConfirmBody": "「{plugin}」想在 {cwd} 执行：\n{command}",
+  "@plugslotsTerminalRunConfirmBody": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      },
+      "cwd": {
+        "type": "String"
+      },
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsTerminalRunAction": "执行",
+  "plugslotsFilesActions": "插件文件操作",
+  "plugslotsDiffActions": "插件差异操作",
+  "plugslotsArtifactsActions": "插件产物操作",
+  "plugslotsWantsDiff": "「{plugin}」要读取这段差异",
+  "@plugslotsWantsDiff": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsFenceExpand": "展开「{plugin}」视图",
+  "@plugslotsFenceExpand": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsFenceSource": "查看源码",
+  "plugslotsFenceLoading": "正在载入插件视图…",
+  "plugslotsDockPin": "置顶停靠条",
+  "plugslotsHeaderPin": "置顶顶栏按钮",
+  "plugslotsDrawerPin": "置顶抽屉快捷入口",
+  "plugslotsPinLimit": "该位置最多置顶 {max} 项",
+  "@plugslotsPinLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "plugslotsExternalAgentHint": "使用当前主机桥接提供的插件",
+  "plugslotsAttachFailed": "没能附加来自「{plugin}」的文件",
+  "@plugslotsAttachFailed": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsAttachLimit": "一次最多附加 {count} 个文件，单个不超过 8 MiB",
+  "@plugslotsAttachLimit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugslotsPromptSubmit": "确定",
+  "plugslotsPromptCancel": "取消",
+  "plugslotsBeforeSendSwitch": "发送前检查消息",
+  "plugslotsBeforeSendSubtitle": "允许在发送前审阅或提醒草稿，默认关闭",
+  "plugslotsBeforeSendBlocked": "「{plugin}」拦截了发送：{warning}",
+  "@plugslotsBeforeSendBlocked": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      },
+      "warning": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsBeforeSendSendAnyway": "忽略并直接发送",
+  "plugslotsBeforeSendConfirmTitle": "「{plugin}」的发送前提醒",
+  "@plugslotsBeforeSendConfirmTitle": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsBeforeSendUseModified": "采用修改并发送",
+  "plugslotsBeforeSendSendOriginal": "发原文",
+  "plugslotsBeforeSendModifiedToast": "「{plugin}」已修改草稿，请确认后再发",
+  "@plugslotsBeforeSendModifiedToast": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsClearData": "清除插件数据",
+  "plugslotsClearDataDone": "已清除插件数据",
+  "plugslotsThemesSection": "插件主题",
+  "plugslotsThemesEmpty": "暂无插件提供的主题",
+  "plugslotsThemePreview": "预览",
+  "plugslotsThemeApply": "应用主题",
+  "plugslotsThemeSafeModeFallback": "安全模式下已暂时停用插件主题",
+  "plugslotsThemeUnavailableFallback": "插件主题不可用，已恢复默认外观",
+  "plugslotsCanvasLoading": "正在载入插件画布…",
+  "plugslotsCanvasUnavailable": "此平台暂不支持插件画布",
+  "plugslotsCanvasFallbackAction": "改用原生面板",
+  "plugslotsCanvasCrashed": "插件画布已停止响应",
+  "plugslotsCanvasCircuitOpen": "「{plugin}」画布多次异常，已暂时停用",
+  "@plugslotsCanvasCircuitOpen": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsCanvasOffline": "当前无法加载插件画布资源",
+  "plugslotsCanvasOpenLinkTitle": "打开外部链接 {host}？",
+  "@plugslotsCanvasOpenLinkTitle": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsCanvasRetry": "重新载入",
+  "marketFlagBeforeSend": "发送前检查消息",
+  "marketFlagBeforeSendBody": "声明了发送前拦截钩子，需你手动授权后才能读取或修改待发草稿",
+  "marketFlagCanvas": "离线沙箱画布",
+  "marketFlagCanvasBody": "包含仅加载本地静态资源、无外网权限的自定义画布视图",
+  "marketFeatureNativeCanvas": "离线画布",
+  "marketFeatureNativeTheme": "外观主题",
+  "marketFeatureNativeHooks": "事件钩子",
   "nearbyThisChat": "本对话",
   "nearbyPermissionTitle": "本对话的权限",
   "nearbyNewChatDefault": "新对话默认：{name}",
@@ -14019,10 +14690,12 @@
   "readListOffline": "离线 · 上次结果",
   "readListFailed": "未更新 · 上次结果",
   "remoteDshMode": "实例管理",
-  "remoteManaged": "托管启动",
-  "remoteAttachOnly": "只连接",
+  "remoteManaged": "托管 DSH",
+  "remoteAttachOnly": "已有 DSH",
+  "remoteAgentsOnly": "仅 Agent",
   "remoteManagedHelp": "自动启动或复用托管 DSH；若已有实例无法复用，不会自动替换。",
   "remoteAttachOnlyHelp": "仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。",
+  "remoteAgentsOnlyConnected": "已连接 SSH（仅 Agent）",
   "remoteDshPort": "远端 DSH 端口",
   "remoteDshToken": "DSH 登录令牌",
   "remoteDshTokenHelp": "填入既有实例启动链接中的 token，仅存于本机安全存储。",
@@ -14596,7 +15269,6 @@
       }
     }
   },
-  "remoteRelaySwitchWarning": "DSH Remote 一次只连一台主机，切换会断开上一台",
   "remoteConnectComputer": "连接电脑或服务器",
   "remoteManageHosts": "管理远程主机",
   "remoteConnectionMethods": "通过 SSH 或 DSH Remote",
@@ -14612,7 +15284,7 @@
   "remoteConsole": "远程控制台",
   "remoteHostsIntro": "在手机上接着用电脑或服务器上的 DSH",
   "remoteSshHosts": "SSH 主机",
-  "remoteSshRequirements": "需要那台主机开着 SSH，并装好 DSH",
+  "remoteSshRequirements": "只需远端开启 SSH；支持仅 Agent（免装 DSH）或完整 DSH",
   "remoteAddSshHost": "添加 SSH 主机",
   "remoteSshDirect": "不经过第三方服务器",
   "remoteWebConsole": "网页版远程控制台",
@@ -14659,7 +15331,6 @@
     }
   },
   "remoteErrRefreshHosts": "没能刷新主机列表",
-  "remoteSwitchWarning": "一次只连一台主机，切换会断开上一台",
   "remoteHostOfflineHint": "「{name}」离线中，请在电脑上启动 DSH 后重试",
   "@remoteHostOfflineHint": {
     "placeholders": {
@@ -14676,7 +15347,7 @@
   "remoteRelaySignOutTitle": "退出 DSH Remote？",
   "remoteRelaySignOutBody": "将从账号移除这台手机；主机上的 DSH 和对话不受影响，随时可重登。",
   "remoteRelaySignInTitle": "登录 DSH Remote",
-  "remoteRelaySignInHelp": "无需配置网络，连接端到端加密",
+  "remoteRelaySignInHelp": "用 DSH Remote 账号跨网同步多台电脑（可选）",
   "remoteBrowserSignIn": "在浏览器中登录",
   "remoteSignInWithProvider": "使用 {provider} 登录",
   "@remoteSignInWithProvider": {
@@ -14687,7 +15358,7 @@
     }
   },
   "remoteComingSoon": "即将接入",
-  "remoteSelfHostedEmailSignIn": "自建服务器 · 邮箱登录",
+  "remoteSelfHostedEmailSignIn": "自建服务端 · 邮箱登录",
   "remoteBrowserSignInPending": "在浏览器里完成登录…",
   "remoteCopySignInLink": "复制登录链接",
   "remoteSshAddressRequired": "填写主机地址（IP 或域名）",
@@ -14730,6 +15401,10 @@
   "remotePasswordStorageHelpIos": "只保存在这台手机上，由系统钥匙串加密",
   "remoteKeyStorageHelpIos": "只保存在这台手机上，由系统钥匙串加密。支持 Ed25519、RSA、ECDSA",
   "remotePrivateKey": "私钥",
+  "remotePrivateKeySavedKeep": "已保存私钥（留空保持不变）",
+  "remotePasswordSavedKeep": "已保存密码（留空保持不变）",
+  "remotePassphraseSavedKeep": "已保存私钥密码（留空保持不变）",
+  "remoteAttachTokenSavedKeep": "已保存登录令牌（留空保持不变）",
   "remoteShow": "显示",
   "remoteImportKeyFile": "从文件导入",
   "remotePrivateKeyPassword": "私钥密码（可选）",
@@ -14875,6 +15550,7 @@
   "remoteDirectoryErrUnreadable": "打不开这个文件夹",
   "remoteDirectoryErrExists": "已经有同名的文件夹",
   "remoteDirectoryErrUnavailable": "这台主机不能在这里浏览文件夹",
+  "remoteDirectorySystemPicker": "用系统窗口选择",
   "remoteWorkspaceErrUnsupported": "这台主机不支持这个操作",
   "remoteWorkspaceAllChats": "全部对话",
   "remoteWorkspaceSwitcherSemantics": "工作区：{name}。切换工作区",
@@ -15279,9 +15955,32 @@
   "execHostErrNetwork": "连不上这台电脑，检查网络",
   "execHostErrPrepare": "没能在这台电脑上准备好执行环境",
   "execHostErrUnavailable": "连不上这台电脑",
+  "remoteSshConnectionMode": "连接方式",
+  "remoteSshModeAgentHostHelp": "免装 DSH，只需远端有 Node 22+，自动托管 Agent 并可加入蜂巢",
+  "remoteSshAgentHostFooter": "仅需远端已安装 Node 22+，首次连接时自动部署轻量 Agent 主机。",
+  "remoteSshJoinHive": "自动加入蜂巢",
+  "remoteSshJoinHiveHelp": "打开后无需切换主机，蜂巢里也能直接调度它的 Agent",
+  "remoteRemoveHost": "移除主机",
+  "remoteRemoveHostTitle": "移除「{name}」？",
+  "@remoteRemoveHostTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteRemoveHostBody": "将解除当前设备与该主机的连接授权，不影响账号下的其他设备。需要重连时可重新配对或登录。",
+  "remoteHostRemoved": "已移除「{name}」",
+  "@remoteHostRemoved": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteErrRemoveHostUnsupported": "当前服务器暂不支持直接移除设备，请前往网页控制台管理",
+  "remoteOpenConsoleShort": "网页控制台",
   "remotePairEntry": "扫码配对电脑",
-  "remotePairEntryHint": "扫电脑上 Remote 插件的二维码，免注册 Remote 账号（需先登录 DeepSeek）",
-  "remotePairAddComputer": "扫码添加电脑",
   "remotePairTitle": "扫码配对电脑",
   "remotePairSubtitle": "免注册 Remote 账号，不传 DeepSeek 密码或登录凭据",
   "remotePairNeedsDeepSeek": "先登录 DeepSeek 账号",
@@ -15452,6 +16151,67 @@
   "askAiQuestionAllowForChat": "「本对话都允许」会放行哪些操作？怎么关掉？",
   "askAiQuestionPlugins": "插件能做什么？装第三方插件要注意什么？",
   "askAiQuestionRemote": "怎么连接自己的电脑或服务器？和用本机有什么不同？",
+  "rootTerminalTitle": "Root 终端",
+  "rootTerminalRevokedTitle": "Root 权限已收回",
+  "rootTerminalRevokedBody": "Root 插件已停用或卸载，或引擎进入了安全模式，所有 Root 进程都已结束。重新启用 Root 插件后再打开。",
+  "rootTerminalDenied": "Root 管理器拒绝了授权",
+  "rootSettingsTitle": "Root 权限",
+  "rootSettingsProviders": "解锁来源",
+  "rootSettingsAuthorized": "Root 授权",
+  "rootSettingsAuthorizedYes": "已授权",
+  "rootSettingsAuthorizedNo": "未授权",
+  "rootSettingsAuthorizedDone": "已获得 Root 授权",
+  "rootSettingsActivePty": "运行中的 Root 终端",
+  "rootSettingsPolicy": "插件请求的确认方式",
+  "rootPolicyAskEveryTime": "每次都确认",
+  "rootPolicyAskForWrites": "只确认写入和命令",
+  "rootPolicyTimedSession": "15 分钟内免确认",
+  "rootPolicyTimedSessionUntil": "免确认至 {time}，锁屏即结束",
+  "@rootPolicyTimedSessionUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "rootSettingsBridge": "允许插件发起 Root 请求",
+  "rootSettingsBridgeHint": "关闭后插件发不出任何 Root 请求；打开时每个请求仍按上面的方式确认。",
+  "rootSettingsOpenTerminal": "打开 Root 终端",
+  "rootSettingsRevokeAll": "断开全部 Root 进程",
+  "rootSettingsRevoked": "已断开全部 Root 进程",
+  "rootSettingsFailed": "没有完成（{code}）",
+  "@rootSettingsFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "rootAuthorizeRiskTitle": "把 Root 权限交给 DSH Go？",
+  "rootAuthorizeRiskBody": "Root 管理器会接着请求授权。授权后，已启用的 Root 插件能以 UID 0 读写系统文件、执行命令，每次仍按你设的方式确认。",
+  "rootAuthorizeRiskAction": "允许 Root",
+  "rootPolicyRiskTitle": "放宽 Root 请求的确认？",
+  "rootPolicyRiskBody": "插件的部分 Root 操作将不再逐条询问你，误操作可能改坏系统或泄露数据。随时可以改回每次都确认。",
+  "rootPolicyRiskAction": "放宽确认",
+  "rootTerminalRiskTitle": "打开 Root 终端？",
+  "rootTerminalRiskBody": "这是本机的 UID 0 终端，不在沙箱里。输入的每条命令都直接作用于系统，可能让手机无法启动。",
+  "rootTerminalRiskAction": "打开 Root 终端",
+  "androidShellRootRiskTitle": "让 AI Shell 用 Root 运行命令？",
+  "androidShellRootRiskBody": "AI 发起的命令将以 UID 0 执行，能改动任何系统文件。每条命令仍需你确认，但确认前请看清内容。",
+  "androidShellRootRiskAction": "使用 Root",
+  "selfUpdateRootRiskTitle": "用 Root 静默安装更新？",
+  "selfUpdateRootRiskBody": "将以 UID 0 直接安装这个已校验签名的更新，不再弹出系统安装确认。Root 管理器可能会先请求授权。",
+  "selfUpdateRootRiskAction": "用 Root 安装",
+  "androidShellRootBackend": "Root",
+  "androidShellErrorRootPluginRequired": "Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。",
+  "androidShellErrorRootCancelled": "Root 授权已取消",
+  "androidShellErrorRootStartFailed": "Root 通道没有启动，看看 Root 管理器是否已授权",
+  "androidShellRootHint": "Root 后端以 UID 0 运行命令，仍需逐条确认；只在 Root 插件启用时可用。",
+  "androidShellConnectRoot": "连接 Root 通道",
+  "androidShellRootAvailable": "Root 插件已启用",
+  "selfUpdateRoot": "Root",
+  "selfUpdateSecurityNoteRoot": "所有方式都受签名和系统安全策略限制，不保证跳过扫描。Root 路线由已启用的 Root 插件提供，失败也不会自动换路线。",
+  "selfUpdateRootHint": "仅以 UID 0 安装校验通过的本应用更新，Root 管理器可能会请求授权。",
   "phoneRuntimeUpgradeBase": "新引擎和现有 Linux 环境可能不兼容，更新已暂停，原有环境和工具都完好。\n\n请先完整备份再联系维护者迁移，千万别直接重置或卸载 App。",
   "phoneRuntimeUpgradeManifest": "运行时更新清单校验失败，更新已暂停，原环境完好。请核对安装包并联系维护者，不要重置环境。",
   "phoneRuntimeUpgradeInterrupted": "运行时升级中途断了，数据和恢复现场都在。请重新安装试试；还不行就导出诊断联系维护者，别重置或删恢复目录。",
@@ -15611,6 +16371,7 @@
   "searchNeedsSlimShown": "已在精简模式里收起",
   "searchKwSlimMode": "精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛",
   "searchKwAgents": "Agent,Claude,Codex,Antigravity,agy,外部 Agent,登录 Agent,权限模式,跳过权限",
+  "searchKwAgentChannels": "自定义渠道,第三方渠道,第三方中转,中转站,聚合站,API Key,官方登录,OAuth,本地网关,切换渠道",
   "selfUpdateTransport": "安装路线",
   "selfUpdateSystem": "正常安装（默认）",
   "selfUpdateShizuku": "Shizuku",
@@ -17111,7 +17872,7 @@
   "stateAlertTurnDone": "这一轮已完成",
   "stateAlertOutputLimit": "已结束 · 达到单次输出长度上限",
   "stateAlertTurnBlocked": "这一轮被拦截了",
-  "stateAlertEngineRestarted": "已中断 · 引擎重启过",
+  "stateAlertEngineRestarted": "已中断 · 本轮未正常结束",
   "stateAlertMissingKey": "出错了 · 还没有配置密钥",
   "stateAlertTurnFailed": "这一轮出错了",
   "stateRunCommand": "运行命令",
@@ -20604,6 +21365,9 @@
       }
     }
   },
+  "updateDesktopInstallRestart": "安装并重启",
+  "updateDesktopInstallingNote": "正在启动安装程序，应用将自动关闭并在更新完成后重新打开。",
+  "updateDesktopOpenInstaller": "手动打开安装程序",
   "usageStatsTitle": "发送匿名使用统计",
   "usageStatsSection": "改进 DSH Go",
   "usageStatsFooter": "仅统计功能次数、token 用量和设备/版本信息，不含对话、角色卡、文件和账号。不影响 Google ML Kit SDK 的统计。",

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="companion_assistant_label">Compañera de DSH Go</string>
+    <string name="companion_channel">Compañera</string>
+    <string name="companion_reply">Responder</string>
+    <string name="companion_always_here">Siempre aquí</string>
+    <string name="companion_open_task">Abrir tarea</string>
+    <string name="companion_you">Tú</string>
+    <string name="companion_is_here">Tu compañera está aquí</string>
+</resources>

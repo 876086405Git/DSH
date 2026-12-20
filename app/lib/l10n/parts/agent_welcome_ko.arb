@@ -1,0 +1,21 @@
+{
+  "agentWelcomeStarting": "시작하는 중…",
+  "agentIntroClaude": "Claude 기반 코딩 에이전트",
+  "agentIntroCodex": "OpenAI의 코딩 에이전트",
+  "agentIntroAgy": "Google의 코딩 에이전트",
+  "agentIntroPi": "가벼운 오픈소스 코딩 에이전트",
+  "agentTipDetails": "상단 제목을 탭하면 진행 상황, 서브 에이전트, 변경 사항을 볼 수 있어요",
+  "agentTipHistory": "이전 세션은 사이드바에 있어요. 탭해서 이어서 작업하세요",
+  "agentSuggestExplain": "이 프로젝트 설명하기",
+  "agentSuggestExplainHint": "구조, 진입점 및 실행 방법",
+  "agentSuggestExplainPrompt": "현재 폴더의 프로젝트를 읽고 어떤 프로젝트인지, 코드가 어떻게 구성되어 있는지, 진입점이 어디인지, 로컬에서 어떻게 실행하는지 설명해 주세요.",
+  "agentSuggestFix": "버그 찾아서 고치기",
+  "agentSuggestFixHint": "재현, 수정 및 검증",
+  "agentSuggestFixPrompt": "이 프로젝트에서 실제로 존재하는 버그를 하나 찾아 재현 방법을 설명한 뒤 수정하고, 관련 테스트나 검사를 실행해 해결되었는지 확인해 주세요.",
+  "agentSuggestTests": "테스트 추가하기",
+  "agentSuggestTestsHint": "테스트가 가장 부족한 부분 찾기",
+  "agentSuggestTestsPrompt": "이 프로젝트에서 가장 중요하면서도 테스트가 가장 부족한 로직을 찾아 테스트를 추가하고 통과시켜 주세요.",
+  "agentSuggestChanges": "최근 변경 사항 검토",
+  "agentSuggestChangesHint": "커밋 및 로컬 수정 사항",
+  "agentSuggestChangesPrompt": "이 저장소의 최근 커밋과 아직 커밋되지 않은 변경 사항을 살펴보고 어떤 작업이 진행 중인지 요약한 뒤, 눈에 띄는 문제가 있다면 짚어 주세요."
+}

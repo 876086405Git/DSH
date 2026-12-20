@@ -1,0 +1,168 @@
+{
+  "plugslotsSurfaceSettingsItems": "设置项",
+  "plugslotsSurfaceChatHeaderActions": "对话顶栏按钮",
+  "plugslotsSurfaceEmptyStateStarters": "新对话推荐",
+  "plugslotsSurfaceQuickPanelEntries": "快捷面板入口",
+  "plugslotsSurfaceDrawerShortcuts": "抽屉快捷入口",
+  "plugslotsSurfaceDrawerSessionBadge": "会话列表徽标",
+  "plugslotsSurfaceOverviewCards": "对话总览卡片",
+  "plugslotsSurfaceFilesActions": "文件操作",
+  "plugslotsSurfaceDiffActions": "代码差异操作",
+  "plugslotsSurfaceArtifactsActions": "产物操作",
+  "plugslotsSurfaceTerminalToolbar": "终端工具栏",
+  "plugslotsSurfaceComposerCommands": "斜杠命令",
+  "plugslotsSurfaceComposerMentions": "@ 提及来源",
+  "plugslotsSurfaceMessageFences": "消息视图块",
+  "plugslotsSurfaceComposerDocks": "输入框停靠条",
+  "plugslotsSurfaceThemes": "外观主题",
+  "plugslotsSurfaceCanvases": "离线画布",
+  "plugslotsPluginSource": "来自「{plugin}」",
+  "@plugslotsPluginSource": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsMoreSettings": "更多插件设置",
+  "plugslotsHeaderMore": "更多插件操作",
+  "plugslotsQuickPanelSection": "插件快捷入口",
+  "plugslotsDrawerShortcuts": "插件快捷方式",
+  "plugslotsTerminalToolbar": "插件命令",
+  "plugslotsTerminalRunConfirmTitle": "在终端执行命令？",
+  "plugslotsTerminalRunConfirmBody": "「{plugin}」想在 {cwd} 执行：\n{command}",
+  "@plugslotsTerminalRunConfirmBody": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      },
+      "cwd": {
+        "type": "String"
+      },
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsTerminalRunAction": "执行",
+  "plugslotsFilesActions": "插件文件操作",
+  "plugslotsDiffActions": "插件差异操作",
+  "plugslotsArtifactsActions": "插件产物操作",
+  "plugslotsWantsDiff": "「{plugin}」要读取这段差异",
+  "@plugslotsWantsDiff": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsFenceExpand": "展开「{plugin}」视图",
+  "@plugslotsFenceExpand": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsFenceSource": "查看源码",
+  "plugslotsFenceLoading": "正在载入插件视图…",
+  "plugslotsDockPin": "置顶停靠条",
+  "plugslotsHeaderPin": "置顶顶栏按钮",
+  "plugslotsDrawerPin": "置顶抽屉快捷入口",
+  "plugslotsPinLimit": "该位置最多置顶 {max} 项",
+  "@plugslotsPinLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "plugslotsExternalAgentHint": "使用当前主机桥接提供的插件",
+  "plugslotsAttachFailed": "没能附加来自「{plugin}」的文件",
+  "@plugslotsAttachFailed": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsAttachLimit": "一次最多附加 {count} 个文件，单个不超过 8 MiB",
+  "@plugslotsAttachLimit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "plugslotsPromptSubmit": "确定",
+  "plugslotsPromptCancel": "取消",
+  "plugslotsBeforeSendSwitch": "发送前检查消息",
+  "plugslotsBeforeSendSubtitle": "允许在发送前审阅或提醒草稿，默认关闭",
+  "plugslotsBeforeSendBlocked": "「{plugin}」拦截了发送：{warning}",
+  "@plugslotsBeforeSendBlocked": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      },
+      "warning": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsBeforeSendSendAnyway": "忽略并直接发送",
+  "plugslotsBeforeSendConfirmTitle": "「{plugin}」的发送前提醒",
+  "@plugslotsBeforeSendConfirmTitle": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsBeforeSendUseModified": "采用修改并发送",
+  "plugslotsBeforeSendSendOriginal": "发原文",
+  "plugslotsBeforeSendModifiedToast": "「{plugin}」已修改草稿，请确认后再发",
+  "@plugslotsBeforeSendModifiedToast": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsClearData": "清除插件数据",
+  "plugslotsClearDataDone": "已清除插件数据",
+  "plugslotsThemesSection": "插件主题",
+  "plugslotsThemesEmpty": "暂无插件提供的主题",
+  "plugslotsThemePreview": "预览",
+  "plugslotsThemeApply": "应用主题",
+  "plugslotsThemeSafeModeFallback": "安全模式下已暂时停用插件主题",
+  "plugslotsThemeUnavailableFallback": "插件主题不可用，已恢复默认外观",
+  "plugslotsCanvasLoading": "正在载入插件画布…",
+  "plugslotsCanvasUnavailable": "此平台暂不支持插件画布",
+  "plugslotsCanvasFallbackAction": "改用原生面板",
+  "plugslotsCanvasCrashed": "插件画布已停止响应",
+  "plugslotsCanvasCircuitOpen": "「{plugin}」画布多次异常，已暂时停用",
+  "@plugslotsCanvasCircuitOpen": {
+    "placeholders": {
+      "plugin": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsCanvasOffline": "当前无法加载插件画布资源",
+  "plugslotsCanvasOpenLinkTitle": "打开外部链接 {host}？",
+  "@plugslotsCanvasOpenLinkTitle": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugslotsCanvasRetry": "重新载入",
+  "marketFlagBeforeSend": "发送前检查消息",
+  "marketFlagBeforeSendBody": "声明了发送前拦截钩子，需你手动授权后才能读取或修改待发草稿",
+  "marketFlagCanvas": "离线沙箱画布",
+  "marketFlagCanvasBody": "包含仅加载本地静态资源、无外网权限的自定义画布视图",
+  "marketFeatureNativeCanvas": "离线画布",
+  "marketFeatureNativeTheme": "外观主题",
+  "marketFeatureNativeHooks": "事件钩子"
+}

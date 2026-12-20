@@ -36,7 +36,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
-import '../../state/connection_state.dart';
 import '../../state/model_channels_state.dart';
 import '../bots/bot_sheets.dart' show confirmDelete;
 import '../common/expand_reveal.dart';
@@ -100,7 +99,7 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
   @override
   void initState() {
     super.initState();
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null) {
       _checking = false;
     } else {
@@ -151,6 +150,7 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
     await _check(quiet: true);
     if (connected != true || !mounted) return;
     ref.read(agentBackendsRefreshProvider.notifier).refresh();
+    ref.invalidate(modelChannelsProvider);
     if (widget.choose) _choose();
   }
 
@@ -175,6 +175,7 @@ class _AgentProvidersPageState extends ConsumerState<AgentProvidersPage> {
       Feel.thud();
       setState(() => _view = view);
       ref.read(agentBackendsRefreshProvider.notifier).refresh();
+      ref.invalidate(modelChannelsProvider);
     } on DshException catch (error) {
       if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(error.message)));
     } finally {
@@ -377,7 +378,7 @@ class _ProviderLoginPageState extends ConsumerState<_ProviderLoginPage> {
   @override
   void initState() {
     super.initState();
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null) {
       _step = _Step.failed;
     } else {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_prompt_allow_visual">このタスクではこの範囲でスクリーンショットタップを許可</string>
+    <string name="phone_confirm_visual_main">このタスクで「%1$s」の現在のウィンドウ内の明確に識別された通常対象にスクリーンショットタップを使用することを許可しますか？不明または機密の対象は引き続き個別に確認します。</string>
+    <string name="phone_confirm_visual_background">このタスクで「%1$s」の現在のバックグラウンドタスク範囲内の明確に識別された通常対象にスクリーンショットタップを使用することを許可しますか？不明または機密の対象は引き続き個別に確認します。このカードには元の画像は含まれません。</string>
+</resources>

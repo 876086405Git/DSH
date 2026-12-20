@@ -1,0 +1,63 @@
+{
+  "rootTerminalTitle": "Root-терминал",
+  "rootTerminalRevokedTitle": "Доступ Root отозван",
+  "rootTerminalRevokedBody": "Плагин Root выключен или удалён, либо движок перешёл в безопасный режим, поэтому все процессы Root завершены. Снова включите плагин Root, чтобы открыть терминал.",
+  "rootTerminalDenied": "Root-менеджер отказал в доступе",
+  "rootSettingsTitle": "Доступ Root",
+  "rootSettingsProviders": "Разблокировано плагином",
+  "rootSettingsAuthorized": "Разрешение Root",
+  "rootSettingsAuthorizedYes": "Выдано",
+  "rootSettingsAuthorizedNo": "Не выдано",
+  "rootSettingsAuthorizedDone": "Доступ Root получен",
+  "rootSettingsActivePty": "Запущенные Root-терминалы",
+  "rootSettingsPolicy": "Подтверждение запросов плагинов",
+  "rootPolicyAskEveryTime": "Спрашивать каждый раз",
+  "rootPolicyAskForWrites": "Спрашивать только про запись и команды",
+  "rootPolicyTimedSession": "Не спрашивать 15 минут",
+  "rootPolicyTimedSessionUntil": "Без подтверждений до {time}; блокировка экрана это прекращает",
+  "@rootPolicyTimedSessionUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "rootSettingsBridge": "Разрешить плагинам запросы Root",
+  "rootSettingsBridgeHint": "Когда выключено, плагины не могут отправить ни одного запроса Root. Когда включено, каждый запрос подтверждается так, как выбрано выше.",
+  "rootSettingsOpenTerminal": "Открыть Root-терминал",
+  "rootSettingsRevokeAll": "Завершить все процессы Root",
+  "rootSettingsRevoked": "Все процессы Root завершены",
+  "rootSettingsFailed": "Не получилось ({code})",
+  "@rootSettingsFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "rootAuthorizeRiskTitle": "Дать DSH Go доступ Root?",
+  "rootAuthorizeRiskBody": "Дальше разрешение запросит Root-менеджер. После этого включённые плагины Root смогут читать и менять системные файлы и выполнять команды от UID 0 — с подтверждением так, как вы настроили.",
+  "rootAuthorizeRiskAction": "Разрешить Root",
+  "rootPolicyRiskTitle": "Ослабить подтверждение запросов Root?",
+  "rootPolicyRiskBody": "Часть действий Root от плагинов больше не будет спрашивать вас по одному. Ошибка может сломать систему или привести к утечке данных. Вернуться к «Спрашивать каждый раз» можно в любой момент.",
+  "rootPolicyRiskAction": "Ослабить подтверждение",
+  "rootTerminalRiskTitle": "Открыть Root-терминал?",
+  "rootTerminalRiskBody": "Это терминал UID 0 этого телефона вне песочницы. Каждая команда действует прямо на систему и может сделать телефон незагружаемым.",
+  "rootTerminalRiskAction": "Открыть Root-терминал",
+  "androidShellRootRiskTitle": "Разрешить AI Shell выполнять команды от Root?",
+  "androidShellRootRiskBody": "Команды, запущенные ИИ, будут выполняться от UID 0 и смогут менять любые системные файлы. Каждую всё равно нужно подтвердить — прочитайте её перед этим.",
+  "androidShellRootRiskAction": "Использовать Root",
+  "selfUpdateRootRiskTitle": "Тихо установить обновление через Root?",
+  "selfUpdateRootRiskBody": "Это обновление с проверенной подписью будет установлено напрямую от UID 0, без системного окна установки. Root-менеджер может сначала запросить разрешение.",
+  "selfUpdateRootRiskAction": "Установить через Root",
+  "androidShellRootBackend": "Root",
+  "androidShellErrorRootPluginRequired": "Плагин Root выключен или удалён. Включите его снова или вернитесь к Shizuku / ADB.",
+  "androidShellErrorRootCancelled": "Разрешение Root отменено",
+  "androidShellErrorRootStartFailed": "Канал Root не запустился; проверьте, выдал ли Root-менеджер доступ",
+  "androidShellRootHint": "Бэкенд Root выполняет команды от UID 0, каждую нужно подтвердить; доступен, только пока включён плагин Root.",
+  "androidShellConnectRoot": "Подключить канал Root",
+  "androidShellRootAvailable": "Плагин Root включён",
+  "selfUpdateRoot": "Root",
+  "selfUpdateSecurityNoteRoot": "Все способы ограничены подписью и политикой безопасности системы и не гарантируют пропуск проверки. Способ Root предоставляет включённый плагин Root; при ошибке способ сам не меняется.",
+  "selfUpdateRootHint": "Устанавливает от UID 0 только проверенные обновления этого приложения. Root-менеджер может запросить разрешение."
+}

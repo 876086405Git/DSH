@@ -1,0 +1,23 @@
+{
+  "tavernScripts": "스크립트 라이브러리",
+  "tavernScriptsEmpty": "아직 전역 스크립트가 없어요",
+  "tavernScriptsEmptyMessage": "Tavern Helper에서 내보낸 스크립트 JSON을 가져올 수 있어요. 켠 스크립트는 전체 페이지 캔버스에서 실행돼요.",
+  "tavernScriptsImport": "스크립트 가져오기",
+  "tavernScriptsImported": "스크립트 {count}개를 라이브러리에 추가했어요",
+  "tavernScriptsExportAll": "전체 내보내기",
+  "tavernScriptsOrder": "순서 변경",
+  "tavernScriptsOrderNote": "위에서 아래로 순서대로 실행돼요. 오른쪽 손잡이를 드래그해서 순서를 바꿀 수 있어요.",
+  "tavernScriptCount": "{count}개",
+  "tavernScriptUnnamed": "이름 없는 스크립트",
+  "tavernScriptOpenFolder": "폴더 열기",
+  "tavernScriptExport": "내보내기",
+  "tavernScriptDelete": "삭제",
+  "tavernScriptDeleteTitle": "'{name}'을(를) 삭제할까요?",
+  "tavernScriptDeleteMessage": "관련 변수와 버튼도 함께 삭제되며 되돌릴 수 없어요.",
+  "tavernChatScripts": "스크립트",
+  "tavernChatScriptsNote": "실행 순서대로",
+  "tavernScriptSourceGlobal": "전역",
+  "tavernScriptSourcePreset": "프리셋",
+  "tavernScriptSourceCard": "카드",
+  "tavernChatScriptsSkipped": "스크립트 {count}개가 실행되지 않았어요"
+}

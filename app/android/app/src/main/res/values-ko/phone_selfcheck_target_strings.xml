@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_selfcheck_target_title">로컬 휴대폰 자가 점검</string>
+    <string name="phone_selfcheck_target_tap">테스트 카운터 증가</string>
+    <string name="phone_selfcheck_target_input">고정 텍스트 교체 테스트</string>
+    <string name="phone_selfcheck_target_pattern">로컬 테스트 픽셀 패턴</string>
+</resources>

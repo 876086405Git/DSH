@@ -55,8 +55,11 @@ class AllFeaturesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final dshAvailable = ref.watch(dshFeaturesAvailableProvider);
     // An external agent's chat on screen is no DSH conversation to act on.
-    final sessionId = ref.watch(activeAgentBackendProvider) != null ? null : ref.watch(currentSessionProvider);
+    final sessionId = !dshAvailable || ref.watch(activeAgentBackendProvider) != null
+        ? null
+        : ref.watch(currentSessionProvider);
     final title = sessionId == null
         ? null
         : ref.watch(sessionsProvider).value?.where((s) => s.sessionId == sessionId).firstOrNull?.projections.title;
@@ -77,7 +80,8 @@ class AllFeaturesPage extends ConsumerWidget {
       title: l10n.catalogAllFeatures,
       subtitle: Text(l10n.catalogAllFeaturesSubtitle),
       children: [
-        _ConversationCard(sessionId: sessionId, title: (title?.trim().isNotEmpty ?? false) ? title!.trim() : null),
+        if (dshAvailable)
+          _ConversationCard(sessionId: sessionId, title: (title?.trim().isNotEmpty ?? false) ? title!.trim() : null),
         for (final section in all) ...[
           FeatureGroupLabel(section.title),
           TileGrid(
@@ -87,7 +91,7 @@ class AllFeaturesPage extends ConsumerWidget {
                   item: item,
                   enabled: !item.needsSession || sessionId != null,
                   onOpen: () => open(item),
-                  onOpenWeb: item.hasNative && item.web != null ? () => openWeb(item) : null,
+                  onOpenWeb: dshAvailable && item.hasNative && item.web != null ? () => openWeb(item) : null,
                 ),
             ],
           ),
@@ -123,7 +127,7 @@ class AllFeaturesPage extends ConsumerWidget {
       fit: StackFit.expand,
       children: [
         page,
-        const Positioned(left: 0, top: 0, child: SeatProbe()),
+        if (dshAvailable) const Positioned(left: 0, top: 0, child: SeatProbe()),
       ],
     );
   }

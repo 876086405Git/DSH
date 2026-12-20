@@ -5,6 +5,7 @@ import android.os.Process
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import io.github.ccch1mneyyy.dsh_app.root.RootAccessGate
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -12,7 +13,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** Dedicated self-update lifecycle. It never enables PhoneControl or the general shell capability. */
-class PrivilegedSelfUpdater(context: Context) {
+class PrivilegedSelfUpdater(
+    context: Context,
+    private val rootUnlocked: () -> Boolean = { RootAccessGate.get(context).refresh().unlocked },
+) {
     private val context = context.applicationContext
     private val owner = Any()
     private val preferences = this.context.getSharedPreferences("self-update-pending-v1", Context.MODE_PRIVATE)
@@ -22,14 +26,18 @@ class PrivilegedSelfUpdater(context: Context) {
         "v" to 1,
         "shizuku" to SelfUpdateShizuku.status(context),
         "adb" to mapOf("paired" to File(context.filesDir, "phone-adb/paired").isFile),
+        "root" to mapOf("unlocked" to runCatching { rootUnlocked() }.getOrDefault(false)),
         "pending" to pendingMap(),
     )
 
     fun requestShizukuPermission(): Boolean = SelfUpdateShizuku.requestPermission()
 
     fun prepare(path: String, sha256: String, versionCode: Long, backend: String, port: Int? = null): PreparedSelfUpdate {
-        if (backend !in setOf("shizuku", "adb") || versionCode <= 0 ||
+        if (backend !in setOf("shizuku", "adb", "root") || versionCode <= 0 ||
             port != null && (backend != "adb" || port !in 1..65535)) throw SelfUpdateException("invalidArguments")
+        if (backend == "root" && !runCatching { rootUnlocked() }.getOrDefault(false)) {
+            throw SelfUpdateException("rootPluginRequired")
+        }
         val digest = SelfUpdatePolicy.digest(sha256)
         val ticket = Any()
         synchronized(globalGuard) {
@@ -51,8 +59,12 @@ class PrivilegedSelfUpdater(context: Context) {
             snapshot.verifyHash(digest)
             val identity = apks.validate(snapshot.file, versionCode)
             snapshot.verifyPath()
-            transport = if (backend == "shizuku") SelfUpdateShizuku.connect(context) else SelfUpdateAdb.connect(context, port)
-            SelfUpdatePolicy.requireIdentity(transport.uid)
+            transport = when (backend) {
+                "shizuku" -> SelfUpdateShizuku.connect(context)
+                "root" -> SelfUpdateRoot.connect(rootUnlocked, gate = RootAccessGate.peek())
+                else -> SelfUpdateAdb.connect(context, port)
+            }
+            SelfUpdatePolicy.requireIdentity(backend, transport.uid)
             val prepared = PreparedSelfUpdate(identity.versionName.orEmpty(), versionCode, digest, backend,
                 transport.uid, owner, snapshot, identity, transport, System.nanoTime()) {
                 synchronized(globalGuard) { if (reservation === ticket) reservation = null }
@@ -79,8 +91,11 @@ class PrivilegedSelfUpdater(context: Context) {
             val now = apks.validate(prepared.snapshot.file, prepared.versionCode)
             prepared.snapshot.verifyPath()
             if (now.signers != prepared.identity.signers) throw SelfUpdateException("snapshotChanged")
+            if (prepared.backend == "root" && !runCatching { rootUnlocked() }.getOrDefault(false)) {
+                throw SelfUpdateException("rootPluginRequired")
+            }
             prepared.transport.verifyIdentity()
-            SelfUpdatePolicy.requireIdentity(prepared.transport.uid)
+            SelfUpdatePolicy.requireIdentity(prepared.backend, prepared.transport.uid)
             val requestId = UUID.randomUUID().toString()
             // A synchronous durable write precedes even opening the install stream or the Binder start RPC.
             synchronized(globalGuard) {

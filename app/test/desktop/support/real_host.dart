@@ -37,6 +37,8 @@ class RealHost {
       ].join(Platform.isWindows ? ';' : ':'),
       // The gateway listens on this computer only: no firewall to ask.
       'DSH_GO_GATEWAY_HOST': '127.0.0.1',
+      // Keep the isolated test host from reading the real machine's registry or login-shell PATH.
+      'DSH_GO_NO_HOST_ENV_PROBE': '1',
       'APPDATA': '${home.path}/appdata',
       'LOCALAPPDATA': '${home.path}/localappdata',
       'PNPM_HOME': '${home.path}/pnpm',

@@ -82,5 +82,8 @@
   "updateOpenPermissionSettings": "Turn on",
   "updateNoAbiPackage": "No {abi} package for this release yet. Check the release page.",
   "updateNoPackage": "No package for this release yet. Check the release page.",
-  "updateDownloadingPercent": "Downloading {percent}%"
+  "updateDownloadingPercent": "Downloading {percent}%",
+  "updateDesktopInstallRestart": "Install & restart",
+  "updateDesktopInstallingNote": "Launching the installer. The app will close and reopen automatically once updated.",
+  "updateDesktopOpenInstaller": "Open installer manually"
 }

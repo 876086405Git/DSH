@@ -15,6 +15,7 @@ import '../../../state/session_created_state.dart';
 import '../../../state/sessions_state.dart';
 import '../../common/empty_view.dart';
 import '../../common/fluid_bits.dart';
+import '../../plugins/native/native_drawer_seams.dart' show NativeSessionBadgeSlot;
 import '../../theme/app_icons.dart';
 import '../../theme/motion.dart';
 import '../sessions_drawer.dart' show sessionTitle;
@@ -92,6 +93,7 @@ class DrawerConversationList extends ConsumerWidget {
           indent: inFolder ? SessionTile.folderIndent : 0,
           selecting: selecting,
           selected: ref.watch(drawerSelectionProvider.select((s) => s?.contains(id) ?? false)),
+          badge: readOnly ? null : NativeSessionBadgeSlot(sessionId: id),
           onTap: selecting ? () => selectionNotifier.toggle(id) : () => onOpen(id),
           onLongPress: readOnly
               ? null

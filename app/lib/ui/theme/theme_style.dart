@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
+import '../../themes/theme_contrast_guard.dart';
 import '../../themes/theme_pack.dart';
 import 'accent.dart';
 import 'highlight_theme.dart';
@@ -76,7 +77,7 @@ class DshThemeStyle extends ThemeExtension<DshThemeStyle> {
   int get assetRevision => pack?.assetRevision ?? 0;
 
   /// The pack's own copy in the app's language.
-  String? localized(ThemeLocalizedText? text) => text?.resolve(AppLocale.isEnglish ? 'en' : 'zh');
+  String? localized(ThemeLocalizedText? text) => text?.resolve(AppLocale.current.languageCode);
 
   /// A bundled image, or null for a built-in pack (it has no folder).
   File? assetFile(String? name) {
@@ -338,8 +339,9 @@ AppAccent accentFromThemePack(ThemePack pack, {String? label}) => AppAccent.from
 
 ColorScheme applyThemePackScheme(ColorScheme base, ThemePack? pack) {
   if (pack == null) return base;
+  final safePack = sanitizeThemePackContrast(pack);
   final isDark = base.brightness == Brightness.dark;
-  final o = isDark ? pack.palette.dark : pack.palette.light;
+  final o = isDark ? safePack.palette.dark : safePack.palette.light;
   if (o.isEmpty) return base;
   return base.copyWith(
     primary: o.primary != null ? Color(o.primary!) : null,
@@ -356,8 +358,9 @@ ColorScheme applyThemePackScheme(ColorScheme base, ThemePack? pack) {
 
 DshColors applyThemePackColors(DshColors base, ThemePack? pack, Brightness brightness) {
   if (pack == null) return base;
+  final safePack = sanitizeThemePackContrast(pack);
   final isDark = brightness == Brightness.dark;
-  final o = isDark ? pack.palette.dark : pack.palette.light;
+  final o = isDark ? safePack.palette.dark : safePack.palette.light;
   if (o.isEmpty) return base;
   return base.copyWith(
     codeWellBg: o.codeWellBg != null ? Color(o.codeWellBg!) : null,
@@ -379,11 +382,12 @@ DshSurfaces applyThemePackSurfaces(
   required bool blurEnabled,
 }) {
   if (pack == null) return base;
+  final safePack = sanitizeThemePackContrast(pack);
   final isDark = brightness == Brightness.dark;
   final n = NeutralTones.forAccent(base.accent);
-  final o = isDark ? pack.palette.dark : pack.palette.light;
-  final s = pack.surfaces;
-  final glowMul = pack.palette.glowOpacity.clamp(0.0, 1.0);
+  final o = isDark ? safePack.palette.dark : safePack.palette.light;
+  final s = safePack.surfaces;
+  final glowMul = safePack.palette.glowOpacity.clamp(0.0, 1.0);
 
   var top = o.backdropTop != null ? Color(o.backdropTop!) : base.backdropTop;
   var bottom = o.backdropBottom != null ? Color(o.backdropBottom!) : base.backdropBottom;
@@ -681,7 +685,8 @@ TextTheme applyThemePackTypography(TextTheme base, ThemePack? pack, Map<String, 
 
 DshThemeStyle buildDshThemeStyle(ThemePack? pack, Brightness brightness, Map<String, String> loadedFonts) {
   if (pack == null) return const DshThemeStyle();
-  final o = brightness == Brightness.dark ? pack.palette.dark : pack.palette.light;
+  final safePack = sanitizeThemePackContrast(pack);
+  final o = brightness == Brightness.dark ? safePack.palette.dark : safePack.palette.light;
   Color? color(int? argb) => argb == null ? null : Color(argb);
   final syntax = ThemeSyntaxColors(
     keyword: color(o.syntaxKeyword),

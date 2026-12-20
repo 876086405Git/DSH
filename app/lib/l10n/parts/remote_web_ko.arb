@@ -1,0 +1,16 @@
+{
+  "remoteWebTitle": "DSH Web",
+  "remoteWebOpening": "DSH Web 여는 중…",
+  "remoteWebFailed": "DSH Web을 열지 못했어요",
+  "remoteWebRefresh": "홈 페이지 새로고침",
+  "remoteWebBusy": "접속자가 너무 많아요. 잠시 후 다시 시도하세요.",
+  "remoteWebPairingRequired": "연결 권한이 만료되었어요. 호스트에 다시 연결하거나 다시 페어링하세요.",
+  "remoteWebHostNotReady": "호스트 웹 페이지가 아직 준비되지 않았어요. DSH Web을 시작하고 Remote 플러그인을 0.6.6 이상으로 업데이트하세요.",
+  "remoteWebReconnect": "연결이 끊어졌어요. 호스트에 다시 연결한 뒤 열어 주세요.",
+  "remoteWebUnsafeUrl": "웹 주소를 확인할 수 없어 열기를 중단했어요. 호스트 설정을 확인하세요.",
+  "remoteWebExchangeRejected": "접근 인증에 실패했어요. 다시 시도하세요.",
+  "remoteWebSessionExpired": "웹 연결이 만료되었어요. 다시 시도하세요.",
+  "remoteWebPlatformUnavailable": "현재 플랫폼에서는 이 웹 진입점을 아직 지원하지 않아요. 기본 원격 화면을 사용해 주세요.",
+  "remoteWebTryAgain": "일시적으로 페이지를 열 수 없어요. 호스트 연결을 확인한 뒤 다시 시도하세요.",
+  "remoteWebUnavailable": "일시적으로 열 수 없어요. 잠시 후 다시 시도하세요."
+}

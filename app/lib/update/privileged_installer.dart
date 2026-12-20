@@ -3,11 +3,15 @@ import 'package:flutter/services.dart';
 enum UpdateInstallRoute {
   system,
   shizuku,
-  adb;
+  adb,
+
+  /// Only while a `host-root` plugin is enabled on the phone's engine.
+  root;
 
   static UpdateInstallRoute? parse(Object? value) => switch (value) {
     'shizuku' => shizuku,
     'adb' => adb,
+    'root' => root,
     _ => null,
   };
 }
@@ -58,6 +62,7 @@ class PrivilegedInstallStatus {
     this.shizukuGranted = false,
     this.shizukuUid,
     this.adbPaired = false,
+    this.rootUnlocked = false,
     this.pending = const SelfUpdatePending(),
     this.errorCode,
   });
@@ -68,6 +73,7 @@ class PrivilegedInstallStatus {
     }
     final shizuku = _map(value['shizuku']);
     final adb = _map(value['adb']);
+    final root = _map(value['root']);
     return PrivilegedInstallStatus(
       supported: true,
       shizukuInstalled: shizuku['installed'] == true,
@@ -75,6 +81,7 @@ class PrivilegedInstallStatus {
       shizukuGranted: shizuku['granted'] == true,
       shizukuUid: shizuku['uid'] is int ? shizuku['uid'] as int : null,
       adbPaired: adb['paired'] == true,
+      rootUnlocked: root['unlocked'] == true,
       pending: value['pending'] is Map ? SelfUpdatePending.fromMap(_map(value['pending'])) : const SelfUpdatePending(),
     );
   }
@@ -85,6 +92,9 @@ class PrivilegedInstallStatus {
   final bool shizukuGranted;
   final int? shizukuUid;
   final bool adbPaired;
+
+  /// The native gate's view when asked; older native builds send no `root`.
+  final bool rootUnlocked;
   final SelfUpdatePending pending;
   final String? errorCode;
 }

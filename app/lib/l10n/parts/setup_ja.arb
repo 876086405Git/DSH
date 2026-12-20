@@ -1,0 +1,13 @@
+{
+  "setupAppearanceTitle": "外観を選択",
+  "setupAppearanceMessage": "設定からいつでも変更できます",
+  "setupLightMode": "ライトモード",
+  "setupCapsulePreparing": "実行環境を準備中",
+  "setupCapsuleProgress": "実行環境 {percent}%",
+  "setupCapsuleProgressSemantics": "実行環境を準備中、{percent}%完了",
+  "setupCapsuleReady": "実行環境の準備が完了しました",
+  "setupCapsuleFailed": "インストールに失敗しました",
+  "setupWaitingBody": "完了すると自動で進みます",
+  "setupNotifyWhenDone": "完了時にお知らせします",
+  "setupAwaitSignIn": "準備ができたら自動でDeepSeekログインを開きます"
+}

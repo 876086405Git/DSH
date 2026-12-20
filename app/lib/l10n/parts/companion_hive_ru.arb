@@ -1,0 +1,19 @@
+{
+  "companionHiveLineDecide": "В «{room}» ждут твоего решения: {question}",
+  "companionHiveLineChoose": "В «{room}» ждут твоего решения: {question} ({options})",
+  "companionHiveLineAllow": "{agent} ждёт в «{room}» твоего разрешения. Посмотришь?",
+  "companionHiveLineTrouble": "{agent} не может продолжить в «{room}»: {reason}",
+  "companionHiveLineStuck": "«{room}» застряла на «{task}». Подтолкнуть их?",
+  "companionHiveLinePaused": "В «{room}» долго спорили и остановились. Продолжить?",
+  "companionHiveLineDone": "«{room}» готово: {result}",
+  "companionHiveLineDonePlain": "«{room}» готово. Посмотришь?",
+  "companionHiveAway": "{device} не в сети",
+  "companionHiveCard": "Комната «{room}», {status}",
+  "companionHiveHelpers": "Кого звать на помощь",
+  "companionHiveHelpersAbout": "Когда просишь её поручить задачу агентам без указания имени, она зовёт их.",
+  "companionHiveHelpersAll": "Всех, кто вошёл",
+  "companionHiveHelpersAllAbout": "На используемом устройстве",
+  "companionHiveHelpersCount": "Выбрано: {count}",
+  "companionHiveHelpersNotHere": "Нет на этом устройстве",
+  "companionHiveHelpersNobody": "Подключите устройство с агентами, чтобы выбрать их здесь."
+}

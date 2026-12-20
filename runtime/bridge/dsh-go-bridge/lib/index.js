@@ -52,6 +52,7 @@ const GUARD_PROBE_TTL_MS = 10000;
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const CAPABILITIES = [
   "inventory", "occupancy", "native-ui", "native-stream", "native-media", "native-files",
+  "native-mentions", "native-fences", "native-hooks", "native-storage", "native-canvas", "native-attachments",
   "plugin-config", "session-deletion", "companion", "companion-prompt-context", "companion-recall", "companion-signals",
   "speech", "exec-hosts", "agent-backends",
 ];
@@ -347,15 +348,21 @@ export function apply(ctx, config) {
   // Its sessions and DSH's talk to each other (agents/peers.js); agent hosts elsewhere reach DSH through ask.json.
   const ask = createDshAsk(() => ctx.get('sessionController'));
   ctx.effect(() => () => ask.close(), 'dsh-go-bridge: ask_dsh');
-  const agentHost = mountAgentHost(ctx, { skips: agent => isCompanion(agent) });
+  // Native plugin protocol: the service exists whenever the bridge runs (no cost without plugins).
+  const native = new NativeCore(ctx, effectiveLimits(options.native), VERSION, {
+    storageRoot: options.native?.storageRoot,
+  });
+  ctx.effect(() => () => native.dispose(), "dsh-go-bridge: native core");
+  ctx.provide("dshGo", native.service);
+  const agentHost = mountAgentHost(ctx, {
+    skips: agent => isCompanion(agent),
+    getPluginMcpServers: () => (typeof native.agentMcpServers === 'function' ? native.agentMcpServers() : []),
+    onSessionEvent: (info, event) => native.hooks.observeAgentEvent(info, event),
+  });
   const hostTerminals = mountHostTerminals(ctx);
   ctx.inject(['sessionController'], () => {
     void ask.publish().catch(error => ctx.logger?.warn?.(`ask_dsh discovery unavailable (${error?.code ?? 'failed'})`));
   });
-  // Native plugin protocol: the service exists whenever the bridge runs (no cost without plugins).
-  const native = new NativeCore(ctx, effectiveLimits(options.native), VERSION);
-  ctx.effect(() => () => native.dispose(), "dsh-go-bridge: native core");
-  ctx.provide("dshGo", native.service);
   let companionRecall;
   const phoneOwnership = mountCompanionPhoneOwnership(ctx);
   const companionPrompt = createCompanionPromptContext({
@@ -377,6 +384,7 @@ export function apply(ctx, config) {
   const usage = createUsage();
   ctx.on('session/event', (session, event) => {
     usage.observe(event);
+    native.hooks.observeDshEvent(session, event);
     if (event.type === 'user/message') companionPrompt.commit(session, event.data, event.time);
     if (event.type === 'turn/end') companionPrompt.end(session);
   });
@@ -405,7 +413,7 @@ export function apply(ctx, config) {
     companionRecall.dispose();
     companionContexts.dispose();
   }, "dsh-go-bridge: companion recall");
-  ctx.on("internal/plugin", () => native.markDirty());
+  ctx.on("internal/plugin", () => { native.markDirty(); native.scheduleStorageGc(); });
   let pluginConfig;
   ctx.on("internal/status", (fiber) => { native.markDirty(); pluginConfig?.statusChanged(fiber); });
 
@@ -519,7 +527,14 @@ export function apply(ctx, config) {
       })
       .catch((error) => { pluginConfigPromise = undefined; throw error; });
     const getSessionDeletion = () => sessionDeletionPromise ??= import("./session-deletion.js")
-      .then(({ createSessionDeletion }) => createSessionDeletion(webCtx, { readBody, send }))
+      .then(({ createSessionDeletion }) => createSessionDeletion(webCtx, {
+        readBody,
+        send,
+        onSessionDeleted: async (sessionId) => {
+          await agentHost.forgetDshSession(sessionId);
+          await native.storage.forgetSession(sessionId);
+        },
+      }))
       .catch((error) => { sessionDeletionPromise = undefined; throw error; });
     const getSpeechRoutes = () => speechRoutesPromise ??= import("./speech.js")
       .then(({ createSpeechRoutes }) => {

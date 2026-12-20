@@ -1,0 +1,16 @@
+{
+  "workspaceRecoveryTitle": "ワークスペース索引のリカバリ",
+  "workspaceRecoveryEnable": "リカバリ用索引を使用",
+  "workspaceRecoveryDisable": "元の索引に戻す",
+  "workspaceRecoveryHint": "ローカル限定：元のワークスペース索引が破損した際、独立したリカバリ用索引に切り替えてチャットを救出します。",
+  "workspaceRecoveryActive": "リカバリ用索引に切り替え済みです（元の索引とリカバリ用索引の両方を保持します）。",
+  "workspaceRecoveryWorking": "処理中…",
+  "workspaceRecoveryEnableBody": "ローカルエンジンを再起動し、独立したリカバリ用索引に切り替えます。元の索引、チャットファイル、プラグイン、認証情報は削除されません。\n\n初回有効化時は既存のフォルダから一覧を再構築します。旧ワークスペース名、並び順、アーカイブ状態は引き継がれず、空または無効なフォルダは表示されない場合があります。ローカルのグループ分けとピン留め設定は保持されます。\n\n注意：これは障害を回避するための機能であり、元の索引自体は修復しません。",
+  "workspaceRecoveryDisableBody": "ローカルエンジンを再起動して元のワークスペース索引に戻します。以前の障害が再発する可能性があります。\n\nリカバリ用索引およびその期間に作成したチャットは保持されますが、両方の索引間で並び順や所属は同期されません。元の索引では新規セッションが表示されない場合がありますが、いつでも再度切り替えられます。",
+  "workspaceRecoveryEnableStart": "有効化して再起動",
+  "workspaceRecoveryDisableStart": "元の索引で再起動",
+  "workspaceRecoveryUnavailable": "このバージョンでは索引リカバリに対応していません。エンジン状態を確認するかアプリを更新してください。",
+  "workspaceRecoveryRestartIncomplete": "モードは切り替えましたが、旧エンジンの完全な停止を確認できていないため再起動していません。停止完了後に手動で起動してください。",
+  "workspaceRecoverySaveFailed": "索引モードの保存に失敗したため、エンジンは再起動されませんでした。エンジン状態とログを確認してください。",
+  "workspaceRecoveryFailed": "処理が完了しませんでした。エンジン状態とログを確認してください。現在のモードはこの画面の表示が正となります。"
+}

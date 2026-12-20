@@ -18,12 +18,16 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../desktop/dsh_presence.dart';
+import '../desktop/platform.dart';
 import '../l10n/l10n.dart';
+import '../remote/computer/computer_link.dart';
 import '../runtime/local_footprint.dart';
 import '../runtime/runtime_bridge.dart';
 import '../runtime/runtime_state.dart';
 import 'account_api.dart';
 import 'connection_state.dart';
+import 'hosts_state.dart';
 import 'read_list_epoch.dart';
 
 export 'account_api.dart';
@@ -32,9 +36,26 @@ export 'account_api.dart';
 
 /// Account API of the on-device engine; null until it is running and connected.
 ///
-/// Only the local engine qualifies: the browser on this phone must reach the
-/// Host's `/oauth/callback`, and a remote Host's loopback is not reachable.
+/// Only the engine running on this device qualifies (the phone's local runtime,
+/// or this computer's DSH via [HostRef.thisComputer] on desktop): the local
+/// browser must reach `/oauth/callback`, and remote Hosts stay isolated.
 final accountApiProvider = Provider<AccountApi?>((ref) {
+  if (ref.watch(defaultHostProvider).isThisComputer) {
+    final client = ref.watch(
+      remoteConnectionProvider(HostRef.thisComputer).select((async) {
+        if (async.hasError) return null;
+        final conn = async.value;
+        if (conn == null || !conn.hasDsh || !conn.isThisComputer) return null;
+        return conn.client;
+      }),
+    );
+    if (client == null) return null;
+    final carrier = client.carrier;
+    if (carrier is! DshHttpCarrier) return null;
+    final origin = loopbackCallbackOrigin(carrier.connection.baseUri.toString());
+    if (origin == null) return null;
+    return DshAccountApi(client, callbackOrigin: origin);
+  }
   final conn = ref.watch(localConnectionProvider).value;
   if (conn == null || !conn.isLocal) return null;
   final origin = loopbackCallbackOrigin(ref.read(localRuntimeProvider).status.baseUrl);
@@ -56,8 +77,9 @@ class SystemAccountBrowser implements AccountBrowser {
 
   @override
   Future<bool> open(Uri url) async {
-    // HarmonyOS's url_launcher answers the in-app mode with a developer's toast.
-    final modes = Platform.operatingSystem == 'ohos'
+    // HarmonyOS's url_launcher answers the in-app mode with a developer's toast,
+    // and desktop platforms open OAuth directly in the system browser.
+    final modes = Platform.operatingSystem == 'ohos' || isDesktop
         ? const [LaunchMode.externalApplication]
         : const [LaunchMode.inAppBrowserView, LaunchMode.externalApplication];
     for (final mode in modes) {
@@ -76,6 +98,24 @@ final accountBrowserProvider = Provider<AccountBrowser>((ref) => const SystemAcc
 /// Starts the local engine when it is installed but stopped (onboarding can
 /// reach the sign-in step on a relaunch before anything started it).
 final accountEngineStarterProvider = Provider<Future<void> Function()>((ref) {
+  if (ref.watch(defaultHostProvider).isThisComputer) {
+    return () async {
+      final link = ref.read(hostLinkProvider(HostRef.thisComputer));
+      if (link is ComputerLink && link.status.isConnected && !link.hasDsh) {
+        await link.useDsh();
+        return;
+      }
+      final conn = ref.read(remoteConnectionProvider(HostRef.thisComputer));
+      if (conn.hasError || link?.status.phase == HostLinkPhase.failed) {
+        ref.read(remoteConnectionProvider(HostRef.thisComputer).notifier).retry();
+        return;
+      }
+      final presence = ref.read(dshPresenceProvider).value;
+      if (presence != null && presence.installed && !presence.running) {
+        await ref.read(dshPresenceProvider.notifier).start();
+      }
+    };
+  }
   return () async {
     final phase = ref.read(localRuntimeProvider).status.phase;
     if (phase == RuntimePhase.installed || phase == RuntimePhase.error) {
@@ -614,7 +654,12 @@ class AccountController extends Notifier<AccountState> {
   Future<void> _start(_Run run) async {
     // Nothing to wait 90 s for: say so at once. (The runtime's state lives
     // as long as the app; without it there is no report to go by.)
-    if (ref.exists(localRuntimeProvider) && ref.read(localRuntimeProvider).status.runtimeMissing) {
+    if (ref.read(defaultHostProvider).isThisComputer) {
+      if (ref.exists(dshPresenceProvider) && ref.read(dshPresenceProvider).value?.installed == false) {
+        _fail(run, const SignInFailure(SignInFailureKind.noRuntime));
+        return;
+      }
+    } else if (ref.exists(localRuntimeProvider) && ref.read(localRuntimeProvider).status.runtimeMissing) {
       _fail(run, const SignInFailure(SignInFailureKind.noRuntime));
       return;
     }

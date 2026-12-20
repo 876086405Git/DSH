@@ -1,0 +1,13 @@
+{
+  "setupAppearanceTitle": "Выберите оформление",
+  "setupAppearanceMessage": "Это можно изменить в настройках в любой момент",
+  "setupLightMode": "Облегчённый режим",
+  "setupCapsulePreparing": "Подготовка среды",
+  "setupCapsuleProgress": "Среда {percent}%",
+  "setupCapsuleProgressSemantics": "Подготовка среды выполнения, готово {percent}%",
+  "setupCapsuleReady": "Среда готова",
+  "setupCapsuleFailed": "Установка не завершена",
+  "setupWaitingBody": "Продолжится автоматически после готовности",
+  "setupNotifyWhenDone": "Мы уведомим вас по завершении",
+  "setupAwaitSignIn": "После готовности откроется вход в DeepSeek"
+}

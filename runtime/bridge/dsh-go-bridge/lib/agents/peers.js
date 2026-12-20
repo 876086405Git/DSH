@@ -112,8 +112,8 @@ export class Peers {
 
   // ── for rooms ──────────────────────────────────────────────────────────────
 
-  async around() {
-    const agents = (await Promise.all(this.#drivers.map(driver => driver.agents().catch(() => [])))).flat();
+  async around({ passive = false } = {}) {
+    const agents = (await Promise.all(this.#drivers.map(driver => driver.agents({ passive }).catch(() => [])))).flat();
     const sessions = this.#drivers.flatMap(driver => driver.sessions()).map(session => {
       const { doing, heard } = this.#parties.get(session.key)?.turn ?? {}, still = session.busy && !session.waiting && Date.now() - heard > STILL;
       return { ...session, ...(doing ? { doing } : {}), ...(still ? { still: heard } : {}) };
@@ -279,11 +279,12 @@ export class Peers {
 
   /** One tool call by the session `key`; the text the agent gets back. */
   async call(key, tool, args = {}, signal) {
+    signal?.throwIfAborted();
     const party = this.#party(key);
     party.turn ??= { ctx: party.next?.ctx, wakes: party.next?.wakes ?? [], text: '', held: [], heard: Date.now() };
     switch (tool) {
       case 'peers': return this.#list(key);
-      case 'send': return this.#send(party, args);
+      case 'send': return this.#send(party, args, signal);
       case 'wait': return this.#wait(party, args, signal);
       case 'read': return this.#read(key, args);
       case 'work': if (this.rooms) return this.rooms.work(key, args); // falls through
@@ -308,7 +309,7 @@ export class Peers {
     return lines.join('\n');
   }
 
-  async #send(party, { to, folder, message, reply_to: replyTo, expect_reply: expectReply = true, cancel }) {
+  async #send(party, { to, folder, message, reply_to: replyTo, expect_reply: expectReply = true, cancel }, signal) {
     if (cancel !== undefined) {
       const ask = this.#asks.get(cancel);
       if (ask?.from !== party.key) throw new PeerError(`you have no ask ${cancel}`);
@@ -326,24 +327,42 @@ export class Peers {
       return `${replyTo} is answered, back to ${this.#name(ask.from)}.`;
     }
     if (typeof to !== 'string' || !to) throw new PeerError('say whom it is for (`to`), or which ask it answers (`reply_to`)');
-    const activeRoom = party.turn?.ctx?.room;
+    const { turn } = party, activeRoom = turn.ctx?.room;
+    // Capture the causal stack before opening a room member or resuming a session.
+    const ctx = turn.held.findLast(open) ?? (turn.ctx ??= { spent: 0 }), root = ctx.root ?? ctx;
+    const checkSender = key => {
+      const current = this.#parties.get(party.key) === party && party.turn === turn;
+      if (current && !signal?.aborted && ctx.state !== 'withdrawn') return;
+      if (key && !this.#away(key)) this.unclaim(key);
+      signal?.throwIfAborted();
+      throw new PeerError('this turn is over');
+    };
     // `codex` is the one in the room, not another who knows nothing of it.
     to = this.rooms?.member(party.key, to, activeRoom) ?? to;
-    let as; // how the room both are in names the sender
+    let as, member; // how the room both are in names the sender and recipient
     if (this.rooms && to.startsWith('room/')) {
-      const member = await this.rooms.reach(to, party.key);
+      member = await this.rooms.reach(to, party.key);
+      checkSender(member);
       if (member === undefined) return this.rooms.post(party.key, to, message, { wake: expectReply });
       if (this.#away(member)) as = this.rooms.nameIn(to, party.key);
       to = member;
     }
     if (to === party.key) throw new PeerError('that is you');
-    // Strict causal stack: sub-asks triggered while answering a held ask belong to that held ask.
-    const ctx = party.turn.held.findLast(open) ?? (party.turn.ctx ??= { spent: 0 }), root = ctx.root ?? ctx;
-    const limit = root.limit ?? BUDGET;
+    const limit = root.limit ?? BUDGET, away = this.#away(to);
     if (expectReply && root.spent + (root.lent ?? 0) >= limit) {
+      if (member && !away) this.unclaim(member);
       throw new PeerError(`this request has already led to ${limit} asks between agents. Stop here, and tell the person how far you got and what is left.`);
     }
-    const away = this.#away(to), key = await this.#reach(to, party.key, folder), item = { from: party.key, as, text: message };
+    // Reserve against parallel sends without counting an unfinished open as a room wake.
+    let key;
+    if (expectReply) root.lent = (root.lent ?? 0) + 1;
+    try {
+      key = await this.#reach(to, party.key, folder);
+      checkSender(key);
+    } finally {
+      if (expectReply) root.lent -= 1;
+    }
+    const item = { from: party.key, as, text: message };
     if (!expectReply) {
       this.rooms?.heard({ ...item, to: key, kind: 'note', room: activeRoom });
       if (away) this.others.note({ ...item, to: key }, folder);
@@ -386,6 +405,7 @@ export class Peers {
   }
 
   #wait(party, { seconds } = {}, signal) {
+    if (party.waiter) throw new PeerError('this session is already waiting');
     const { turn } = party, held = turn.held.findLast(open), active = held ?? turn.ctx;
     if (held) {
       const waitingOnSub = [...this.#asks.values()].some(ask => open(ask) && ask.from === party.key && ask.ctx === held)
@@ -402,8 +422,8 @@ export class Peers {
       const timer = setTimeout(() => this.#release(party, `Still waiting for ${coming.filter(open).map(ask => `${ask.id} (${this.#name(ask.to)}: ${this.#stateOf(ask.to)})`).join(', ')}. Call wait again, or end your turn: you will be woken with the answer.`), limit);
       timer.unref?.();
       party.waiter = { resolve, stop: () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); } };
-      this.#driver(party.key)?.waitingChanged?.();
       signal?.addEventListener('abort', abort, { once: true });
+      this.#driver(party.key)?.waitingChanged?.();
     });
   }
 

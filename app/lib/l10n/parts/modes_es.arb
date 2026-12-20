@@ -1,0 +1,9 @@
+{
+  "modeSheetTitle": "Modo",
+  "modeKeyTooltip": "Cambiar modo",
+  "modeWork": "Trabajo",
+  "modeWorkSubtitle": "Trabaja con DSH",
+  "modeCompanionShort": "Compañero",
+  "modeTavernSubtitle": "Importa una tarjeta de personaje y empieza una historia",
+  "modeStartup": "Abrir al iniciar"
+}

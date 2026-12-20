@@ -1,0 +1,22 @@
+{
+  "mediaConfigKeySaved": "Guardada · sin verificar",
+  "mediaConfigKeyUnknown": "Estado no disponible",
+  "mediaConfigKeyNote": "El estado de la clave depende del host. Guardarla no verifica tus credenciales ni el acceso a los modelos.",
+  "mediaConfigConsumers": "Usada por: {services}. Cambiar o eliminar esta clave afectará a todos estos servicios y posiblemente a otras integraciones del host.",
+  "mediaConfigCheck": "Comprobar configuración guardada",
+  "mediaConfigCheckNote": "Solo comprueba la configuración local, sin conexión a red ni cargos.\n\nNo verifica claves, conectividad, saldo, acceso a modelos ni región; el host tiene la última palabra.",
+  "mediaConfigCheckReady": "No se encontraron problemas en la configuración local",
+  "mediaConfigCheckMissingKey": "El host aún no ha informado de una clave guardada.",
+  "mediaConfigCheckModels": "No hay modelos seleccionados, o algunos no están en el catálogo o usan otro protocolo.",
+  "mediaConfigCheckDisabled": "Este servicio está desactivado.",
+  "mediaConfigUrlInvalid": "Introduce una raíz de API HTTPS con nombre de host, sin credenciales, parámetros de consulta, fragmentos ni espacios.",
+  "mediaConfigUrlEndpoint": "Esto parece una ruta completa. Introduce solo la raíz de la API; el host añade el resto.",
+  "mediaConfigUrlRoot": "Este protocolo solo necesita el origen (https://host), sin ruta de API.",
+  "mediaConfigUrlHint": "Introduce la raíz de la API, no una ruta de generación. Conserva el prefijo en API compatibles con OpenAI (p. ej., /v1).",
+  "mediaConfigPreview": "Vista previa de solicitud de creación",
+  "mediaConfigPreviewNote": "Solo muestra la solicitud de creación/generación (las ediciones y consultas de estado pueden usar otras rutas). No confirma conectividad ni aceptación del host.",
+  "mediaConfigPreviewUnavailable": "Ruta de solicitud no disponible en el catálogo de este host.",
+  "mediaConfigTargetTitle": "¿Usar la clave en otro destino?",
+  "mediaConfigTargetBody": "El destino cambiará de {before} a {after} y las próximas solicitudes enviarán tu clave a esa dirección.\n\nContinúa solo si confías en este destino; el host igualmente validará el cambio.",
+  "mediaConfigTargetConfirm": "Confiar en el destino y continuar"
+}

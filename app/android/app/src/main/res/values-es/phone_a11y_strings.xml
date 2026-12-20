@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_a11y_label">Control del teléfono DSH</string>
+    <string name="phone_a11y_description">Solo funciona cuando le pides a DSH que haga algo en tu teléfono: lee el texto de la pantalla actual (y toma una captura si es necesario) y luego toca, escribe y desliza según tu indicación. El contenido de la pantalla se envía al modelo DeepSeek que elegiste en DSH. Mientras trabaja, una barra superior te permite pausar, detener o guiar en cualquier momento; acciones como enviar, pagar o eliminar te pedirán confirmación primero. DSH nunca introduce contraseñas ni códigos de verificación, nunca paga por ti y nunca cambia ajustes o permisos del sistema.</string>
+    <string name="overlay_ball_running">DSH está usando tu teléfono. Toca para expandir, mantén pulsado para detener</string>
+    <string name="overlay_ball_paused">En pausa. Toca para expandir, mantén pulsado para detener</string>
+    <string name="overlay_ball_waiting">DSH está esperando tu respuesta. Toca para expandir</string>
+    <string name="overlay_ball_stopped">Detenido</string>
+    <string name="overlay_collapse">Ocultar detalles</string>
+    <string name="overlay_expand">Mostrar detalles</string>
+    <string name="overlay_fold">Reducir a burbuja</string>
+    <string name="overlay_fold_row">Reducir a burbuja</string>
+    <string name="overlay_hold_hint">Mantén pulsado Pausa o la burbuja 1 segundo para detener</string>
+    <string name="overlay_thought">Lo que piensa DSH</string>
+    <string name="overlay_stop_description">Detener las acciones de DSH</string>
+    <string name="overlay_back_description">Volver a DSH Go</string>
+    <string name="overlay_stop_row">Detener</string>
+    <string name="overlay_step">Paso %1$d</string>
+    <string name="overlay_dsh_working">DSH trabajando</string>
+    <string name="overlay_screen_view">Pantalla en segundo plano (solo lectura). Toca para cambiar tamaño</string>
+    <string name="overlay_screen_minimize">Minimizar pantalla en segundo plano</string>
+    <string name="overlay_screen_restore">Pantalla en segundo plano minimizada. Toca para expandir</string>
+    <string name="overlay_move_left">Mover a la izquierda</string>
+    <string name="overlay_move_centre">Mover al centro</string>
+    <string name="overlay_move_right">Mover a la derecha</string>
+    <string name="overlay_paused_short">En pausa</string>
+    <string name="overlay_waiting">Esperando tu aprobación abajo</string>
+    <string name="overlay_waived">Sin confirmación</string>
+    <string name="overlay_meta_separator">" · "</string>
+    <string name="overlay_unlocks_review">Revisar</string>
+    <string name="overlay_unlock_system">ajustes del sistema</string>
+    <string name="overlay_unlock_secrets">contraseñas y códigos</string>
+    <string name="overlay_unlock_own_app">el propio DSH Go</string>
+    <string name="overlay_list_separator">", "</string>
+    <string name="overlay_preview_waiting">Esperando la pantalla en segundo plano…</string>
+    <string name="overlay_preview_protected">Pantalla protegida. Vista previa oculta.</string>
+    <string name="overlay_preview_unavailable">Vista previa en segundo plano no disponible.</string>
+    <string name="overlay_control_rejected">La tarea no aceptó este control.</string>
+    <string name="overlay_steer_rejected">No enviado. La tarea ya no acepta este mensaje; tu texto se conservó.</string>
+    <string name="overlay_preview_in_use">Se está previsualizando otra tarea</string>
+    <string name="background_parallel_limit_invalid">Elige 1, 2 o 3 tareas en segundo plano.</string>
+    <string name="background_parallel_limit_save_failed">No se pudo guardar el límite de tareas en segundo plano. Inténtalo de nuevo.</string>
+</resources>

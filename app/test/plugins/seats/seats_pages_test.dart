@@ -8,6 +8,9 @@
 
 import 'package:dsh_app/plugins/seams/seams.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/state/agent_backend_state.dart';
+import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart' show chatClock;
@@ -19,6 +22,7 @@ import 'package:dsh_app/ui/plugins/plugin_detail_sheet.dart';
 import 'package:dsh_app/ui/plugins/plugins_screen.dart';
 import 'package:dsh_app/ui/plugins/seats/cordis_island_seat.dart';
 import 'package:dsh_app/ui/plugins/seats/plugin_seat_page.dart';
+import 'package:dsh_app/ui/plugins/seats/seat_probe.dart';
 import 'package:dsh_app/ui/plugins/seats/session_plugins_tab.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
@@ -493,6 +497,97 @@ void main() {
       await _settle(tester);
       expect(find.byType(PluginSeatPage), findsOneWidget);
       expect(find.byType(FakeIsland), findsOneWidget);
+    });
+
+    testWidgets('hides DSH-only items and skips SeatProbe without DSH', (tester) async {
+      final client = DshClient.withCarrier(FakePluginCarrier());
+      addTearDown(client.close);
+      final noDsh = HostConnection(
+        client: client,
+        isLocal: false,
+        kind: HostKind.computer,
+        hostId: HostRef.thisComputer.id,
+        hasDsh: false,
+      );
+      await _pump(
+        tester,
+        const AllFeaturesPage(),
+        seats: [
+          ...seatOverrides(inventory: seatInventory(occupancy: fullOccupancy)),
+          activeConnectionProvider.overrideWithValue(AsyncData(noDsh)),
+        ],
+      );
+      expect(find.byType(SeatProbe), findsNothing);
+      for (final hidden in ['自动化任务', 'Cordis', '工作区', '权限', '探针面板', '桌宠面板', 'DS Bot']) {
+        expect(find.text(hidden), findsNothing, reason: '$hidden requires DSH');
+      }
+      for (final kept in ['蜂巢', '论坛', '社区', '手机操控', '远程主机']) {
+        await _reveal(tester, find.text(kept));
+        expect(find.text(kept), findsOneWidget, reason: '$kept works without DSH');
+      }
+      // Secondary DSH Web globe icons are suppressed without DSH too.
+      expect(find.byTooltip('在网页版打开'), findsNothing);
+
+      final container = ProviderContainer(
+        overrides: [
+          activeConnectionProvider.overrideWithValue(AsyncData(noDsh)),
+          seatInventoryProvider.overrideWith((_) => throw StateError('seatInventoryProvider must not be watched')),
+        ],
+      );
+      try {
+        expect(container.read(featureSectionsProvider).expand((s) => s.items).any((i) => i.requiresDsh), isFalse);
+      } finally {
+        container.dispose();
+      }
+      await tester.pump();
+    });
+
+    testWidgets('hides DSH-only items and skips SeatProbe on external agent while DSH is stopped', (tester) async {
+      await _pump(
+        tester,
+        const AllFeaturesPage(),
+        seats: [
+          ...seatOverrides(inventory: seatInventory(occupancy: fullOccupancy)),
+          activeAgentBackendProvider.overrideWithValue('acp:codex'),
+          activeConnectionProvider.overrideWithValue(const AsyncLoading()),
+        ],
+      );
+      expect(find.byType(SeatProbe), findsNothing);
+      expect(find.text('自动化任务'), findsNothing);
+      expect(find.text('蜂巢'), findsOneWidget);
+      await _reveal(tester, find.text('远程主机'));
+      expect(find.text('远程主机'), findsOneWidget);
+
+      final stopped = ProviderContainer(
+        overrides: [
+          activeAgentBackendProvider.overrideWithValue('acp:codex'),
+          activeConnectionProvider.overrideWithValue(const AsyncLoading()),
+          seatInventoryProvider.overrideWith((_) => throw StateError('seatInventoryProvider must not be watched')),
+        ],
+      );
+      try {
+        expect(stopped.read(featureSectionsProvider).expand((s) => s.items).any((i) => i.requiresDsh), isFalse);
+      } finally {
+        stopped.dispose();
+      }
+
+      // With a live DSH host (`hasDsh: true`), external agent mode still keeps DSH features available.
+      final client = DshClient.withCarrier(FakePluginCarrier());
+      addTearDown(client.close);
+      final withDsh = ProviderContainer(
+        overrides: [
+          ...seatOverrides(inventory: seatInventory()),
+          activeAgentBackendProvider.overrideWithValue('acp:codex'),
+          activeConnectionProvider.overrideWithValue(AsyncData(HostConnection(client: client, isLocal: true))),
+        ],
+      );
+      try {
+        expect(withDsh.read(dshFeaturesAvailableProvider), isTrue);
+        expect(identical(withDsh.read(featureSectionsProvider), featureSections), isTrue);
+      } finally {
+        withDsh.dispose();
+      }
+      await tester.pump();
     });
   });
 

@@ -8,6 +8,9 @@ import 'ssh_host_config.dart';
 /// dsh-app's state directory on the remote (pid, log, launch command).
 const remoteStateDir = r'$HOME/.dsh-app-remote';
 
+/// Independent agent-host's DSH state directory (`DEFAULT_DATA_ROOT/dsh`).
+const agentHostDshDir = r'$HOME/.dsh-go/agents/dsh';
+
 /// Marker that prefixes every structured line our scripts print, so login
 /// banners and `~/.profile` chatter can't be mistaken for results.
 const _tag = 'DSHAPP';
@@ -75,6 +78,12 @@ class RemoteProbe {
 /// under `nohup`, so it outlives the SSH session and is reused by the next
 /// connection. Port 0 lets the OS pick a free port; the real one is read from
 /// the launch line.
+///
+/// When using the default `dsh web` command and no `~/.dsh-app-remote/`
+/// instance is alive, probing also checks `~/.dsh-go/agents/dsh/` (read-only)
+/// to reuse a healthy agent-host `dsh web` rather than starting a second engine
+/// against the same `DSH_HOME`. `stop()` and `forceRestart` only manage
+/// `~/.dsh-app-remote/`.
 class RemoteDshBootstrap {
   RemoteDshBootstrap(
     this.shell, {
@@ -195,20 +204,93 @@ ours() {
     return b.toString();
   }
 
-  String probeScript() {
-    return '${_prelude()}$_homeLine'
-        'if [ -f "\$D/web.pid" ]; then\n'
-        '  P=\$(cat "\$D/web.pid" 2>/dev/null)\n'
-        '  if [ -n "\$P" ] && ours "\$P"; then\n'
-        '    printf \'$_tag alive %s\\n\' "\$P"\n'
-        '    if [ "\$(cat "\$D/web.cmd" 2>/dev/null)" = ${shQuote(launchCommand)} ]; then printf \'$_tag samecmd\\n\'; fi\n'
-        '    L=\$(grep -E \'https?://[^ ]*[?&]token=\' "\$D/web.log" 2>/dev/null | tail -n 1)\n'
-        '    printf \'$_tag url %s\\n\' "\$L"\n'
-        '  else\n'
-        '    rm -f "\$D/web.pid"\n'
+  /// Read-only probe for a live `dsh web` started by agent-host under
+  /// `~/.dsh-go/agents/dsh/`. Sets `AP` (pid) and `AU` (loopback URL) on hit.
+  String _agentHostHelpers() {
+    final aliveCheck = _windows
+        // agent-host writes a Win32 PID, which MSYS kill -0 cannot see across
+        // logon sessions; check ps -W WINPID and tasklist first so MSYS PIDs
+        // cannot collide with dead Win32 PIDs.
+        ? r'''
+_agent_host_alive() {
+  if ps -W 2>/dev/null | grep -Eq "^[[:space:]]*[A-Z]?[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+$1([[:space:]]|$)"; then
+    return 0
+  fi
+  if command -v tasklist.exe >/dev/null 2>&1; then
+    MSYS_NO_PATHCONV=1 tasklist.exe /FI "PID eq $1" /FO CSV /NH 2>/dev/null | grep -Fq ",\"$1\"," && return 0
+    return 1
+  fi
+  kill -0 "$1" 2>/dev/null
+}
+'''
+        : r'''
+_agent_host_alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  AC=$(ps -p "$1" -o args= 2>/dev/null) || return 1
+  case "$AC" in
+    *'--host 127.0.0.1 --port 0 --no-open'*) return 0;;
+    *) return 1;;
+  esac
+}
+''';
+    // On Windows, ps -W / tasklist cannot inspect argv, so a live loopback
+    // login probe (302/303 + dsh-auth-* cookie) is required to reject recycled
+    // or dead PIDs; on POSIX, _agent_host_alive already verified argv when curl
+    // is unavailable.
+    final noCurlResult = _windows ? '1' : '0';
+    // Prefix all variables with A* (avoiding `A`, which ours() assigns in POSIX sh).
+    return 'AD="$agentHostDshDir"\n'
+        '$aliveCheck'
+        '_dsh_answers() {\n'
+        '  if command -v curl >/dev/null 2>&1; then\n'
+        '    AH=\$(curl --noproxy \'*\' -sS -D - -o /dev/null --max-time 2 "\$1" 2>/dev/null) || return 1\n'
+        '    printf \'%s\\n\' "\$AH" | grep -Eq \'^HTTP/[0-9.]+[[:space:]]+30[23]([[:space:]]|\$)\' || return 1\n'
+        '    printf \'%s\\n\' "\$AH" | grep -Eiq \'^set-cookie:[[:space:]]*dsh-auth-\' || return 1\n'
+        '    return 0\n'
         '  fi\n'
-        'fi\n'
-        'true\n';
+        '  return $noCurlResult\n'
+        '}\n'
+        '_agent_host_probe() {\n'
+        '  [ -f "\$AD/web.pid" ] && [ -f "\$AD/web.log" ] || return 1\n'
+        '  AP=\$(printf \'%s\\n\' "\$(cat "\$AD/web.pid" 2>/dev/null)" | sed -n \'1{s/[[:space:]]//g;p;}\')\n'
+        '  case "\$AP" in \'\'|*[!0-9]*) return 1;; *) [ "\$AP" -gt 0 ] 2>/dev/null || return 1;; esac\n'
+        '  _agent_host_alive "\$AP" || return 1\n'
+        '  AU=\$(grep -oE \'https?://127\\.0\\.0\\.1:[0-9]+(/[^[:space:]]*[?&]|\\?)token=[^[:space:]&#]+\' "\$AD/web.log" 2>/dev/null | tail -n 1)\n'
+        '  [ -n "\$AU" ] || return 1\n'
+        '  _dsh_answers "\$AU" || return 1\n'
+        '  return 0\n'
+        '}\n';
+  }
+
+  String probeScript() {
+    final b = StringBuffer(_prelude())..write(_homeLine);
+    if (_defaultCommand) b.write(_agentHostHelpers());
+    b
+      ..writeln('FOUND=0')
+      ..writeln('if [ -f "\$D/web.pid" ]; then')
+      ..writeln('  P=\$(cat "\$D/web.pid" 2>/dev/null)')
+      ..writeln('  if [ -n "\$P" ] && ours "\$P"; then')
+      ..writeln('    FOUND=1')
+      ..writeln('    printf \'$_tag alive %s\\n\' "\$P"')
+      ..writeln(
+        '    if [ "\$(cat "\$D/web.cmd" 2>/dev/null)" = ${shQuote(launchCommand)} ]; then printf \'$_tag samecmd\\n\'; fi',
+      )
+      ..writeln('    L=\$(grep -E \'https?://[^ ]*[?&]token=\' "\$D/web.log" 2>/dev/null | tail -n 1)')
+      ..writeln('    printf \'$_tag url %s\\n\' "\$L"')
+      ..writeln('  else')
+      ..writeln('    rm -f "\$D/web.pid"')
+      ..writeln('  fi')
+      ..writeln('fi');
+    if (_defaultCommand) {
+      b
+        ..writeln('if [ "\$FOUND" = 0 ] && _agent_host_probe; then')
+        ..writeln('  printf \'$_tag alive %s\\n\' "\$AP"')
+        ..writeln('  printf \'$_tag samecmd\\n\'')
+        ..writeln('  printf \'$_tag url %s\\n\' "\$AU"')
+        ..writeln('fi');
+    }
+    b.writeln('true');
+    return b.toString();
   }
 
   String _stopOld() =>
@@ -258,10 +340,14 @@ printf 'DSHAPP dsh %s\n' "$(command -v dsh)"
     if (forceRestart) {
       b.write(_stopOld());
     } else {
+      if (_defaultCommand) b.write(_agentHostHelpers());
       b.writeln(r'''if [ -f "$D/web.pid" ]; then
   P=$(cat "$D/web.pid" 2>/dev/null)
   if [ -n "$P" ] && ours "$P"; then printf 'DSHAPP shared\n'; exit 73; fi
 fi''');
+      if (_defaultCommand) {
+        b.writeln("if _agent_host_probe; then printf '$_tag shared\\n'; exit 73; fi");
+      }
     }
     if (_defaultCommand) b.write(_dshSearch);
     if (cwd != null && cwd.isNotEmpty) {

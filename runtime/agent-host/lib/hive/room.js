@@ -10,6 +10,9 @@
 //   seat: {id, agent, node, label, name, cwd, mode?} somebody takes part; the first to use an id has it.
 //                                  `name` is what people call this one (room-names.js)
 //   seatMode: {seat, mode}         permission mode for a seat; last one in `before` order wins
+//   seatRebind: {seat, agent?, node?, label?, name?, cwd?, mode?, reset?}
+//                                  updates a seat's binding (or marks a fresh session); last one in `before` order wins
+//   seatRemove: {seat}             a seat leaves the room; permanent tombstone for that seat id
 //   say: text, to: [seat]          to nobody in particular when `to` is empty; `start` marks
 //                                  what the room was opened for, `about` the task it answers
 //   add: {id, title, details, steps, needs} a task; `details` is for whoever does it
@@ -17,6 +20,7 @@
 //       {state: open|doing|need|done, who, steps, step, result, made, question, options, answer, why}
 //       `made`, with done: [{path, size, host}] the files it produced; the bytes stay on `host`
 //   paused: bool                   a person stopped everybody, or lets them go on
+//   deleted: true                  a person deleted this room; once present, the room stays deleted
 //   trouble: text                  why a member could not go on
 //   afresh: true                   its session was lost: it goes on in a new one, knowing what the room tells it
 //   finished: n                    all n tasks were done and a member was asked to look at the whole
@@ -63,13 +67,42 @@ export class RoomLog {
     return this.all().findLast(record => record.paused !== undefined)?.paused ?? false;
   }
 
+  get deleted() {
+    return this.all().some(record => record.deleted === true);
+  }
+
   seats() {
     const seats = new Map(), all = this.all();
-    for (const { seat } of all) if (seat && !seats.has(seat.id)) seats.set(seat.id, { ...seat });
-    for (const { seatMode } of all) {
-      if (!seatMode || typeof seatMode.seat !== 'string' || typeof seatMode.mode !== 'string' || !seatMode.mode) continue;
-      const seat = seats.get(seatMode.seat);
-      if (seat) seat.mode = seatMode.mode;
+    const removed = new Set();
+    for (const { seatRemove } of all) {
+      const id = typeof seatRemove === 'string' ? seatRemove : seatRemove?.seat;
+      if (typeof id === 'string' && id) removed.add(id);
+    }
+    for (const record of all) {
+      if (record.seat && typeof record.seat.id === 'string' && record.seat.id) {
+        if (!removed.has(record.seat.id) && !seats.has(record.seat.id)) {
+          seats.set(record.seat.id, { ...record.seat });
+        }
+      } else if (record.seatMode) {
+        const { seat: id, mode } = record.seatMode;
+        if (typeof id === 'string' && typeof mode === 'string' && mode) {
+          const seat = seats.get(id);
+          if (seat) seat.mode = mode;
+        }
+      } else if (record.seatRebind) {
+        const { seat: id, agent, node, label, name, cwd, mode } = record.seatRebind;
+        if (typeof id === 'string') {
+          const seat = seats.get(id);
+          if (seat) {
+            if (typeof agent === 'string' && agent) seat.agent = agent;
+            if (typeof node === 'string' && node) seat.node = node;
+            if (typeof label === 'string' && label) seat.label = label;
+            if (typeof name === 'string') seat.name = name;
+            if (typeof cwd === 'string') seat.cwd = cwd;
+            if (typeof mode === 'string' && mode) seat.mode = mode;
+          }
+        }
+      }
     }
     return seats;
   }

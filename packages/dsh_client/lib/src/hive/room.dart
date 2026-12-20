@@ -88,6 +88,9 @@ class RoomRecord {
 
   /// How many tasks were done when a member was asked to look at the whole.
   late final int? finished = asInt(json['finished']);
+
+  /// A person deleted this room.
+  late final bool deleted = json['deleted'] == true;
 }
 
 List<String> _strings(Object? json) => [for (final each in asListOrEmpty(json)) ?asString(each)];
@@ -259,6 +262,9 @@ class RoomView {
   /// A person stopped everybody.
   late final bool paused = records.map((record) => record.json['paused']).whereType<bool>().lastOrNull ?? false;
 
+  /// A person deleted this room; monotonic once present.
+  late final bool deleted = records.any((record) => record.deleted);
+
   /// How many tasks were done when a member was last asked to look at the whole; 0 before that.
   late final int finished = records.map((record) => record.finished).nonNulls.lastOrNull ?? 0;
 
@@ -296,34 +302,78 @@ class RoomView {
         );
   }
 
-  late final Map<String, RoomSeat> seats = () {
-    final seats = <String, RoomSeat>{};
+  late final ({Map<String, RoomSeat> active, Map<String, RoomSeat> former}) _seats = () {
+    final active = <String, RoomSeat>{}, former = <String, RoomSeat>{}, removed = <String>{};
     for (final record in records) {
-      final seat = asMap(record.json['seat']), id = asString(seat?['id']);
-      if (id == null) continue;
-      final agent = asString(seat!['agent']) ?? id;
-      seats.putIfAbsent(
-        id,
-        () => (
+      final raw = record.json['seatRemove'];
+      final id = raw is String ? raw : asString(asMap(raw)?['seat']);
+      if (id != null && id.isNotEmpty) removed.add(id);
+    }
+    RoomSeat updateMode(RoomSeat seat, String mode) =>
+        (id: seat.id, agent: seat.agent, node: seat.node, label: seat.label, name: seat.name, mode: mode);
+    RoomSeat applyRebind(RoomSeat seat, JsonMap rebind) => (
+      id: seat.id,
+      agent: switch (asString(rebind['agent'])) {
+        final v? when v.isNotEmpty => v,
+        _ => seat.agent,
+      },
+      node: switch (asString(rebind['node'])) {
+        final v? when v.isNotEmpty => v,
+        _ => seat.node,
+      },
+      label: switch (asString(rebind['label'])) {
+        final v? when v.isNotEmpty => v,
+        _ => seat.label,
+      },
+      name: asString(rebind['name']) ?? seat.name,
+      mode: switch (asString(rebind['mode'])) {
+        final v? when v.isNotEmpty => v,
+        _ => seat.mode,
+      },
+    );
+    for (final record in records) {
+      if (asMap(record.json['seat']) case final seat?) {
+        final id = asString(seat['id']);
+        if (id == null || id.isEmpty) continue;
+        final agent = asString(seat['agent']) ?? id;
+        final entry = (
           id: id,
           agent: agent,
           node: asString(seat['node']) ?? '',
           label: asString(seat['label']) ?? agent,
           name: asString(seat['name']) ?? '',
           mode: asString(seat['mode']),
-        ),
-      );
+        );
+        if (removed.contains(id)) {
+          former.putIfAbsent(id, () => entry);
+        } else {
+          active.putIfAbsent(id, () => entry);
+        }
+      } else if (asMap(record.json['seatMode']) case final change?) {
+        final id = asString(change['seat']), mode = asString(change['mode']);
+        if (id == null || mode == null || mode.isEmpty) continue;
+        if (active[id] case final seat?) {
+          active[id] = updateMode(seat, mode);
+        } else if (former[id] case final seat?) {
+          former[id] = updateMode(seat, mode);
+        }
+      } else if (asMap(record.json['seatRebind']) case final rebind?) {
+        final id = asString(rebind['seat']);
+        if (id == null || id.isEmpty) continue;
+        if (active[id] case final seat?) {
+          active[id] = applyRebind(seat, rebind);
+        } else if (former[id] case final seat?) {
+          former[id] = applyRebind(seat, rebind);
+        }
+      }
     }
-    for (final record in records) {
-      final change = asMap(record.json['seatMode']);
-      final id = asString(change?['seat']), mode = asString(change?['mode']);
-      if (id == null || mode == null || mode.isEmpty) continue;
-      final seat = seats[id];
-      if (seat == null) continue;
-      seats[id] = (id: seat.id, agent: seat.agent, node: seat.node, label: seat.label, name: seat.name, mode: mode);
-    }
-    return seats;
+    return (active: active, former: former);
   }();
+
+  Map<String, RoomSeat> get seats => _seats.active;
+
+  /// Seats that left this room, kept only so past messages and tasks keep their author's name.
+  Map<String, RoomSeat> get formerSeats => _seats.former;
 
   /// Tasks by id, in the order they were added.
   late final Map<String, RoomTask> tasks = _tasks();

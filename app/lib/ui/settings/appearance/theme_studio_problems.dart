@@ -121,7 +121,7 @@ String _plain(String number) => number.replaceFirst(RegExp(r'\.0$'), '');
 /// [message] from the pack parser, said the way the studio's controls are labelled. A message in a form this
 /// does not know comes back as it was.
 String studioProblemText(String message) {
-  final english = AppLocale.isEnglish;
+  final english = AppLocale.usesEnglishFallback;
   final unknown = RegExp(r'^Unknown theme\.json field: (.+)$').firstMatch(message);
   if (unknown != null) {
     return english ? 'There is no field called "${unknown[1]}".' : '不认识「${unknown[1]}」这一项。';

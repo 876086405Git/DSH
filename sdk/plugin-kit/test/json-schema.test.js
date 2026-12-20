@@ -72,3 +72,29 @@ test('contribution timing rejects zero', () => {
 test('contribution timing rejects a negative value', () => {
   bad({ handlerTimeoutMs: -1 }, 'contributions.schema.json', '/$defs/limits')
 })
+
+test('contributions action label maxLength matches surface limits', () => {
+  const plugin = (contributes) => ({
+    pkg: 'a',
+    version: '1.0.0',
+    title: 'A',
+    state: 'ok',
+    native: true,
+    wants: [],
+    contributes: {
+      'composer.actions': [],
+      'message.actions': [],
+      'composer.strip': [],
+      panels: [],
+      ...contributes,
+    },
+    issues: [],
+  })
+  const action = (label) => ({ id: 'a', label, ready: true })
+  ok(plugin({ 'composer.tools': [action('字'.repeat(8))] }), 'contributions.schema.json', '/$defs/plugin')
+  bad(plugin({ 'composer.tools': [action('字'.repeat(9))] }), 'contributions.schema.json', '/$defs/plugin', /\/contributes\/composer\.tools\/0\/label longer than 8/)
+  ok(plugin({ 'composer.actions': [action('字'.repeat(10))] }), 'contributions.schema.json', '/$defs/plugin')
+  bad(plugin({ 'composer.actions': [action('字'.repeat(11))] }), 'contributions.schema.json', '/$defs/plugin', /\/contributes\/composer\.actions\/0\/label longer than 10/)
+  ok(plugin({ 'message.actions': [action('字'.repeat(12))], 'session.actions': [action('字'.repeat(12))] }), 'contributions.schema.json', '/$defs/plugin')
+  bad(plugin({ 'message.actions': [action('字'.repeat(13))] }), 'contributions.schema.json', '/$defs/plugin', /\/contributes\/message\.actions\/0\/label longer than 12/)
+})

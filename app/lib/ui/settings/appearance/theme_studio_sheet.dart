@@ -94,7 +94,8 @@ class _ThemeStudioSheetState extends ConsumerState<ThemeStudioSheet> {
     _resolved = (_previewDark ? buildDarkTheme : buildLightTheme)(
       accent: AppAccent.fromThemePack(draft),
       glassBlur: _glassBlur,
-      glyphLocale: AppLocale.isEnglish ? AppLocale.zhCN : null,
+      glyphLocale: AppLocale.glyphLocaleFor(AppLocale.current),
+      locale: AppLocale.current,
       themePack: draft,
       loadedFonts: {...?_savedFonts, ..._c.fontFamilies},
     );
@@ -149,7 +150,7 @@ class _ThemeStudioSheetState extends ConsumerState<ThemeStudioSheet> {
   }
 
   Future<void> _pickTemplate() async {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final lang = english ? 'en' : 'zh';
     final picked = await showAppSheet<ThemePack>(
       context,
@@ -190,7 +191,7 @@ class _ThemeStudioSheetState extends ConsumerState<ThemeStudioSheet> {
       final said = studioProblemText(detail);
       if (said != detail) return said;
     }
-    return themeImportProblemText(error, english: AppLocale.isEnglish);
+    return themeImportProblemText(error, english: AppLocale.usesEnglishFallback);
   }
 
   Future<void> _save() async {
@@ -220,7 +221,7 @@ class _ThemeStudioSheetState extends ConsumerState<ThemeStudioSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final savedFonts = ref.watch(themeLoadedFontsProvider(widget.initial?.id)).value ?? const <String, String>{};
     if (_resolved == null || !identical(savedFonts, _savedFonts)) {
       _savedFonts = savedFonts;
@@ -378,7 +379,7 @@ class _PreviewDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final screen = MediaQuery.sizeOf(context).height - MediaQuery.viewPaddingOf(context).top;
     final room = screen - MediaQuery.viewInsetsOf(context).bottom - _reserved;
     if (room < _least) return const SizedBox(height: 4);

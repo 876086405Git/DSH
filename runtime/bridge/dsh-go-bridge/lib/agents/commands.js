@@ -161,6 +161,36 @@ export function createAgentCommands(hub, {
       await hub.rooms.setSeatMode({ room, seat, mode: mode.trim() });
       return {};
     },
+    async 'room-seat-remove'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat) throw bad('room and seat are required');
+      await hub.rooms.removeSeat({ room, seat });
+      return {};
+    },
+    async 'room-seat-rename'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat || typeof message.name !== 'string') throw bad('room, seat and name are required');
+      const name = str(message.name, 1024);
+      if (name === undefined) throw bad('name is too long');
+      await hub.rooms.renameSeat({ room, seat, name });
+      return {};
+    },
+    async 'room-seat-rebind'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128);
+      if (!room || !seat) throw bad('room and seat are required');
+      const agent = str(message.agent, 128)?.trim() || undefined;
+      const session = str(message.session, 1024)?.trim() || undefined;
+      const cwd = folderOf(str(message.cwd))?.trim() || undefined;
+      const mode = str(message.mode, 128)?.trim() || undefined;
+      await hub.rooms.rebindSeat({ room, seat, agent, session, cwd, mode });
+      return {};
+    },
+    async 'room-delete'(message) {
+      const room = str(message.room, 64);
+      if (!room) throw bad('room is required');
+      await hub.rooms.delete({ room });
+      return {};
+    },
     // What a session waits for the person to decide (asks.js): `ask` is the id the hive showed.
     async 'ask-answer'(message) {
       const key = str(message.key, 1024), ask = str(message.ask, 1024), option = str(message.option, 512), text = str(message.text, 100_000);
@@ -199,19 +229,51 @@ export function createAgentCommands(hub, {
       return hub.channels();
     },
     async 'channel-save'(message) {
-      const { name, endpoints, models, key, piProvider } = message;
-      return hub.saveChannel({ channelId: channelIdOf(message, true), name, endpoints, models, key, piProvider });
+      const {
+        name, endpoints, models, key, piProvider,
+        note, modelSlots, authHeader, headers, extraEnv, transport, fallbackIds,
+      } = message;
+      return hub.saveChannel({
+        channelId: channelIdOf(message, true),
+        name, endpoints, models, key, piProvider,
+        note, modelSlots, authHeader, headers, extraEnv, transport, fallbackIds,
+      });
     },
     async 'channel-use'(message) {
-      if (typeof message.on !== 'boolean') throw bad('on must be true or false');
-      return hub.useChannel(channelIdOf(message), str(message.backend, 128) ?? '', message.on);
+      let channelId;
+      let on;
+      if (message.channelId === null) {
+        if (message.on === true) throw bad('channelId is required when on is true');
+        if (message.on !== undefined && message.on !== false) throw bad('on must be true or false');
+        channelId = null;
+        on = false;
+      } else {
+        channelId = channelIdOf(message);
+        if (message.on !== undefined && typeof message.on !== 'boolean') throw bad('on must be true or false');
+        on = message.on ?? true;
+      }
+      if (message.restartLive !== undefined && typeof message.restartLive !== 'boolean') {
+        throw bad('restartLive must be a boolean');
+      }
+      return hub.useChannel(channelId, str(message.backend, 128) ?? '', on, { restartLive: message.restartLive === true });
     },
     async 'channel-remove'(message) {
       return hub.removeChannel(channelIdOf(message));
     },
     async 'channel-models'(message) {
-      const { endpoints, key } = message;
-      return hub.channelModels({ channelId: channelIdOf(message, true), endpoints, key });
+      const { endpoints, key, authHeader, headers } = message;
+      return hub.channelModels({ channelId: channelIdOf(message, true), endpoints, key, authHeader, headers });
+    },
+    async 'channel-test'(message) {
+      const { protocol, baseUrl, key, model, authHeader, headers, probe } = message;
+      return hub.testChannel({
+        channelId: channelIdOf(message, true),
+        protocol: protocol === undefined ? undefined : str(protocol, 64),
+        baseUrl, key, model, authHeader, headers, probe,
+      });
+    },
+    'gateway-status'() {
+      return hub.gatewayStatus();
     },
     async 'channel-dsh'(message) {
       const route = message.route === null ? null : str(message.route, 256);
@@ -219,13 +281,36 @@ export function createAgentCommands(hub, {
       return hub.channelDsh(channelIdOf(message), route);
     },
     async list(message) {
-      return { backends: await hub.list({ locale: message.lang, refresh: message.refresh === true, only: message.only }), live: hub.liveSessions() };
+      const listOpts = {
+        locale: message.lang,
+        refresh: message.refresh === true,
+        only: message.only,
+        mode: message.mode,
+        wsl: message.wsl,
+      };
+      const snapshot = typeof hub.listSnapshot === 'function'
+        ? await hub.listSnapshot(listOpts)
+        : { backends: await hub.list(listOpts) };
+      return {
+        backends: snapshot.backends,
+        live: hub.liveSessions(),
+        ...(snapshot.wsl ? { wsl: snapshot.wsl } : {}),
+      };
+    },
+    async 'backend-path-set'(message) {
+      const backend = str(message.backend, 128);
+      if (!backend) throw bad('backend is required');
+      if (message.path !== undefined && message.path !== null && typeof message.path !== 'string') {
+        throw bad('path must be a string or null');
+      }
+      return hub.setBackendPath(backend, message.path ?? null, { locale: message.lang });
     },
     settings(message) {
-      const { idleMinutes, maxLive } = message;
+      const { idleMinutes, maxLive, scanWsl } = message;
       if (idleMinutes !== undefined && ![0, 5, 10, 30, 60].includes(idleMinutes)) throw bad('idleMinutes must be 0, 5, 10, 30 or 60');
       if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 8)) throw bad('maxLive must be an integer from 1 to 8');
-      return hub.settings({ idleMinutes, maxLive });
+      if (scanWsl !== undefined && typeof scanWsl !== 'boolean') throw bad('scanWsl must be a boolean');
+      return hub.settings({ idleMinutes, maxLive, scanWsl });
     },
     async sessions(message) {
       return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });

@@ -1,0 +1,22 @@
+{
+  "viewUiTimerStart": "開始",
+  "viewUiTimerPause": "一時停止",
+  "viewUiTimerResume": "再開",
+  "viewUiTimerReset": "リセット",
+  "viewUiTimerPaused": "一時停止中",
+  "viewUiTimerDone": "時間になりました",
+  "viewUiTimerDays": "{count, plural, other{日}}",
+  "viewUiTimerLeftTitle": "カウントダウン",
+  "viewUiTimerSinceTitle": "経過時間",
+  "viewUiTimerLeft": "残り{days}日 {rest}",
+  "viewUiTimerSince": "{days}日 {rest}経過",
+  "viewUiTimerUntil": "カウントダウンには読み取り可能な日時が必要です（例：2026-12-31T00:00:00+08:00）",
+  "viewUiTimerSeconds": "タイマーの長さは1秒から1日の間で指定してください",
+  "viewUiSummaryTimer": "タイマー：{value}",
+  "viewUiChecklistFirst": "先頭{limit}件のみ表示",
+  "viewUiChecklistProgress": "{done}/{total}",
+  "viewUiChecklistAllDone": "すべて完了",
+  "viewUiChecklistClear": "チェックをクリア",
+  "viewUiSummaryChecklist": "チェックリスト：{value}",
+  "viewUiSummaryApp": "[ミニアプリ] {value}"
+}

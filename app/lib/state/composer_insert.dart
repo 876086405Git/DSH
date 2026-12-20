@@ -9,26 +9,42 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter/services.dart' show TextEditingValue, TextSelection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import 'attachments.dart' show DraftAttachment;
 import 'phone_skill_use.dart';
 
 /// The confirmation once the word is in the composer.
 String get composerInsertedText => appL10n.stateComposerInserted;
 
-/// A word waiting for the chat composer.
+/// A word (or plugin attachments) waiting for the chat composer.
 @immutable
 class ComposerInsert {
-  const ComposerInsert({required this.token, required this.sessionId, this.skill}) : phoneSkill = null;
+  const ComposerInsert({required this.token, required this.sessionId, this.skill, this.attachments = const []})
+    : phoneSkill = null;
 
   /// `/name` for [skill] in [sessionId]'s composer (null: a new conversation).
-  const ComposerInsert.skill(String name, {required this.sessionId}) : token = '/$name', skill = name, phoneSkill = null;
+  const ComposerInsert.skill(String name, {required this.sessionId})
+    : token = '/$name',
+      skill = name,
+      attachments = const [],
+      phoneSkill = null;
+
+  /// Plugin `attach` files queued for the chat composer tray (never auto-sent).
+  const ComposerInsert.attachments(this.attachments, {required this.sessionId})
+    : token = '',
+      skill = null,
+      phoneSkill = null;
 
   ComposerInsert.phoneRoute(PreparedPhoneSkill prepared)
-      : token = '', sessionId = prepared.origin.sessionId, skill = null, phoneSkill = prepared;
+    : token = '',
+      sessionId = prepared.origin.sessionId,
+      skill = null,
+      attachments = const [],
+      phoneSkill = prepared;
 
   /// A route remains in a read-only in-memory card, never in the ordinary draft.
   final PreparedPhoneSkill? phoneSkill;
@@ -44,15 +60,23 @@ class ComposerInsert {
   /// for a command that merely starts the same way.
   final String? skill;
 
+  /// Plugin-provided draft attachments queued for the composer tray.
+  final List<DraftAttachment> attachments;
+
   @override
   bool operator ==(Object other) =>
-      other is ComposerInsert && other.token == token && other.sessionId == sessionId && other.skill == skill && identical(other.phoneSkill, phoneSkill);
+      other is ComposerInsert &&
+      other.token == token &&
+      other.sessionId == sessionId &&
+      other.skill == skill &&
+      listEquals(other.attachments, attachments) &&
+      identical(other.phoneSkill, phoneSkill);
 
   @override
-  int get hashCode => Object.hash(token, sessionId, skill, phoneSkill);
+  int get hashCode => Object.hash(token, sessionId, skill, Object.hashAll(attachments), phoneSkill);
 
   @override
-  String toString() => 'ComposerInsert($token → ${sessionId ?? 'new'})';
+  String toString() => 'ComposerInsert($token → ${sessionId ?? 'new'}, attachments: ${attachments.length})';
 }
 
 /// One [ComposerInsert] at a time. The page that asks calls [request] and goes

@@ -177,6 +177,54 @@ abstract final class RiskNotices {
     body: appL10n.riskPetOverlayBody,
     action: appL10n.riskPetOverlayAction,
   );
+
+  // Plugin-gated Root: the copy is the app's own; a plugin can ask for these
+  // sheets (`hostRoot` effects) but never word them.
+
+  /// Root 权限 › 申请授权 / 允许插件请求, and a plugin's `authorize`.
+  static RiskNotice get rootAuthorize => RiskNotice(
+    id: 'root.authorize',
+    level: RiskLevel.high,
+    title: appL10n.rootAuthorizeRiskTitle,
+    body: appL10n.rootAuthorizeRiskBody,
+    action: appL10n.rootAuthorizeRiskAction,
+  );
+
+  /// Root 权限 › 确认方式, away from 每次都确认.
+  static RiskNotice get rootPolicyLoosen => RiskNotice(
+    id: 'root.policy-loosen',
+    level: RiskLevel.high,
+    title: appL10n.rootPolicyRiskTitle,
+    body: appL10n.rootPolicyRiskBody,
+    action: appL10n.rootPolicyRiskAction,
+  );
+
+  /// Before the Root terminal opens.
+  static RiskNotice get rootTerminal => RiskNotice(
+    id: 'root.terminal',
+    level: RiskLevel.high,
+    title: appL10n.rootTerminalRiskTitle,
+    body: appL10n.rootTerminalRiskBody,
+    action: appL10n.rootTerminalRiskAction,
+  );
+
+  /// Android Shell › 后端 › Root (and enabling it there).
+  static RiskNotice get androidShellRoot => RiskNotice(
+    id: 'phone.android-shell.root',
+    level: RiskLevel.high,
+    title: appL10n.androidShellRootRiskTitle,
+    body: appL10n.androidShellRootRiskBody,
+    action: appL10n.androidShellRootRiskAction,
+  );
+
+  /// 更新 › 安装路线 › Root, before installing.
+  static RiskNotice get selfUpdateRoot => RiskNotice(
+    id: 'update.root',
+    level: RiskLevel.high,
+    title: appL10n.selfUpdateRootRiskTitle,
+    body: appL10n.selfUpdateRootRiskBody,
+    action: appL10n.selfUpdateRootRiskAction,
+  );
 }
 
 /// What the sheet was left with (null: × or back).

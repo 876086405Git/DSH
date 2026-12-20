@@ -77,7 +77,7 @@ Future<_Fixture> _open(WidgetTester tester, {bool noProviders = false, Completer
   );
   await _frames(tester);
   final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
-  await tester.tap(find.text('自建服务器 · 邮箱登录'));
+  await tester.tap(find.text('自建服务端 · 邮箱登录'));
   await _frames(tester);
   return _Fixture(container, backends);
 }

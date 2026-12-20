@@ -1,0 +1,14 @@
+"NSLocalNetworkUsageDescription" = "選択した DSH ホストへの接続に使用します。スマホ操作を有効にした場合は、この iPhone 自身のローカル開発者サービスとの接続にも使用します。";
+"NSRemindersFullAccessUsageDescription" = "端末内エンジンからのリクエストを承認したときに、リマインダーを読み取りまたは変更します。";
+"NSRemindersUsageDescription" = "端末内エンジンからのリクエストを承認したときに、リマインダーを読み取りまたは変更します。";
+"NSContactsUsageDescription" = "端末内エンジンからのリクエストを承認したときに、連絡先を検索または追加します。";
+"NSLocationWhenInUseUsageDescription" = "承認されたリクエストの位置情報を取得します。バックグラウンド位置情報保護を有効にすると、バックグラウンド実行中の端末内タスクを維持するためにも使用されます。座標は保存・送信されません。";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "バックグラウンド位置情報保護を有効にした場合のみ、端末内タスクのバックグラウンド実行中に位置情報の更新を使用します。座標は保存・送信されませんが、バッテリー消費が増える場合があります。";
+"NSCameraUsageDescription" = "写真を撮影し、添付ファイルとして DSH に送信します。";
+"NSCalendarsUsageDescription" = "予定の追加を承認したときにカレンダー編集画面を開きます。";
+"NSMicrophoneUsageDescription" = "音声入力にマイクを使用します。";
+"NSSpeechRecognitionUsageDescription" = "音声入力をテキストに変換します。端末内で処理できない場合、音声は Apple の音声認識サービスに送信されます。";
+"NSPhotoLibraryUsageDescription" = "画像を選択して添付ファイルとして DSH に送信します。";
+"NSPhotoLibraryAddUsageDescription" = "生成された画像を写真ライブラリに保存します。";
+"New chat" = "新しいチャット";
+"Voice input" = "音声入力";

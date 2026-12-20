@@ -7,11 +7,21 @@ import { normalize, splitPending } from './bridge/effects.js'
 
 /**
  * @param {unknown} result a handler's return value (or a deferred result's value with `deferred: true`)
- * @param {{ panels?: Iterable<string>, source?: string, deferred?: boolean, capabilities?: { declared: string[], features: string[], media?: string[], overlays?: string[] } }} [options]
+ * @param {{ panels?: Iterable<string>, canvases?: Iterable<string>, canvasFallbacks?: Map<string, string>, source?: string, deferred?: boolean, userGesture?: boolean, fileResult?: boolean, promptResult?: boolean, capabilities?: { declared: string[], features: string[], media?: string[], overlays?: string[] } }} [options]
  *   panels: this plugin's panel ids (for `open: panel:<id>`, refresh, patch); source: the panel a tap came from.
  */
 export function checkEffects(result, options = {}) {
-  return normalize(result, { panels: new Set(options.panels ?? []), source: options.source, deferred: options.deferred === true, capabilities: options.capabilities, userGesture: options.userGesture === true, fileResult: options.fileResult === true })
+  return normalize(result, {
+    panels: new Set(options.panels ?? []),
+    canvases: new Set(options.canvases ?? []),
+    canvasFallbacks: options.canvasFallbacks,
+    source: options.source,
+    deferred: options.deferred === true,
+    capabilities: options.capabilities,
+    userGesture: options.userGesture === true,
+    fileResult: options.fileResult === true,
+    promptResult: options.promptResult === true,
+  })
 }
 
 /** The deferred request in a handler's return value: { ok, label?, timeoutMs, work, issues, violation }, or undefined. */

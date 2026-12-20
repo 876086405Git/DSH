@@ -1,0 +1,13 @@
+{
+  "phoneKeepTitle": "{mode, select, shizuku{Shizuku 채널 유지} sui{Sui 채널 유지} root{root 채널 유지} adb{직접 ADB 채널 유지} other{이 채널 유지}}",
+  "phoneKeepRootDescription": "연결이 끊기거나 앱을 다시 열거나 휴대폰을 재부팅한 뒤, DSH Go가 스스로 root 관리자에 권한을 다시 요청해요. 허용 여부는 여전히 관리자가 결정해요.",
+  "phoneKeepSharedDescription": "연결이 끊기거나 앱을 다시 열거나 휴대폰을 재부팅한 뒤, DSH Go가 기존 권한으로 자동 재연결해요. 따로 권한을 요청하지는 않아요.",
+  "phoneKeepAdbDescription": "연결이 끊기거나 앱을 다시 열거나 휴대폰을 재부팅한 뒤, DSH Go가 기존 페어링 정보로 Wi-Fi에서 자동 재연결해요. '접근성 자동 복구' 권한이 있으면 무선 디버깅 켜기도 한 번 시도해요.",
+  "phoneKeepRestoring": "다시 연결하는 중",
+  "phoneKeepWaiting": "채널을 사용할 수 있을 때 다시 연결해요",
+  "phoneKeepWaitingService": "선택한 서비스가 실행되면 다시 연결해요",
+  "phoneKeepWaitingPermission": "아직 권한이 없어요. 권한을 허용하면 자동으로 연결돼요.",
+  "phoneKeepWaitingNetwork": "Wi-Fi에 연결되면 다시 연결해요",
+  "phoneKeepNotPaired": "아직 페어링되지 않았어요. 먼저 무선 디버깅 페어링을 완료해 주세요.",
+  "phoneKeepFailed": "연결하지 못했어요. 다음에 앱을 열거나 제어를 시작할 때 다시 시도해요."
+}

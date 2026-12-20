@@ -8,11 +8,12 @@
 // prompts relayed to the App and answered from there.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { accessSync, closeSync, constants, existsSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { bundledClaude } from './claude-sdk.js';
+import { injectNodeDir, pathKeyOf, splitPathEnv } from './cli-env.js';
 import { AgentError } from './errors.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 
@@ -78,35 +79,124 @@ function stopOnAbort(child, signal, timeoutMs) {
   return { stop, done, get stopped() { return stopped; } };
 }
 
+const SHIM_SCRIPT_RE = /\.(?:[cm]?js|tsx?|jsx)$/i;
+const SHIM_RUNTIME_EXES = new Set(['node', 'node.exe', 'bun', 'bun.exe']);
+
+function unwrapWindowsShim(file, shimEntry) {
+  const dir = dirname(file);
+  if (shimEntry) {
+    const direct = join(dir, ...shimEntry);
+    if (existsSync(direct)) return [process.execPath, direct];
+  }
+  let text = '';
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const buf = Buffer.allocUnsafe(64 * 1024);
+    const bytes = readSync(fd, buf, 0, buf.length, 0);
+    text = buf.toString('utf8', 0, bytes);
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) { try { closeSync(fd); } catch { /* ignore */ } }
+  }
+  const dirWithSep = dir + sep;
+  const expanded = text
+    .replace(/%~dp0%?/gi, () => dirWithSep)
+    .replace(/%dp0%/gi, () => dirWithSep)
+    .replace(/\$PSScriptRoot/gi, () => dir)
+    .replace(/\$\{?basedir\}?/g, () => dir);
+  const tokenRe = /"[^"\r\n]*?\.[\w]+(?![\w.])"|'[^'\r\n]*?\.[\w]+(?![\w.])'|[^\s"']*?\.[\w]+(?![\w.])/gi;
+  for (const match of expanded.match(tokenRe) ?? []) {
+    const cand = match.replace(/^["']|["']$/g, '').trim();
+    if (!isAbsolute(cand) || !SHIM_SCRIPT_RE.test(cand) || !existsSync(cand)) continue;
+    return [process.execPath, normalize(cand)];
+  }
+  const exeRe = /"[^"\r\n]*?\.exe"|'[^'\r\n]*?\.exe'|[^\s"']*?\.exe/gi;
+  for (const match of expanded.match(exeRe) ?? []) {
+    const cand = match.replace(/^["']|["']$/g, '').trim();
+    const base = cand.split(/[\\/]/).at(-1)?.toLowerCase() ?? '';
+    if (!isAbsolute(cand) || SHIM_RUNTIME_EXES.has(base) || !existsSync(cand)) continue;
+    return [normalize(cand)];
+  }
+  return undefined;
+}
+
+function launchableFromFile(file, shimEntry) {
+  try {
+    if (!statSync(file).isFile()) return undefined;
+    accessSync(file, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
+    if (process.platform === 'win32' && /\.(?:cmd|bat|ps1)$/i.test(file)) {
+      return unwrapWindowsShim(file, shimEntry);
+    }
+    const target = realpathSync(file);
+    return /\.[cm]?js$/i.test(target) ? [process.execPath, target] : [file];
+  } catch {
+    return undefined;
+  }
+}
+
 /** A CLI's executable; npm's Windows shim runs through its JS entry, never a shell. */
-function hostCommand(name, label, shimEntry) {
-  const names = process.platform === 'win32' ? [`${name}.exe`, ...(shimEntry ? [`${name}.cmd`] : [])] : [name];
-  for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+function hostCommand(name, label, shimEntry, { overridePath, env, locateExecutable } = {}) {
+  const isWin = process.platform === 'win32';
+  if (overridePath) {
+    const candidates = isWin && !/\.(?:exe|cmd|bat|ps1|[cm]?js)$/i.test(overridePath)
+      ? [overridePath, `${overridePath}.exe`, `${overridePath}.cmd`, `${overridePath}.bat`]
+      : [overridePath];
+    for (const file of candidates) {
+      const resolved = launchableFromFile(file, shimEntry);
+      if (resolved) return resolved;
+    }
+    throw new AgentError('not-installed', `configured ${label} executable was not found: ${overridePath}`);
+  }
+  const effectiveEnv = env ?? process.env;
+  const rawPath = effectiveEnv[pathKeyOf(effectiveEnv)] ?? '';
+  if (rawPath !== '' && typeof locateExecutable === 'function') {
+    try {
+      const found = locateExecutable(name, { env: effectiveEnv });
+      for (const candidate of [found?.shimTarget, found?.executablePath]) {
+        if (!candidate) continue;
+        const resolved = launchableFromFile(candidate, shimEntry);
+        if (resolved) return resolved;
+      }
+    } catch { /* fall through to manual PATH scan */ }
+  }
+  const names = isWin ? [`${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name];
+  for (const directory of splitPathEnv(rawPath)) {
+    if (isWin && /(?:^|[\\/])microsoft[\\/]windowsapps(?:[\\/]|$)/i.test(directory)) continue;
     for (const file of names.map(each => join(directory, each))) {
-      try {
-        if (!statSync(file).isFile()) continue;
-        accessSync(file, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
-        if (file.endsWith('.cmd')) {
-          const entry = join(directory, ...shimEntry);
-          if (existsSync(entry)) return [process.execPath, entry];
-          continue;
-        }
-        const target = realpathSync(file);
-        return /\.[cm]?js$/.test(target) ? [process.execPath, target] : [file];
-      } catch { /* Another PATH entry may contain the executable. */ }
+      const resolved = launchableFromFile(file, shimEntry);
+      if (resolved) return resolved;
     }
   }
   throw new AgentError('not-installed', `install ${label} on this host before signing in`);
 }
 
 /** `bundledClaude()`: the runtime an installed Claude SDK carries, for a host with no `claude` of its own. */
-function commandOf(backend, bundledClaude) {
-  if (backend === 'codex') return hostCommand('codex', 'Codex', ['node_modules', '@openai', 'codex', 'bin', 'codex.js']);
-  if (backend === 'acp:agy') return hostCommand('agy', 'agy');
-  if (backend === 'acp:pi') return hostCommand('pi', 'pi', ['node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'cli.js']);
+function commandOf(backend, bundledClaude, options = {}) {
+  if (backend === 'codex') return hostCommand('codex', 'Codex', ['node_modules', '@openai', 'codex', 'bin', 'codex.js'], options);
+  if (backend === 'acp:agy') return hostCommand('agy', 'agy', undefined, options);
+  if (backend === 'acp:pi') {
+    const piShim = ['node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'bundle', 'cli.js'];
+    if (options.overridePath) {
+      const base = basename(options.overridePath).toLowerCase();
+      // `acp:pi` runs `pi-acp`, while host login drives `pi`: check sibling `pi` beside `pi-acp` first, then auto-discover `pi`.
+      if (/^pi-acp(?:\.(?:exe|cmd|bat|ps1|[cm]?js))?$/.test(base)) {
+        const dir = dirname(options.overridePath);
+        const siblingNames = process.platform === 'win32' ? ['pi.exe', 'pi.cmd', 'pi.bat'] : ['pi'];
+        for (const name of siblingNames) {
+          const resolved = launchableFromFile(join(dir, name), piShim);
+          if (resolved) return resolved;
+        }
+        return hostCommand('pi', 'pi', piShim, { ...options, overridePath: undefined });
+      }
+    }
+    return hostCommand('pi', 'pi', piShim, options);
+  }
   try {
-    return hostCommand('claude', 'Claude Code', ['node_modules', '@anthropic-ai', 'claude-code', 'cli.js']);
+    return hostCommand('claude', 'Claude Code', ['node_modules', '@anthropic-ai', 'claude-code', 'cli.js'], options);
   } catch (error) {
+    if (options.overridePath) throw error;
     const file = bundledClaude?.();
     if (file) return [file];
     throw error;
@@ -114,19 +204,21 @@ function commandOf(backend, bundledClaude) {
 }
 
 /** Whether an agent other than DSH is on this host, from what is on disk. */
-export function anyAgentInstalled(dataRoot) {
+export function anyAgentInstalled(dataRoot, options = {}) {
   return ['codex', 'acp:agy', 'claude'].some(backend => {
-    try { return Boolean(commandOf(backend, () => bundledClaude(dataRoot))); } catch { return false; }
+    try { return Boolean(commandOf(backend, () => bundledClaude(dataRoot), options)); } catch { return false; }
   });
 }
 
 /** Runs a sign-in check; `job` holds its process so a cancel can stop it. */
-async function checkStatus(backend, [file, ...args], signal, job) {
+async function checkStatus(backend, [file, ...args], signal, job, env) {
+  const effectiveEnv = env ?? process.env;
   // `login status` leaves out keys in the environment, which Codex uses too.
-  if (backend === 'codex' && ['OPENAI_API_KEY', 'CODEX_API_KEY'].some(name => process.env[name]?.trim())) return 'ok';
+  if (backend === 'codex' && ['OPENAI_API_KEY', 'CODEX_API_KEY'].some(name => effectiveEnv[name]?.trim())) return 'ok';
   const argv = backend === 'codex' ? ['login', 'status'] : backend === 'claude' ? ['auth', 'status'] : ['login', '--status'];
+  const spawnEnv = injectNodeDir(effectiveEnv);
   return new Promise(resolve => {
-    const child = spawn(file, [...args, ...argv], { detached: GROUPED, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(file, [...args, ...argv], { detached: GROUPED, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: spawnEnv });
     const stopping = stopOnAbort(child, signal, 10_000);
     if (job) { job.child = child; job.stop = stopping.stop; }
     let stdout = '', stderr = '', failed = false;
@@ -250,16 +342,31 @@ export class AgentLogin {
   #piAsksMore = new Set(); // providers whose key login asked for more than the key
   #onComplete;
   #bundledClaude;
+  #resolveOverride;
+  #resolveEnv;
+  #locateExecutable;
   #stop = new AbortController();
 
-  constructor({ onComplete, bundledClaude } = {}) {
+  constructor({ onComplete, bundledClaude, resolveOverride, resolveEnv, locateExecutable } = {}) {
     this.#onComplete = onComplete;
     this.#bundledClaude = bundledClaude;
+    this.#resolveOverride = resolveOverride;
+    this.#resolveEnv = resolveEnv;
+    this.#locateExecutable = locateExecutable;
+  }
+
+  #options(backend) {
+    const env = this.#resolveEnv?.();
+    return {
+      overridePath: this.#resolveOverride?.(backend),
+      env,
+      locateExecutable: this.#locateExecutable?.(),
+    };
   }
 
   /** Whether the CLI is on this host, found without running it. */
   installed(backend) {
-    try { return Boolean(commandOf(backend, this.#bundledClaude)); } catch { return false; }
+    try { return Boolean(commandOf(backend, this.#bundledClaude, this.#options(backend))); } catch { return false; }
   }
 
   async auth(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
@@ -279,10 +386,11 @@ export class AgentLogin {
       return view(job);
     }
     const current = this.#jobs.get(backend);
+    const options = this.#options(backend);
     if (action === 'status') {
       let auth = 'unknown';
       if (!unfinished(current)) {
-        const check = checkStatus(backend, commandOf(backend, this.#bundledClaude), this.#stop.signal);
+        const check = checkStatus(backend, commandOf(backend, this.#bundledClaude, options), this.#stop.signal, undefined, options.env);
         this.#checks.add(check);
         auth = await check;
         this.#checks.delete(check);
@@ -291,9 +399,9 @@ export class AgentLogin {
       const active = this.#jobs.get(backend);
       return unfinished(active) ? { ...view(active), auth: 'unknown' } : { ...VIEWS[backend], auth };
     }
-    const command = commandOf(backend, this.#bundledClaude);
+    const command = commandOf(backend, this.#bundledClaude, options);
     if (unfinished(current)) throw new AgentError('auth-busy', `${backend} is already signing in`);
-    const job = { id: randomUUID(), backend, state: 'starting' };
+    const job = { id: randomUUID(), backend, state: 'starting', env: options.env };
     this.#jobs.set(backend, job);
     if (FLOWS[backend].stdin === 'pipe') {
       // The link is printed at once: answer with it rather than have the App poll for it.
@@ -302,7 +410,7 @@ export class AgentLogin {
       return view(job);
     }
     // A device login drops Codex's current sign-in first.
-    job.checking = checkStatus(backend, command, this.#stop.signal, job);
+    job.checking = checkStatus(backend, command, this.#stop.signal, job, options.env);
     const auth = await job.checking;
     if (this.#stop.signal.aborted) throw new AgentError('disposed', 'agent login is closed');
     if (job.cancelled) { job.state = 'cancelled'; return view(job); }
@@ -345,7 +453,7 @@ export class AgentLogin {
   }
 
   #logout(job, [file, ...args]) {
-    const child = spawn(file, [...args, 'logout'], { detached: GROUPED, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(file, [...args, 'logout'], { detached: GROUPED, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: injectNodeDir(job.env ?? process.env) });
     job.child = child;
     const stopping = stopOnAbort(child, this.#stop.signal, 10_000);
     job.stop = stopping.stop;
@@ -365,7 +473,7 @@ export class AgentLogin {
 
   #start(job, [file, ...args]) {
     const flow = FLOWS[job.backend];
-    const child = spawn(file, [...args, ...flow.args], { detached: GROUPED, stdio: [flow.stdin, 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(file, [...args, ...flow.args], { detached: GROUPED, stdio: [flow.stdin, 'pipe', 'pipe'], windowsHide: true, env: injectNodeDir(job.env ?? process.env) });
     job.child = child;
     const stopping = stopOnAbort(child, this.#stop.signal, LOGIN_TIMEOUT_MS);
     job.stop = stopping.stop;
@@ -414,7 +522,7 @@ export class AgentLogin {
 
   /** pi's sign-in: every view carries its providers; a login also its current step. */
   async #pi(action, loginId, code, provider, type) {
-    const entry = commandOf('acp:pi').at(-1);
+    const entry = commandOf('acp:pi', undefined, this.#options('acp:pi')).at(-1);
     if (loginId !== undefined || action === 'submit' || action === 'cancel') {
       const job = this.#jobs.get('acp:pi');
       if (job === undefined || job.id !== loginId) throw new AgentError('auth-flow-not-found', 'this login is no longer current');
@@ -462,7 +570,7 @@ export class AgentLogin {
   /** The providers pi signs in to with a key alone, as far as this host knows; undefined when it cannot tell. */
   async piKeyProviders() {
     let entry;
-    try { entry = commandOf('acp:pi').at(-1); } catch { return undefined; }
+    try { entry = commandOf('acp:pi', undefined, this.#options('acp:pi')).at(-1); } catch { return undefined; }
     this.#piList ??= await this.#piListing(entry);
     if (this.#piList.auth === 'unknown') return undefined;
     return new Set(this.#piList.providers.filter(row => row.apiKey && !this.#piAsksMore.has(row.id)).map(row => row.id));
@@ -473,7 +581,7 @@ export class AgentLogin {
    * nothing stored, when the provider asks for more than the key.
    */
   async piApiKey(provider, key) {
-    const entry = commandOf('acp:pi').at(-1);
+    const entry = commandOf('acp:pi', undefined, this.#options('acp:pi')).at(-1);
     if (unfinished(this.#jobs.get('acp:pi'))) throw new AgentError('auth-busy', 'acp:pi is already signing in');
     const job = this.#piStart(entry, provider, 'api_key');
     await Promise.race([job.step, job.done]);
@@ -571,6 +679,10 @@ export class AgentLogin {
 
   async #piListing(entry) {
     return piProviders(await this.#piRun(entry, ['list']));
+  }
+
+  get busy() {
+    return this.#checks.size > 0 || [...this.#jobs.values()].some(unfinished);
   }
 
   async dispose() {

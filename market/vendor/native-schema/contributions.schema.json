@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://go.dshtui.com/schema/plugin-kit/v1/contributions.schema.json",
   "title": "GET /dsh-go/v1/contributions response, protocol v1",
-  "description": "docs/design/native-plugins-protocol.md §4.1. $defs.viewResponse is GET /dsh-go/v1/views/<pkg>/<id> (§4.2); $defs.error the JSON error body of every route (§3.2); $defs.issue one problem entry (§3.3). Both sides ignore unknown fields.",
+  "description": "docs/design/native-plugins-protocol.md §4.1, §14. $defs.viewResponse is GET /dsh-go/v1/views/<pkg>/<id> (§4.2); $defs.canvasManifest is GET /dsh-go/v1/canvas/<pkg>/<id>/_manifest; $defs.error the JSON error body of every route (§3.2); $defs.issue one problem entry (§3.3). Both sides ignore unknown fields.",
   "type": "object",
   "required": [
     "v",
@@ -80,7 +80,8 @@
             "enum": [
               "draft",
               "clipboard",
-              "message"
+              "message",
+              "diff"
             ]
           }
         },
@@ -110,7 +111,13 @@
               "type": "array",
               "maxItems": 2,
               "items": {
-                "$ref": "#/$defs/action"
+                "$ref": "#/$defs/action",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 10
+                  }
+                }
               }
             },
             "message.actions": {
@@ -190,7 +197,13 @@
               "type": "array",
               "maxItems": 2,
               "items": {
-                "$ref": "#/$defs/action"
+                "$ref": "#/$defs/action",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
               }
             },
             "session.actions": {
@@ -213,10 +226,144 @@
                   "id": {
                     "$ref": "#/$defs/id"
                   },
+                  "backends": {
+                    "$ref": "manifest.schema.json#/$defs/backends"
+                  },
                   "ready": {
                     "type": "boolean"
                   }
                 }
+              }
+            },
+            "settings.items": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/settingsItem"
+              }
+            },
+            "chat.header.actions": {
+              "type": "array",
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/action",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            },
+            "emptyState.starters": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/starter"
+              }
+            },
+            "quickPanel.entries": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/quickPanelEntry"
+              }
+            },
+            "drawer.shortcuts": {
+              "type": "array",
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/action"
+              }
+            },
+            "drawer.sessionBadge": {
+              "type": "array",
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/sessionBadge"
+              }
+            },
+            "overview.cards": {
+              "type": "array",
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/overviewCard"
+              }
+            },
+            "files.actions": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/fileAction"
+              }
+            },
+            "diff.actions": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/action"
+              }
+            },
+            "artifacts.actions": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/fileAction"
+              }
+            },
+            "terminal.toolbar": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/action",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            },
+            "composer.commands": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/command"
+              }
+            },
+            "composer.mentions": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/mention"
+              }
+            },
+            "message.fences": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/fence"
+              }
+            },
+            "composer.docks": {
+              "type": "array",
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/dock"
+              }
+            },
+            "themes": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/theme"
+              }
+            },
+            "canvases": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/canvas"
               }
             }
           }
@@ -231,13 +378,7 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "audio",
-              "voice",
-              "micro",
-              "overlay",
-              "files"
-            ]
+            "$ref": "manifest.schema.json#/$defs/capability"
           }
         }
       }
@@ -276,14 +417,11 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "audio",
-              "voice",
-              "micro",
-              "overlay",
-              "files"
-            ]
+            "$ref": "manifest.schema.json#/$defs/feature"
           }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
         }
       }
     },
@@ -317,6 +455,9 @@
         "live": {
           "type": "boolean",
           "description": "strip(id) registered: subscribe on the stream"
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
         },
         "ready": {
           "type": "boolean"
@@ -368,6 +509,669 @@
             "page",
             "sheet"
           ]
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        }
+      }
+    },
+    "settingsItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "group",
+        "kind",
+        "label",
+        "live",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "group": {
+          "enum": [
+            "ai",
+            "appearance",
+            "general",
+            "phone",
+            "host",
+            "plugins"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "toggle",
+            "select",
+            "action",
+            "panel"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label"
+            ],
+            "properties": {
+              "value": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 24
+              }
+            }
+          }
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "effect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "invoke.schema.json#/$defs/staticEffect"
+          }
+        },
+        "defaultValue": {
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "starter": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "invoke.schema.json#/$defs/staticEffect"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "quickPanelEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "invoke.schema.json#/$defs/staticEffect"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sessionBadge": {
+      "type": "object",
+      "required": [
+        "id",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "overviewCard": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "ready",
+        "live"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "live": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fileAction": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "extensions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/fileExtension"
+          }
+        },
+        "effect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "invoke.schema.json#/$defs/staticEffect"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "label",
+        "description",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "hint": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "effect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "invoke.schema.json#/$defs/staticEffect"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "mention": {
+      "type": "object",
+      "required": [
+        "id",
+        "prefix",
+        "label",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "prefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,15}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fence": {
+      "type": "object",
+      "required": [
+        "id",
+        "languages",
+        "label",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9.+-]{0,23}$"
+          }
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "dock": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "collapsible",
+        "defaultCollapsed",
+        "ready",
+        "live"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "collapsible": {
+          "type": "boolean"
+        },
+        "defaultCollapsed": {
+          "type": "boolean"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "live": {
+          "type": "boolean"
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "ready"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "extends": {
+          "enum": ["paper", "bamboo-celadon", "terminal-noir", "sakura-card", "amber-cafe"]
+        },
+        "seed": {
+          "$ref": "manifest.schema.json#/$defs/hexColor"
+        },
+        "seedDark": {
+          "$ref": "manifest.schema.json#/$defs/hexColor"
+        },
+        "tintHue": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360
+        },
+        "tintChroma": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "glowOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "light": {
+          "$ref": "manifest.schema.json#/$defs/themeColors"
+        },
+        "dark": {
+          "$ref": "manifest.schema.json#/$defs/themeColors"
+        },
+        "surface": {
+          "$ref": "manifest.schema.json#/$defs/themeSurface"
+        },
+        "bubble": {
+          "$ref": "manifest.schema.json#/$defs/themeBubble"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "entry",
+        "placement",
+        "ready",
+        "live"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "icon": {
+          "$ref": "#/$defs/iconName"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "placement": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "session.tab",
+              "features",
+              "chat.panel",
+              "plugin"
+            ]
+          }
+        },
+        "presentation": {
+          "enum": [
+            "page",
+            "sheet"
+          ]
+        },
+        "fallbackPanel": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "manifest.schema.json#/$defs/feature"
+          }
+        },
+        "backends": {
+          "$ref": "manifest.schema.json#/$defs/backends"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "live": {
+          "type": "boolean"
+        }
+      }
+    },
+    "canvasManifest": {
+      "type": "object",
+      "required": [
+        "v",
+        "pkg",
+        "id",
+        "entry",
+        "files",
+        "totalBytes"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "pkg": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "bytes",
+              "mediaType"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2097152
+              },
+              "mediaType": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4194304
         }
       }
     },
@@ -440,11 +1244,13 @@
               "enum": [
                 "bad-request",
                 "unsupported-version",
+                "forbidden",
                 "not-found",
                 "method-not-allowed",
                 "no-handler",
                 "degraded",
                 "not-native",
+                "cancelled",
                 "too-large",
                 "unsupported-media-type",
                 "rate-limited",
@@ -452,7 +1258,8 @@
                 "invalid-view",
                 "timeout",
                 "no-stream",
-                "too-many-pending"
+                "too-many-pending",
+                "unsupported"
               ]
             },
             "message": {
@@ -533,210 +1340,180 @@
     },
     "limits": {
       "type": "object",
-      "description": "Machine-readable §7 as in effect on this host. Six timing values (handlerTimeoutMs, viewTimeoutMs, firstDataWaitMs, heartbeatSeconds, idleTimeoutSeconds, feedLingerMs) are the host's effective settings; every other entry is a protocol constant. Values in bytes, characters, counts, milliseconds or Hz as named.",
+      "description": "Machine-readable §7 as in effect on this host. Twelve timing values are the host's effective settings; every other entry is a protocol constant. Values in bytes, characters, counts, milliseconds or Hz as named.",
       "properties": {
-        "manifestBytes": {
-          "const": 16384
-        },
+        "manifestBytes": { "const": 16384 },
         "perPlugin": {
           "type": "object",
           "properties": {
-            "composer.actions": {
-              "const": 2
-            },
-            "message.actions": {
-              "const": 2
-            },
-            "composer.strip": {
-              "const": 1
-            },
-            "panels": {
-              "const": 4
-            },
-            "composer.tools": {
-              "const": 2
-            },
-            "session.actions": {
-              "const": 2
-            },
-            "turn.note": {
-              "const": 1
-            }
+            "composer.actions": { "const": 2 },
+            "message.actions": { "const": 2 },
+            "composer.strip": { "const": 1 },
+            "panels": { "const": 4 },
+            "composer.tools": { "const": 2 },
+            "session.actions": { "const": 2 },
+            "turn.note": { "const": 1 },
+            "settings.items": { "const": 4 },
+            "chat.header.actions": { "const": 1 },
+            "emptyState.starters": { "const": 2 },
+            "quickPanel.entries": { "const": 2 },
+            "drawer.shortcuts": { "const": 1 },
+            "drawer.sessionBadge": { "const": 1 },
+            "overview.cards": { "const": 1 },
+            "files.actions": { "const": 2 },
+            "diff.actions": { "const": 2 },
+            "artifacts.actions": { "const": 2 },
+            "terminal.toolbar": { "const": 2 },
+            "composer.commands": { "const": 4 },
+            "composer.mentions": { "const": 2 },
+            "message.fences": { "const": 2 },
+            "composer.docks": { "const": 1 },
+            "themes": { "const": 2 },
+            "canvases": { "const": 2 }
           }
         },
         "textChars": {
           "type": "object",
           "properties": {
-            "pluginTitle": {
-              "const": 24
-            },
-            "composerAction": {
-              "const": 10
-            },
-            "messageAction": {
-              "const": 12
-            },
-            "panelTitle": {
-              "const": 16
-            },
-            "stripText": {
-              "const": 24
-            },
-            "toast": {
-              "const": 40
-            },
-            "composerTool": {
-              "const": 8
-            },
-            "sessionAction": {
-              "const": 12
-            },
-            "turnNote": {
-              "const": 16
-            }
+            "pluginTitle": { "const": 24 },
+            "composerAction": { "const": 10 },
+            "messageAction": { "const": 12 },
+            "panelTitle": { "const": 16 },
+            "stripText": { "const": 24 },
+            "toast": { "const": 40 },
+            "composerTool": { "const": 8 },
+            "sessionAction": { "const": 12 },
+            "turnNote": { "const": 16 },
+            "settingsLabel": { "const": 16 },
+            "settingsSubtitle": { "const": 40 },
+            "settingsOption": { "const": 24 },
+            "headerAction": { "const": 8 },
+            "starterTitle": { "const": 20 },
+            "starterSubtitle": { "const": 40 },
+            "quickPanelLabel": { "const": 12 },
+            "quickPanelSubtitle": { "const": 24 },
+            "drawerShortcut": { "const": 12 },
+            "sessionBadge": { "const": 8 },
+            "overviewCardTitle": { "const": 16 },
+            "fileAction": { "const": 12 },
+            "diffAction": { "const": 12 },
+            "artifactAction": { "const": 12 },
+            "terminalAction": { "const": 8 },
+            "commandLabel": { "const": 12 },
+            "commandDescription": { "const": 48 },
+            "commandHint": { "const": 32 },
+            "mentionLabel": { "const": 12 },
+            "mentionItemLabel": { "const": 40 },
+            "mentionDetail": { "const": 60 },
+            "fenceLabel": { "const": 16 },
+            "dockTitle": { "const": 16 },
+            "themeLabel": { "const": 24 },
+            "themeDescription": { "const": 80 },
+            "canvasTitle": { "const": 16 },
+            "promptTitle": { "const": 24 },
+            "promptDescription": { "const": 80 },
+            "promptSubmit": { "const": 12 },
+            "promptFieldLabel": { "const": 24 },
+            "promptPlaceholder": { "const": 40 }
           }
         },
-        "viewBytes": {
-          "const": 32768
-        },
-        "viewNodes": {
-          "const": 120
-        },
-        "viewDepth": {
-          "const": 8
-        },
-        "toolCardBytes": {
-          "const": 8192
-        },
-        "toolCardNodes": {
-          "const": 40
-        },
-        "dataBytes": {
-          "const": 32768
-        },
-        "patchBytes": {
-          "const": 16384
-        },
-        "dataHz": {
-          "const": 4
-        },
-        "invokeBytes": {
-          "const": 65536
-        },
-        "invokeValueBytes": {
-          "const": 4096
-        },
-        "contextFieldBytes": {
-          "const": 16384
-        },
-        "invokeBurst": {
-          "const": 8
-        },
-        "invokePerSecond": {
-          "const": 4
-        },
-        "invokeConcurrent": {
-          "const": 4
-        },
-        "effectsPerInvoke": {
-          "const": 4
-        },
-        "insertChars": {
-          "const": 2000
-        },
-        "copyChars": {
-          "const": 8000
-        },
-        "commandArgsChars": {
-          "const": 500
-        },
-        "linkChars": {
-          "const": 2048
-        },
-        "handlerTimeoutMs": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 3000,
-          "description": "Effective value on this host (protocol default 3000); the bridge config native.handlerTimeoutMs may change it, e.g. to shorten tests"
-        },
-        "viewTimeoutMs": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 3000,
-          "description": "Effective value on this host (protocol default 3000); the bridge config native.viewTimeoutMs may change it, e.g. to shorten tests"
-        },
-        "firstDataWaitMs": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 1000,
-          "description": "Effective value on this host (protocol default 1000); the bridge config native.firstDataWaitMs may change it, e.g. to shorten tests"
-        },
-        "effectWindowMs": {
-          "const": 3000
-        },
-        "streamConnections": {
-          "const": 8
-        },
-        "streamSubscriptions": {
-          "const": 32
-        },
-        "streamInboundFrameBytes": {
-          "const": 4096
-        },
-        "streamOutboundFrameBytes": {
-          "const": 49152
-        },
-        "streamBacklogBytes": {
-          "const": 1048576
-        },
-        "heartbeatSeconds": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 25,
-          "description": "Effective value on this host (protocol default 25); the bridge config native.heartbeatSeconds may change it, e.g. to shorten tests"
-        },
-        "idleTimeoutSeconds": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 60,
-          "description": "Effective value on this host (protocol default 60); the bridge config native.idleTimeoutSeconds may change it, e.g. to shorten tests"
-        },
-        "feedLingerMs": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 30000,
-          "description": "Effective value on this host (protocol default 30000); the bridge config native.feedLingerMs may change it, e.g. to shorten tests"
-        },
-        "feeds": {
-          "const": 64
-        },
-        "assetBytes": {
-          "const": 1048576
-        },
-        "violationsToDegrade": {
-          "const": 5
-        },
-        "pendingPerPlugin": {
-          "const": 2
-        },
-        "pendingDefaultMs": {
-          "const": 30000
-        },
-        "pendingMinMs": {
-          "const": 1000
-        },
-        "pendingMaxMs": {
-          "const": 60000
-        },
-        "pendingLabelChars": {
-          "const": 16
-        },
-        "pendingEarlyResultMs": {
-          "const": 5000
-        },
-        "turnNotesPerFeed": {
-          "const": 64
-        }
+        "viewBytes": { "const": 32768 },
+        "viewNodes": { "const": 120 },
+        "viewDepth": { "const": 8 },
+        "cardBytes": { "const": 16384 },
+        "cardNodes": { "const": 40 },
+        "cardDepth": { "const": 6 },
+        "dockBytes": { "const": 12288 },
+        "dockNodes": { "const": 24 },
+        "dockDepth": { "const": 4 },
+        "fenceBytes": { "const": 16384 },
+        "fenceNodes": { "const": 60 },
+        "fenceDepth": { "const": 6 },
+        "fenceContentBytes": { "const": 16384 },
+        "fenceTimeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 2000 },
+        "fenceCacheEntries": { "const": 64 },
+        "toolCardBytes": { "const": 8192 },
+        "toolCardNodes": { "const": 40 },
+        "dataBytes": { "const": 32768 },
+        "patchBytes": { "const": 16384 },
+        "dataHz": { "const": 4 },
+        "invokeBytes": { "const": 65536 },
+        "invokeValueBytes": { "const": 4096 },
+        "contextFieldBytes": { "const": 16384 },
+        "invokeBurst": { "const": 8 },
+        "invokePerSecond": { "const": 4 },
+        "invokeConcurrent": { "const": 4 },
+        "effectsPerInvoke": { "const": 4 },
+        "insertChars": { "const": 2000 },
+        "copyChars": { "const": 8000 },
+        "commandArgsChars": { "const": 500 },
+        "linkChars": { "const": 2048 },
+        "handlerTimeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 3000 },
+        "viewTimeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 3000 },
+        "firstDataWaitMs": { "type": "number", "exclusiveMinimum": 0, "default": 1000 },
+        "effectWindowMs": { "const": 3000 },
+        "streamConnections": { "const": 8 },
+        "streamSubscriptions": { "const": 32 },
+        "streamInboundFrameBytes": { "const": 4096 },
+        "streamOutboundFrameBytes": { "const": 49152 },
+        "streamBacklogBytes": { "const": 1048576 },
+        "heartbeatSeconds": { "type": "number", "exclusiveMinimum": 0, "default": 25 },
+        "idleTimeoutSeconds": { "type": "number", "exclusiveMinimum": 0, "default": 60 },
+        "feedLingerMs": { "type": "number", "exclusiveMinimum": 0, "default": 30000 },
+        "feeds": { "const": 64 },
+        "assetBytes": { "const": 1048576 },
+        "violationsToDegrade": { "const": 5 },
+        "pendingPerPlugin": { "const": 2 },
+        "pendingDefaultMs": { "const": 30000 },
+        "pendingMinMs": { "const": 1000 },
+        "pendingMaxMs": { "const": 60000 },
+        "pendingLabelChars": { "const": 16 },
+        "pendingEarlyResultMs": { "const": 5000 },
+        "turnNotesPerFeed": { "const": 64 },
+        "settingsStateBytes": { "const": 4096 },
+        "settingsOptionsMax": { "const": 12 },
+        "sessionBadgesPerFeed": { "const": 128 },
+        "sessionBadgeBytes": { "const": 16384 },
+        "mentionItemsPerSource": { "const": 10 },
+        "mentionInsertChars": { "const": 256 },
+        "mentionResponseBytes": { "const": 16384 },
+        "mentionTimeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 800 },
+        "mentionPerSecond": { "const": 10 },
+        "mentionBurst": { "const": 16 },
+        "themeBytes": { "const": 4096 },
+        "canvasMaxFiles": { "const": 50 },
+        "canvasFileBytes": { "const": 2097152 },
+        "canvasTotalBytes": { "const": 4194304 },
+        "openParamsBytes": { "const": 2048 },
+        "openPanelParamsBytes": { "const": 1024 },
+        "openPanelParamsKeys": { "const": 8 },
+        "terminalInputChars": { "const": 500 },
+        "promptBytes": { "const": 4096 },
+        "promptMaxFields": { "const": 3 },
+        "promptTextMaxChars": { "const": 500 },
+        "promptOptionsMax": { "const": 12 },
+        "promptRequests": { "const": 8 },
+        "promptRequestMs": { "type": "number", "exclusiveMinimum": 0, "default": 300000 },
+        "attachmentBytes": { "const": 8388608 },
+        "attachmentPoolBytes": { "const": 33554432 },
+        "attachmentPerPlugin": { "const": 4 },
+        "attachmentTtlMs": { "type": "number", "exclusiveMinimum": 0, "default": 60000 },
+        "attachmentNameChars": { "const": 128 },
+        "beforeSendTimeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 300 },
+        "beforeSendTextBytes": { "const": 32768 },
+        "beforeSendPluginsMax": { "const": 4 },
+        "beforeSendWarningChars": { "const": 120 },
+        "beforeSendConfirmChars": { "const": 160 },
+        "eventTimeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 3000 },
+        "eventListenersPerEvent": { "const": 2 },
+        "eventConcurrentPerPlugin": { "const": 4 },
+        "eventRatePerSecond": { "const": 20 },
+        "appEventPerSecond": { "const": 5 },
+        "appEventBurst": { "const": 8 },
+        "storagePluginBytes": { "const": 1048576 },
+        "storageValueBytes": { "const": 65536 },
+        "storageKeysPerScope": { "const": 256 },
+        "storageSessionsPerPlugin": { "const": 128 }
       }
     }
   }

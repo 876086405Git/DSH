@@ -1,7 +1,7 @@
 // /dsh-go/v1/agent-backends: external agent backends on this host (docs/architecture.md,
 // docs/design/bridge-contract.md).
 //
-//   GET  /dsh-go/v1/agent-backends        backends with detection (?lang=en|zh, ?refresh=1, ?only=[...])
+//   GET  /dsh-go/v1/agent-backends        backends with detection (?lang=en|zh, ?refresh=1, ?only=[...], ?mode=fast, ?wsl=0|1)
 //   GET  /dsh-go/v1/agent-backends/sessions  a backend's saved sessions (?backend=, ?cwd=)
 //   GET  /dsh-go/v1/agent-backends/image     the bytes of an image an event described (?key=, ?id=)
 //   WS   /dsh-go/v1/agent-backends/channel   open/attach sessions, their events, input and decisions
@@ -46,8 +46,31 @@ export function createAgentRoutes({ send, getHub }) {
           try { only = JSON.parse(url.searchParams.get('only')); }
           catch { throw new AgentError('bad-request', 'only must be a JSON array of backend ids'); }
         }
-        const backends = await getHub().list({ locale, refresh: url.searchParams.get('refresh') === '1', only });
-        send(res, 200, { v: 1, backends, live: getHub().liveSessions() });
+        const mode = url.searchParams.get('mode') ?? undefined;
+        let wsl;
+        if (url.searchParams.has('wsl')) {
+          const raw = url.searchParams.get('wsl');
+          if (raw === '1' || raw === 'true') wsl = true;
+          else if (raw === '0' || raw === 'false') wsl = false;
+          else throw new AgentError('bad-request', 'wsl must be 0 or 1');
+        }
+        const hub = getHub();
+        const listOpts = {
+          locale,
+          refresh: url.searchParams.get('refresh') === '1',
+          only,
+          mode,
+          wsl,
+        };
+        const snapshot = typeof hub.listSnapshot === 'function'
+          ? await hub.listSnapshot(listOpts)
+          : { backends: await hub.list(listOpts) };
+        send(res, 200, {
+          v: 1,
+          backends: snapshot.backends,
+          live: hub.liveSessions(),
+          ...(snapshot.wsl ? { wsl: snapshot.wsl } : {}),
+        });
       } else if (path === SESSIONS_PATH) {
         const backend = url.searchParams.get('backend') ?? '';
         const sessions = await getHub().sessions(backend, { cwd: url.searchParams.get('cwd') || undefined, locale });

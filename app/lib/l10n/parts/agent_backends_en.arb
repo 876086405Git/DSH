@@ -229,5 +229,59 @@
   },
   "agentLoginBusy": "Another sign-in hasn't finished yet",
   "agentLoginExpired": "The code expired. Try again.",
-  "agentLoginFailed": "Sign-in didn't go through"
+  "agentLoginFailed": "Sign-in didn't go through",
+  "agentBackendChecking": "Checking…",
+  "agentBackendBroken": "Check failed",
+  "agentBackendNeedsComponent": "CLI found · needs component",
+  "agentScanRescan": "Rescan",
+  "agentScanRescanning": "Scanning…",
+  "agentScanCliGroup": "CLI and path",
+  "agentScanExecutablePath": "Executable path",
+  "agentScanSourceOverride": "Custom path",
+  "agentScanSourceEnv": "Environment",
+  "agentScanSourceNative": "Native install",
+  "agentScanOffPathTag": "Off-PATH",
+  "agentScanOffPathHint": "Found in a standard tool folder outside your terminal PATH. DSH Go can still run it directly.",
+  "agentScanNeedsComponentHint": "{name} CLI is installed; install the runtime component to use it in DSH Go.",
+  "@agentScanNeedsComponentHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentScanInstallComponent": "Install component",
+  "agentScanBrokenFallback": "The binary was found, but checking it failed. Retry scanning or set the executable path below.",
+  "agentScanCustomPath": "Custom CLI path",
+  "agentScanAutoDetect": "Auto-detect",
+  "agentScanCustomPathHint": "Enter the full path to the executable. Leave empty to restore auto-detection.",
+  "agentScanBrowseFile": "Browse",
+  "agentScanSaveAndCheck": "Save and check",
+  "agentScanResetAuto": "Reset to auto-detect",
+  "agentScanPathSaved": "CLI path updated",
+  "agentScanPathReset": "Restored auto-detection",
+  "agentScanManualConfig": "Configure engine path",
+  "agentScanManualConfigHint": "Set the executable path on this host for Claude, Codex, and more",
+  "agentWslTitle": "WSL",
+  "agentWslScanToggle": "Scan CLIs in WSL",
+  "agentWslNoAutoWake": "Only running distros are scanned. Sleeping distros show their last snapshot and won't be woken automatically.",
+  "agentWslRunning": "Running",
+  "agentWslAsleep": "Asleep · cached",
+  "agentWslNoClis": "No agent CLIs found",
+  "agentWslNoDistros": "No WSL distributions found",
+  "agentWslFoundIn": "Found in WSL",
+  "agentWslToggleFailed": "Couldn't update WSL scan: {detail}",
+  "@agentWslToggleFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentStartupTitle": "Default startup agent",
+  "agentStartupSubtitle": "Engine opened on app launch",
+  "agentStartupNote": "Saved per host. Switching chats or opening history won't overwrite this.",
+  "agentStartupLastUsed": "Follow last used",
+  "agentStartupLastUsedSubtitle": "Reopen whichever engine you used last",
+  "agentStartupUnavailable": "Not currently detected"
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_media_listening">“%1$s” 듣는 중</string>
+    <string name="native_media_stop">중지</string>
+    <string name="native_media_close_caption">자막 닫기</string>
+</resources>

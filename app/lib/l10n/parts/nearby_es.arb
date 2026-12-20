@@ -1,0 +1,9 @@
+{
+  "nearbyThisChat": "Este chat",
+  "nearbyPermissionTitle": "Permisos de este chat",
+  "nearbyNewChatDefault": "Nuevos chats: {name}",
+  "nearbySetAsDefault": "Usar en nuevos chats",
+  "nearbyManageModels": "Gestionar modelos",
+  "nearbyPermissionPill": "Permisos de este chat: {name}",
+  "nearbyChange": "Cambiar"
+}

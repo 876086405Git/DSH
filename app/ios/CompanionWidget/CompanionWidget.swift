@@ -27,8 +27,28 @@ private struct CompanionProvider: TimelineProvider {
 private struct CompanionView: View {
   let entry: CompanionEntry
   @Environment(\.widgetFamily) private var family
-  private var chinese: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
-  private func words(_ en: String, _ zh: String) -> String { chinese ? zh : en }
+  private var lang: String {
+    for preferred in Locale.preferredLanguages {
+      let lower = preferred.lowercased()
+      if lower.hasPrefix("zh") { return "zh" }
+      if lower.hasPrefix("ja") { return "ja" }
+      if lower.hasPrefix("ru") { return "ru" }
+      if lower.hasPrefix("es") { return "es" }
+      if lower.hasPrefix("ko") { return "ko" }
+      if lower.hasPrefix("en") { return "en" }
+    }
+    return "en"
+  }
+  private func words(en: String, zh: String, ja: String, ru: String, es: String, ko: String) -> String {
+    switch lang {
+    case "zh": return zh
+    case "ja": return ja
+    case "ru": return ru
+    case "es": return es
+    case "ko": return ko
+    default: return en
+    }
+  }
   private var background: some View {
     LinearGradient(colors: [Color(red: 0.05, green: 0.20, blue: 0.29), Color(red: 0.10, green: 0.36, blue: 0.40)],
       startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -38,16 +58,21 @@ private struct CompanionView: View {
       HStack(spacing: 8) {
         Image(systemName: "sparkles").font(.title2).foregroundColor(.mint)
         VStack(alignment: .leading, spacing: 2) {
-          Text(entry.snapshot.name.isEmpty ? words("Companion", "伙伴小屋") : entry.snapshot.name)
+          Text(entry.snapshot.name.isEmpty
+            ? words(en: "Companion", zh: "伙伴小屋", ja: "コンパニオン", ru: "Компаньон", es: "Compañera", ko: "컴패니언")
+            : entry.snapshot.name)
             .font(.headline).lineLimit(1)
           Text(entry.snapshot.displayStatus(at: entry.date).isEmpty
-            ? words("Come say hello", "来陪我待一会儿") : entry.snapshot.displayStatus(at: entry.date))
+            ? words(en: "Come say hello", zh: "来陪我待一会儿", ja: "少し話そうよ", ru: "Загляни поздороваться", es: "Ven a saludar", ko: "잠깐 놀러 와요")
+            : entry.snapshot.displayStatus(at: entry.date))
             .font(.caption).foregroundColor(.white.opacity(0.8)).lineLimit(1)
         }
         Spacer(minLength: 0)
       }
       Spacer(minLength: 0)
-      Text(entry.snapshot.line.isEmpty ? words("Tap to visit your companion", "点一下，回到伙伴的小屋") : entry.snapshot.line)
+      Text(entry.snapshot.line.isEmpty
+        ? words(en: "Tap to visit your companion", zh: "点一下，回到伙伴的小屋", ja: "タップしてコンパニオンの部屋へ", ru: "Нажмите, чтобы зайти к компаньону", es: "Toca para visitar a tu compañera", ko: "탭하여 컴패니언 방으로 이동")
+        : entry.snapshot.line)
         .font(family == .systemSmall ? .caption : .subheadline)
         .lineLimit(family == .systemSmall ? 3 : 2).privacySensitive()
       HStack(spacing: 3) {

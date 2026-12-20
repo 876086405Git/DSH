@@ -1,3 +1,4 @@
+import 'package:dsh_app/plugins/native/native_state.dart' show nativeBridgeProvider;
 import 'package:dsh_app/state/artifact_files.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/workspace_state.dart';
@@ -15,6 +16,7 @@ List<Override> workspaceOverrides(MemoryWorkspace workspace, {bool knownRoot = t
   workspaceSourceProvider.overrideWith((ref, id) => workspace),
   workspaceRootProvider.overrideWith((ref, id) => knownRoot ? workspace.root : null),
   activeConnectionProvider.overrideWithValue(AsyncData<HostConnection?>(connection ?? fakeConnection)),
+  nativeBridgeProvider.overrideWithValue(null),
   artifactThumbnailProvider.overrideWith((ref, key) async => null),
 ];
 

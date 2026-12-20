@@ -56,6 +56,8 @@ class RemoteHostSession {
     required this.capabilities,
     this.workspaceTypes,
     this.harnessVersion,
+    this.hasDsh = true,
+    this.gatewayId,
     this.transport = 'relay',
     this.networkDiagnostics,
     this.inspectNetwork,
@@ -65,12 +67,18 @@ class RemoteHostSession {
 
   /// `harness.transport.describe` capabilities (`harness.remote.v3`,
   /// `harness.remote.transfer.v1`, `remote.history.compact.v1`,
-  /// `harness.terminal.v1`, ...).
+  /// `harness.terminal.v1`, `dshgo.agents-only.v1`, ...).
   final List<String> capabilities;
   final Object? workspaceTypes;
 
   /// Fresh authorized descriptor for this connection, never a cached listing.
   final String? harnessVersion;
+
+  /// False when the Host runs agents-only (no local DSH engine).
+  final bool hasDsh;
+
+  /// Agent-host gateway identity reported by `harness.transport.describe`, if any.
+  final String? gatewayId;
   final String transport;
 
   /// Initial payload-free snapshot; [inspectNetwork] refreshes native stats
@@ -185,6 +193,12 @@ class RemoteTunnelCarrier extends DshCarrier
   /// The live connection, if any.
   @override
   RemoteHostSession? get session => _session;
+
+  /// False when the live Host session declared agents-only (no local DSH).
+  bool get hasDsh => _session?.hasDsh ?? true;
+
+  /// Agent-host gateway identity reported by the live session, if any.
+  String? get gatewayId => _session?.gatewayId;
 
   /// Capabilities of the live (or last) Host connection.
   List<String> get capabilities => _lastCapabilities;

@@ -1,0 +1,4 @@
+{
+  "hostDetailsConnectionType": "接続方式",
+  "hostDetailsSshNetworkHint": "SSHトンネル経由で接続しています。この接続ではLAN / P2Pの経路診断や遅延計測は利用できません。"
+}

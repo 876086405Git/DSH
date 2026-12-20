@@ -31,6 +31,8 @@ class ComputerLink implements HostLink {
     Backoff? backoff,
     this.probeEvery = const Duration(seconds: 15),
     this.retryFirstOpen = true,
+    this.autoStartDsh = true,
+    this.shouldStartDsh,
   }) : _road = road,
        _connectClient = connectClient ?? _defaultConnector,
        _backoff = backoff ?? Backoff() {
@@ -46,6 +48,16 @@ class ComputerLink implements HostLink {
   /// False for "test the connection": report the first failure instead of retrying.
   final bool retryFirstOpen;
 
+  /// False when opening for external agents only: probe DSH presence and reuse
+  /// a running instance, without starting `dsh web` until [useDsh] is called.
+  final bool autoStartDsh;
+
+  /// Optional live predicate overriding [autoStartDsh] on each connect/reconnect
+  /// so switching to DSH mid-connect starts `dsh web` without waiting for a second toggle.
+  final bool Function()? shouldStartDsh;
+
+  bool get _shouldStartDsh => shouldStartDsh?.call() ?? autoStartDsh;
+
   /// The computer's own name, for messages.
   final String name;
 
@@ -57,11 +69,14 @@ class ComputerLink implements HostLink {
   HostLinkStatus _status = HostLinkStatus.idle;
 
   DshConnection? _agents;
+  AgentsAddress? _address;
   DshClient? _client;
   String? _clientKey;
   bool _hasDsh = false;
   bool _dshInstalled = false;
+  bool _dshStartSkipped = false;
   Future<DshClient>? _opening, _recovery;
+  Future<void>? _dshRecovery, _usingDsh;
   Timer? _probe;
   int _missed = 0;
   bool _closed = false;
@@ -73,8 +88,11 @@ class ComputerLink implements HostLink {
   /// A DSH is on the computer, whether or not it runs.
   bool get dshInstalled => _dshInstalled;
 
-  /// Where the agents of that computer are, while connected.
-  DshConnection? get agents => _status.isConnected ? _agents : null;
+  /// True when the latest connect left an installed DSH stopped because [shouldStartDsh] was false.
+  bool get dshStartSkipped => _dshStartSkipped;
+
+  /// Where the agents of that computer are, once reachable (independent of DSH).
+  DshConnection? get agents => _closed ? null : _agents;
 
   /// For [DshClient.agentHost].
   Future<DshConnection?> agentHost() async =>
@@ -148,6 +166,13 @@ class ComputerLink implements HostLink {
   HostLinkError _roadError(GatewayException error) => switch (error.code) {
     'unknown' => HostLinkError(HostLinkErrorKind.authFailed, appL10n.computerErrUnknown(_label)),
     'version' => HostLinkError(HostLinkErrorKind.other, appL10n.computerErrVersion(_label)),
+    'relay-auth' => HostLinkError(HostLinkErrorKind.authFailed, appL10n.computerErrRelayAuth(_label)),
+    'busy' => HostLinkError(
+      HostLinkErrorKind.unavailable,
+      appL10n.computerErrRelayBusy(_label),
+      detail: error.message.isEmpty ? null : error.message,
+      retryable: true,
+    ),
     _ => HostLinkError(
       HostLinkErrorKind.unreachable,
       appL10n.computerErrUnreachable(_label),
@@ -175,10 +200,8 @@ class ComputerLink implements HostLink {
     final agents = address.connect();
     try {
       at(HostLinkStep.startDsh, detail: appL10n.remoteCheckingDsh);
-      final DshOnComputer? dsh;
       try {
         await agents.agentHostPing();
-        dsh = await _findDsh(agents);
       } on DshException catch (e) {
         throw HostLinkError(
           HostLinkErrorKind.unreachable,
@@ -188,18 +211,34 @@ class ComputerLink implements HostLink {
         );
       }
       _checkOpen();
-      DshClient client;
-      if (dsh != null && dsh.usable) {
-        at(HostLinkStep.tunnel, detail: '127.0.0.1:${dsh.port}');
-        final base = await _road.dshAddress(dsh.port!);
-        at(HostLinkStep.login);
-        client = await _useDsh(base, dsh);
-      } else {
-        client = _useAgentsOnly(address);
-      }
+      // Expose the reachable agent host before probing/starting/logging into DSH.
+      _swapAgents(agents, address);
+      _dshStartSkipped = false;
+      final startNow = _shouldStartDsh;
+      var dsh = await _findDsh(agents, startIfStopped: startNow);
       _checkOpen();
-      _swapAgents(agents);
+      if (dsh == null && !startNow && _shouldStartDsh && _dshInstalled) {
+        dsh = await _findDsh(agents, startIfStopped: true);
+        _checkOpen();
+      }
+      _dshStartSkipped = dsh == null && !startNow && _dshInstalled;
+      DshClient? client;
+      if (dsh != null && dsh.usable) {
+        try {
+          at(HostLinkStep.tunnel, detail: '127.0.0.1:${dsh.port}');
+          final base = await _road.dshAddress(dsh.port!);
+          at(HostLinkStep.login);
+          client = await _useDsh(base, dsh);
+        } catch (_) {
+          if (_closed) rethrow;
+          // DSH failed to tunnel or sign in; keep the healthy agent host connected.
+          _road.dropDsh();
+        }
+      }
+      client ??= _useAgentsOnly(address);
+      _checkOpen();
       _emit(HostLinkStatus(HostLinkPhase.connected, completed: HostLinkStep.values.toSet()));
+      _road.onConnected();
       _startProbe();
       return client;
     } catch (e) {
@@ -208,21 +247,24 @@ class ComputerLink implements HostLink {
     }
   }
 
-  void _swapAgents(DshConnection next) {
+  void _swapAgents(DshConnection next, AgentsAddress address) {
     final old = _agents;
     _agents = next;
+    _address = address;
     if (old != null && !identical(old, next)) old.close();
   }
 
-  /// The DSH of the computer, started when it is installed and not running; null when it has none.
-  Future<DshOnComputer?> _findDsh(DshConnection agents) async {
+  /// The DSH of the computer, started when installed, stopped, and [startIfStopped];
+  /// null when absent or left idle for lazy startup.
+  Future<DshOnComputer?> _findDsh(DshConnection agents, {bool startIfStopped = true}) async {
     try {
       final seen = await agents.dshOnComputer();
       _dshInstalled = seen.installed;
       if (!seen.installed) return null;
-      return seen.usable ? seen : await agents.startDshOnComputer();
-    } on DshHttpException {
-      // An older host that knows nothing of DSH, or a DSH that does not start: the agents are still there.
+      if (seen.usable) return seen;
+      return startIfStopped ? await agents.startDshOnComputer() : null;
+    } on DshException {
+      // An older host that knows nothing of DSH, or a DSH that fails or times out: the agents are still there.
       return null;
     }
   }
@@ -265,6 +307,8 @@ class ComputerLink implements HostLink {
     final key = 'agents ${address.uri}';
     final existing = _client;
     if (existing != null && !_hasDsh && _clientKey == key) return existing;
+    unawaited(_muxSub?.cancel());
+    _muxSub = null;
     final client = DshClient(address.connect());
     _publish(client, key, hasDsh: false);
     return client;
@@ -286,20 +330,93 @@ class ComputerLink implements HostLink {
     _muxSub = client.mux.states.listen((state) {
       if (state == DshConnectionState.unauthorized && identical(client, _client)) {
         _needsRelogin = true;
-        _lost(HostLinkError(HostLinkErrorKind.loginFailed, appL10n.remoteErrDshSignInExpired, retryable: true));
+        unawaited(_recoverDsh());
       }
     });
   }
 
+  /// Reconnects or restarts DSH alone, leaving the healthy agent host connection untouched.
+  Future<void> _recoverDsh() =>
+      _dshRecovery ??= _runDshRecovery().whenComplete(() => _dshRecovery = null);
+
+  Future<void> _runDshRecovery() async {
+    final agents = _agents;
+    final address = _address;
+    if (_closed || agents == null || address == null || !_status.isConnected) return;
+    _road.dropDsh();
+    final dsh = await _findDsh(agents);
+    if (_closed || !identical(agents, _agents) || !_status.isConnected) return;
+    if (dsh != null && dsh.usable) {
+      try {
+        final base = await _road.dshAddress(dsh.port!);
+        if (_closed || !identical(agents, _agents) || !_status.isConnected) return;
+        await _useDsh(base, dsh);
+        return;
+      } catch (_) {
+        if (_closed || !identical(agents, _agents) || !_status.isConnected) return;
+      }
+    }
+    _road.dropDsh();
+    _useAgentsOnly(address);
+  }
+
   /// Starts the DSH of the computer, or installs it first, for what needs it. Throws what the host
   /// answers.
-  Future<void> useDsh({bool install = false}) async {
+  Future<void> useDsh({bool install = false}) {
+    if (!install && _hasDsh && _status.isConnected) return Future.value();
+    final pending = _usingDsh;
+    if (pending != null) {
+      if (!install) return pending;
+      // Serialize install after any in-flight start/probe so the two never overlap.
+      late final Future<void> tracked;
+      tracked = pending
+          .catchError((_) {})
+          .then((_) => _runUseDsh(install: true))
+          .whenComplete(() {
+            if (identical(_usingDsh, tracked)) _usingDsh = null;
+          });
+      _usingDsh = tracked;
+      return tracked;
+    }
+    late final Future<void> tracked;
+    tracked = _runUseDsh(install: install).whenComplete(() {
+      if (identical(_usingDsh, tracked)) _usingDsh = null;
+    });
+    _usingDsh = tracked;
+    return tracked;
+  }
+
+  Future<void> _runUseDsh({required bool install}) async {
+    _dshStartSkipped = false;
     final agents = this.agents ?? (throw StateError('the computer is not connected'));
-    if (install) _dshInstalled = true;
+    bool stillActive() => !_closed && identical(agents, _agents);
+    if (install) {
+      _dshInstalled = true;
+    } else if (!_dshInstalled) {
+      // Re-probe when a prior cold-start probe failed or saw DSH absent so a
+      // transient probe failure never strands lazy DSH startup.
+      final seen = await agents.dshOnComputer();
+      if (!stillActive()) return;
+      _dshInstalled = seen.installed;
+      if (!seen.installed) return;
+      if (seen.usable) {
+        final base = await _road.dshAddress(seen.port!);
+        if (!stillActive()) return;
+        await _useDsh(base, seen);
+        if (!stillActive()) return;
+        _emit(HostLinkStatus(HostLinkPhase.connected, completed: HostLinkStep.values.toSet()));
+        return;
+      }
+    }
     var dsh = install ? await agents.installDshOnComputer() : await agents.startDshOnComputer();
+    if (!stillActive()) return;
     if (!dsh.usable) dsh = await agents.startDshOnComputer();
+    if (!stillActive()) return;
     if (!dsh.usable) throw StateError('the DSH did not start');
-    await _useDsh(await _road.dshAddress(dsh.port!), dsh);
+    final base = await _road.dshAddress(dsh.port!);
+    if (!stillActive()) return;
+    await _useDsh(base, dsh);
+    if (!stillActive()) return;
     _emit(HostLinkStatus(HostLinkPhase.connected, completed: HostLinkStep.values.toSet()));
   }
 
@@ -330,14 +447,16 @@ class ComputerLink implements HostLink {
   Future<void> _probeTick() async {
     if (!await _ping(const Duration(seconds: 8))) return;
     final mux = _client?.mux.state;
-    if (_hasDsh && (mux == DshConnectionState.connecting || mux == DshConnectionState.reconnecting)) {
-      // The host answers and the DSH does not: it may have ended; reconnecting starts it again.
+    if (_hasDsh &&
+        _dshRecovery == null &&
+        (mux == DshConnectionState.connecting || mux == DshConnectionState.reconnecting)) {
+      // The host answers and the DSH does not: restart/reattach DSH alone without dropping agents.
       final agents = _agents;
       try {
         final seen = await agents!.dshOnComputer().timeout(const Duration(seconds: 8));
-        if (!seen.running && identical(agents, _agents)) {
-          _backoff.reset();
-          _lost(HostLinkError(HostLinkErrorKind.dshStartFailed, appL10n.remoteErrDshStopped, retryable: true));
+        if (!seen.running && identical(agents, _agents) && !_closed) {
+          _needsRelogin = true;
+          unawaited(_recoverDsh());
         }
       } catch (_) {}
     }
@@ -346,7 +465,11 @@ class ComputerLink implements HostLink {
   void _teardown() {
     _probe?.cancel();
     _probe = null;
-    _road.dropConnections();
+    _agents?.close();
+    _agents = null;
+    _address = null;
+    _road.dropAgents();
+    _road.dropDsh();
   }
 
   void _lost(HostLinkError reason) {

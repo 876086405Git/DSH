@@ -6,6 +6,7 @@
 > 改协议：在提交说明里写一行「NA protocol v1 change: …」。v1 内只允许**加可选字段**；删字段、改含义、收紧上限一律算 v2。
 > **v1.1**（2026-10-25，桥接 0.3.0）：延后效果（§4.7）——handler 可返回 `pending`，结果之后经流推回发起点按的那条连接。全部是可选新增，v1 的 App 与插件不受影响。
 > **v1.2**（2026-10-26，桥接 0.4.0）：可选能力（§11）——有限音频、开口检测、小字幕通道、悬浮字幕。只有声明了 `capabilities` 的插件、并且 App 在 `features` 里提出的能力才会启用；不声明、不提出时，清单解析、路由响应、流消息、效果校验与 v1.1 逐字节相同。
+> **v1.4**：可选能力 `host-root`、受控即时效果 `hostRoot` 与插件 stdio MCP 注册接口 `ctx.dshGo.mcpServer(id, spec)`（§13）。全部可选，协议主版本仍为 `v: 1`。
 
 ## 0. 一页看完
 
@@ -85,7 +86,7 @@ App                                   dsh-go-bridge（宿主）                 
 | surface | 原生位置 | 条目字段 | 每插件上限 | 文字上限 |
 |---|---|---|---|---|
 | `composer.actions` | 输入框上方胶囊行（与 ui.json `quickActions` 合并；ui.json 的排序、隐藏优先；总计显示 ≤ 8 个由 App 管） | `id`、`label`（必填）、`icon`、`effect` | 2 | `label` ≤ 10 |
-| `message.actions` | 助手消息长按菜单，按插件分组，组名 = 插件 `title` | `id`、`label`（必填）、`icon`、`effect` | 2 | `label` ≤ 12 |
+| `message.actions` | 助手/用户消息菜单与消息选词工具栏，按插件分组，组名 = 插件 `title` | `id`、`label`（必填）、`icon`、`effect` | 2 | `label` ≤ 12 |
 | `composer.strip` | 输入框上方一行（与活动条互斥，生成中让位；多插件轮流，同时 1 条，App 管） | `id`、`icon`、`text`（静态兜底）、`panel` | 1 | `text` ≤ 24 |
 | `panels` | 对话详情页「插件」页签、全部功能、聊天页面板 | `id`、`title`（必填）、`icon`、`placement`、`view` | 4 | `title` ≤ 16 |
 
@@ -106,7 +107,7 @@ v1 内新增，稳定性与插槽规则见 [../plugins/stability.md](../plugins/
 | surface | 原生位置 | 条目字段 | 每插件上限 | 文字上限 |
 |---|---|---|---|---|
 | `composer.tools` | 加号面板 | `id`、`label`（必填）、`icon`、`effect`、`panel`、`requires`。`panel` 是打开本插件面板的简写，和 `effect` 互斥 | 2 | `label` 8 |
-| `session.actions` | 右侧栏「信息」 | `id`、`label`（必填）、`icon`、`effect`、`requires` | 2 | `label` 12 |
+| `session.actions` | 右侧栏「信息」与会话列表（抽屉/侧栏）长按/右键菜单（含非当前活跃会话） | `id`、`label`（必填）、`icon`、`effect`、`requires` | 2 | `label` 12 |
 | `turn.note` | 回合脚注 | `id` | 1 | 每段 16 |
 
 面板另有 `placement: "plugin"`（协商：App 的 `surfaces` 没有列出时，只放这里的面板退回 `session.tab`）和 `presentation: "page" | "sheet"`。
@@ -130,7 +131,7 @@ v1 内新增，稳定性与插槽规则见 [../plugins/stability.md](../plugins/
 |---|---|---|---|
 | `draft` | `context.draft`：输入框当前文字 | `composer.actions`、`composer.tools` | 16 KiB（UTF-8） |
 | `clipboard` | `context.clipboard`：剪贴板文字 | `composer.actions`、`composer.tools` | 16 KiB |
-| `message` | `context.message`：被长按的那条助手消息的正文 | `message.actions` | 16 KiB |
+| `message` | `context.message`：触发的消息正文（助手/用户消息），或在消息选词工具栏触发时为所选文本 | `message.actions` | 16 KiB |
 
 - App 在插件首次被点按前提示一次，用户拒绝就不附带。
 - 桥接再兜一层：没声明、或 surface 不对的 `context` 字段，桥接直接丢掉，插件收不到。
@@ -718,3 +719,80 @@ Android 文件走 `ACTION_OPEN_DOCUMENT` / `CATEGORY_OPENABLE`；图片在 API 3
 当前只有 Android 实现本适配器；无 native channel 则不协商。DSH Remote relay 的 `canReachDshGo` 为 false，不开放 files。现有 `fileUploads/upload` 返回对话附件 receipt，不提供插件可读位置，因此本能力用上述桥路由；SSH 复用原认证 HTTP 隧道，不添加 SFTP 或引擎协议。上游需提供中转 bridge 路由后才可支持 relay。
 
 作者约定、理由与 API 官方依据见 [files.md](../plugins/files.md)。自动测试覆盖真实 HTTP/WebSocket、Dart carrier、App tap runner 和原生预算；系统选择器 UI、厂商 provider 与真机进程重建另列设备回归，不将 API 编译等同于设备测量。
+
+---
+
+## 13. NA v1.4：宿主 Root 能力与外部 Agent MCP 共享
+
+`host-root` 是独立可选能力，协议主版本、路由和帧中的 `v` 仍为 `1`。不声明或 App 未协商时，清单、路由、流和效果行为与旧版本完全一致；未安装声明该能力的插件时，App 侧保持零入口露出。
+
+### 13.1 声明、协商与受控即时效果 `hostRoot`
+
+- 清单声明 `capabilities: ["host-root"]`，动作条目可写 `requires: ["host-root"]`。App 通过 `contributions?features=…` 与流 `hello.features` / `welcome.features` 协商；未协商时对应动作 `ready: false`、invoke 返回 409 `unsupported`。
+- 新增受控即时效果 `{ type: "hostRoot", op }`，其中 `op` 为封闭枚举：`"authorize"` | `"terminal"` | `"settings"`，用于由插件面板在明确点按后移交 App 原生高危确认、Root 终端或 Root 策略页。
+- 校验规则与 §12.1 的文件选择效果同构，按以下先后顺序判定：
+  1. 插件未声明 `"host-root"`：丢弃并记 `unknown-effect`（不计违规）。
+  2. 出现在静态 `effect`、延后结果（`deferred`）或文件选择回调（`fileResult`）：拒绝并记 `bad-effect`（计违规，先于流协商检查）。
+  3. 当前活跃流未协商 `"host-root"`：丢弃并记 `unknown-effect`（不计违规）。
+  4. `userGesture !== true` 或 `op` 不在封闭枚举内：拒绝并记 `bad-effect`（计违规）。
+  5. 通过校验后剥离所有额外字段，只保留 `{ type: "hostRoot", op }`。
+- App 端独立复核本地宿主、非安全模式、3 秒点按窗口及原生访问闸门；外部策略与原生审批完全归 App 原生侧独占，不接受插件透传任何绕过字段。
+
+### 13.2 插件 stdio MCP 注册：`ctx.dshGo.mcpServer(id, spec)`
+
+为支持插件把自己的 stdio MCP 服务中立地共享给同主机上的外部 Agent 后端（不硬编码包名、不扩展非标 `package.json` 字段），`ctx.dshGo` 新增：
+
+```js
+const dispose = ctx.dshGo.mcpServer(id, {
+  name,        // ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$，禁保留名 phone / peers / dsh / ask_dsh / dsh-go
+  command?,    // 可选，默认 process.execPath；若显式传入必须严格等于 process.execPath
+  args,        // 非空字符串数组；args[0] 解析后必须严格位于调用插件包目录内的真实文件（防 .. 与符号链接越界）
+  capability?, // 可选，如 "host-root"；若填写则要求该插件清单已声明对应 capability
+  available?,  // 可选函数 () => boolean；返回 false 或抛错时隐藏，不对外暴露
+})
+```
+
+- **严禁 `spec.env`**：凡传入 `env !== undefined` 直接拒绝注册并记 `runtimeIssue`（`invalid-field`），以保证 Claude `< 2.1.326` 的 `argv` MCP 投递兼容性并避免凭据经环境变量泄漏。
+- **强锁 `trusted: false`**：忽略任何 `spec.trusted: true`；第三方插件 MCP 永不自动信任。
+- **生命周期绑定**：注册绑定到调用方插件的 `ctx.effect`，插件卸载、停用或重载时自动注销；插件进入 `degraded` 或清单移除对应 `capability` 后即时停止对外暴露。
+- 桥接核心通过 `NativeCore.agentMcpServers()` 汇总所有活跃、非 `degraded` 且 `available?.() !== false` 的已注册项，按 `name` 先到先得去重，返回 `Array<{ pkg, id, name, command, args, trusted: false }>`。
+
+---
+
+## 14. NA v1.5：全接缝扩展、多后端过滤、新效果、生命周期钩子、私有存储与离线画布
+
+协议主版本与所有路由/帧的 `v` 维持 `1`，总清单体积上限维持 `16384` 字节。`baseItems()` 仍只常驻 4 个 v1 基键（`composer.actions`、`message.actions`、`composer.strip`、`panels`）；所有新 surface 仅在插件声明时输出，老插件在 wire 上零漂移。
+
+### 14.1 新接缝、`backends` 过滤与扩展 `scope`/`wants`
+
+- **扩展 `scope`**：在 `sessionId` / `turnId` / `messageId` / `callId` 基础上新增可选键 `path`（≤512）、`artifactId`（≤512）、`hunk`（≤64）、`cwd`（≤512）、`backend`（`^[a-z0-9][a-z0-9_.:-]{0,63}$`）。
+- **扩展 `wants`**：追加 `"diff"`，仅在 `diff.actions` 调用时附带 `context.diff`（≤ `16384` B）。
+- **插槽级 `backends`**：所有非主题 UI/交互贡献条目支持可选 `backends: string[]`（最多 16 项，取值 `"dsh"` / `"external"` / `"*"` 或具体外部后端 id）。未声明时语义等价 `["dsh"]`，且 wire 省略该键以保持旧插件零漂移。
+- **新增 17 种 surface（均参与单插件全局 ID 唯一校验）**：
+  - 本体接缝：`settings.items`（每插件 4，分组 `ai|appearance|general|phone|host|plugins`，类型 `toggle|select|action|panel`，单插件宿主级订阅 `id: "settings.items", scope: {}`）、`chat.header.actions`（1，icon 必填）、`emptyState.starters`（2）、`quickPanel.entries`（2）、`drawer.shortcuts`（1）、`drawer.sessionBadge`（1，宿主级单订阅 `scope: {}`，上限 128 会话）、`overview.cards`（1，视图上限 16 KiB / 40 节点 / 6 层，复用 `GET /views/<pkg>/<id>`）、`files.actions`（2，可选 `extensions`）、`diff.actions`（2）、`artifacts.actions`（2，可选 `extensions`）、`terminal.toolbar`（2）。
+  - 输入与消息流：`composer.commands`（4，禁内置保留斜杠名）、`composer.mentions`（2，禁保留前缀，走只读路由 `POST /dsh-go/v1/mentions/query`，单源超时 800 ms、最多 10 项、16 KiB）、`message.fences`（2，禁内置保留语言标签，走只读路由 `POST /dsh-go/v1/fence/render`，超时 2000 ms、16 KiB / 60 节点 / 6 层、桥接 64 条 LRU 缓存）、`composer.docks`（1，视图上限 12 KiB / 24 节点 / 4 层，复用 `GET /views/<pkg>/<id>`）。
+  - 外观与画布：`themes`（2，单条 ≤ 4 KiB，零图片/字体/自定义文案，严格对齐 `ThemePack` 48 语义色键与真实表面/气泡枚举，仅 `cardFill`/`chromeFill`/`sheetFill` 允许 `#AARRGGBB`）、`canvases`（2，需声明 `capabilities: ["canvas"]`，声明包内非根静态子目录 `root`、入口 `.html`、`placement`、`presentation` 及可选 `fallbackPanel`）。
+- **能力协商**：`manifest.capabilities` 接受 10 项插件声明能力（`audio`、`voice`、`micro`、`overlay`、`files`、`host-root`、`canvas`、`hooks`、`before-send`、`attach`）；`FEATURES`（`contributions?features=` 与流 `hello.features`）及条目 `requires` 额外接受 App 协商特征 `"prompt"` 与 `"open-params"`（无需写入 `manifest.capabilities`）。`canvas`/`hooks`/`before-send`/`attach` 须插件声明且 App 协商；无 WebView 端未协商 `"canvas"` 但画布声明了本插件就绪的 `fallbackPanel` 时仍保持 `ready: true` 以退化打开面板。`contributions` 查询参数 `components` 上限放宽至 128；贡献 `id` 保留 `"settings.items"` 不可与普通贡献冲突。
+
+### 14.2 效果扩展（`attach` / 带参 `open` / `prompt`）
+
+- **`attach`**：需声明且协商 `"attach"`，禁用于 `fileResult`；`src` 为 `asset:<rel>`（需声明 `assets` 目录且解析在目录内）或 `stage:<32位token>`（仅即时 `userGesture: true` 或延后结果）。宿主提供 `ctx.dshGo.stageAttachment({ name, body, mediaType? })`（1 B..8 MiB，每插件 4 句柄，全桥 32 MiB 池，TTL 60 s），客户端经 `GET /dsh-go/v1/attachments/<pkg>/<token>?stream=<conn>` 单次消费读取，断流或重载即焚。
+- **带参 `open`**：支持 `canvas:<id>`（App 未协商 `canvas` 且声明了 `fallbackPanel` 时自动退化为 `panel:<fallbackPanel>`，否则作为未协商效果丢弃）及可选平铺 `params`（≤ 2048 B，下发前须 App 协商 `"open-params"`，未协商时剥离 `params` 并记 `unknown-effect`，其中 `open(session)` 整条丢弃），按 `page` 白名单逐键校验：`terminal`（`cwd?`、`initialInput?` 硬禁 `\r`/`\n`/`\x03`/`\x04`/`\x1b` 等控制符防自动执行）、`session`（必填 `sessionId`、`messageId?`）、`session-detail`（`sessionId?`、`tab?`）、`files`/`artifacts`（`sessionId?`、`path?` 禁 `..`）、`settings`（`section?`）、`panel:<id>`/`canvas:<id>`（最多 8 个标量键、≤ 1 KiB）。
+- **`prompt`**：仅限即时 `userGesture: true` 调用，每次最多 1 个，≤ 4 KiB，1–3 个字段（封闭类型 `text|number|toggle|select`，禁密码框）。桥接复用调用快照签发 32 字符单次 `promptId`（TTL 5 min，每连接 1 个、全桥 8 个）；用户提交或取消后通过 `POST /dsh-go/v1/invoke` 附带 `promptId`、`action` 与 `value: { submitted, values? }` 续调原注册，续调结果置 `promptResult: true` 禁止嵌套返回 `prompt`。
+
+### 14.3 声明式生命周期钩子
+
+- **只读异步事件**（`ctx.dshGo.onEvent(eventName, handler)`，需 `capabilities: ["hooks"]`，每事件每插件最多 2 个）：支持 `session.opened`、`app.foreground`（App 经流帧 `{ t: "lifecycle.event", event, scope? }` 或兜底路由 `POST /dsh-go/v1/hooks/event` 上报，5 req/s 限流）、`turn.completed`、`agent.toolDone`（直连 DSH `session/event` 与外部 `AgentHub` 事件，仅广播元数据不广播工具参数/输出正文）。以 `setImmediate` 隔离派发、返回值忽略、超时 3 s、通过 `AsyncLocalStorage` 防重入循环；出错或超时计入 `violation`，连续 5 次触发 `degraded` 自动摘除。
+- **显式授权拦截**（`ctx.dshGo.onBeforeSend(handler)`，需 `capabilities: ["before-send"]`，每插件最多 1 个，客户端默认关闭）：经 `POST /dsh-go/v1/hooks/before-send`（单次最多 4 个已授权插件，正文 ≤ 32 KiB）顺序执行 1 轮，总硬超时 `300 ms`（`beforeSendTimeoutMs`）。仅接受 `{ allow, modifiedText?, warning?, confirmPrompt? }`；禁止把非 `/` 文本改写为 `/` 斜杠命令；任何超时、异常、非法返回或降级均 **fail-open** 放行原文并计违规，绝不阻塞用户发送。
+
+### 14.4 插件私有轻量 KV 存储（`ctx.dshGo.storage`）
+
+- 按调用方 `ctx` 强隔离归属插件，提供全局级与 `storage.session(sessionId)` 两级 `get/set/delete/list/clear`。
+- 落盘 `$DSH_HOME/dsh-go/plugin-storage/<safe-pkg>/`（`global.json` 与 `sessions/<sha256(sessionId)>.json`），与 `plugin-config` 物理隔离；采用每插件串行队列 + `open('wx', 0o600)`/`sync()`/`rename()` 原子写。
+- 配额：单插件总计 `1 MiB`（`storagePluginBytes`）、单值 `64 KiB`、单 scope 256 键、单插件 128 会话文件（超限时按 `mtime` LRU 淘汰旧会话文件，永不淘汰全局存储）。
+- 级联清理：安全删会话时调用 `forgetSession(sessionId)` 清除对应会话文件；`internal/plugin` 变更后仅在 `pluginManager.listBundles()` 权威确认包已卸载（且不在 `loader.entries()` 含停用列表）时才回收，停用插件不删数据；同时提供 `DELETE /dsh-go/v1/storage/<pkg>` 供显式清理。
+
+### 14.5 离线画布静态资源路由
+
+- `GET/HEAD /dsh-go/v1/canvas/<pkg>/<id>/_manifest` 返回 `{ v: 1, pkg, id, entry, files: [{ path, bytes, mediaType }], totalBytes }`；`GET/HEAD /dsh-go/v1/canvas/<pkg>/<id>/<relPath>` 返回静态字节。
+- 所有请求均先过既有鉴权守卫；强制 `realpath` 约束在声明的 `root` 内，逐段 `lstat` 拒绝越界符号链接、目录符号链接及指向隐藏/非白名单目标的根内符号链接，拒绝 `..`、`.` 开头隐藏文件及白名单外后缀（仅放行 `html/htm/js/mjs/css/json/svg/png/jpg/jpeg/webp/gif/woff2`）；强制 ≤ 50 文件、≤ 500 遍历条目、目录深度 ≤ 8、单文件 ≤ 2 MiB、总计 ≤ 4 MiB；响应统一附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。

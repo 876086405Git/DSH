@@ -1,0 +1,8 @@
+{
+  "mediaVideoLoading": "動画を読み込み中…",
+  "mediaVideoCannotPlay": "アプリ内でこの動画を再生できませんでした。再試行するか、ほかのアプリで開いてください。",
+  "mediaVideoUnsupported": "このビルドではアプリ内での動画再生に対応していません。アルバムに保存するか、ほかのアプリで開いてください。",
+  "mediaVideoPlay": "再生",
+  "mediaVideoPause": "一時停止",
+  "mediaVideoSaveFailed": "動画を保存できませんでした。もう一度お試しください。"
+}

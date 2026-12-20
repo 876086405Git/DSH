@@ -1,0 +1,17 @@
+{
+  "agentCustomTitle": "Свои агенты",
+  "agentCustomIntro": "Можно добавить любого CLI-агента с поддержкой ACP — он будет работать на этом хосте.",
+  "agentCustomEmpty": "Своих агентов пока нет",
+  "agentCustomAdd": "Добавить агента",
+  "agentCustomAdding": "Добавление…",
+  "agentCustomLoadFailed": "Не удалось загрузить своих агентов",
+  "agentCustomPresets": "Популярные",
+  "agentCustomCommand": "Команда",
+  "agentCustomCommandHelper": "Выполняется на хосте. Сначала установите программу там.",
+  "agentCustomRuns": "Будет запущено",
+  "agentCustomCopyCommand": "Скопировать команду",
+  "agentCustomRemoveTitle": "Удалить «{name}»?",
+  "agentCustomRemoveBody": "Агент исчезнет только из списка на этом хосте — сама программа останется установленной.",
+  "agentCustomRemoveFailed": "Не удалось удалить: {detail}",
+  "agentCustomEntryHint": "Добавить любого CLI-агента с поддержкой ACP"
+}

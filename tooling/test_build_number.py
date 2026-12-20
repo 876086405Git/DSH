@@ -7,6 +7,7 @@ import datetime
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import unittest
 
@@ -14,6 +15,7 @@ from build_number import MAX_VERSION_CODE, UTC_OFFSET, build_number, check, deco
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tooling" / "build-apk.sh"
+DESKTOP_SCRIPT = ROOT / "tooling" / "build-desktop.ps1"
 
 
 def at(text: str) -> datetime.datetime:
@@ -140,6 +142,50 @@ class BuildApkDryRunTest(unittest.TestCase):
             result = self.run_script(*args)
             self.assertNotEqual(result.returncode, 0, args)
             self.assertNotIn("flutter build apk", result.stdout, args)
+
+
+class BuildDesktopVersionTest(unittest.TestCase):
+    def test_script_defines_app_version_with_utc8_build_minute(self):
+        script = DESKTOP_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("FromHours(8)", script)
+        self.assertIn("--dart-define=DSH_APP_VERSION=$appVersion", script)
+        self.assertIn("'--build-name', $version", script)
+        self.assertIn("'--build-number', \"$code\"", script)
+
+    def run_desktop(self, *args: str) -> subprocess.CompletedProcess:
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("pwsh not installed")
+        return subprocess.run(
+            [pwsh, "-NoProfile", "-File", str(DESKTOP_SCRIPT), "-DryRun", *args],
+            capture_output=True, text=True,
+        )
+
+    def test_dry_run_generates_build_minute_and_app_version(self):
+        result = self.run_desktop()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        match = re.search(
+            r"flutter build windows --release --no-pub --build-name (\S+) --build-number (\d+) --dart-define=DSH_APP_VERSION=\1\+\2",
+            result.stdout,
+        )
+        self.assertIsNotNone(match, result.stdout)
+        code = int(match.group(2))
+        now = datetime.datetime.now(UTC_OFFSET)
+        self.assertLess(abs((decode(code) - now).total_seconds()), 180)
+
+    def test_dry_run_options_and_bad_input(self):
+        ok = self.run_desktop("-BuildName", "2.1.1", "-BuildNumber", "12190550", "-Entry", "integration_test/desktop_real.dart")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn(
+            "flutter build windows --release --no-pub --build-name 2.1.1 --build-number 12190550 "
+            "--dart-define=DSH_APP_VERSION=2.1.1+12190550 -t integration_test/desktop_real.dart",
+            ok.stdout,
+        )
+        for bad in [("-BuildNumber", "0"), ("-BuildNumber", "1"), ("-BuildNumber", "abc"),
+                    ("-BuildNumber", str(MAX_VERSION_CODE + 1)), ("-BuildName", "2.1")]:
+            result = self.run_desktop(*bad)
+            self.assertNotEqual(result.returncode, 0, bad)
+            self.assertNotIn("flutter build windows", result.stdout, bad)
 
 
 if __name__ == "__main__":

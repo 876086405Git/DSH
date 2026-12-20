@@ -69,9 +69,10 @@ typedef ControlTracer = void Function(String direction, JsonMap frame);
 /// calls [selectRelay] on this tunnel if negotiation fails. A confirmed lease
 /// retains the channel only while its independent data plane remains alive.
 ///
-/// One Control WebSocket per device: the Server closes an older socket of
-/// the same device (`CONNECTION_REPLACED`, close code 4003), and a new
-/// `connect.request` replaces the device's previous Host connection.
+/// Each [RelayTransport] owns one Control WebSocket to its target Host:
+/// modern Servers allow multiple concurrent client Control sockets for
+/// distinct Hosts (while replacing a Host's own duplicate socket or an older
+/// connection to the same Host with `CONNECTION_REPLACED`, close code 4003).
 class RelayTransport implements LeaseAwareTransport {
   RelayTransport._(
     this._socket,

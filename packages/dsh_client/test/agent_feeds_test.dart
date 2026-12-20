@@ -41,6 +41,7 @@ class _Socket extends StreamView<dynamic> implements WebSocket {
           'key': key,
           'sessionId': 's1',
           'backendId': 'claude',
+          ...?host.attachFields,
           if (request['feed'] == true) 'feed': '${host.node.id}/s/$key' else 'events': host.events,
         });
       case 'permission':
@@ -77,6 +78,7 @@ class _Host {
   final events = <Object?>[];
   var bytes = 0;
   String? already;
+  Map<String, Object?>? attachFields;
   late _Socket socket;
 
   AgentChannel channel() {
@@ -175,5 +177,25 @@ void main() {
     expect(await channel.respondPermission(key, 'r1', 'allow-once'), isNull);
     host.already = 'rejected';
     expect(await channel.respondPermission(key, 'r1', 'allow-once'), 'rejected');
+  });
+
+  test('attaching to a feed without host.state preserves attach turn target across subsequent pushes', () async {
+    final host = _Host()
+      ..attachFields = {
+        'instanceId': 'i-trimmed',
+        'activeTurn': {'turn': 2, 'turnToken': 9},
+      }
+      ..say('mid-turn');
+    final channel = host.channel(), pushed = <AgentEventsPush>[];
+    channel.pushes.listen((push) {
+      if (push is AgentEventsPush) pushed.add(push);
+    });
+    final attachment = await channel.attach(key);
+    expect(attachment.session.turn, (instanceId: 'i-trimmed', turnToken: 9));
+    await settle();
+    host.say('next delta');
+    await settle();
+    expect(pushed, hasLength(1));
+    expect(pushed.single.turn, (instanceId: 'i-trimmed', turnToken: 9));
   });
 }

@@ -9,6 +9,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petTakesWhaleProvider;
 import '../../state/slim_mode_state.dart' show SlimFeature;
+import '../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../common/expand_reveal.dart';
 import '../common/fade_in.dart';
 import '../common/pressable.dart';
@@ -18,17 +19,27 @@ import 'empty_actions.dart';
 import 'widgets/stream_row.dart' show StreamChevron;
 import 'widgets/whale_tail.dart';
 
-/// 一条建议:一枚带色底的线性小图标 + 标题 + 一行说明,点了把 [prompt] 填进输入条。
+/// 一条建议:一枚带色底的线性小图标 + 标题 + 一行说明,点了把 [prompt] 填进输入条
+/// 或执行自定义 [onTap]（ui.json / 插件 starter）。
 class ChatSuggestion {
-  const ChatSuggestion(this.icon, String label, String prompt, {this._detail, this.tint = SuggestionTint.blue})
-    : _label = label,
-      _prompt = prompt,
-      _defaultIndex = null;
+  const ChatSuggestion(
+    this.icon,
+    String label,
+    String prompt, {
+    this._detail,
+    this.tint = SuggestionTint.blue,
+    this.source,
+    this.onTap,
+  }) : _label = label,
+       _prompt = prompt,
+       _defaultIndex = null;
 
   const ChatSuggestion._default(this.icon, this._defaultIndex, this.tint)
     : _label = null,
       _prompt = null,
-      _detail = null;
+      _detail = null,
+      source = null,
+      onTap = null;
 
   final IconData icon;
   final SuggestionTint tint;
@@ -36,6 +47,12 @@ class ChatSuggestion {
   final String? _prompt;
   final String? _detail;
   final int? _defaultIndex;
+
+  /// Optional plugin title shown as a quiet provenance line on starter cards.
+  final String? source;
+
+  /// Optional custom action (ui.json / plugin starter); null fills [prompt].
+  final VoidCallback? onTap;
 
   String get label =>
       _label ??
@@ -326,8 +343,8 @@ class ChatEmptyState extends StatelessWidget {
     // the same height, swapped in place.
     final Widget? slot = retry != null
         ? EmptyPrimaryPill(key: const ValueKey('reconnect'), label: l10n.viewEmptyReconnect, onTap: retry)
-        : idle != null
-        ? EmptyPrimaryPill(key: ValueKey(idle.label), label: idle.label, onTap: idle.onTap)
+        : idle != null && idle.label != null && idle.onTap != null
+        ? EmptyPrimaryPill(key: ValueKey(idle.label), label: idle.label!, onTap: idle.onTap!)
         : workspace != null && connected
         ? ConstrainedBox(
             key: const ValueKey('workspace'),
@@ -365,28 +382,46 @@ class ChatEmptyState extends StatelessWidget {
               else if (emptySpec.heroStyle != ThemeHeroStyle.hidden)
                 enter(
                   Consumer(
-                    builder: (context, ref, child) => AnimatedOpacity(
-                      opacity: ref.watch(petTakesWhaleProvider) ? 0 : 1,
-                      duration: AppMotion.of(context, AppMotion.standard),
-                      curve: AppMotion.std,
-                      child: child,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        bottom: compact
-                            ? 8
-                            : switch (emptySpec.heroStyle) {
-                                ThemeHeroStyle.badge || ThemeHeroStyle.seal => 18,
-                                _ => 12,
-                              },
-                      ),
-                      child: onLine(
-                        Align(
-                          alignment: blockAlign,
-                          child: _buildHero(context, theme, themeStyle, emptySpec, compact: compact),
+                    builder: (context, ref, _) {
+                      final hideWhaleTail = ref.watch(uiHiddenProvider(UiHideItem.whaleTail));
+                      final rendersWhaleTail = switch (emptySpec.heroStyle) {
+                        ThemeHeroStyle.whale || ThemeHeroStyle.badge => true,
+                        ThemeHeroStyle.glyph || ThemeHeroStyle.seal => emptySpec.heroGlyph == null,
+                        ThemeHeroStyle.customImage => themeStyle.folderPath == null || emptySpec.heroImage == null,
+                        ThemeHeroStyle.hidden => true,
+                      };
+                      if (hideWhaleTail && rendersWhaleTail) {
+                        return const SizedBox.shrink();
+                      }
+                      return AnimatedOpacity(
+                        opacity: ref.watch(petTakesWhaleProvider) ? 0 : 1,
+                        duration: AppMotion.of(context, AppMotion.standard),
+                        curve: AppMotion.std,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: compact
+                                ? 8
+                                : switch (emptySpec.heroStyle) {
+                                    ThemeHeroStyle.badge || ThemeHeroStyle.seal => 18,
+                                    _ => 12,
+                                  },
+                          ),
+                          child: onLine(
+                            Align(
+                              alignment: blockAlign,
+                              child: _buildHero(
+                                context,
+                                theme,
+                                themeStyle,
+                                emptySpec,
+                                compact: compact,
+                                hideWhaleTail: hideWhaleTail,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               enter(
@@ -443,7 +478,7 @@ class ChatEmptyState extends StatelessWidget {
                   padding: EdgeInsets.only(top: compact ? 14 : 24),
                   child: _CollapsibleSuggestions(
                     editorial: editorial,
-                    label: AppLocale.isEnglish ? 'Quick start' : '快速上手',
+                    label: AppLocale.usesEnglishFallback ? 'Quick start' : '快速上手',
                     child: _suggestionsBlock(order, tipList, editorial),
                   ),
                 )
@@ -468,19 +503,22 @@ class ChatEmptyState extends StatelessWidget {
     DshThemeStyle themeStyle,
     ThemeEmptyStateSpec emptySpec, {
     bool compact = false,
+    bool hideWhaleTail = false,
   }) {
     final scheme = theme.colorScheme;
     final scale = emptySpec.heroScale;
-    Widget badge() => DecoratedBox(
-      decoration: ShapeDecoration(
-        color: scheme.primaryContainer,
-        shape: themeStyle.pack == null ? AppShape.card : themeStyle.cardShape(),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all((compact ? 8 : 10) * scale),
-        child: WhaleTail(still: true, height: (compact ? 20 : 26) * scale, color: scheme.primary),
-      ),
-    );
+    Widget badge() => hideWhaleTail
+        ? const SizedBox.shrink()
+        : DecoratedBox(
+            decoration: ShapeDecoration(
+              color: scheme.primaryContainer,
+              shape: themeStyle.pack == null ? AppShape.card : themeStyle.cardShape(),
+            ),
+            child: Padding(
+              padding: EdgeInsets.all((compact ? 8 : 10) * scale),
+              child: WhaleTail(still: true, height: (compact ? 20 : 26) * scale, color: scheme.primary),
+            ),
+          );
     final glyph = emptySpec.heroGlyph;
     // Display type carries the pack's heading font, weight and tracking.
     TextStyle glyphStyle(double size, Color color) =>
@@ -563,11 +601,11 @@ class ChatEmptyState extends StatelessWidget {
 
 /// [ChatEmptyState.idle]: what the subtitle says and the pill under it.
 class ChatIdleAction {
-  const ChatIdleAction({required this.message, required this.label, required this.onTap});
+  const ChatIdleAction({required this.message, this.label, this.onTap});
 
   final String message;
-  final String label;
-  final VoidCallback onTap;
+  final String? label;
+  final VoidCallback? onTap;
 }
 
 class _CollapsibleSuggestions extends StatefulWidget {

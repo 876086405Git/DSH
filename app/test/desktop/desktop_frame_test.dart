@@ -11,6 +11,7 @@ import 'package:dsh_app/state/phone_state.dart' show phoneChannelProvider;
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/common/side_insets.dart';
+import 'package:dsh_app/ui/features/all_features_page.dart';
 import 'package:dsh_app/ui/hive/hive_page.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
@@ -22,6 +23,7 @@ import 'package:dsh_app/usage/usage_stats.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RendererBinding, SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -103,6 +105,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('all features button pushes AllFeaturesPage beside the sidebar; deduplicates and works folded', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final featuresButton = find.byKey(const ValueKey('desktop-sidebar-features'));
+    expect(_onScreen(tester, featuresButton), isTrue);
+
+    await tester.tap(featuresButton);
+    await _settle(tester);
+    expect(_onScreen(tester, find.byType(AllFeaturesPage)), isTrue);
+    expect(_onScreen(tester, find.byType(DesktopSidebar)), isTrue);
+    expect(tester.getTopLeft(find.byType(AllFeaturesPage)).dx, greaterThanOrEqualTo(_sidebarWidth(tester)));
+
+    // Tapping again while open does not push a duplicate route.
+    await tester.tap(featuresButton);
+    await _settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.byType(AllFeaturesPage), findsNothing);
+
+    // Folded to 68px: button remains accessible without overflow and pushes beside the folded sidebar.
+    await _command(tester, LogicalKeyboardKey.keyB);
+    expect(_sidebarWidth(tester), DesktopLayout.foldedWidth);
+    expect(_onScreen(tester, featuresButton), isTrue);
+    await tester.tap(featuresButton);
+    await _settle(tester);
+    expect(_onScreen(tester, find.byType(AllFeaturesPage)), isTrue);
+    expect(tester.getTopLeft(find.byType(AllFeaturesPage)).dx, greaterThanOrEqualTo(DesktopLayout.foldedWidth));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.byType(AllFeaturesPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening all features from Devices switches to Chat so conversation shortcuts return to chat', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    await _command(tester, LogicalKeyboardKey.digit3);
+    expect(container.read(desktopSectionProvider), DesktopSection.devices);
+
+    await tester.tap(find.byKey(const ValueKey('desktop-sidebar-features')));
+    await _settle(tester);
+    expect(container.read(desktopSectionProvider), DesktopSection.chat);
+    expect(_onScreen(tester, find.byType(AllFeaturesPage)), isTrue);
+
+    // Tapping the current-conversation card pops back into the active Chat section, not Devices.
+    await tester.tap(find.descendant(of: find.byType(AllFeaturesPage), matching: find.text('修复登录重复提交')));
+    await _settle(tester);
+    expect(find.byType(AllFeaturesPage), findsNothing);
+    expect(container.read(desktopSectionProvider), DesktopSection.chat);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Ctrl+N starts a new conversation', (tester) async {
     final container = await _pump(tester);
     expect(container.read(currentSessionProvider), 's1');
@@ -128,7 +185,20 @@ void main() {
   testWidgets('dragging its edge resizes the sidebar, within bounds', (tester) async {
     final container = await _pump(tester);
     final edge = Offset(_sidebarWidth(tester), 400);
-    final drag = await tester.startGesture(edge, kind: PointerDeviceKind.mouse);
+
+    // Hover either side of the 1px hairline inside the 9px handle.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse, pointer: 1);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(edge + const Offset(-3, 0));
+    await tester.pump();
+    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.resizeColumn);
+    await mouse.moveTo(edge + const Offset(4, 0));
+    await tester.pump();
+    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.resizeColumn);
+
+    // Start dragging from the left side of the handle (outside the 1px hairline itself).
+    final drag = await tester.startGesture(edge + const Offset(-3, 0), kind: PointerDeviceKind.mouse);
     await drag.moveBy(const Offset(40, 0));
     await drag.moveBy(const Offset(40, 0));
     await drag.up();
@@ -137,13 +207,87 @@ void main() {
     expect(wider, greaterThan(DesktopLayout.defaultWidth + 30));
     expect(_sidebarWidth(tester), wider);
 
-    final far = await tester.startGesture(Offset(_sidebarWidth(tester), 400), kind: PointerDeviceKind.mouse);
-    for (var i = 0; i < 10; i++) {
+    // Start dragging from the right side, overshoot maxWidth, and pull back slightly while still past maxWidth.
+    final far = await tester.startGesture(Offset(_sidebarWidth(tester) + 4, 400), kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 6; i++) {
       await far.moveBy(const Offset(60, 0));
     }
+    expect(container.read(desktopLayoutProvider).sidebarWidth, DesktopLayout.maxWidth);
+    await far.moveBy(const Offset(-40, 0));
     await far.up();
     await _settle(tester);
     expect(container.read(desktopLayoutProvider).sidebarWidth, DesktopLayout.maxWidth);
+
+    // Gradually drag well past minWidth to trigger auto-fold.
+    final foldDrag = await tester.startGesture(Offset(_sidebarWidth(tester) - 3, 400), kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 14; i++) {
+      await foldDrag.moveBy(const Offset(-20, 0));
+    }
+    await foldDrag.up();
+    await _settle(tester);
+    expect(container.read(desktopLayoutProvider).folded, isTrue);
+    expect(_sidebarWidth(tester), DesktopLayout.foldedWidth);
+  });
+
+  testWidgets('double-tapping the sidebar handle folds it', (tester) async {
+    final container = await _pump(tester);
+    final target = Offset(_sidebarWidth(tester) + 3, 400);
+    await tester.tapAt(target);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(target);
+    await _settle(tester);
+    expect(container.read(desktopLayoutProvider).folded, isTrue);
+    expect(_sidebarWidth(tester), DesktopLayout.foldedWidth);
+  });
+
+  testWidgets('auto-folding by drag persists both the narrowed width and folded state', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      DesktopLayoutController.widthKey: DesktopLayout.defaultWidth,
+      DesktopLayoutController.foldedKey: false,
+    });
+    useDesktop(tester, const Size(1280, 800));
+    mockClipboard(tester);
+    await tester.pumpWidget(
+      desktopApp(overrides: desktopOverrides(persistLayout: true)),
+    );
+    await _settle(tester);
+
+    final foldDrag = await tester.startGesture(Offset(_sidebarWidth(tester) - 3, 400), kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 14; i++) {
+      await foldDrag.moveBy(const Offset(-20, 0));
+    }
+    await foldDrag.up();
+    await _settle(tester);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(DesktopLayoutController.foldedKey), isTrue);
+    expect(prefs.getDouble(DesktopLayoutController.widthKey), DesktopLayout.minWidth);
+  });
+
+  testWidgets('sidebar scrollbar clears the resize strip without changing other pages', (tester) async {
+    await _pump(tester);
+    final sidebarCtx = tester.element(find.byType(DesktopSidebar));
+    final pageCtx = tester.element(find.byType(Navigator).last);
+    expect(ScrollbarTheme.of(sidebarCtx).crossAxisMargin, 6.0);
+    expect(ScrollbarTheme.of(pageCtx).crossAxisMargin, 2.0);
+  });
+
+  testWidgets('semantics horizontal scroll actions resize the sidebar', (tester) async {
+    final handle = tester.ensureSemantics();
+    try {
+      final container = await _pump(tester);
+      final start = container.read(desktopLayoutProvider).sidebarWidth;
+      final node = tester.getSemantics(find.bySemanticsLabel('拖动调整侧栏宽度'));
+      node.owner!.performAction(node.id, SemanticsAction.scrollRight);
+      await _settle(tester);
+      final widened = container.read(desktopLayoutProvider).sidebarWidth;
+      expect(widened, greaterThan(start));
+      node.owner!.performAction(node.id, SemanticsAction.scrollLeft);
+      await _settle(tester);
+      expect(container.read(desktopLayoutProvider).sidebarWidth, lessThan(widened));
+    } finally {
+      handle.dispose();
+    }
   });
 
   testWidgets('a right click on a conversation does what a long press does', (tester) async {
@@ -181,7 +325,7 @@ void main() {
     expect(find.text('已连上'), findsNothing);
   });
 
-  testWidgets('the first run goes through its three steps, the phone skippable', (tester) async {
+  testWidgets('the first run goes through its four steps, the phone skippable', (tester) async {
     final container = await _pump(tester, firstRunDone: false);
     expect(find.byType(DesktopFirstRun), findsOneWidget);
     expect(find.byType(DesktopSidebar), findsNothing);
@@ -192,6 +336,9 @@ void main() {
     expect(find.text('登录'), findsOneWidget);
     expect(find.text('安装'), findsOneWidget);
 
+    await tester.tap(find.text('下一步'));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('wizard-theme-dark')), findsOneWidget);
     await tester.tap(find.text('下一步'));
     await _settle(tester);
     await tester.tap(find.text('跳过'));
@@ -244,7 +391,7 @@ void main() {
     expect(firstRun, findsOneWidget);
     final card = find.descendant(of: firstRun, matching: find.byType(GlassSurface)).first;
     final cardRect = tester.getRect(card);
-    expect(cardRect.width, lessThanOrEqualTo(660));
+    expect(cardRect.width, lessThanOrEqualTo(700));
     expect(cardRect.left, moreOrLessEquals(1180 - cardRect.right, epsilon: 0.5));
 
     // Notice stays suppressed throughout desktop first run.
@@ -255,6 +402,8 @@ void main() {
     expect(container.read(usageStatsProvider).noticed, isFalse);
 
     // Finish first run: the compact frosted usage notice appears on the main desktop frame.
+    await tester.tap(find.text('下一步'));
+    await _settle(tester);
     await tester.tap(find.text('下一步'));
     await _settle(tester);
     await tester.tap(find.text('跳过'));

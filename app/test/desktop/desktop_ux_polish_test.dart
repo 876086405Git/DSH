@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/desktop/this_computer.dart';
 import 'package:dsh_app/desktop/ui/desktop_bits.dart';
+import 'package:dsh_app/desktop/ui/desktop_shortcuts.dart';
 import 'package:dsh_app/desktop/ui/desktop_title_bar.dart';
 import 'package:dsh_app/desktop/ui/devices_page.dart';
 import 'package:dsh_app/desktop/ui/right_click.dart';
@@ -121,6 +122,18 @@ class _ScriptedFirewallComputer extends FakeComputer {
   }
 }
 
+class _ControlledPairComputer extends FakeComputer {
+  _ControlledPairComputer(super.initial, {required this.onPair});
+
+  final Future<void> Function(_ControlledPairComputer self) onPair;
+
+  @override
+  Future<void> pair() {
+    calls.add('pair');
+    return onPair(this);
+  }
+}
+
 class _FakeMentionSource implements MentionSource {
   @override
   Future<List<SessionSummary>> allSessions() async => const [];
@@ -143,6 +156,48 @@ void main() {
   tearDown(thawClocks);
 
   group('IME & composer keyboard safety', () {
+    testWidgets('global chat and section keys wait for the IME to finish', (tester) async {
+      useDesktop(tester, const Size(1180, 760));
+      final input = TextEditingController();
+      addTearDown(input.dispose);
+      final calls = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DesktopShortcuts(
+              onSearch: () {},
+              onNewChat: () => calls.add('new'),
+              onSection: (_) => calls.add('section'),
+              onFold: () {},
+              onSettings: () {},
+              onBack: () {},
+              child: TextField(controller: input),
+            ),
+          ),
+        ),
+      );
+      await tester.showKeyboard(find.byType(TextField));
+      input.value = const TextEditingValue(
+        text: 'ni',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      await tester.pump();
+      Future<void> shortcuts() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+
+      await shortcuts();
+      expect(calls, isEmpty);
+      input.clearComposing();
+      await tester.pump();
+      await shortcuts();
+      expect(calls, ['new', 'section']);
+    });
+
     testWidgets('desktopNewLine supports Shift+Enter and Shift+NumpadEnter while ignoring active IME composition', (
       tester,
     ) async {
@@ -360,6 +415,8 @@ void main() {
       final closeToTray = find.byKey(const ValueKey('settings-close-to-tray'));
       await tester.scrollUntilVisible(closeToTray, 250, scrollable: scrollable);
       await tester.ensureVisible(closeToTray);
+      await _settle(tester, 5);
+      await tester.drag(scrollable, const Offset(0, 180));
       await _settle(tester, 5);
       expect(find.text('关闭窗口时收进托盘'), findsOneWidget);
       expect(DesktopWindow.instance.closeToTray.value, isTrue);
@@ -860,6 +917,72 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(find.text('工作室电脑'), findsOneWidget);
+    });
+
+    testWidgets('a gateway clearing an expired code still lets the user renew it', (tester) async {
+      useDesktop(tester, const Size(1180, 760));
+      final fake = FakeComputer(
+        ThisComputer(
+          phase: ThisComputerPhase.ready,
+          gateway: sampleGateway(pairing: samplePairing()),
+        ),
+      );
+      await tester.pumpWidget(devicesHarness(fake));
+      await _settle(tester);
+      await fake.cancelPairing();
+      await _settle(tester);
+      expect(find.text('已失效'), findsOneWidget);
+      await tester.tap(find.text('换一个').hitTestable());
+      await _settle(tester);
+      expect(fake.calls, ['pair']);
+      expect(find.byTooltip('复制链接').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('PairCard shows waiting during host restart and requests a fresh code once ready again', (
+      tester,
+    ) async {
+      useDesktop(tester, const Size(1180, 760));
+      final pendingPairs = <Completer<void>>[];
+      final fake = _ControlledPairComputer(
+        ThisComputer(phase: ThisComputerPhase.ready, gateway: sampleGateway(pairing: null), hostEpoch: 1),
+        onPair: (self) async {
+          final gate = Completer<void>();
+          pendingPairs.add(gate);
+          await gate.future;
+          self.state = ThisComputer(
+            phase: ThisComputerPhase.ready,
+            gateway: sampleGateway(pairing: samplePairing(const Duration(minutes: 5))),
+            hostEpoch: self.state.hostEpoch,
+          );
+        },
+      );
+      await tester.pumpWidget(devicesHarness(fake));
+      await _settle(tester, 10);
+      expect(fake.calls, ['pair']);
+      pendingPairs.removeAt(0).complete();
+      await _settle(tester);
+      expect(find.byTooltip('复制链接').hitTestable(), findsOneWidget);
+
+      // Host disconnects/restarts: must show waiting spinner, never expired icon or Renew button.
+      fake.state = const ThisComputer();
+      await _settle(tester);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byIcon(Icons.timer_off_outlined), findsNothing);
+      expect(find.text('已失效'), findsNothing);
+      expect(find.text('换一个'), findsNothing);
+
+      // Host comes back ready with no pairing code yet: must request a fresh code and stay waiting until it arrives.
+      fake.state = ThisComputer(phase: ThisComputerPhase.ready, gateway: sampleGateway(pairing: null), hostEpoch: 2);
+      await _settle(tester, 10);
+      expect(fake.calls, ['pair', 'pair']);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byIcon(Icons.timer_off_outlined), findsNothing);
+      expect(find.text('已失效'), findsNothing);
+      expect(find.text('换一个'), findsNothing);
+
+      pendingPairs.removeAt(0).complete();
+      await _settle(tester);
+      expect(find.byTooltip('复制链接').hitTestable(), findsOneWidget);
     });
 
     testWidgets('PairCard shows copied confirmation badge and ignores hits when expired', (tester) async {

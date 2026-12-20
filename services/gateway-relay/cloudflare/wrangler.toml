@@ -1,0 +1,23 @@
+name = "dsh-go-gateway-relay"
+main = "src/worker.js"
+compatibility_date = "2025-05-01"
+
+[durable_objects]
+bindings = [
+  { name = "RELAY_ROOM", class_name = "RelayRoom" },
+]
+
+# Cloudflare Workers Free plan requires SQLite-backed Durable Objects (new_sqlite_classes).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
+
+[vars]
+# Optional subpath prefix when mounted behind a reverse proxy or route (e.g. "/relay").
+BASE_PATH = "/"
+# HEARTBEAT_MS = "25000"
+# MAX_STREAMS_PER_HOST = "64"
+# Optional STUN / TURN (set TURN_SECRET via `npx wrangler secret put TURN_SECRET`):
+# STUN_URLS = "stun:stun.cloudflare.com:3478"
+# TURN_URLS = "turn:turn.example.com:3478?transport=udp,turns:turn.example.com:5349?transport=tcp"
+# TURN_TTL_SEC = "3600"

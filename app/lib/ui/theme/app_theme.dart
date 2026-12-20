@@ -28,8 +28,9 @@ import 'typography.dart';
 /// [glassBlur] 关掉后所有玻璃改用近乎不透明的填充(设置里的"减少透明效果",
 /// 或性能探测判定为低端机时)。
 ///
-/// [glyphLocale] pins the locale CJK glyphs are picked by (the English UI
-/// passes zh_CN so Chinese content keeps Chinese shapes).
+/// [glyphLocale] pins the locale CJK glyphs are picked by (ja -> ja_JP,
+/// ko -> ko_KR, en -> zh_CN so Chinese content keeps Chinese shapes).
+/// [locale] selects locale-appropriate desktop fonts.
 ///
 /// [instantPages] 让二级页的推入 / 退出不花时间(动画开关关掉时)。
 ///
@@ -38,6 +39,7 @@ ThemeData buildLightTheme({
   AppAccent accent = AppAccent.mist,
   bool glassBlur = true,
   Locale? glyphLocale,
+  Locale? locale,
   bool instantPages = false,
   bool fluid = false,
   ThemePack? themePack,
@@ -53,6 +55,7 @@ ThemeData buildLightTheme({
   ),
   accent,
   glyphLocale,
+  locale,
   instantPages,
   fluid,
   themePack,
@@ -64,6 +67,7 @@ ThemeData buildDarkTheme({
   AppAccent accent = AppAccent.mist,
   bool glassBlur = true,
   Locale? glyphLocale,
+  Locale? locale,
   bool instantPages = false,
   bool fluid = false,
   ThemePack? themePack,
@@ -79,6 +83,7 @@ ThemeData buildDarkTheme({
   ),
   accent,
   glyphLocale,
+  locale,
   instantPages,
   fluid,
   themePack,
@@ -124,6 +129,7 @@ ThemeData _build(
   DshSurfaces surfaces,
   AppAccent accent,
   Locale? glyphLocale,
+  Locale? locale,
   bool instantPages,
   bool fluid, [
   ThemePack? themePack,
@@ -175,8 +181,8 @@ ThemeData _build(
     canvasColor: scheme.surface,
     textTheme: textTheme,
     // Tests run on a computer too and keep the phone's type unless they ask for the desktop.
-    fontFamily: isDesktop ? AppType.desktopFamily(Platform.operatingSystem) : null,
-    fontFamilyFallback: isDesktop ? AppType.desktopFallback(Platform.operatingSystem) : null,
+    fontFamily: isDesktop ? AppType.desktopFamily(Platform.operatingSystem, locale: locale) : null,
+    fontFamilyFallback: isDesktop ? AppType.desktopFallback(Platform.operatingSystem, locale: locale) : null,
     extensions: [colors, surfaces, themeStyle],
     pageTransitionsTheme: transitions,
     visualDensity: VisualDensity.standard,

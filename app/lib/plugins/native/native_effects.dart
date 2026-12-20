@@ -1,6 +1,10 @@
 // What a plugin may ask the app to do after a tap. A closed list: anything else
 // is dropped with an issue. Pure parsing and timing; `native_taps.dart` runs them.
 
+import 'dart:convert' show jsonEncode, utf8;
+
+import 'package:dsh_client/dsh_client.dart'
+    show DshGoAttachEffect, DshGoHostRootEffect, DshGoPromptEffect, dshGoValidId;
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../l10n/l10n.dart';
@@ -32,12 +36,35 @@ final class CommandEffect extends NativeEffect {
   String get line => args == null || args!.isEmpty ? '/$name' : '/$name $args';
 }
 
-/// An app page (a 全部功能 id, `new-chat`, `settings`) or one of the
-/// plugin's own panels ([panel]).
+/// An app page (a 全部功能 id, `new-chat`, `settings`, `session`), one of the
+/// plugin's own panels ([panel]), or an offline canvas ([canvas]), optionally
+/// carrying strictly whitelisted flat [params].
 final class OpenEffect extends NativeEffect {
-  const OpenEffect({this.page, this.panel}) : assert((page == null) != (panel == null));
+  const OpenEffect({this.page, this.panel, this.canvas, this.params = const {}})
+    : assert((page != null ? 1 : 0) + (panel != null ? 1 : 0) + (canvas != null ? 1 : 0) == 1);
   final String? page;
   final String? panel;
+  final String? canvas;
+  final Map<String, Object?> params;
+}
+
+/// v1.5 `attach`: injects a bridge-staged or bundled plugin file into the
+/// active composer draft tray (never auto-sent).
+final class AttachEffect extends NativeEffect {
+  const AttachEffect(this.effect);
+  final DshGoAttachEffect effect;
+  String get src => effect.src;
+  String get name => effect.name;
+  String? get mediaType => effect.mediaType;
+  int? get bytes => effect.bytes;
+}
+
+/// v1.5 `prompt`: opens a lightweight 1–3 field modal sheet and posts the
+/// user's values back to the plugin via `POST /dsh-go/v1/invoke` with `promptId`.
+/// Allowed only on immediate invoke answers (never static/deferred/nested).
+final class PromptEffect extends NativeEffect {
+  const PromptEffect(this.effect);
+  final DshGoPromptEffect effect;
 }
 
 /// An https page in the browser, after a confirmation naming its host.
@@ -86,6 +113,15 @@ final class PickFileEffect extends NativeEffect {
   final int maxTotalBytes;
 }
 
+/// v1.4 `hostRoot`: hands a fresh tap over to the app's own Root sheets
+/// (`authorize`, `terminal`, `settings`). Only from an immediate answer to a
+/// plugin that declared and negotiated `host-root`; never static or deferred.
+final class HostRootEffect extends NativeEffect {
+  const HostRootEffect(this.effect);
+  final DshGoHostRootEffect effect;
+  String get op => effect.op;
+}
+
 /// Read a panel's view again: [panel], or the one tapped in.
 final class RefreshEffect extends NativeEffect {
   const RefreshEffect({this.panel});
@@ -106,7 +142,7 @@ final class PatchEffect extends NativeEffect {
   bool get needsTap => false;
 }
 
-/// The effect names of v1 (sent in `caps.effects`).
+/// The effect names advertised by this app.
 const nativeEffectNames = [
   'insert',
   'command',
@@ -118,6 +154,8 @@ const nativeEffectNames = [
   'patch',
   'pickFile',
   'pickImage',
+  'attach',
+  'prompt',
 ];
 
 /// Reads [effects] (each `{"type": "insert", "text": …}` or the short
@@ -211,17 +249,63 @@ List<NativeEffect> parseNativeEffects(List<Map<String, Object?>> effects, List<N
           );
         }
       case 'open':
-        final page = text('page') ?? text('panel');
+        final rawParams = body['params'];
+        final page = text('page') ?? text('panel') ?? text('canvas');
         if (page == null) {
           issues.add(NativeIssue('$pointer/page', l10n.plugslotsIssueMissing));
         } else if (body['panel'] is String) {
-          out.add(OpenEffect(panel: page));
+          final params = _validateOpenParams('panel', rawParams);
+          if (params == null) {
+            issues.add(NativeIssue('$pointer/params', nativeIssueText('bad-effect'), code: 'bad-effect'));
+          } else {
+            out.add(OpenEffect(panel: page, params: params));
+          }
+        } else if (body['canvas'] is String) {
+          final params = _validateOpenParams('canvas', rawParams);
+          if (params == null || !dshGoValidId(page)) {
+            issues.add(NativeIssue('$pointer/params', nativeIssueText('bad-effect'), code: 'bad-effect'));
+          } else {
+            out.add(OpenEffect(canvas: page, params: params));
+          }
         } else if (page.startsWith('panel:') && page.length > 6) {
-          out.add(OpenEffect(panel: page.substring(6)));
-        } else if (UiSchema.pages.contains(page)) {
-          out.add(OpenEffect(page: page));
+          final id = page.substring(6);
+          final params = _validateOpenParams('panel', rawParams);
+          if (params == null) {
+            issues.add(NativeIssue('$pointer/params', nativeIssueText('bad-effect'), code: 'bad-effect'));
+          } else {
+            out.add(OpenEffect(panel: id, params: params));
+          }
+        } else if (page.startsWith('canvas:') && page.length > 7) {
+          final id = page.substring(7);
+          final params = _validateOpenParams('canvas', rawParams);
+          if (params == null || !dshGoValidId(id)) {
+            issues.add(NativeIssue('$pointer/page', nativeIssueText('bad-effect'), code: 'bad-effect'));
+          } else {
+            out.add(OpenEffect(canvas: id, params: params));
+          }
+        } else if (UiSchema.pages.contains(page) || page == 'session') {
+          final params = _validateOpenParams(page, rawParams);
+          if (params == null) {
+            issues.add(NativeIssue('$pointer/params', nativeIssueText('bad-effect'), code: 'bad-effect'));
+          } else {
+            out.add(OpenEffect(page: page, params: params));
+          }
         } else {
           issues.add(NativeIssue('$pointer/page', l10n.plugslotsIssueUnknownPage(page)));
+        }
+      case 'attach':
+        final parsed = DshGoAttachEffect.fromJson(raw);
+        if (parsed != null) {
+          out.add(AttachEffect(parsed));
+        } else {
+          issues.add(NativeIssue(pointer, nativeIssueText('bad-effect'), code: 'bad-effect'));
+        }
+      case 'prompt':
+        final parsed = DshGoPromptEffect.fromJson(raw);
+        if (parsed != null) {
+          out.add(PromptEffect(parsed));
+        } else {
+          issues.add(NativeIssue(pointer, nativeIssueText('bad-effect'), code: 'bad-effect'));
         }
       case 'link':
         final url = Uri.tryParse(text('url')?.trim() ?? '');
@@ -256,6 +340,14 @@ List<NativeEffect> parseNativeEffects(List<Map<String, Object?>> effects, List<N
         } else {
           out.add(PatchEffect(body['data'], panel: text('id')));
         }
+      case 'hostRoot':
+        // Strict `type: "hostRoot"` wire shape only (no short form); extra fields are dropped.
+        final parsed = DshGoHostRootEffect.fromJson(raw);
+        if (parsed != null) {
+          out.add(HostRootEffect(parsed));
+        } else {
+          issues.add(NativeIssue('$pointer/op', nativeIssueText('bad-effect'), code: 'bad-effect'));
+        }
       default:
         issues.add(NativeIssue(pointer, l10n.plugslotsIssueUnknownEffect(type), code: 'unknown-effect'));
     }
@@ -265,6 +357,80 @@ List<NativeEffect> parseNativeEffects(List<Map<String, Object?>> effects, List<N
 
 Map<String, Object?> _map(Object? value) =>
     value is Map ? {for (final e in value.entries) '${e.key}': e.value} : const {};
+
+final _ctrlChars = RegExp(r'[\u0000-\u001f\u007f]');
+final _terminalUnsafe = RegExp(r'[\u0000-\u001f\u007f-\u009f\u2028\u2029]');
+
+bool _validScopeText(Object? v, {int max = 256}) =>
+    v is String && v.isNotEmpty && v.length <= max && !_ctrlChars.hasMatch(v);
+
+bool _validRelativePath(Object? v) {
+  if (v is! String || v.isEmpty || v.length > 512 || v.startsWith('/') || v.contains('\\') || _ctrlChars.hasMatch(v)) {
+    return false;
+  }
+  return !v.split('/').any((seg) => seg.isEmpty || seg == '.' || seg == '..');
+}
+
+/// Validates `open.params` against the closed per-page schema; null rejects.
+Map<String, Object?>? _validateOpenParams(String page, Object? raw) {
+  if (raw == null) return page == 'session' ? null : const {};
+  if (raw is! Map) return null;
+  final map = <String, Object?>{};
+  for (final MapEntry(:key, :value) in raw.entries) {
+    if (key is! String || !(value is String || value is num || value is bool)) return null;
+    map[key] = value;
+  }
+  if (utf8.encode(jsonEncode(map)).length > 2048) return null;
+  if (map.isEmpty) return page == 'session' ? null : const {};
+  switch (page) {
+    case 'terminal':
+      for (final MapEntry(:key, :value) in map.entries) {
+        if (key == 'cwd') {
+          if (!_validScopeText(value, max: 512)) return null;
+        } else if (key == 'initialInput') {
+          if (value is! String || value.isEmpty || value.length > 500 || _terminalUnsafe.hasMatch(value)) return null;
+        } else {
+          return null;
+        }
+      }
+      return Map.unmodifiable(map);
+    case 'session':
+      if (!_validScopeText(map['sessionId'])) return null;
+      for (final MapEntry(:key, :value) in map.entries) {
+        if (key == 'sessionId') continue;
+        if (key == 'messageId' && _validScopeText(value)) continue;
+        return null;
+      }
+      return Map.unmodifiable(map);
+    case 'session-detail':
+      const tabs = {'overview', 'progress', 'files', 'subagents', 'plugins'};
+      for (final MapEntry(:key, :value) in map.entries) {
+        if (key == 'sessionId' && _validScopeText(value)) continue;
+        if (key == 'tab' && value is String && tabs.contains(value)) continue;
+        return null;
+      }
+      return Map.unmodifiable(map);
+    case 'files' || 'artifacts':
+      for (final MapEntry(:key, :value) in map.entries) {
+        if (key == 'sessionId' && _validScopeText(value)) continue;
+        if (key == 'path' && _validRelativePath(value)) continue;
+        return null;
+      }
+      return Map.unmodifiable(map);
+    case 'settings':
+      const sections = {'ai', 'abilities', 'appearance', 'general', 'hosts', 'help', 'plugins'};
+      for (final MapEntry(:key, :value) in map.entries) {
+        if (key == 'section' && value is String && sections.contains(value)) continue;
+        return null;
+      }
+      return Map.unmodifiable(map);
+    case 'panel' || 'canvas':
+      if (map.length > 8 || utf8.encode(jsonEncode(map)).length > 1024) return null;
+      return Map.unmodifiable(map);
+    default:
+      return null;
+  }
+}
 
 String _oneLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
 

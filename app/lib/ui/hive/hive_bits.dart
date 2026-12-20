@@ -1,9 +1,12 @@
 // What the hive page, its panel and the rooms are made of.
 
+import 'dart:async';
+
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
 import '../../desktop/platform.dart';
+import '../../desktop/ui/desktop_paste.dart';
 import '../wallpaper/wallpaper_backdrop.dart';
 
 import '../../feel/feel.dart';
@@ -248,11 +251,14 @@ class HiveInput extends StatefulWidget {
     super.key,
     required this.hint,
     required this.onSend,
+    this.controller,
     this.height = 42,
     this.focusNode,
     this.autofocus = false,
     this.bare = false,
     this.sendEmpty = false,
+    this.onDesktopPaste,
+    this.hasDesktopClipboardAttachment,
   });
 
   final String hint;
@@ -260,12 +266,17 @@ class HiveInput extends StatefulWidget {
   /// Something else goes with the words (pictures, files): they may be sent without any.
   final bool sendEmpty;
 
+  /// Desktop Ctrl/Cmd+V and right-click Paste hook for clipboard images/files.
+  final Future<bool> Function()? onDesktopPaste;
+  final Future<bool> Function()? hasDesktopClipboardAttachment;
+
   /// Inside a surface of its own (the room's composer): no field of its own is drawn.
   final bool bare;
 
   /// True when it was taken: the line is empty again.
   final Future<bool> Function(String text) onSend;
   final double height;
+  final TextEditingController? controller;
   final FocusNode? focusNode;
   final bool autofocus;
 
@@ -274,24 +285,48 @@ class HiveInput extends StatefulWidget {
 }
 
 class _HiveInputState extends State<HiveInput> {
-  final _text = TextEditingController();
+  TextEditingController? _owned;
+  TextEditingController get _text => widget.controller ?? (_owned ??= TextEditingController());
   bool _sending = false;
+  bool _pasting = false;
+
+  KeyEventResult _hardwareKey(FocusNode node, KeyEvent event) {
+    final onDesktopPaste = widget.onDesktopPaste;
+    if (!isDesktop || onDesktopPaste == null) return KeyEventResult.ignored;
+    final composing = _text.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return KeyEventResult.ignored;
+    if (!isDesktopPasteKeyEvent(event)) return KeyEventResult.ignored;
+    if (!_pasting) {
+      _pasting = true;
+      final editable =
+          (FocusManager.instance.primaryFocus ?? widget.focusNode)?.context?.findAncestorStateOfType<EditableTextState>();
+      unawaited(
+        performDesktopPaste(
+          editable: editable,
+          onPasteAttachment: onDesktopPaste,
+          cause: SelectionChangedCause.keyboard,
+        ).whenComplete(() => _pasting = false),
+      );
+    }
+    return KeyEventResult.handled;
+  }
 
   @override
   void dispose() {
-    _text.dispose();
+    _owned?.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
-    final text = _text.text.trim();
+    final controller = _text, draft = controller.text;
+    final text = draft.trim();
     if (text.isEmpty && !widget.sendEmpty || _sending) return;
     Feel.tap();
     setState(() => _sending = true);
     final taken = await widget.onSend(text);
     if (!mounted) return;
     setState(() => _sending = false);
-    if (taken) _text.clear();
+    if (taken && controller == _text && controller.text == draft) controller.clear();
   }
 
   @override
@@ -306,15 +341,31 @@ class _HiveInputState extends State<HiveInput> {
       spacing: 8,
       children: [
         Expanded(
-          child: TextField(
-            controller: _text,
-            focusNode: widget.focusNode,
-            autofocus: widget.autofocus,
-            minLines: 1,
-            maxLines: 5,
-            textInputAction: TextInputAction.send,
-            onSubmitted: (_) => _send(),
-            style: theme.textTheme.bodyMedium,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _hardwareKey,
+            child: TextField(
+              controller: _text,
+              focusNode: widget.focusNode,
+              autofocus: widget.autofocus,
+              minLines: 1,
+              maxLines: 5,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _send(),
+              contextMenuBuilder: (context, editableTextState) {
+                final onDesktopPaste = widget.onDesktopPaste;
+                if (isDesktop && onDesktopPaste != null) {
+                  return buildDesktopPasteContextMenu(
+                    context,
+                    editableTextState,
+                    onPasteAttachment: onDesktopPaste,
+                    hasAttachment: widget.hasDesktopClipboardAttachment,
+                  );
+                }
+                return AdaptiveTextSelectionToolbar.editableText(editableTextState: editableTextState);
+              },
+              style: theme.textTheme.bodyMedium,
             decoration: InputDecoration(
               hintText: widget.hint,
               hintMaxLines: 1,
@@ -328,12 +379,13 @@ class _HiveInputState extends State<HiveInput> {
               ),
               enabledBorder: border,
               border: border,
-              focusedBorder: widget.bare
-                  ? border
-                  : OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(widget.height / 2),
-                      borderSide: BorderSide(color: theme.colorScheme.primary.withValues(alpha: 0.6)),
-                    ),
+                focusedBorder: widget.bare
+                    ? border
+                    : OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(widget.height / 2),
+                        borderSide: BorderSide(color: theme.colorScheme.primary.withValues(alpha: 0.6)),
+                      ),
+              ),
             ),
           ),
         ),

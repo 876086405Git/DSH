@@ -7,17 +7,36 @@ import '../../../l10n/l10n.dart';
 import '../../features/feature_catalog.dart' show FeatureItem, FeatureSection;
 import '../index/spots.dart';
 
-/// Lower case, full-width forms folded to ASCII, no spaces: 「ＡＰＩ Key」
-/// and 「apikey」 read alike.
+const _diacriticFold = <int, String>{
+  0x00E0: 'a', 0x00E1: 'a', 0x00E2: 'a', 0x00E3: 'a', 0x00E4: 'a', 0x00E5: 'a', // àáâãäå
+  0x00E7: 'c', // ç
+  0x00E8: 'e', 0x00E9: 'e', 0x00EA: 'e', 0x00EB: 'e', // èéêë
+  0x00EC: 'i', 0x00ED: 'i', 0x00EE: 'i', 0x00EF: 'i', // ìíîï
+  0x00F1: 'n', // ñ
+  0x00F2: 'o', 0x00F3: 'o', 0x00F4: 'o', 0x00F5: 'o', 0x00F6: 'o', // òóôõö
+  0x00F9: 'u', 0x00FA: 'u', 0x00FB: 'u', 0x00FC: 'u', // ùúûü
+  0x00FD: 'y', 0x00FF: 'y', // ýÿ
+  0x0451: 'е', // Cyrillic ё -> е
+};
+
+/// Lower case, full-width forms folded to ASCII, Latin/Cyrillic diacritics
+/// folded, no spaces: 「ＡＰＩ Key」 and 「apikey」, 「configuración」 and
+/// 「configuracion」 read alike.
 String normalizeQuery(String text) {
   final out = StringBuffer();
   for (final rune in text.runes) {
     var r = rune;
     if (r == 0x3000) continue; // ideographic space
+    if (r >= 0x0300 && r <= 0x036F) continue; // combining diacritical marks
     if (r >= 0xFF01 && r <= 0xFF5E) r -= 0xFEE0;
     final c = String.fromCharCode(r);
     if (c.trim().isEmpty) continue;
-    out.write(c.toLowerCase());
+    final lower = c.toLowerCase();
+    if (lower.length == 1) {
+      out.write(_diacriticFold[lower.codeUnitAt(0)] ?? lower);
+    } else {
+      out.write(lower);
+    }
   }
   return out.toString();
 }
@@ -116,6 +135,7 @@ List<SearchHit> searchSettings(
   String query, {
   required Iterable<SettingSpot> spots,
   required List<FeatureSection> features,
+  L10n? active,
   required L10n zh,
   required L10n en,
   bool androidFeatures = true,
@@ -126,6 +146,7 @@ List<SearchHit> searchSettings(
   return SettingsSearchIndex(
     spots: spots,
     features: features,
+    active: active,
     zh: zh,
     en: en,
     androidFeatures: androidFeatures,
@@ -175,6 +196,7 @@ class SettingsSearchIndex {
   SettingsSearchIndex({
     required Iterable<SettingSpot> spots,
     required List<FeatureSection> features,
+    L10n? active,
     required L10n zh,
     required L10n en,
     bool androidFeatures = true,
@@ -182,6 +204,11 @@ class SettingsSearchIndex {
     bool desktop = false,
   }) {
     final harmony = !desktop && !androidFeatures && !ios;
+    final catalogs = <L10n>[
+      if (active != null && active.localeName != zh.localeName && active.localeName != en.localeName) active,
+      zh,
+      en,
+    ];
     for (final spot in spots) {
       if (desktop && _hiddenOnDesktop(spot)) continue;
       if (!desktop && !androidFeatures && SettingsIndex.androidOnly(spot) && !(ios && spot.iosToo)) continue;
@@ -190,7 +217,7 @@ class SettingsSearchIndex {
       _spots.add((
         spot: spot,
         langs: [
-          for (final l in [zh, en])
+          for (final l in catalogs)
             _Words(spot.titleOn(harmony: harmony)(l), [
               ..._split((harmony ? spot.ohosKeywords ?? spot.keywords : spot.keywords)?.call(l)),
               ?spot.altTitle?.call(l),
@@ -206,7 +233,7 @@ class SettingsSearchIndex {
           item: item,
           section: section,
           langs: [
-            for (final l in [zh, en]) _Words(item.titleIn(l), const [], section.titleIn(l)),
+            for (final l in catalogs) _Words(item.titleIn(l), const [], section.titleIn(l)),
           ],
         ));
       }

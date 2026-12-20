@@ -1,0 +1,10 @@
+{
+  "fileImageName": "imagen",
+  "fileSharedText": "Texto compartido.txt",
+  "fileChatFallback": "chat",
+  "fileUploadToHost": "Enviar archivos a la computadora",
+  "fileUploadToHostHint": "Al espacio de trabajo de este chat en la computadora, sin comprimir",
+  "fileUploadProgress": "Enviando {done}/{total}: {name}",
+  "fileUploadDone": "Enviado a la computadora: {names}",
+  "fileUploadFailed": "No se pudo enviar a la computadora"
+}

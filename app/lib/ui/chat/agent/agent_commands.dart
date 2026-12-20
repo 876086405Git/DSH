@@ -26,6 +26,7 @@ import '../slash_palette.dart' show slashIcon;
 enum AgentSlashAction {
   newChat,
   login,
+  channel,
   model,
   mode,
   usage,
@@ -44,6 +45,7 @@ enum AgentSlashAction {
 AgentSlashAction? agentSlashAction(String name) => switch (name) {
   'new' || 'clear' => AgentSlashAction.newChat,
   'login' => AgentSlashAction.login,
+  'channel' => AgentSlashAction.channel,
   'model' => AgentSlashAction.model,
   'mode' || 'permissions' || 'approvals' => AgentSlashAction.mode,
   'context' || 'usage' || 'cost' => AgentSlashAction.usage,
@@ -60,7 +62,8 @@ AgentSlashAction? agentSlashAction(String name) => switch (name) {
 };
 
 /// The palette for [view]'s chat; [agent] is the agent's name, its group's heading.
-List<SlashCommand> agentSlashCommands(L10n l10n, AgentChatView view, {required String agent}) {
+/// [channels]: the Host can switch the agent between its sign-in and channels.
+List<SlashCommand> agentSlashCommands(L10n l10n, AgentChatView view, {required String agent, bool channels = false}) {
   final caps = view.capabilities;
   final transcript = view.transcript;
   // The mode row goes by the agent's own word for it.
@@ -80,17 +83,18 @@ List<SlashCommand> agentSlashCommands(L10n l10n, AgentChatView view, {required S
     'status',
     'resume',
     'login',
+    if (channels) 'channel',
     'terminal',
     'settings',
   ];
   final group = l10n.agentSlashGroupApp;
-  final zh = l10n.localeName.startsWith('zh');
+  final preferLocalized = !l10n.localeName.startsWith('en');
   return [
     for (final name in own)
       if (_faceOf(l10n, name) case final face?)
         SlashCommand(name: name, label: face.label, description: face.hint, kind: SlashCommandKind.app, group: group),
     for (final command in caps.commands)
-      if (!own.contains(command.name)) _agentRow(l10n, command, caps, group: agent, zh: zh),
+      if (!own.contains(command.name)) _agentRow(l10n, command, caps, group: agent, preferLocalized: preferLocalized),
   ];
 }
 
@@ -100,7 +104,7 @@ SlashCommand _agentRow(
   AgentCommand command,
   AgentSessionCapabilities caps, {
   required String group,
-  required bool zh,
+  required bool preferLocalized,
 }) {
   final face = _faceOf(l10n, command.name);
   final native = command.description?.trim() ?? '';
@@ -114,7 +118,7 @@ SlashCommand _agentRow(
   return SlashCommand(
     name: command.name,
     label: face?.label ?? command.name,
-    description: face != null && (native.isEmpty || (zh && !_cjk.hasMatch(native))) ? face.hint : native,
+    description: face != null && (native.isEmpty || (preferLocalized && !_cjk.hasMatch(native))) ? face.hint : native,
     hint: opens || hint == null || hint.isEmpty ? null : hint,
     kind: opens ? SlashCommandKind.app : SlashCommandKind.host,
     group: group,
@@ -131,6 +135,7 @@ IconData agentSlashIcon(SlashCommand command) => _faceOf(appL10n, command.name)?
   'new' => (label: l10n.commonNewChat, hint: l10n.agentSlashNewHint, icon: AppIcons.newChat),
   'clear' => (label: l10n.agentSlashClearLabel, hint: l10n.agentSlashNewHint, icon: AppIcons.clear),
   'login' => (label: l10n.agentSlashLoginLabel, hint: l10n.agentSlashLoginHint, icon: AppIcons.account),
+  'channel' => (label: l10n.channelSlashLabel, hint: l10n.channelSlashHint, icon: AppIcons.apiKey),
   'model' => (label: l10n.stateModelLabel, hint: l10n.agentSlashModelHint, icon: AppIcons.model),
   'mode' ||
   'permissions' ||

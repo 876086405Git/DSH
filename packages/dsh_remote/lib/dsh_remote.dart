@@ -61,5 +61,7 @@ export 'src/transport/webrtc_transport.dart';
 
 export 'src/gateway/channel.dart';
 export 'src/gateway/dial.dart';
+export 'src/gateway/p2p_upgrade.dart';
 export 'src/gateway/pair_link.dart';
+export 'src/gateway/relay_channel.dart';
 export 'src/gateway/session.dart';

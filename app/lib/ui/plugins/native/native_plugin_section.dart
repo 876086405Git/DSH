@@ -17,6 +17,7 @@ import '../../common/empty_view.dart';
 import '../../common/list_page_row.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
+import '../canvas/canvas_view.dart' show NativeCanvasEntryCard;
 import 'native_panel.dart';
 
 /// `3.2 KB`, `860 B`.
@@ -37,6 +38,30 @@ IconData _surfaceIcon(NativeSurface surface) => switch (surface) {
   NativeSurface.composerTools => AppIcons.add,
   NativeSurface.sessionActions => AppIcons.more,
   NativeSurface.turnNote => AppIcons.info,
+  NativeSurface.settingsItems => AppIcons.settings,
+  NativeSurface.chatHeaderActions => AppIcons.allFeatures,
+  NativeSurface.emptyStateStarters => AppIcons.featured,
+  NativeSurface.quickPanelEntries => AppIcons.sidebar,
+  NativeSurface.drawerShortcuts => AppIcons.menu,
+  NativeSurface.drawerSessionBadge => AppIcons.badgeEarned,
+  NativeSurface.overviewCards => AppIcons.sessionDetails,
+  NativeSurface.filesActions => AppIcons.files,
+  NativeSurface.diffActions => AppIcons.diff,
+  NativeSurface.artifactsActions => AppIcons.artifacts,
+  NativeSurface.terminalToolbar => AppIcons.terminal,
+  NativeSurface.composerCommands => AppIcons.command,
+  NativeSurface.composerMentions => AppIcons.mention,
+  NativeSurface.messageFences => AppIcons.code,
+  NativeSurface.composerDocks => AppIcons.modes,
+  NativeSurface.themes => AppIcons.theme,
+  NativeSurface.canvases => AppIcons.browser,
+};
+
+String _pinLabel(L10n l10n, NativeSurface surface) => switch (surface) {
+  NativeSurface.composerDocks => l10n.plugslotsDockPin,
+  NativeSurface.chatHeaderActions => l10n.plugslotsHeaderPin,
+  NativeSurface.drawerShortcuts => l10n.plugslotsDrawerPin,
+  _ => surface.label,
 };
 
 /// The packages a bundle's native parts can sit in: its own, and each component's.
@@ -46,7 +71,7 @@ List<String> nativePackagesOf(PluginBundle bundle) => {
     if (row.moduleName.isNotEmpty) row.moduleName,
 }.toList();
 
-/// The panels [package] asked to show on its own detail page.
+/// The panels and offline canvases [package] asked to show on its own detail page.
 class NativePluginPanels extends ConsumerWidget {
   const NativePluginPanels({super.key, required this.package});
 
@@ -54,22 +79,42 @@ class NativePluginPanels extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(nativeSurfaceOnProvider((package, NativeSurface.panel)))) return const SizedBox.shrink();
-    final panels = ref.watch(
-      nativeContributionsProvider.select(
-        (c) => c.plugin(package)?.panels.where((p) => p.placement.contains(DshGoPanel.pluginPage)).toList(),
-      ),
-    );
-    if (panels == null || panels.isEmpty) return const SizedBox.shrink();
+    final panelsOn = ref.watch(nativeSurfaceOnProvider((package, NativeSurface.panel)));
+    final canvasesOn = ref.watch(nativeSurfaceOnProvider((package, NativeSurface.canvases)));
+    final panels = panelsOn
+        ? ref.watch(
+            nativeContributionsProvider.select(
+              (c) => c.plugin(package)?.panels.where((p) => p.placement.contains(DshGoPanel.pluginPage)).toList(),
+            ),
+          )
+        : null;
+    final canvases = canvasesOn
+        ? ref.watch(
+            nativeContributionsProvider.select(
+              (c) => c.plugin(package)?.canvases.where((x) => x.placement.contains(DshGoPanel.pluginPage)).toList(),
+            ),
+          )
+        : null;
+    if ((panels == null || panels.isEmpty) && (canvases == null || canvases.isEmpty)) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final panel in panels)
-          Padding(
-            key: ValueKey('plugin-page-panel|$package|${panel.id}'),
-            padding: const EdgeInsets.only(top: 12),
-            child: NativePanelView(panel: panel),
-          ),
+        if (panels != null)
+          for (final panel in panels)
+            Padding(
+              key: ValueKey('plugin-page-panel|$package|${panel.id}'),
+              padding: const EdgeInsets.only(top: 12),
+              child: NativePanelView(panel: panel),
+            ),
+        if (canvases != null)
+          for (final canvas in canvases)
+            Padding(
+              key: ValueKey('plugin-page-canvas|$package|${canvas.id}'),
+              padding: const EdgeInsets.only(top: 12),
+              child: NativeCanvasEntryCard(canvas: canvas),
+            ),
       ],
     );
   }
@@ -111,7 +156,7 @@ class NativePluginSection extends ConsumerWidget {
         margin: EdgeInsets.zero,
         children: [
           for (final surface in NativeSurface.values)
-            if (plugin.declared.contains(surface))
+            if (plugin.declared.contains(surface)) ...[
               Builder(
                 builder: (context) {
                   final on = ref.watch(nativeSurfaceOnProvider((package, surface)));
@@ -128,6 +173,53 @@ class NativePluginSection extends ConsumerWidget {
                   );
                 },
               ),
+              if (surface.pinnable && ref.watch(nativeSurfaceOnProvider((package, surface))))
+                Builder(
+                  builder: (context) {
+                    final pinned = ref.watch(nativeSurfacePinnedProvider((package, surface)));
+                    Future<void> togglePin(bool value) async {
+                      final ok = await ref
+                          .read(nativeSurfacePinsProvider.notifier)
+                          .setPinned(host, package, surface, value);
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.maybeOf(context)
+                          ?..hideCurrentSnackBar()
+                          ..showSnackBar(SnackBar(content: Text(l10n.plugslotsPinLimit(surface.maxPins))));
+                      }
+                    }
+
+                    return MergeSemantics(
+                      child: ListPageRow(
+                        key: ValueKey('native-pin-${surface.wire}'),
+                        icon: pinned ? AppIcons.pinActive : AppIcons.pin,
+                        title: _pinLabel(l10n, surface),
+                        onTap: () => togglePin(!pinned),
+                        trailing: Switch.adaptive(value: pinned, onChanged: feelToggle(togglePin)),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          // Explicit per-plugin opt-in for beforeSend hooks (default OFF).
+          if (plugin.native && plugin.capabilities.contains('before-send'))
+            Builder(
+              builder: (context) {
+                final allowed = ref.watch(nativeBeforeSendAllowedProvider(package));
+                void set(bool value) =>
+                    ref.read(nativeBeforeSendConsentProvider.notifier).setAllowed(host, package, value);
+                return MergeSemantics(
+                  child: ListPageRow(
+                    key: const ValueKey('native-switch-before-send'),
+                    icon: AppIcons.securityWarning,
+                    title: l10n.plugslotsBeforeSendSwitch,
+                    subtitle: l10n.plugslotsBeforeSendSubtitle,
+                    subtitleMaxLines: 2,
+                    onTap: () => set(!allowed),
+                    trailing: Switch.adaptive(value: allowed, onChanged: feelToggle(set)),
+                  ),
+                );
+              },
+            ),
           // v1.2: whether it may hear the person speak (asked on first use).
           if (plugin.native && plugin.capabilities.contains('voice'))
             Builder(

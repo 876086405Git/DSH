@@ -1,0 +1,9 @@
+{
+  "nearbyThisChat": "이 채팅",
+  "nearbyPermissionTitle": "이 채팅의 권한",
+  "nearbyNewChatDefault": "새 채팅 기본값: {name}",
+  "nearbySetAsDefault": "새 채팅 기본값으로 설정",
+  "nearbyManageModels": "모델 관리",
+  "nearbyPermissionPill": "이 채팅의 권한: {name}",
+  "nearbyChange": "변경"
+}

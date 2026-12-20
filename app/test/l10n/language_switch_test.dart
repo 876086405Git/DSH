@@ -63,14 +63,20 @@ void main() {
     return container;
   }
 
+  Future<void> choose(WidgetTester tester, AppLanguage language) async {
+    await tester.tap(find.byKey(const ValueKey('settings-language')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('language-option-${language.name}')));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('English takes over the whole screen at once and is stored', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await pump(tester);
     expect(find.text('ctx 取消'), findsOneWidget);
     expect(find.text('plain 取消'), findsOneWidget);
 
-    await tester.tap(find.text('English'));
-    await tester.pumpAndSettle();
+    await choose(tester, AppLanguage.en);
     expect(find.text('ctx Cancel'), findsOneWidget);
     expect(find.text('plain Cancel'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
@@ -79,10 +85,23 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(AppLanguageController.prefsKey), 'en');
 
-    await tester.tap(find.text('简体中文'));
-    await tester.pumpAndSettle();
+    await choose(tester, AppLanguage.zh);
     expect(find.text('plain 取消'), findsOneWidget);
     expect(AppLocale.current, AppLocale.zhCN);
+  });
+
+  testWidgets('switching to Japanese pins ja_JP glyphs and avoids falling back to Chinese', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await pump(tester);
+
+    await choose(tester, AppLanguage.ja);
+    expect(AppLocale.current, AppLocale.ja);
+    expect(find.text('日本語'), findsOneWidget);
+    expect(find.text('plain 取消'), findsNothing);
+    final theme = Theme.of(tester.element(find.byType(_Page)));
+    expect(theme.textTheme.bodyMedium?.locale, const Locale('ja', 'JP'));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(AppLanguageController.prefsKey), 'ja');
   });
 
   testWidgets('a stored choice is there from the first frame', (tester) async {

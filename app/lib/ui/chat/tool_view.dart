@@ -638,9 +638,9 @@ extension PhoneResultText on DshPhoneResult {
       'unsupported' => appL10n.systemActionsResultUnsupported,
       'not_foreground' => appL10n.systemActionsResultOffScreen,
       'native_unavailable' || 'owner_retired' || 'closed' => appL10n.systemActionsResultUnavailable,
-      'reminder_refused' when AppLocale.isEnglish => appL10n.harmonyReminderRefused,
+      'reminder_refused' when !AppLocale.isChinese => appL10n.harmonyReminderRefused,
       // The native side's own reason says which part of it; it only has Chinese.
-      _ => AppLocale.isEnglish ? appL10n.systemActionsResultNotRun : message,
+      _ => !AppLocale.isChinese ? appL10n.systemActionsResultNotRun : message,
     },
   };
 }

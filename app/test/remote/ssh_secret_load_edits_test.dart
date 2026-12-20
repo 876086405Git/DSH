@@ -109,18 +109,22 @@ void main() {
       await rig.loaded(tester);
       expect(rig.text(tester, field), 'new-$kind');
       expect(rig.dirty(tester), isTrue);
-      if (kind == 'privateKey') expect(rig.text(tester, rig.passphrase), 'stored-passphrase');
+      if (kind == 'privateKey') {
+        expect(rig.text(tester, rig.passphrase), isEmpty);
+        expect(find.text('已保存私钥密码（留空保持不变）'), findsOneWidget);
+      }
     });
   }
 
-  testWidgets('typing then clearing a secret remains an explicit empty edit', (tester) async {
+  testWidgets('typing then clearing a secret during loading never restores plaintext into the field', (tester) async {
     final rig = _Rig();
     await rig.pump(tester);
     await tester.enterText(rig.password, 'temporary');
     await tester.enterText(rig.password, '');
     await rig.loaded(tester);
-    expect(rig.text(tester, rig.password), '');
-    expect(rig.dirty(tester), isTrue);
+    expect(rig.text(tester, rig.password), isEmpty);
+    expect(find.text('已保存密码（留空保持不变）'), findsOneWidget);
+    expect(rig.dirty(tester), isFalse);
   });
 
   testWidgets('programmatic paste before storage completion is preserved', (tester) async {
@@ -135,21 +139,24 @@ void main() {
     expect(rig.dirty(tester), isTrue);
   });
 
-  testWidgets('untouched credentials load normally and leave the form clean', (tester) async {
+  testWidgets('untouched credentials load without exposing plaintext and leave the form clean', (tester) async {
     final rig = _Rig();
     await rig.pump(tester, privateKey: true);
     await rig.loaded(tester);
-    expect(rig.text(tester, rig.key), 'stored-private-key');
-    expect(rig.text(tester, rig.passphrase), 'stored-passphrase');
+    expect(rig.text(tester, rig.key), isEmpty);
+    expect(rig.text(tester, rig.passphrase), isEmpty);
+    expect(find.text('已保存私钥（留空保持不变）'), findsOneWidget);
+    expect(find.text('已保存私钥密码（留空保持不变）'), findsOneWidget);
     expect(rig.dirty(tester), isFalse);
   });
 
-  testWidgets('selection-only changes do not suppress loading a secret', (tester) async {
+  testWidgets('selection-only changes still load saved secret status cleanly without plaintext', (tester) async {
     final rig = _Rig();
     await rig.pump(tester, privateKey: true);
     tester.widget<TextField>(rig.key).controller!.selection = const TextSelection.collapsed(offset: 0);
     await rig.loaded(tester);
-    expect(rig.text(tester, rig.key), 'stored-private-key');
+    expect(rig.text(tester, rig.key), isEmpty);
+    expect(find.text('已保存私钥（留空保持不变）'), findsOneWidget);
     expect(rig.dirty(tester), isFalse);
   });
 

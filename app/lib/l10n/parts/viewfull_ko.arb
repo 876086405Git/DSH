@@ -1,0 +1,9 @@
+{
+  "viewFullOpen": "전체 화면으로 보기",
+  "viewFullReset": "원래대로",
+  "viewFullPlotHint": "두 손가락으로 확대/축소 · 드래그로 이동 · 두 번 탭해 원래대로",
+  "viewFullChartHint": "두 손가락으로 확대/축소 · 좌우로 스와이프",
+  "viewFullChart": "차트",
+  "viewFullPlot": "함수 그래프",
+  "viewFullTable": "표"
+}

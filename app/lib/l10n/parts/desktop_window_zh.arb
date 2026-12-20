@@ -1,6 +1,9 @@
 {
+  "desktopWindowTrayHardwareRender": "恢复硬件渲染并重启",
   "desktopWindowTrayOpen": "打开",
   "desktopWindowTrayPair": "配对手机",
   "desktopWindowTrayQuit": "退出",
-  "desktopWindowTrayTip": "DSH Go"
+  "desktopWindowTraySoftwareRender": "使用软件渲染重启",
+  "desktopWindowTrayTip": "DSH Go",
+  "desktopWindowTrayCheckUpdate": "检查更新"
 }

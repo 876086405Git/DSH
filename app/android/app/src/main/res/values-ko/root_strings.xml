@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_confirm_title">DSH Go · Root 확인 (UID 0)</string>
+    <string name="root_confirm_allow_once">한 번만 허용</string>
+    <string name="root_confirm_reject">거부</string>
+    <string name="root_confirm_remaining">%1$d초 남음 · 응답하지 않으면 자동으로 거부됩니다</string>
+    <string name="root_confirm_exec">호출자: %1$s\n권한: UID 0 (root)\n실행할 명령:\n\n%2$s</string>
+    <string name="root_confirm_fs_op">호출자: %1$s\n권한: UID 0 (root)\n작업: %2$s\n대상: %3$s</string>
+    <string name="root_confirm_fs_write">호출자: %1$s\n권한: UID 0 (root)\n%2$d바이트 쓰기:\n%3$s</string>
+    <string name="root_confirm_channel">Root 작업 확인</string>
+    <string name="root_confirm_notify_title">DSH Go · Root 요청 확인 필요</string>
+    <string name="root_confirm_notify_text">탭하여 DSH Go를 열고 %1$s의 UID 0 요청을 검토하세요.</string>
+    <string name="root_session_channel">Root 시간제한 세션</string>
+    <string name="root_session_notify_title">DSH Go · 시간제한 Root 세션 활성</string>
+    <string name="root_session_notify_text">탭하여 DSH Go를 열고 Root 권한을 관리하거나 즉시 잠그세요.</string>
+    <string name="root_session_notify_stop">지금 잠그기</string>
+</resources>

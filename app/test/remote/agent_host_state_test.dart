@@ -60,13 +60,25 @@ void main() {
     );
   }
 
-  test('a computer DSH Go only attaches to is left alone', () async {
+  test('attach-only and agents-only SSH hosts both support the agent host', () async {
     final attached = phone('2.0.0+5', mode: SshDshMode.attachOnly);
-    expect(attached.view().supported, isFalse);
-    expect(await attached.controller.connect(), isNull);
-    expect(computer.scripts, 0);
+    expect(attached.view().supported, isTrue);
+    expect(await attached.controller.connect(), isNull, reason: 'not opted in and none running');
+    expect(computer.scripts, 1, reason: 'probed once without installing');
+
+    final agentsOnly = phone('2.0.0+5', mode: SshDshMode.none);
+    expect(agentsOnly.view().supported, isTrue);
     await computer.discard();
   });
+
+  test('agents-only SSH host brings up the agent host without prior opt-in', () async {
+    final agentsOnly = phone('2.0.0+5', mode: SshDshMode.none);
+    expect(await agentsOnly.controller.connect(), isNotNull);
+    expect(agentsOnly.view().on, isTrue);
+    expect(agentsOnly.view().service?.build, agentsOnly.view().installed?.hash);
+    await agentsOnly.controller.setOn(false);
+    await computer.discard();
+  }, skip: missingForAgentHost());
 
   test('off until chosen; on for the phones after it; off again ends it', () async {
     final first = phone('2.0.0+5');

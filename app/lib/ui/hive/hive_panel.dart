@@ -11,6 +11,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agents_state.dart' show selectConversation;
+import '../../state/computers_state.dart';
 import '../../state/hive_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
@@ -102,7 +103,8 @@ class HivePanel extends ConsumerStatefulWidget {
 
 class _HivePanelState extends ConsumerState<HivePanel> {
   /// What it showed last, while it slides away.
-  (String?, int?) _last = (null, null);
+  (String?, HostRef?) _last = (null, null);
+  bool _pairingSsh = false;
 
   bool get _open => widget.cell != null || widget.device != null;
 
@@ -122,42 +124,50 @@ class _HivePanelState extends ConsumerState<HivePanel> {
 
   @override
   Widget build(BuildContext context) {
-    if (_open) _last = (widget.cell, widget.device);
-    final (id, device) = _last;
-    if (id == null && device == null) return const SizedBox.shrink();
+    if (_open) _last = (widget.cell, widget.device == null ? null : widget.model.devices[widget.device!].host);
+    final (id, host) = _last;
+    final device = host == null ? -1 : widget.model.devices.indexWhere((source) => source.host == host);
+    if (id == null && device < 0) return const SizedBox.shrink();
     final cell = widget.model.cells[id];
     final insets = MediaQuery.viewInsetsOf(context).bottom, side = AppPage.sideFor(MediaQuery.sizeOf(context).width);
     final child = cell != null
         ? _cell(context, cell)
-        : device != null && device < widget.model.devices.length
+        : device >= 0
         ? _device(context, device)
         : const SizedBox.shrink();
     return Positioned(
       left: side + 8,
       right: side + 8,
+      top: device >= 0 ? MediaQuery.paddingOf(context).top + 12 : null,
       bottom: 0,
-      child: IgnorePointer(
-        ignoring: !_open,
-        child: TweenAnimationBuilder<double>(
-          // From below, also the first time.
-          tween: Tween(begin: 1.1, end: _open ? 0 : 1.1),
-          duration: AppMotion.of(context, _open ? AppMotion.sheetIn : AppMotion.sheetOut),
-          curve: _open ? AppMotion.sheetRise : AppMotion.sheetFall,
-          builder: (context, down, child) => FractionalTranslation(translation: Offset(0, down), child: child),
-          child: GestureDetector(
-            onVerticalDragEnd: (details) {
-              if ((details.primaryVelocity ?? 0) > 200) widget.onClose();
-            },
-            child: Container(
-              margin: EdgeInsets.only(bottom: insets + 8 + (insets > 0 ? 0 : MediaQuery.paddingOf(context).bottom)),
-              decoration: BoxDecoration(
-                borderRadius: AppShape.radiusXl,
-                boxShadow: [BoxShadow(color: HiveTint.of(context).shadow, blurRadius: 36, offset: const Offset(0, 8))],
-              ),
-              child: HivePane(
-                solid: true,
-                radius: AppShape.xl,
-                child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 14), child: child),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1,
+        child: IgnorePointer(
+          ignoring: !_open,
+          child: TweenAnimationBuilder<double>(
+            // From below, also the first time.
+            tween: Tween(begin: 1.1, end: _open ? 0 : 1.1),
+            duration: AppMotion.of(context, _open ? AppMotion.sheetIn : AppMotion.sheetOut),
+            curve: _open ? AppMotion.sheetRise : AppMotion.sheetFall,
+            builder: (context, down, child) => FractionalTranslation(translation: Offset(0, down), child: child),
+            child: GestureDetector(
+              onVerticalDragEnd: (details) {
+                if ((details.primaryVelocity ?? 0) > 200) widget.onClose();
+              },
+              child: Container(
+                margin: EdgeInsets.only(bottom: insets + 8 + (insets > 0 ? 0 : MediaQuery.paddingOf(context).bottom)),
+                decoration: BoxDecoration(
+                  borderRadius: AppShape.radiusXl,
+                  boxShadow: [
+                    BoxShadow(color: HiveTint.of(context).shadow, blurRadius: 36, offset: const Offset(0, 8)),
+                  ],
+                ),
+                child: HivePane(
+                  solid: true,
+                  radius: AppShape.xl,
+                  child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 14), child: child),
+                ),
               ),
             ),
           ),
@@ -407,9 +417,30 @@ class _HivePanelState extends ConsumerState<HivePanel> {
     );
   }
 
+  Future<void> _pairSsh(HiveSource device) async {
+    if (_pairingSsh) return;
+    Feel.tap();
+    setState(() => _pairingSsh = true);
+    try {
+      PairedComputer? paired;
+      final ok = await hiveTry(context, () async {
+        paired = await pairSshHiveSource(ref, device);
+      });
+      if (ok && paired != null && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(context.l10n.hivePairSshNodeDone(paired!.name))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pairingSsh = false);
+    }
+  }
+
   Widget _device(BuildContext context, int index) {
     final l10n = context.l10n, theme = Theme.of(context), device = widget.model.devices[index];
     final cells = widget.model.cells.values.where((cell) => cell.device == index);
+    final hasCrossDevice = ref.watch(hiveHasCrossDeviceHostsProvider);
+    final canPairSsh = device.host.kind == HostKind.ssh && device.client?.agentHost != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -428,36 +459,82 @@ class _HivePanelState extends ConsumerState<HivePanel> {
                 ].join(' · '),
         ),
         const SizedBox(height: 8),
-        if (cells.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              l10n.hiveNoAgents,
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          )
-        else
-          for (final cell in cells)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              spacing: 10,
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                HiveMark.of(cell),
-                Text(cell.name, style: theme.textTheme.bodyMedium),
-                Expanded(
-                  child: Text(
-                    hiveCellState(l10n, cell),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ),
+                if (cells.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      l10n.hiveNoAgents,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  )
+                else
+                  for (final cell in cells)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          HiveMark.of(cell),
+                          Text(cell.name, style: theme.textTheme.bodyMedium),
+                          Expanded(
+                            child: Text(
+                              hiveCellState(l10n, cell),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
               ],
             ),
           ),
-        if (widget.model.devices.length > 1) ...[
+        ),
+        if (canPairSsh) ...[
+          const SizedBox(height: 8),
+          Material(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.04),
+            shape: AppShape.card,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const ValueKey('hive-pair-ssh-node'),
+              onTap: _pairingSsh ? null : () => unawaited(_pairSsh(device)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    Icon(AppIcons.link, size: 17, color: theme.colorScheme.primary),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l10n.hivePairSshNode, style: theme.textTheme.bodyMedium),
+                          Text(
+                            l10n.hivePairSshNodeAbout,
+                            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_pairingSsh)
+                      const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    else
+                      Icon(AppIcons.disclosure, size: 14, color: DshColors.of(context).textTertiary),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (widget.model.devices.length > 1 || hasCrossDevice) ...[
           const SizedBox(height: 8),
           const _Across(),
         ] else

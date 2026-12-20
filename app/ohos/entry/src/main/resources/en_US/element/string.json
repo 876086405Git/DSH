@@ -17,6 +17,10 @@
       "value": "DSH Go"
     },
     {
+      "name": "mic_reason",
+      "value": "Used for voice input and audio recording that you start."
+    },
+    {
       "name": "shortcut_new_chat",
       "value": "New chat"
     },

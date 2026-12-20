@@ -1,0 +1,7 @@
+{
+  "phoneRuntimeUpgradeBase": "Actualización en pausa: el nuevo motor podría no ser compatible con tu entorno Linux actual. Todo lo que instalaste sigue intacto.\n\nHaz una copia de seguridad completa y contacta al mantenedor para migrar; no restablezcas ni desinstales la app.",
+  "phoneRuntimeUpgradeManifest": "No se pudo verificar el manifiesto de actualización del entorno de ejecución. Actualización en pausa y entorno intacto. Revisa el instalador y contacta al mantenedor; no restablezcas el entorno.",
+  "phoneRuntimeUpgradeInterrupted": "La actualización del entorno de ejecución se interrumpió; tus datos y archivos de recuperación están a salvo. Intenta instalar de nuevo; si vuelve a fallar, exporta diagnósticos para el mantenedor sin restablecer ni borrar carpetas de recuperación.",
+  "phoneRuntimeUpgradeSymlink": "Actualización en pausa porque una ruta del sistema usa un enlace simbólico personalizado. Tu entorno está intacto; haz una copia de seguridad y contacta al mantenedor.",
+  "phoneRuntimeUpgradeRunning": "El motor anterior o procesos en segundo plano aún se están deteniendo, así que la actualización no ha empezado. Detén el motor local, espera a que termine de limpiarse y reintenta; no hace falta restablecer."
+}

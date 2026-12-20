@@ -1,5 +1,8 @@
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/state/android_features.dart';
+import 'package:dsh_app/state/plugins_state.dart' show localSafeModeProvider;
+import 'package:dsh_app/state/root_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/state/update_state.dart';
 import 'package:dsh_app/ui/update/update_sheet.dart';
@@ -7,6 +10,7 @@ import 'package:dsh_app/update/privileged_installer.dart';
 import 'package:dsh_app/update/release.dart';
 import 'package:dsh_app/update/version.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../shell/golden_harness.dart';
@@ -43,7 +47,11 @@ class _Update extends AppUpdateController {
   Future<void> acknowledgeUnknownSelfUpdate() async => calls.add('acknowledge');
 }
 
-AppUpdateState _ready({SelfUpdatePending pending = const SelfUpdatePending(), bool offer = true}) => AppUpdateState(
+AppUpdateState _ready({
+  SelfUpdatePending pending = const SelfUpdatePending(),
+  bool offer = true,
+  UpdateInstallRoute route = UpdateInstallRoute.system,
+}) => AppUpdateState(
   loaded: true,
   current: const AppVersion(1, 0, 0, build: 1),
   flavor: ApkFlavor.arm64,
@@ -54,12 +62,32 @@ AppUpdateState _ready({SelfUpdatePending pending = const SelfUpdatePending(), bo
   }) : null,
   task: pending.unresolved ? UpdateTaskPhase.installing : UpdateTaskPhase.ready,
   selfUpdate: pending,
+  installRoute: route,
 );
+
+class _Gate extends LocalRootController {
+  _Gate(this.unlocked);
+  final bool unlocked;
+
+  @override
+  RootGateStatus? build() => RootGateStatus(unlocked: unlocked, revision: 1);
+}
 
 void main() {
   tearDown(() => AppLocale.use(AppLocale.zhCN));
 
-  Future<_Update> pump(WidgetTester tester, AppUpdateState state, {bool english = false}) async {
+  List<Override> rooted({required bool unlocked}) => [
+    operatingSystemProvider.overrideWithValue('android'),
+    localSafeModeProvider.overrideWithValue(false),
+    localRootStateProvider.overrideWith(() => _Gate(unlocked)),
+  ];
+
+  Future<_Update> pump(
+    WidgetTester tester,
+    AppUpdateState state, {
+    bool english = false,
+    List<Override> overrides = const [],
+  }) async {
     if (english) useEnglish();
     usePhoneSurface(tester);
     final update = _Update(state);
@@ -71,6 +99,7 @@ void main() {
         localRuntimeProvider.overrideWith(() => FakeRuntime(const LocalRuntimeState(loaded: true, status: runningStatus))),
         settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
         appUpdateProvider.overrideWith(() => update),
+        ...overrides,
       ],
     ));
     await tester.pump();
@@ -151,5 +180,40 @@ void main() {
     expect(find.textContaining('doesn’t mean it failed'), findsOneWidget);
     expect(find.textContaining('1.0.0'), findsOneWidget);
     expect(find.byKey(const ValueKey('update-end-waiting')), findsNothing);
+  });
+
+  group('root route', () {
+    testWidgets('locked: no Root item and the original security note', (tester) async {
+      await pump(tester, _ready(), overrides: rooted(unlocked: false));
+      expect(find.text(appL10n.selfUpdateSecurityNote), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('update-route-system')));
+      await tester.pumpAndSettle();
+      expect(find.text(appL10n.selfUpdateRoot), findsNothing);
+      expect(find.text(appL10n.selfUpdateAdb), findsWidgets);
+    });
+
+    testWidgets('a Root route left by a removed plugin reads as the normal installer', (tester) async {
+      await pump(tester, _ready(route: UpdateInstallRoute.root), overrides: rooted(unlocked: false));
+      expect(find.byKey(const ValueKey('update-route-system')), findsOneWidget);
+      expect(find.text(appL10n.selfUpdateRootHint), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('unlocked: Root is offered and installing with it is confirmed first', (tester) async {
+      final update = await pump(tester, _ready(route: UpdateInstallRoute.root), overrides: rooted(unlocked: true));
+      expect(find.byKey(const ValueKey('update-route-root')), findsOneWidget);
+      expect(find.text(appL10n.selfUpdateSecurityNoteRoot), findsOneWidget);
+      expect(find.text(appL10n.selfUpdateRootHint), findsOneWidget);
+      expect(find.byKey(const ValueKey('update-authorize-shizuku')), findsNothing);
+      expect(find.byKey(const ValueKey('update-adb-port')), findsNothing);
+      await tester.ensureVisible(find.text(appL10n.commonInstall));
+      await tester.tap(find.text(appL10n.commonInstall));
+      await tester.pumpAndSettle();
+      expect(find.text(appL10n.selfUpdateRootRiskTitle), findsOneWidget);
+      expect(update.calls, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('risk-confirm')));
+      await tester.pumpAndSettle();
+      expect(update.calls, ['install:root:null']);
+    });
   });
 }

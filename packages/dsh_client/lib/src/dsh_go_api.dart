@@ -46,13 +46,77 @@ const dshGoContributionsPath = '/dsh-go/v1/contributions';
 const dshGoViewsPath = '/dsh-go/v1/views';
 const dshGoStreamPath = '/dsh-go/v1/stream';
 const dshGoInvokePath = '/dsh-go/v1/invoke';
+const dshGoMentionsQueryPath = '/dsh-go/v1/mentions/query';
+const dshGoFenceRenderPath = '/dsh-go/v1/fence/render';
+const dshGoBeforeSendPath = '/dsh-go/v1/hooks/before-send';
+const dshGoHooksEventPath = '/dsh-go/v1/hooks/event';
+const dshGoAttachmentsPath = '/dsh-go/v1/attachments';
+const dshGoAssetsPath = '/dsh-go/v1/assets';
+const dshGoCanvasPath = '/dsh-go/v1/canvas';
+const dshGoStoragePath = '/dsh-go/v1/storage';
+
+const dshGoAttachmentMaxBytes = 8 * 1024 * 1024;
+const dshGoCanvasFileMaxBytes = 2 * 1024 * 1024;
+const dshGoCanvasTotalMaxBytes = 4 * 1024 * 1024;
+const dshGoBeforeSendDefaultTimeout = Duration(milliseconds: 300);
+
+/// Default `backends` list when a contribution omits `backends`.
+const dshGoDefaultBackends = <String>['dsh'];
+
+final _dshGoBackendId = RegExp(r'^(?:\*|[a-z0-9][a-z0-9_.:-]{0,63})$');
+
+/// Parses an optional `backends` field; absent defaults to `['dsh']`.
+List<String> dshGoParseBackends(Object? value) {
+  if (value == null) return dshGoDefaultBackends;
+  if (value is! List) return dshGoDefaultBackends;
+  final out = <String>[];
+  final seen = <String>{};
+  for (final item in value) {
+    if (item is String && _dshGoBackendId.hasMatch(item) && seen.add(item)) {
+      out.add(item);
+      if (out.length >= 16) break;
+    }
+  }
+  return out.isEmpty ? dshGoDefaultBackends : List.unmodifiable(out);
+}
+
+/// Whether [backends] allows rendering on [backend] (`'dsh'` or an external agent id).
+bool dshGoMatchesBackend(List<String> backends, String backend) {
+  for (final entry in backends) {
+    if (entry == '*' || entry == backend) return true;
+    if (entry == 'external' && backend != 'dsh') return true;
+  }
+  return false;
+}
+
+String _encodeSegments(String s) => s.split('/').map((p) => Uri.encodeComponent(p).replaceAll('%40', '@')).join('/');
+
+bool _validRelPath(String path) {
+  if (path.isEmpty || path.length > 512 || path.startsWith('/') || path.contains('\\')) return false;
+  if (RegExp(r'[\u0000-\u001f\u007f]').hasMatch(path)) return false;
+  for (final seg in path.split('/')) {
+    if (seg.isEmpty || seg == '.' || seg == '..') return false;
+  }
+  return true;
+}
 
 String _pickedFilePath(String request, String operation) {
   if (!RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(request)) throw ArgumentError('invalid file request');
   return '/dsh-go/v1/files/$request/$operation';
 }
 
-/// Surface names: the keys of `contributes`, and (for invoke) `panel`.
+/// Bridge capability route families advertised by `GET /dsh-go/v1/capabilities`.
+abstract final class DshGoRouteCapabilities {
+  static const nativeUi = 'native-ui';
+  static const nativeMentions = 'native-mentions';
+  static const nativeFences = 'native-fences';
+  static const nativeHooks = 'native-hooks';
+  static const nativeStorage = 'native-storage';
+  static const nativeCanvas = 'native-canvas';
+  static const nativeAttachments = 'native-attachments';
+}
+
+/// Surface names: the keys of `contributes`, and (for invoke) `panel` / `canvas`.
 abstract final class DshGoSurfaces {
   static const composerActions = 'composer.actions';
   static const messageActions = 'message.actions';
@@ -64,15 +128,56 @@ abstract final class DshGoSurfaces {
   /// The invoke `surface` of a tap inside a panel.
   static const panel = 'panel';
 
+  /// The invoke `surface` of an action raised from an offline canvas.
+  static const canvas = 'canvas';
+
   static const v1 = [composerActions, messageActions, composerStrip, panels];
 
   static const composerTools = 'composer.tools';
   static const sessionActions = 'session.actions';
   static const turnNote = 'turn.note';
 
+  static const settingsItems = 'settings.items';
+  static const chatHeaderActions = 'chat.header.actions';
+  static const emptyStateStarters = 'emptyState.starters';
+  static const quickPanelEntries = 'quickPanel.entries';
+  static const drawerShortcuts = 'drawer.shortcuts';
+  static const drawerSessionBadge = 'drawer.sessionBadge';
+  static const overviewCards = 'overview.cards';
+  static const filesActions = 'files.actions';
+  static const diffActions = 'diff.actions';
+  static const artifactsActions = 'artifacts.actions';
+  static const terminalToolbar = 'terminal.toolbar';
+  static const composerCommands = 'composer.commands';
+  static const composerMentions = 'composer.mentions';
+  static const messageFences = 'message.fences';
+  static const composerDocks = 'composer.docks';
+  static const themes = 'themes';
+  static const canvases = 'canvases';
+
+  static const v15 = [
+    settingsItems,
+    chatHeaderActions,
+    emptyStateStarters,
+    quickPanelEntries,
+    drawerShortcuts,
+    drawerSessionBadge,
+    overviewCards,
+    filesActions,
+    diffActions,
+    artifactsActions,
+    terminalToolbar,
+    composerCommands,
+    composerMentions,
+    messageFences,
+    composerDocks,
+    themes,
+    canvases,
+  ];
+
   /// What an app that draws the newer places says in [DshGoCaps.surfaces]. A bridge moves a panel
   /// that asked only for [DshGoPanel.pluginPage] somewhere else for an app that doesn't list it.
-  static const all = [...v1, composerTools, sessionActions, turnNote, DshGoPanel.pluginPage];
+  static const all = [...v1, composerTools, sessionActions, turnNote, DshGoPanel.pluginPage, ...v15];
 }
 
 // -----------------------------------------------------------------------------
@@ -142,9 +247,19 @@ class DshGoCaps {
       Object.hash(app, locale, versions.join(','), surfaces.join(','), components.join(','), features.join(','));
 }
 
-/// Where a tap or a subscription belongs (§3.1): ids only.
+/// Where a tap or a subscription belongs (§3.1): ids and contextual locators.
 class DshGoScope {
-  const DshGoScope({this.sessionId, this.turnId, this.messageId, this.callId});
+  const DshGoScope({
+    this.sessionId,
+    this.turnId,
+    this.messageId,
+    this.callId,
+    this.path,
+    this.artifactId,
+    this.hunk,
+    this.cwd,
+    this.backend,
+  });
 
   static const none = DshGoScope();
 
@@ -152,11 +267,43 @@ class DshGoScope {
   final String? turnId;
   final String? messageId;
   final String? callId;
+  final String? path;
+  final String? artifactId;
+  final String? hunk;
+  final String? cwd;
+  final String? backend;
+
+  DshGoScope copyWith({
+    String? sessionId,
+    String? turnId,
+    String? messageId,
+    String? callId,
+    String? path,
+    String? artifactId,
+    String? hunk,
+    String? cwd,
+    String? backend,
+  }) => DshGoScope(
+    sessionId: sessionId ?? this.sessionId,
+    turnId: turnId ?? this.turnId,
+    messageId: messageId ?? this.messageId,
+    callId: callId ?? this.callId,
+    path: path ?? this.path,
+    artifactId: artifactId ?? this.artifactId,
+    hunk: hunk ?? this.hunk,
+    cwd: cwd ?? this.cwd,
+    backend: backend ?? this.backend,
+  );
 
   /// Normalised: empty values dropped, keys in name order.
   Map<String, String> toJson() => {
+    if (artifactId case final v? when v.isNotEmpty) 'artifactId': v,
+    if (backend case final v? when v.isNotEmpty) 'backend': v,
     if (callId case final v? when v.isNotEmpty) 'callId': v,
+    if (cwd case final v? when v.isNotEmpty) 'cwd': v,
+    if (hunk case final v? when v.isNotEmpty) 'hunk': v,
     if (messageId case final v? when v.isNotEmpty) 'messageId': v,
+    if (path case final v? when v.isNotEmpty) 'path': v,
     if (sessionId case final v? when v.isNotEmpty) 'sessionId': v,
     if (turnId case final v? when v.isNotEmpty) 'turnId': v,
   };
@@ -167,10 +314,15 @@ class DshGoScope {
       other.sessionId == sessionId &&
       other.turnId == turnId &&
       other.messageId == messageId &&
-      other.callId == callId;
+      other.callId == callId &&
+      other.path == path &&
+      other.artifactId == artifactId &&
+      other.hunk == hunk &&
+      other.cwd == cwd &&
+      other.backend == backend;
 
   @override
-  int get hashCode => Object.hash(sessionId, turnId, messageId, callId);
+  int get hashCode => Object.hash(sessionId, turnId, messageId, callId, path, artifactId, hunk, cwd, backend);
 
   @override
   String toString() => 'DshGoScope(${jsonEncode(toJson())})';
@@ -229,15 +381,19 @@ List<JsonMap> _effects(Object? value) => [
   if (asMap(value) case final one?) one else for (final item in asListOrEmpty(value)) ?asMap(item),
 ];
 
-/// A button a plugin adds (`composer.actions`, `message.actions`).
+/// A button a plugin adds (`composer.actions`, `message.actions`, and v1.5 action slots).
 class DshGoAction {
   const DshGoAction({
     required this.id,
     required this.label,
     this.icon,
+    this.subtitle,
+    this.panel,
     this.effects = const [],
     this.ready = true,
     this.requires = const [],
+    this.extensions = const [],
+    this.backends = dshGoDefaultBackends,
   });
 
   static DshGoAction? fromJson(Object? json) {
@@ -249,15 +405,23 @@ class DshGoAction {
       id: id,
       label: label,
       icon: asString(map['icon']),
+      subtitle: asString(map['subtitle']),
+      panel: asString(map['panel']),
       effects: _effects(map['effect']),
       ready: asBool(map['ready']) ?? true,
       requires: asStringList(map['requires']),
+      extensions: asStringList(map['extensions']),
+      backends: dshGoParseBackends(map['backends']),
     );
   }
 
   final String id;
   final String label;
   final String? icon;
+  final String? subtitle;
+
+  /// Optional panel id opened directly on tap (mutually exclusive with [effects]).
+  final String? panel;
 
   /// Static effects: the app runs these itself and never invokes.
   final List<JsonMap> effects;
@@ -265,8 +429,16 @@ class DshGoAction {
   /// v1.2: capabilities the app must support for this button to show.
   final List<String> requires;
 
+  /// Optional file extension filter (`.md`, `.json`, …) for `files.actions` / `artifacts.actions`.
+  final List<String> extensions;
+
+  /// Allowed chat backends (`['dsh']` by default).
+  final List<String> backends;
+
   /// Has a static effect or a handler on the Host.
   final bool ready;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
 }
 
 /// A status line above the composer (`composer.strip`).
@@ -279,6 +451,8 @@ class DshGoStrip {
     this.ready = true,
     this.tappable = false,
     this.live = false,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
   });
 
   static DshGoStrip? fromJson(Object? json) {
@@ -294,6 +468,8 @@ class DshGoStrip {
       ready: asBool(map['ready']) ?? true,
       tappable: asBool(map['tappable']) ?? panel != null,
       live: asBool(map['live']) ?? false,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
     );
   }
 
@@ -312,6 +488,10 @@ class DshGoStrip {
 
   /// The plugin pushes data: subscribe.
   final bool live;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
 }
 
 /// A native panel (`panels`).
@@ -325,6 +505,8 @@ class DshGoPanel {
     this.live = false,
     this.micro,
     this.presentation = page,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
   });
 
   static DshGoPanel? fromJson(Object? json) {
@@ -345,6 +527,8 @@ class DshGoPanel {
       live: asBool(map['live']) ?? false,
       micro: asString(map['micro']),
       presentation: asString(map['presentation']) == sheet ? sheet : page,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
     );
   }
 
@@ -372,6 +556,561 @@ class DshGoPanel {
 
   /// v1.2: the plugin's micro channel shown as one caption line under the view.
   final String? micro;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// Allowed `settings.items[].group` values.
+const dshGoSettingsGroups = {'ai', 'appearance', 'general', 'phone', 'host', 'plugins'};
+
+/// Allowed `settings.items[].kind` values.
+const dshGoSettingsKinds = {'toggle', 'select', 'action', 'panel'};
+
+/// One option of a `select` setting item or `prompt` select field.
+class DshGoOption {
+  const DshGoOption({required this.value, required this.label});
+
+  static DshGoOption? fromJson(Object? json) {
+    if (json is String && json.isNotEmpty) return DshGoOption(value: json, label: json);
+    final map = asMap(json);
+    final value = asString(map?['value']);
+    final label = asString(map?['label']) ?? value;
+    if (value == null || value.isEmpty || label == null || label.isEmpty) return null;
+    return DshGoOption(value: value, label: label);
+  }
+
+  final String value;
+  final String label;
+
+  @override
+  bool operator ==(Object other) => other is DshGoOption && other.value == value && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(value, label);
+}
+
+/// One per-turn footnote feed declared on `turn.note`.
+class DshGoTurnNote {
+  const DshGoTurnNote({
+    required this.id,
+    this.ready = false,
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoTurnNote? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    if (map == null || id == null || id.isEmpty) return null;
+    return DshGoTurnNote(
+      id: id,
+      ready: asBool(map['ready']) ?? false,
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final bool ready;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A settings row contributed to `settings.items`.
+class DshGoSettingsItem {
+  const DshGoSettingsItem({
+    required this.id,
+    required this.group,
+    required this.kind,
+    required this.label,
+    this.subtitle,
+    this.icon,
+    this.options = const [],
+    this.panel,
+    this.effects = const [],
+    this.defaultValue,
+    this.live = false,
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoSettingsItem? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    final group = asString(map?['group']);
+    final kind = asString(map?['kind']);
+    final label = asString(map?['label']);
+    if (map == null ||
+        id == null ||
+        id.isEmpty ||
+        group == null ||
+        !dshGoSettingsGroups.contains(group) ||
+        kind == null ||
+        !dshGoSettingsKinds.contains(kind) ||
+        label == null ||
+        label.isEmpty) {
+      return null;
+    }
+    final options = [for (final item in asListOrEmpty(map['options'])) ?DshGoOption.fromJson(item)];
+    final panel = asString(map['panel']);
+    if (kind == 'select' && options.isEmpty) return null;
+    if (kind == 'panel' && (panel == null || panel.isEmpty)) return null;
+    return DshGoSettingsItem(
+      id: id,
+      group: group,
+      kind: kind,
+      label: label,
+      subtitle: asString(map['subtitle']),
+      icon: asString(map['icon']),
+      options: List.unmodifiable(options),
+      panel: panel,
+      effects: _effects(map['effect']),
+      defaultValue: map['defaultValue'],
+      live: asBool(map['live']) ?? false,
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String group;
+  final String kind;
+  final String label;
+  final String? subtitle;
+  final String? icon;
+  final List<DshGoOption> options;
+  final String? panel;
+  final List<JsonMap> effects;
+  final Object? defaultValue;
+  final bool live;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A starter card on the empty chat screen (`emptyState.starters`).
+class DshGoStarter {
+  const DshGoStarter({
+    required this.id,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    this.panel,
+    this.effects = const [],
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoStarter? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    final title = asString(map?['title']);
+    if (map == null || id == null || id.isEmpty || title == null || title.isEmpty) return null;
+    return DshGoStarter(
+      id: id,
+      title: title,
+      subtitle: asString(map['subtitle']),
+      icon: asString(map['icon']),
+      panel: asString(map['panel']),
+      effects: _effects(map['effect']),
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String? subtitle;
+  final String? icon;
+  final String? panel;
+  final List<JsonMap> effects;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A host-level badge feed for drawer session rows (`drawer.sessionBadge`).
+class DshGoSessionBadge {
+  const DshGoSessionBadge({
+    required this.id,
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoSessionBadge? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    if (map == null || id == null || id.isEmpty) return null;
+    return DshGoSessionBadge(
+      id: id,
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A declarative card rendered in conversation overview (`overview.cards`).
+class DshGoOverviewCard {
+  const DshGoOverviewCard({
+    required this.id,
+    required this.title,
+    this.icon,
+    this.ready = true,
+    this.live = false,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoOverviewCard? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    if (map == null || id == null || id.isEmpty) return null;
+    return DshGoOverviewCard(
+      id: id,
+      title: asString(map['title']) ?? id,
+      icon: asString(map['icon']),
+      ready: asBool(map['ready']) ?? true,
+      live: asBool(map['live']) ?? false,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String? icon;
+  final bool ready;
+  final bool live;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A slash command contributed to the composer palette (`composer.commands`).
+class DshGoCommand {
+  const DshGoCommand({
+    required this.id,
+    required this.name,
+    required this.label,
+    required this.description,
+    this.hint,
+    this.icon,
+    this.panel,
+    this.effects = const [],
+    this.takesInput = false,
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoCommand? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    final name = asString(map?['name']);
+    final label = asString(map?['label']) ?? name;
+    final description = asString(map?['description']) ?? '';
+    if (map == null || id == null || id.isEmpty || name == null || name.isEmpty || label == null || label.isEmpty) {
+      return null;
+    }
+    final hint = asString(map['hint']);
+    return DshGoCommand(
+      id: id,
+      name: name,
+      label: label,
+      description: description,
+      hint: hint,
+      icon: asString(map['icon']),
+      panel: asString(map['panel']),
+      effects: _effects(map['effect']),
+      takesInput: asBool(map['takesInput']) ?? (hint != null && hint.isNotEmpty),
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String label;
+  final String description;
+  final String? hint;
+  final String? icon;
+  final String? panel;
+  final List<JsonMap> effects;
+  final bool takesInput;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A `@` mention provider (`composer.mentions`).
+class DshGoMentionSource {
+  const DshGoMentionSource({
+    required this.id,
+    required this.prefix,
+    required this.label,
+    this.icon,
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoMentionSource? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    final prefix = asString(map?['prefix']);
+    final label = asString(map?['label']) ?? prefix;
+    if (map == null || id == null || id.isEmpty || prefix == null || prefix.isEmpty || label == null || label.isEmpty) {
+      return null;
+    }
+    return DshGoMentionSource(
+      id: id,
+      prefix: prefix,
+      label: label,
+      icon: asString(map['icon']),
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String prefix;
+  final String label;
+  final String? icon;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A declarative code-fence renderer (`message.fences`).
+class DshGoFence {
+  const DshGoFence({
+    required this.id,
+    required this.languages,
+    required this.label,
+    this.icon,
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoFence? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    final languages = asStringList(map?['languages']).map((l) => l.toLowerCase()).where((l) => l.isNotEmpty).toList();
+    if (map == null || id == null || id.isEmpty || languages.isEmpty) return null;
+    return DshGoFence(
+      id: id,
+      languages: List.unmodifiable(languages),
+      label: asString(map['label']) ?? id,
+      icon: asString(map['icon']),
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final List<String> languages;
+  final String label;
+  final String? icon;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A collapsible dock bar above the composer (`composer.docks`).
+class DshGoDock {
+  const DshGoDock({
+    required this.id,
+    required this.title,
+    this.icon,
+    this.collapsible = true,
+    this.defaultCollapsed = false,
+    this.ready = true,
+    this.live = false,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoDock? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    if (map == null || id == null || id.isEmpty) return null;
+    return DshGoDock(
+      id: id,
+      title: asString(map['title']) ?? id,
+      icon: asString(map['icon']),
+      collapsible: asBool(map['collapsible']) ?? true,
+      defaultCollapsed: asBool(map['defaultCollapsed']) ?? false,
+      ready: asBool(map['ready']) ?? true,
+      live: asBool(map['live']) ?? false,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String? icon;
+  final bool collapsible;
+  final bool defaultCollapsed;
+  final bool ready;
+  final bool live;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
+}
+
+/// A declarative color/style theme contributed by a plugin (`themes`).
+class DshGoThemeContribution {
+  const DshGoThemeContribution({
+    required this.id,
+    required this.label,
+    this.description,
+    this.extendsTheme,
+    this.seed,
+    this.seedDark,
+    this.tintHue,
+    this.tintChroma,
+    this.glowOpacity,
+    this.light = const {},
+    this.dark = const {},
+    this.surface,
+    this.bubble,
+  });
+
+  static Map<String, String> _colorMap(Object? value) {
+    final map = asMap(value);
+    if (map == null || map.isEmpty) return const {};
+    return Map.unmodifiable({
+      for (final MapEntry(:key, :value) in map.entries)
+        if (value is String && value.isNotEmpty) key: value,
+    });
+  }
+
+  static double? _double(Object? value) => value is num && value.isFinite ? value.toDouble() : null;
+
+  static DshGoThemeContribution? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    final label = asString(map?['label']);
+    if (map == null || id == null || id.isEmpty || label == null || label.isEmpty) return null;
+    final surface = asMap(map['surface']);
+    final bubble = asMap(map['bubble']);
+    return DshGoThemeContribution(
+      id: id,
+      label: label,
+      description: asString(map['description']),
+      extendsTheme: asString(map['extends']),
+      seed: asString(map['seed']),
+      seedDark: asString(map['seedDark']),
+      tintHue: _double(map['tintHue']),
+      tintChroma: _double(map['tintChroma']),
+      glowOpacity: _double(map['glowOpacity']),
+      light: _colorMap(map['light']),
+      dark: _colorMap(map['dark']),
+      surface: surface == null ? null : Map.unmodifiable(surface),
+      bubble: bubble == null ? null : Map.unmodifiable(bubble),
+    );
+  }
+
+  final String id;
+  final String label;
+  final String? description;
+  final String? extendsTheme;
+  final String? seed;
+  final String? seedDark;
+  final double? tintHue;
+  final double? tintChroma;
+  final double? glowOpacity;
+  final Map<String, String> light;
+  final Map<String, String> dark;
+  final JsonMap? surface;
+  final JsonMap? bubble;
+}
+
+/// An offline local-sandbox HTML canvas (`canvases`).
+class DshGoCanvasContribution {
+  const DshGoCanvasContribution({
+    required this.id,
+    required this.title,
+    this.icon,
+    this.entry = 'index.html',
+    this.placement = const [DshGoPanel.sessionTab],
+    this.presentation = DshGoPanel.page,
+    this.fallbackPanel,
+    this.live = false,
+    this.ready = true,
+    this.requires = const [],
+    this.backends = dshGoDefaultBackends,
+  });
+
+  static DshGoCanvasContribution? fromJson(Object? json) {
+    final map = asMap(json);
+    final id = asString(map?['id']);
+    if (map == null || id == null || id.isEmpty) return null;
+    final placement = map['placement'];
+    return DshGoCanvasContribution(
+      id: id,
+      title: asString(map['title']) ?? id,
+      icon: asString(map['icon']),
+      entry: asString(map['entry']) ?? 'index.html',
+      placement: placement == null
+          ? const [DshGoPanel.sessionTab]
+          : placement is String
+          ? [placement]
+          : asStringList(placement),
+      presentation: asString(map['presentation']) == DshGoPanel.sheet ? DshGoPanel.sheet : DshGoPanel.page,
+      fallbackPanel: asString(map['fallbackPanel']),
+      live: asBool(map['live']) ?? false,
+      ready: asBool(map['ready']) ?? true,
+      requires: asStringList(map['requires']),
+      backends: dshGoParseBackends(map['backends']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String? icon;
+  final String entry;
+  final List<String> placement;
+  final String presentation;
+  final String? fallbackPanel;
+  final bool live;
+  final bool ready;
+  final List<String> requires;
+  final List<String> backends;
+
+  bool get isSheet => presentation == DshGoPanel.sheet;
+  bool supportsBackend(String backend) => dshGoMatchesBackend(backends, backend);
 }
 
 /// One plugin's native part as the bridge read it.
@@ -391,6 +1130,24 @@ class DshGoPlugin {
     this.composerTools = const [],
     this.sessionActions = const [],
     this.turnNotes = const [],
+    this.turnNoteItems = const [],
+    this.settingsItems = const [],
+    this.chatHeaderActions = const [],
+    this.emptyStateStarters = const [],
+    this.quickPanelEntries = const [],
+    this.drawerShortcuts = const [],
+    this.drawerSessionBadges = const [],
+    this.overviewCards = const [],
+    this.filesActions = const [],
+    this.diffActions = const [],
+    this.artifactsActions = const [],
+    this.terminalToolbar = const [],
+    this.composerCommands = const [],
+    this.composerMentions = const [],
+    this.messageFences = const [],
+    this.composerDocks = const [],
+    this.themes = const [],
+    this.canvases = const [],
     this.issues = const [],
     this.capabilities = const {},
     this.media = const [],
@@ -407,6 +1164,7 @@ class DshGoPlugin {
       for (final item in asListOrEmpty(contributes[key])) ?parse(item),
     ];
     final state = asString(map['state']) ?? 'ok';
+    final turnNoteItems = list(DshGoSurfaces.turnNote, DshGoTurnNote.fromJson);
     return DshGoPlugin(
       pkg: pkg,
       version: asString(map['version']),
@@ -422,11 +1180,29 @@ class DshGoPlugin {
       composerTools: list(DshGoSurfaces.composerTools, DshGoAction.fromJson),
       sessionActions: list(DshGoSurfaces.sessionActions, DshGoAction.fromJson),
       turnNotes: [
-        for (final item in asListOrEmpty(contributes[DshGoSurfaces.turnNote]))
-          if (asMap(item) case final note? when asBool(note['ready']) ?? false) ?asString(note['id']),
+        for (final note in turnNoteItems)
+          if (note.ready) note.id,
       ],
+      turnNoteItems: turnNoteItems,
+      settingsItems: list(DshGoSurfaces.settingsItems, DshGoSettingsItem.fromJson),
+      chatHeaderActions: list(DshGoSurfaces.chatHeaderActions, DshGoAction.fromJson),
+      emptyStateStarters: list(DshGoSurfaces.emptyStateStarters, DshGoStarter.fromJson),
+      quickPanelEntries: list(DshGoSurfaces.quickPanelEntries, DshGoAction.fromJson),
+      drawerShortcuts: list(DshGoSurfaces.drawerShortcuts, DshGoAction.fromJson),
+      drawerSessionBadges: list(DshGoSurfaces.drawerSessionBadge, DshGoSessionBadge.fromJson),
+      overviewCards: list(DshGoSurfaces.overviewCards, DshGoOverviewCard.fromJson),
+      filesActions: list(DshGoSurfaces.filesActions, DshGoAction.fromJson),
+      diffActions: list(DshGoSurfaces.diffActions, DshGoAction.fromJson),
+      artifactsActions: list(DshGoSurfaces.artifactsActions, DshGoAction.fromJson),
+      terminalToolbar: list(DshGoSurfaces.terminalToolbar, DshGoAction.fromJson),
+      composerCommands: list(DshGoSurfaces.composerCommands, DshGoCommand.fromJson),
+      composerMentions: list(DshGoSurfaces.composerMentions, DshGoMentionSource.fromJson),
+      messageFences: list(DshGoSurfaces.messageFences, DshGoFence.fromJson),
+      composerDocks: list(DshGoSurfaces.composerDocks, DshGoDock.fromJson),
+      themes: list(DshGoSurfaces.themes, DshGoThemeContribution.fromJson),
+      canvases: list(DshGoSurfaces.canvases, DshGoCanvasContribution.fromJson),
       issues: [for (final item in asListOrEmpty(map['issues'])) ?DshGoIssue.fromJson(item)],
-      capabilities: asStringList(map['capabilities']).where(dshGoFeatures.contains).toSet(),
+      capabilities: asStringList(map['capabilities']).where(dshGoManifestCapabilities.contains).toSet(),
       media: list('media', dshGoResourceId).take(2).toList(),
       micro: list('micro', dshGoResourceId).take(2).toList(),
       overlays: list('overlays', DshGoOverlay.fromJson).take(2).toList(),
@@ -440,7 +1216,7 @@ class DshGoPlugin {
   final String? title;
   final String? icon;
 
-  /// `draft`, `clipboard`, `message` (§1.4).
+  /// `draft`, `clipboard`, `message`, `diff` (§1.4).
   final Set<String> wants;
 
   /// `ok`, `degraded`, `unsupported`, `needs-app`, `invalid`.
@@ -450,6 +1226,26 @@ class DshGoPlugin {
   final List<DshGoAction> composerTools;
   final List<DshGoAction> sessionActions;
   final List<String> turnNotes;
+  final List<DshGoTurnNote> turnNoteItems;
+
+  /// NA v1.5 contributions.
+  final List<DshGoSettingsItem> settingsItems;
+  final List<DshGoAction> chatHeaderActions;
+  final List<DshGoStarter> emptyStateStarters;
+  final List<DshGoAction> quickPanelEntries;
+  final List<DshGoAction> drawerShortcuts;
+  final List<DshGoSessionBadge> drawerSessionBadges;
+  final List<DshGoOverviewCard> overviewCards;
+  final List<DshGoAction> filesActions;
+  final List<DshGoAction> diffActions;
+  final List<DshGoAction> artifactsActions;
+  final List<DshGoAction> terminalToolbar;
+  final List<DshGoCommand> composerCommands;
+  final List<DshGoMentionSource> composerMentions;
+  final List<DshGoFence> messageFences;
+  final List<DshGoDock> composerDocks;
+  final List<DshGoThemeContribution> themes;
+  final List<DshGoCanvasContribution> canvases;
 
   /// [state] is `ok`: the native part shows. Otherwise the contributions are
   /// empty and the app falls back to the web.
@@ -460,8 +1256,9 @@ class DshGoPlugin {
   final List<DshGoPanel> panels;
   final List<DshGoIssue> issues;
 
-  /// v1.2 declarations (empty for v1.1 plugins): the capabilities, and the
-  /// ids of its media, micro channels and overlays.
+  /// Declared capabilities (`audio`, `voice`, `micro`, `overlay`, `files`,
+  /// `host-root`, `canvas`, `hooks`, `before-send`, `attach`), plus media,
+  /// micro channel and overlay declarations.
   final Set<String> capabilities;
   final List<String> media;
   final List<String> micro;
@@ -569,8 +1366,10 @@ class DshGoInvocation {
     this.draft,
     this.clipboard,
     this.message,
+    this.diff,
     this.locale,
     this.stream,
+    this.promptId,
     this.userGesture,
   });
 
@@ -579,13 +1378,13 @@ class DshGoInvocation {
   /// The contribution's id (the panel's id for a tap inside a panel).
   final String id;
 
-  /// `composer.actions`, `message.actions`, `composer.strip`, `panel`.
+  /// Surface wire name (`composer.actions`, `panel`, `canvas`, …).
   final String surface;
 
-  /// A panel control's action name.
+  /// A panel control's action name, or the prompt callback action.
   final String? action;
 
-  /// A panel control's value (a choice, `{confirmed}`, the button's args).
+  /// A panel control's value (a choice, `{confirmed}`, the button's args, prompt values).
   final Object? value;
   final DshGoScope scope;
 
@@ -597,17 +1396,23 @@ class DshGoInvocation {
 
   /// `context.message` (`wants: message`, message-menu taps only).
   final String? message;
+
+  /// `context.diff` (`wants: diff`, `diff.actions` taps only, ≤ 16 KiB).
+  final String? diff;
   final String? locale;
 
   /// The stream connection (`welcome.conn`) a deferred result comes back on
   /// (v1.1).
   final String? stream;
 
+  /// Bridge-issued single-use prompt callback id (v1.5).
+  final String? promptId;
+
   /// v1.3: direct tap/submit only, never throttled changes or callbacks.
   final bool? userGesture;
 
   Map<String, Object?> toJson() {
-    final context = {'draft': ?draft, 'clipboard': ?clipboard, 'message': ?message};
+    final context = {'draft': ?draft, 'clipboard': ?clipboard, 'message': ?message, 'diff': ?diff};
     return {
       'v': dshGoProtocol,
       'pkg': pkg,
@@ -619,6 +1424,7 @@ class DshGoInvocation {
       if (context.isNotEmpty) 'context': context,
       'locale': ?locale,
       'stream': ?stream,
+      'promptId': ?promptId,
       'userGesture': ?userGesture,
     };
   }
@@ -862,8 +1668,7 @@ extension DshGoApi on DshClient {
     if (!dshGoValidId(id) || lease.isEmpty || lease.length > 256) {
       throw ArgumentError('invalid media reference');
     }
-    String segments(String s) => s.split('/').map((p) => Uri.encodeComponent(p).replaceAll('%40', '@')).join('/');
-    final path = '/dsh-go/v1/media/${segments(pkg)}/${Uri.encodeComponent(id)}';
+    final path = '/dsh-go/v1/media/${_encodeSegments(pkg)}/${Uri.encodeComponent(id)}';
     final response = await _dshGoConnection(
       path,
     ).getBounded(path, query: {'lease': lease, 'key': ?key}, maxBytes: maxBytes, timeout: timeout);
@@ -875,12 +1680,267 @@ extension DshGoApi on DshClient {
     return DshGoMedia(response.body, type);
   }
 
+  /// `POST /dsh-go/v1/mentions/query`: fetches `@` mention candidates from
+  /// matching plugins. Returns empty results on 404 (older bridge).
+  Future<DshGoMentionResult> queryDshGoMentions({
+    required String query,
+    String? prefix,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+    Duration timeout = const Duration(milliseconds: 1500),
+  }) async {
+    final response = await _dshGoConnection(dshGoMentionsQueryPath).postJson(dshGoMentionsQueryPath, {
+      'v': dshGoProtocol,
+      'query': query,
+      'prefix': ?prefix,
+      'scope': scope.toJson(),
+      'locale': ?locale,
+    }, timeout: timeout);
+    if (response.statusCode == 404) return DshGoMentionResult.empty;
+    if (response.statusCode != 200) throw _dshGoHttpError(dshGoMentionsQueryPath, response);
+    final body = asMap(tryDecodeJson(response.text));
+    if (body == null) throw const DshProtocolException('$dshGoMentionsQueryPath: not an object');
+    _dshGoVersion(dshGoMentionsQueryPath, body['v']);
+    return DshGoMentionResult.fromJson(body);
+  }
+
+  /// `POST /dsh-go/v1/fence/render`: renders one closed fenced block into a
+  /// declarative v2 view snapshot.
+  Future<DshGoFenceResult> renderDshGoFence({
+    required String pkg,
+    required String id,
+    required String language,
+    required String content,
+    DshGoScope scope = DshGoScope.none,
+    String? locale,
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (!dshGoValidId(id)) throw ArgumentError('invalid fence id');
+    final response = await _dshGoConnection(dshGoFenceRenderPath).postJson(dshGoFenceRenderPath, {
+      'v': dshGoProtocol,
+      'pkg': pkg,
+      'id': id,
+      'language': language,
+      'content': content,
+      'scope': scope.toJson(),
+      'locale': ?locale,
+    }, timeout: timeout);
+    if (response.statusCode != 200) throw _dshGoHttpError(dshGoFenceRenderPath, response);
+    final body = asMap(tryDecodeJson(response.text));
+    if (body == null) throw const DshProtocolException('$dshGoFenceRenderPath: not an object');
+    _dshGoVersion(dshGoFenceRenderPath, body['v']);
+    return DshGoFenceResult.fromJson(body, pkg: pkg, id: id, bytes: response.body.length);
+  }
+
+  /// `POST /dsh-go/v1/hooks/before-send`: runs explicitly authorized
+  /// before-send hooks with a strict client-side timeout (default 300 ms).
+  /// Any timeout, transport failure or malformed answer fails open so chat
+  /// sending is never blocked by a misbehaving plugin.
+  Future<DshGoBeforeSendResult> runDshGoBeforeSend({
+    required List<String> plugins,
+    required String text,
+    DshGoScope scope = DshGoScope.none,
+    List<DshGoAttachmentMeta> attachments = const [],
+    String? locale,
+    Duration timeout = dshGoBeforeSendDefaultTimeout,
+  }) async {
+    if (plugins.isEmpty) return DshGoBeforeSendResult.allowed;
+    final bounded = plugins.take(4).toList(growable: false);
+    try {
+      final response = await _dshGoConnection(dshGoBeforeSendPath)
+          .postJson(dshGoBeforeSendPath, {
+            'v': dshGoProtocol,
+            'plugins': bounded,
+            'scope': scope.toJson(),
+            'text': text,
+            if (attachments.isNotEmpty) 'attachments': [for (final a in attachments.take(16)) a.toJson()],
+            'locale': ?locale,
+          }, timeout: timeout)
+          .timeout(timeout);
+      if (response.statusCode != 200) return DshGoBeforeSendResult.allowed;
+      final body = asMap(tryDecodeJson(response.text));
+      if (body == null || asInt(body['v']) != dshGoProtocol || body['allow'] is! bool) {
+        return DshGoBeforeSendResult.allowed;
+      }
+      return DshGoBeforeSendResult.fromJson(body);
+    } on TimeoutException {
+      return DshGoBeforeSendResult(allow: true, timedOut: bounded);
+    } on DshTransportException catch (e) {
+      if (e.cause is TimeoutException) return DshGoBeforeSendResult(allow: true, timedOut: bounded);
+      return DshGoBeforeSendResult.allowed;
+    } catch (_) {
+      return DshGoBeforeSendResult.allowed;
+    }
+  }
+
+  /// `POST /dsh-go/v1/hooks/event`: HTTP fallback for read-only app lifecycle
+  /// events (`session.opened`, `app.foreground`). Fails silently.
+  Future<bool> sendDshGoLifecycleEvent(
+    String event, {
+    DshGoScope scope = DshGoScope.none,
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (!dshGoLifecycleEvents.contains(event)) return false;
+    try {
+      final scopeJson = scope.toJson();
+      final response = await _dshGoConnection(dshGoHooksEventPath).postJson(dshGoHooksEventPath, {
+        'v': dshGoProtocol,
+        'event': event,
+        if (scopeJson.isNotEmpty) 'scope': scopeJson,
+      }, timeout: timeout);
+      return response.statusCode == 204 || response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Reads bytes for an `attach` effect (`stage:<token>` or `asset:<rel>`),
+  /// strictly bounded (default 8 MiB) with no redirects.
+  Future<DshGoBinary> readDshGoAttachment(
+    String pkg, {
+    required String src,
+    String? stream,
+    int maxBytes = dshGoAttachmentMaxBytes,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final String path;
+    Map<String, String>? query;
+    if (src.startsWith('stage:')) {
+      final token = src.substring(6);
+      if (!RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(token) || stream == null || stream.isEmpty) {
+        throw ArgumentError('invalid staged attachment reference');
+      }
+      path = '$dshGoAttachmentsPath/${_encodeSegments(pkg)}/$token';
+      query = {'stream': stream};
+    } else if (src.startsWith('asset:')) {
+      final rel = src.substring(6);
+      if (!_validRelPath(rel)) throw ArgumentError('invalid asset attachment path');
+      path = '$dshGoAssetsPath/${_encodeSegments(pkg)}/${_encodeSegments(rel)}';
+    } else {
+      throw ArgumentError('unsupported attachment src');
+    }
+    final response = await _dshGoConnection(path).getBounded(path, query: query, maxBytes: maxBytes, timeout: timeout);
+    if (response.statusCode != 200) throw _dshGoHttpError(path, response);
+    if (response.body.isEmpty) throw DshProtocolException('$path: empty attachment');
+    return DshGoBinary(
+      response.body,
+      response.contentType.isEmpty ? 'application/octet-stream' : response.contentType,
+    );
+  }
+
+  /// `GET /dsh-go/v1/canvas/<pkg>/<id>/_manifest`: lists all static files in a
+  /// plugin's offline canvas bundle.
+  Future<DshGoCanvasManifest> fetchCanvasManifest(
+    String pkg,
+    String id, {
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    if (!dshGoValidId(id)) throw ArgumentError('invalid canvas id');
+    final path = '$dshGoCanvasPath/${_encodeSegments(pkg)}/${Uri.encodeComponent(id)}/_manifest';
+    final response = await _dshGoConnection(
+      path,
+    ).getBounded(path, maxBytes: 256 * 1024, autoUncompress: true, timeout: timeout);
+    if (response.statusCode != 200) throw _dshGoHttpError(path, response);
+    final body = asMap(tryDecodeJson(response.text));
+    if (body == null) throw DshProtocolException('$path: not a canvas manifest');
+    _dshGoVersion(path, body['v']);
+    final parsed = DshGoCanvasManifest.fromJson(body, pkg: pkg, id: id);
+    if (parsed == null) throw DshProtocolException('$path: invalid canvas manifest');
+    return parsed;
+  }
+
+  /// `GET /dsh-go/v1/canvas/<pkg>/<id>/<relPath>`: downloads one static asset
+  /// of an offline canvas bundle (bounded, no redirects).
+  Future<DshGoBinary> fetchCanvasAsset(
+    String pkg,
+    String id,
+    String relPath, {
+    int maxBytes = dshGoCanvasFileMaxBytes,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    if (!dshGoValidId(id) || !_validRelPath(relPath)) throw ArgumentError('invalid canvas asset path');
+    final path = '$dshGoCanvasPath/${_encodeSegments(pkg)}/${Uri.encodeComponent(id)}/${_encodeSegments(relPath)}';
+    final response = await _dshGoConnection(path).getBounded(path, maxBytes: maxBytes, timeout: timeout);
+    if (response.statusCode != 200) throw _dshGoHttpError(path, response);
+    return DshGoBinary(
+      response.body,
+      response.contentType.isEmpty ? 'application/octet-stream' : response.contentType,
+    );
+  }
+
+  /// `DELETE /dsh-go/v1/storage/<pkg>`: clears a plugin's private KV storage.
+  Future<bool> deleteDshGoStorage(String pkg, {Duration timeout = const Duration(seconds: 8)}) async {
+    if (pkg.isEmpty) throw ArgumentError('empty pkg');
+    final path = '$dshGoStoragePath/${_encodeSegments(pkg)}';
+    final connection = _dshGoConnection(path);
+    final response = await _deleteBounded(connection, path, timeout: timeout);
+    if (response.statusCode == 404) return false;
+    if (response.statusCode != 200 && response.statusCode != 204) throw _dshGoHttpError(path, response);
+    final body = asMap(tryDecodeJson(response.text));
+    return asBool(body?['deleted']) ?? true;
+  }
+
   DshConnection _dshGoConnection(String path) {
     final carrier = this.carrier;
     if (carrier is! DshHttpCarrier) {
       throw DshRemoteException('dsh-go/unsupported', 'This connection cannot reach the dsh-go bridge', {'path': path});
     }
     return carrier.connection;
+  }
+}
+
+/// Authenticated single-shot DELETE without touching [DshConnection] internals.
+Future<DshHttpResponse> _deleteBounded(
+  DshConnection connection,
+  String path, {
+  required Duration timeout,
+  int maxBytes = 16 * 1024,
+}) async {
+  final uri = connection.resolve(path);
+  final http = HttpClient()
+    ..connectionTimeout = connection.connectTimeout
+    ..autoUncompress = true;
+  var timedOut = false;
+  final deadline = Timer(timeout, () {
+    timedOut = true;
+    http.close(force: true);
+  });
+  try {
+    final req = await http.openUrl('DELETE', uri);
+    req.followRedirects = false;
+    req.persistentConnection = false;
+    final host = connection.hostHeader ?? (uri.hasPort ? '${uri.host}:${uri.port}' : uri.host);
+    req.headers.set(HttpHeaders.hostHeader, host);
+    if (connection.cookie != null) req.headers.set(HttpHeaders.cookieHeader, connection.cookie!.header);
+    final response = await req.close();
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      throw DshHttpException(response.statusCode, 'DELETE ${uri.path}: redirects are not followed');
+    }
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in response) {
+      if (builder.length + chunk.length > maxBytes) {
+        throw DshProtocolException('DELETE ${uri.path}: body exceeds $maxBytes bytes');
+      }
+      builder.add(chunk);
+    }
+    if (timedOut) throw TimeoutException('DELETE timed out', timeout);
+    final type = response.headers.contentType;
+    return DshHttpResponse(
+      response.statusCode,
+      type == null ? '' : '${type.primaryType}/${type.subType}'.toLowerCase(),
+      builder.takeBytes(),
+    );
+  } on DshException {
+    rethrow;
+  } catch (error) {
+    if (timedOut || error is TimeoutException) throw DshTransportException('DELETE ${uri.path} timed out', error);
+    if (error is SocketException) throw DshTransportException('DELETE ${uri.path} failed: ${error.message}', error);
+    if (error is HttpException) throw DshTransportException('DELETE ${uri.path} failed: ${error.message}', error);
+    if (error is HandshakeException) throw DshTransportException('TLS handshake failed: ${error.message}', error);
+    rethrow;
+  } finally {
+    deadline.cancel();
+    http.close(force: true);
   }
 }
 
@@ -1005,11 +2065,486 @@ class _IoSocket implements DshGoSocket {
 // v1.2 capabilities (§11): optional, only with features
 // -----------------------------------------------------------------------------
 
-/// The v1.2 capabilities: `audio` (a finite clip the plugin makes on the
-/// Host), `voice` (speech activity, detected in the app), `micro` (a small
-/// caption channel), `overlay` (one floating caption line).
-/// v1.3 adds `files` (a user-selected read-only content snapshot).
-const dshGoFeatures = {'audio', 'voice', 'micro', 'overlay', 'files'};
+/// Capabilities a plugin may declare in `manifest.capabilities`.
+const dshGoManifestCapabilities = {
+  'audio',
+  'voice',
+  'micro',
+  'overlay',
+  'files',
+  'host-root',
+  'canvas',
+  'hooks',
+  'before-send',
+  'attach',
+};
+
+/// All negotiated `features` (`contributions?features=` & WS `hello.features`):
+/// manifest capabilities plus app-only render flags (`prompt`, `open-params`).
+const dshGoFeatures = {...dshGoManifestCapabilities, 'prompt', 'open-params'};
+
+/// Allowed read-only upward lifecycle events sent over WS or `POST /hooks/event`.
+const dshGoLifecycleEvents = {'session.opened', 'app.foreground'};
+
+/// Allowed `prompt` field kinds (password fields are forbidden by protocol).
+const dshGoPromptFieldKinds = {'text', 'number', 'toggle', 'select'};
+
+/// Binary payload read from a bounded bridge route (attachments, canvas assets).
+class DshGoBinary {
+  const DshGoBinary(this.bytes, this.contentType);
+
+  final Uint8List bytes;
+  final String contentType;
+}
+
+/// One candidate returned by `POST /dsh-go/v1/mentions/query`.
+class DshGoMentionItem {
+  const DshGoMentionItem({
+    required this.pkg,
+    required this.id,
+    required this.prefix,
+    required this.label,
+    required this.insertText,
+    this.detail,
+    this.icon,
+  });
+
+  static DshGoMentionItem? fromJson(Object? json) {
+    final map = asMap(json);
+    final pkg = asString(map?['pkg']);
+    final id = asString(map?['id']);
+    final prefix = asString(map?['prefix']);
+    final label = asString(map?['label']);
+    final insertText = asString(map?['insertText']);
+    if (map == null ||
+        pkg == null ||
+        pkg.isEmpty ||
+        id == null ||
+        id.isEmpty ||
+        prefix == null ||
+        prefix.isEmpty ||
+        label == null ||
+        label.isEmpty ||
+        insertText == null ||
+        insertText.isEmpty) {
+      return null;
+    }
+    return DshGoMentionItem(
+      pkg: pkg,
+      id: id,
+      prefix: prefix,
+      label: label,
+      insertText: insertText,
+      detail: asString(map['detail']),
+      icon: asString(map['icon']),
+    );
+  }
+
+  final String pkg;
+  final String id;
+  final String prefix;
+  final String label;
+  final String insertText;
+  final String? detail;
+  final String? icon;
+}
+
+/// Aggregated response of `POST /dsh-go/v1/mentions/query`.
+class DshGoMentionResult {
+  const DshGoMentionResult({this.items = const [], this.timedOut = const []});
+
+  static const empty = DshGoMentionResult();
+
+  static DshGoMentionResult fromJson(JsonMap map) => DshGoMentionResult(
+    items: List.unmodifiable([for (final item in asListOrEmpty(map['items'])) ?DshGoMentionItem.fromJson(item)]),
+    timedOut: List.unmodifiable(asStringList(map['timedOut'])),
+  );
+
+  final List<DshGoMentionItem> items;
+  final List<String> timedOut;
+}
+
+/// Response of `POST /dsh-go/v1/fence/render`.
+class DshGoFenceResult {
+  const DshGoFenceResult({
+    required this.pkg,
+    required this.id,
+    this.view,
+    this.data,
+    this.rev,
+    this.bytes = 0,
+    this.nodes = 0,
+    this.depth = 0,
+    this.issues = const [],
+  });
+
+  static DshGoFenceResult fromJson(JsonMap map, {required String pkg, required String id, int bytes = 0}) {
+    final stats = asMap(map['stats']);
+    return DshGoFenceResult(
+      pkg: asString(map['pkg']) ?? pkg,
+      id: asString(map['id']) ?? id,
+      view: map['view'],
+      data: map['data'],
+      rev: asString(map['rev']),
+      bytes: asInt(stats?['bytes']) ?? bytes,
+      nodes: asInt(stats?['nodes']) ?? 0,
+      depth: asInt(stats?['depth']) ?? 0,
+      issues: List.unmodifiable([for (final item in asListOrEmpty(map['issues'])) ?DshGoIssue.fromJson(item)]),
+    );
+  }
+
+  final String pkg;
+  final String id;
+  final Object? view;
+  final Object? data;
+  final String? rev;
+  final int bytes;
+  final int nodes;
+  final int depth;
+  final List<DshGoIssue> issues;
+}
+
+/// Attachment metadata (never raw bytes) sent to `POST /dsh-go/v1/hooks/before-send`.
+class DshGoAttachmentMeta {
+  const DshGoAttachmentMeta({required this.name, required this.bytes, this.mediaType});
+
+  final String name;
+  final int bytes;
+  final String? mediaType;
+
+  JsonMap toJson() => {'name': name, 'bytes': bytes, 'mediaType': ?mediaType};
+}
+
+/// Response of `POST /dsh-go/v1/hooks/before-send`.
+class DshGoBeforeSendResult {
+  const DshGoBeforeSendResult({
+    required this.allow,
+    this.modifiedText,
+    this.warning,
+    this.confirmPrompt,
+    this.byPkg,
+    this.timedOut = const [],
+  });
+
+  static const allowed = DshGoBeforeSendResult(allow: true);
+
+  static DshGoBeforeSendResult fromJson(JsonMap map) {
+    final allow = asBool(map['allow']);
+    if (allow == null) return allowed;
+    return DshGoBeforeSendResult(
+      allow: allow,
+      modifiedText: asString(map['modifiedText']),
+      warning: asString(map['warning']),
+      confirmPrompt: asString(map['confirmPrompt']),
+      byPkg: asString(map['byPkg']),
+      timedOut: List.unmodifiable(asStringList(map['timedOut'])),
+    );
+  }
+
+  final bool allow;
+  final String? modifiedText;
+  final String? warning;
+  final String? confirmPrompt;
+  final String? byPkg;
+  final List<String> timedOut;
+}
+
+/// One static file entry in a canvas `_manifest`.
+class DshGoCanvasFile {
+  const DshGoCanvasFile({required this.path, required this.bytes, required this.mediaType});
+
+  static DshGoCanvasFile? fromJson(Object? json) {
+    final map = asMap(json);
+    final path = asString(map?['path']);
+    final bytes = asInt(map?['bytes']);
+    if (map == null || path == null || !_validRelPath(path) || bytes == null || bytes < 0) return null;
+    return DshGoCanvasFile(
+      path: path,
+      bytes: bytes,
+      mediaType: asString(map['mediaType']) ?? 'application/octet-stream',
+    );
+  }
+
+  final String path;
+  final int bytes;
+  final String mediaType;
+}
+
+/// Response of `GET /dsh-go/v1/canvas/<pkg>/<id>/_manifest`.
+class DshGoCanvasManifest {
+  const DshGoCanvasManifest({
+    required this.pkg,
+    required this.id,
+    required this.entry,
+    required this.files,
+    required this.totalBytes,
+  });
+
+  static DshGoCanvasManifest? fromJson(JsonMap map, {required String pkg, required String id}) {
+    final entry = asString(map['entry']);
+    final rawFiles = asList(map['files']);
+    if (entry == null || !_validRelPath(entry) || rawFiles == null) return null;
+    final files = [for (final item in rawFiles) ?DshGoCanvasFile.fromJson(item)];
+    if (files.length != rawFiles.length || files.isEmpty || files.length > 50) return null;
+    final sum = files.fold<int>(0, (acc, f) => acc + f.bytes);
+    final total = asInt(map['totalBytes']) ?? sum;
+    if (total < 0 || total > dshGoCanvasTotalMaxBytes || sum > dshGoCanvasTotalMaxBytes) return null;
+    return DshGoCanvasManifest(
+      pkg: asString(map['pkg']) ?? pkg,
+      id: asString(map['id']) ?? id,
+      entry: entry,
+      files: List.unmodifiable(files),
+      totalBytes: total,
+    );
+  }
+
+  final String pkg;
+  final String id;
+  final String entry;
+  final List<DshGoCanvasFile> files;
+  final int totalBytes;
+}
+
+/// Wire model for a v1.5 `attach` effect (`{ type: "attach", src, name, mediaType?, bytes? }`).
+class DshGoAttachEffect {
+  const DshGoAttachEffect({required this.src, required this.name, this.mediaType, this.bytes});
+
+  static DshGoAttachEffect? fromJson(Object? value) {
+    final map = asMap(value);
+    if (map == null || asString(map['type']) != 'attach') return null;
+    final src = asString(map['src']);
+    final name = asString(map['name']);
+    final bytes = asInt(map['bytes']);
+    final trimmedName = name?.trim();
+    if (src == null || trimmedName == null || trimmedName.isEmpty || trimmedName.runes.length > 128) return null;
+    if (bytes != null && (bytes < 1 || bytes > dshGoAttachmentMaxBytes)) return null;
+    if (src.startsWith('stage:')) {
+      if (!RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(src.substring(6))) return null;
+    } else if (src.startsWith('asset:')) {
+      if (!_validRelPath(src.substring(6))) return null;
+    } else {
+      return null;
+    }
+    return DshGoAttachEffect(src: src, name: trimmedName, mediaType: asString(map['mediaType']), bytes: bytes);
+  }
+
+  final String src;
+  final String name;
+  final String? mediaType;
+  final int? bytes;
+
+  bool get isStage => src.startsWith('stage:');
+  bool get isAsset => src.startsWith('asset:');
+
+  JsonMap toJson() => {'type': 'attach', 'src': src, 'name': name, 'mediaType': ?mediaType, 'bytes': ?bytes};
+
+  @override
+  bool operator ==(Object other) =>
+      other is DshGoAttachEffect &&
+      other.src == src &&
+      other.name == name &&
+      other.mediaType == mediaType &&
+      other.bytes == bytes;
+
+  @override
+  int get hashCode => Object.hash(src, name, mediaType, bytes);
+}
+
+/// Wire model for a parameterized v1.5 `open` effect (`page`, `panel:<id>`, `canvas:<id>`).
+class DshGoOpenEffect {
+  const DshGoOpenEffect({this.page, this.panel, this.canvas, this.params = const {}});
+
+  static DshGoOpenEffect? fromJson(Object? value) {
+    final map = asMap(value);
+    if (map == null) return null;
+    final Object? rawTarget;
+    if (asString(map['type']) == 'open') {
+      rawTarget = map;
+    } else if (map.length == 1 && map.containsKey('open')) {
+      final inner = map['open'];
+      rawTarget = inner is String ? {'page': inner} : asMap(inner);
+    } else {
+      return null;
+    }
+    final target = asMap(rawTarget);
+    if (target == null) return null;
+    final rawParams = asMap(target['params']);
+    final params = <String, Object?>{};
+    if (rawParams != null) {
+      for (final MapEntry(:key, :value) in rawParams.entries) {
+        if (value is String || value is num || value is bool) params[key] = value;
+      }
+    }
+    final panel = asString(target['panel']);
+    if (panel != null && panel.isNotEmpty) {
+      return DshGoOpenEffect(panel: panel, params: Map.unmodifiable(params));
+    }
+    final canvas = asString(target['canvas']);
+    if (canvas != null && canvas.isNotEmpty) {
+      return DshGoOpenEffect(canvas: canvas, params: Map.unmodifiable(params));
+    }
+    final page = asString(target['page']);
+    if (page == null || page.isEmpty) return null;
+    if (page.startsWith('panel:') && page.length > 6) {
+      return DshGoOpenEffect(panel: page.substring(6), params: Map.unmodifiable(params));
+    }
+    if (page.startsWith('canvas:') && page.length > 7) {
+      return DshGoOpenEffect(canvas: page.substring(7), params: Map.unmodifiable(params));
+    }
+    return DshGoOpenEffect(page: page, params: Map.unmodifiable(params));
+  }
+
+  final String? page;
+  final String? panel;
+  final String? canvas;
+  final Map<String, Object?> params;
+}
+
+/// One field inside a v1.5 `prompt` effect (1–3 fields; no password fields).
+class DshGoPromptField {
+  const DshGoPromptField({
+    required this.name,
+    required this.kind,
+    required this.label,
+    this.placeholder,
+    this.required = false,
+    this.defaultValue,
+    this.maxLength,
+    this.min,
+    this.max,
+    this.options = const [],
+  });
+
+  static DshGoPromptField? fromJson(Object? json) {
+    final map = asMap(json);
+    final name = asString(map?['name']);
+    final kind = asString(map?['type']);
+    final label = asString(map?['label']);
+    if (map == null ||
+        name == null ||
+        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$').hasMatch(name) ||
+        kind == null ||
+        !dshGoPromptFieldKinds.contains(kind) ||
+        label == null ||
+        label.trim().isEmpty) {
+      return null;
+    }
+    final options = [for (final item in asListOrEmpty(map['options'])) ?DshGoOption.fromJson(item)];
+    if (kind == 'select' && (options.isEmpty || options.length > 12)) return null;
+    final maxLength = asInt(map['maxLength']);
+    return DshGoPromptField(
+      name: name,
+      kind: kind,
+      label: label.trim(),
+      placeholder: asString(map['placeholder']),
+      required: asBool(map['required']) ?? false,
+      defaultValue: map['default'],
+      maxLength: maxLength?.clamp(1, 500),
+      min: map['min'] is num ? (map['min'] as num).toDouble() : null,
+      max: map['max'] is num ? (map['max'] as num).toDouble() : null,
+      options: List.unmodifiable(options),
+    );
+  }
+
+  final String name;
+  final String kind;
+  final String label;
+  final String? placeholder;
+  final bool required;
+  final Object? defaultValue;
+  final int? maxLength;
+  final double? min;
+  final double? max;
+  final List<DshGoOption> options;
+}
+
+/// Wire model for a v1.5 `prompt` effect (`{ type: "prompt", action, title, fields[1..3], promptId? }`).
+class DshGoPromptEffect {
+  const DshGoPromptEffect({
+    required this.action,
+    required this.title,
+    required this.fields,
+    this.description,
+    this.submitLabel,
+    this.promptId,
+  });
+
+  static DshGoPromptEffect? fromJson(Object? value) {
+    final map = asMap(value);
+    if (map == null || asString(map['type']) != 'prompt') return null;
+    final action = asString(map['action']);
+    final title = asString(map['title']);
+    final rawFields = asList(map['fields']);
+    if (action == null ||
+        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$').hasMatch(action) ||
+        title == null ||
+        title.trim().isEmpty ||
+        rawFields == null ||
+        rawFields.isEmpty ||
+        rawFields.length > 3) {
+      return null;
+    }
+    final fields = <DshGoPromptField>[];
+    final seen = <String>{};
+    for (final raw in rawFields) {
+      final parsed = DshGoPromptField.fromJson(raw);
+      if (parsed == null || !seen.add(parsed.name)) return null;
+      fields.add(parsed);
+    }
+    final promptId = asString(map['promptId']);
+    if (promptId != null && !RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(promptId)) return null;
+    return DshGoPromptEffect(
+      action: action,
+      title: title.trim(),
+      description: asString(map['description'])?.trim(),
+      submitLabel: asString(map['submitLabel'])?.trim(),
+      fields: List.unmodifiable(fields),
+      promptId: promptId,
+    );
+  }
+
+  final String action;
+  final String title;
+  final String? description;
+  final String? submitLabel;
+  final List<DshGoPromptField> fields;
+  final String? promptId;
+}
+
+/// Closed set of allowed `op` values for a v1.4 `hostRoot` effect.
+const dshGoHostRootOps = {'authorize', 'terminal', 'settings'};
+
+/// A v1.4 `hostRoot` immediate UI-handoff effect (`{ type: "hostRoot", op }`).
+///
+/// Unknown ops or malformed payloads parse to null so callers drop them safely.
+class DshGoHostRootEffect {
+  const DshGoHostRootEffect(this.op);
+
+  static const authorize = 'authorize';
+  static const terminal = 'terminal';
+  static const settings = 'settings';
+
+  static DshGoHostRootEffect? fromJson(Object? value) {
+    final map = asMap(value);
+    if (map == null || asString(map['type']) != 'hostRoot') return null;
+    final op = asString(map['op']);
+    if (op == null || !dshGoHostRootOps.contains(op)) return null;
+    return DshGoHostRootEffect(op);
+  }
+
+  final String op;
+
+  JsonMap toJson() => {'type': 'hostRoot', 'op': op};
+
+  @override
+  bool operator ==(Object other) => other is DshGoHostRootEffect && other.op == op;
+
+  @override
+  int get hashCode => op.hashCode;
+
+  @override
+  String toString() => 'DshGoHostRootEffect($op)';
+}
 
 /// Media types a clip may have.
 const dshGoAudioTypes = {'audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/aac'};
@@ -1386,6 +2921,20 @@ class DshGoStream {
     }
     final short = reason == null ? null : String.fromCharCodes(reason.runes.take(120));
     _send({'t': 'cap.event', 'lease': lease, 'seq': seq, 'event': event, 'reason': ?short});
+    return true;
+  }
+
+  /// v1.5: sends one read-only app lifecycle event (`session.opened`,
+  /// `app.foreground`) over the open stream when `hooks` was negotiated.
+  bool lifecycleEvent(String event, {DshGoScope scope = DshGoScope.none}) {
+    if (_link != DshGoLink.open ||
+        conn == null ||
+        !dshGoLifecycleEvents.contains(event) ||
+        !negotiatedFeatures.contains('hooks')) {
+      return false;
+    }
+    final scopeJson = scope.toJson();
+    _send({'t': 'lifecycle.event', 'event': event, if (scopeJson.isNotEmpty) 'scope': scopeJson});
     return true;
   }
 

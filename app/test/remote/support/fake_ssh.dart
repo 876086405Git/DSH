@@ -70,7 +70,9 @@ class FakeChannel implements TunnelChannel {
   Stream<Uint8List> get stream => _out.stream;
 
   @override
-  StreamSink<List<int>> get sink => _in.sink;
+  Future<void> write(List<int> bytes) async => _in.sink.add(bytes);
+  @override
+  Future<void> end() => _in.sink.close();
 
   @override
   void destroy() {

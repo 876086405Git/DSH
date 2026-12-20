@@ -152,7 +152,7 @@ class NotifyPlugin :
             "live" -> {
                 val args = call.arguments as? Map<*, *>
                 val forceRefresh = call.argument<Boolean>("forceRefresh") == true
-                val locale = call.argument<String>("locale")?.takeIf { it == "zh" || it == "en" }
+                val locale = AppStrings.supportedLanguage(call.argument<String>("locale"))
                 if (locale != null) {
                     LiveActivity.refreshChannelIfExists(appContext, localeOverride = locale)
                 }
@@ -175,7 +175,7 @@ class NotifyPlugin :
             }
             "openLiveSettings" -> result.success(openLiveSettings())
             "updateChannels", "refreshLiveChannel" -> {
-                val locale = ((call.arguments as? Map<*, *>)?.get("locale") as? String)?.takeIf { it == "zh" || it == "en" }
+                val locale = AppStrings.supportedLanguage((call.arguments as? Map<*, *>)?.get("locale") as? String)
                 notifier.ensureChannels(localeOverride = locale)
                 result.success(null)
             }

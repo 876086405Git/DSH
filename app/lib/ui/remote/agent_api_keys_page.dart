@@ -13,7 +13,6 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_settings_state.dart';
-import '../../state/connection_state.dart';
 import '../bots/bot_sheets.dart' show confirmDelete;
 import '../common/fade_in.dart';
 import '../common/list_page_row.dart';
@@ -53,7 +52,7 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
   /// Runs [change] on the Host, then reads the keys again; the row keeps its
   /// spinner until the list shows the outcome.
   Future<bool> _run(String busy, Future<void> Function(AgentChannel channel) change) async {
-    final connection = ref.read(activeConnectionProvider).value;
+    final connection = ref.read(agentBackendsConnectionProvider);
     if (connection == null || _busy != null) return false;
     setState(() => _busy = busy);
     final channel = connection.client.openAgentChannel();
@@ -132,7 +131,7 @@ class _AgentApiKeysPageState extends ConsumerState<AgentApiKeysPage> {
         _id;
     final async = ref.watch(agentApiKeysProvider(_id));
     final keys = async.value;
-    final connected = ref.watch(activeConnectionProvider.select((c) => c.value != null));
+    final connected = ref.watch(agentBackendsConnectionProvider.select((c) => c != null));
     return AppPage.list(
       title: _endpoints ? l10n.agentEndpointsTitle : l10n.agentSettingsApi,
       subtitle: keys == null || _endpoints

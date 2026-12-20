@@ -1,6 +1,8 @@
-// The product host's sole --import. Install the OS-child-process boundary before
-// dependencies can capture builtin aliases. Keep sequential dynamic imports:
-// network bootstrap must finish before publication's dependencies are evaluated.
+// The product host's sole --import. Install the small-icu Intl.Segmenter guard
+// and OS-child-process boundary before dependencies can capture builtin aliases.
+// Keep sequential dynamic imports: network bootstrap must finish before
+// publication's dependencies are evaluated.
+await import('./intl-segmenter.mjs');
 await import('./process/child-process.mjs');
 const { installProcessGrantAuthority } = await import('./process/files/process-authority.mjs');
 installProcessGrantAuthority();

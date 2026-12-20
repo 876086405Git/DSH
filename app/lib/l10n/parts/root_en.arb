@@ -1,0 +1,63 @@
+{
+  "rootTerminalTitle": "Root terminal",
+  "rootTerminalRevokedTitle": "Root access was revoked",
+  "rootTerminalRevokedBody": "The Root plugin was turned off or removed, or the engine entered safe mode, so every Root process has ended. Turn the Root plugin back on to open it again.",
+  "rootTerminalDenied": "The root manager denied access",
+  "rootSettingsTitle": "Root access",
+  "rootSettingsProviders": "Unlocked by",
+  "rootSettingsAuthorized": "Root grant",
+  "rootSettingsAuthorizedYes": "Granted",
+  "rootSettingsAuthorizedNo": "Not granted",
+  "rootSettingsAuthorizedDone": "Root access granted",
+  "rootSettingsActivePty": "Running Root terminals",
+  "rootSettingsPolicy": "Confirming plugin requests",
+  "rootPolicyAskEveryTime": "Ask every time",
+  "rootPolicyAskForWrites": "Ask only for writes and commands",
+  "rootPolicyTimedSession": "Don't ask for 15 minutes",
+  "rootPolicyTimedSessionUntil": "Not asking until {time}; locking the screen ends it",
+  "@rootPolicyTimedSessionUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "rootSettingsBridge": "Let plugins make Root requests",
+  "rootSettingsBridgeHint": "When off, plugins can't send any Root request. When on, each request is still confirmed as set above.",
+  "rootSettingsOpenTerminal": "Open Root terminal",
+  "rootSettingsRevokeAll": "End all Root processes",
+  "rootSettingsRevoked": "All Root processes ended",
+  "rootSettingsFailed": "Didn't go through ({code})",
+  "@rootSettingsFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "rootAuthorizeRiskTitle": "Give DSH Go Root access?",
+  "rootAuthorizeRiskBody": "Your root manager will ask next. Once granted, enabled Root plugins can read and write system files and run commands as UID 0, still confirmed the way you set.",
+  "rootAuthorizeRiskAction": "Allow Root",
+  "rootPolicyRiskTitle": "Loosen confirmation for Root requests?",
+  "rootPolicyRiskBody": "Some Root actions from plugins will no longer ask you one by one. A mistake could break the system or leak data. You can switch back to asking every time whenever you like.",
+  "rootPolicyRiskAction": "Loosen confirmation",
+  "rootTerminalRiskTitle": "Open the Root terminal?",
+  "rootTerminalRiskBody": "This is this phone's UID 0 terminal, outside any sandbox. Every command acts on the system directly and could stop the phone from booting.",
+  "rootTerminalRiskAction": "Open Root terminal",
+  "androidShellRootRiskTitle": "Let AI Shell run commands as Root?",
+  "androidShellRootRiskBody": "Commands the AI starts will run as UID 0 and can change any system file. Each one still needs your confirmation; read it before you confirm.",
+  "androidShellRootRiskAction": "Use Root",
+  "selfUpdateRootRiskTitle": "Install the update silently with Root?",
+  "selfUpdateRootRiskBody": "This signature-checked update will be installed directly as UID 0, without the system's install prompt. Your root manager may ask first.",
+  "selfUpdateRootRiskAction": "Install with Root",
+  "androidShellRootBackend": "Root",
+  "androidShellErrorRootPluginRequired": "The Root plugin was turned off or removed. Turn it back on, or switch back to Shizuku / ADB.",
+  "androidShellErrorRootCancelled": "Root access was cancelled",
+  "androidShellErrorRootStartFailed": "The Root channel didn't start; check that the root manager granted access",
+  "androidShellRootHint": "The Root backend runs commands as UID 0, each still confirmed; it's available only while a Root plugin is enabled.",
+  "androidShellConnectRoot": "Connect the Root channel",
+  "androidShellRootAvailable": "Root plugin enabled",
+  "selfUpdateRoot": "Root",
+  "selfUpdateSecurityNoteRoot": "Every route is bound by signing and the system's security policy, and none promises to skip scans. The Root route comes from an enabled Root plugin; a failure never switches routes on its own.",
+  "selfUpdateRootHint": "Installs only verified updates of this app, as UID 0. Your root manager may ask for access."
+}

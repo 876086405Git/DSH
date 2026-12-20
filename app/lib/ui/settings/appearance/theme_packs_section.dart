@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../plugins/native/native_model.dart' show NativeTheme;
 import '../../../state/appearance_state.dart';
 import '../../../state/artifacts.dart' show filesChannelProvider;
 import '../../../state/workshop_catalog_state.dart';
@@ -18,6 +19,7 @@ import '../../../themes/theme_library.dart';
 import '../../common/app_sheet.dart';
 import '../../common/brief_notice.dart';
 import '../../common/list_page_row.dart';
+import '../../plugins/view/plugin_view.dart' show PluginMark;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../../workshop/workshop_screen.dart';
@@ -64,14 +66,49 @@ class ThemePacksSection extends ConsumerStatefulWidget {
 
 class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
   bool _busy = false;
+  String? _previewingPluginThemeId;
+  ThemePreviewOverrideController? _previewController;
 
-  Future<void> _selectPack(String? id) async {
-    await ThemeRevealHost.run(context, () => ref.read(appearanceProvider.notifier).selectThemePack(id));
+  @override
+  void dispose() {
+    final previewId = _previewingPluginThemeId;
+    final controller = _previewController;
+    _previewingPluginThemeId = null;
+    _previewController = null;
+    if (previewId != null && controller != null) {
+      unawaited(Future.microtask(() => controller.clearThemePreviewIf(previewId)));
+    }
+    super.dispose();
+  }
+
+  Future<void> _selectPack(String? id, {ThemePack? pluginSnapshot}) async {
+    _clearPluginPreview();
+    await ThemeRevealHost.run(
+      context,
+      () => ref.read(appearanceProvider.notifier).selectThemePack(id, pluginSnapshot: pluginSnapshot),
+    );
+  }
+
+  void _startPluginPreview(ThemePack pack) {
+    Feel.tick();
+    final controller = ref.read(themePreviewOverrideProvider.notifier);
+    _previewController = controller;
+    _previewingPluginThemeId = pack.id;
+    controller.startThemePreview(pack: pack);
+  }
+
+  void _clearPluginPreview() {
+    final previewId = _previewingPluginThemeId;
+    final controller = _previewController;
+    _previewingPluginThemeId = null;
+    if (previewId != null && controller != null) {
+      controller.clearThemePreviewIf(previewId);
+    }
   }
 
   Future<void> _importZip() async {
     if (_busy) return;
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     File? zip;
     setState(() => _busy = true);
     try {
@@ -108,7 +145,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
 
   Future<void> _exportZip(ThemePack pack) async {
     if (_busy) return;
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     setState(() => _busy = true);
     Directory? tempDir;
     try {
@@ -139,7 +176,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
   }
 
   Future<void> _removePack(ThemePack pack) async {
-    final english = AppLocale.isEnglish;
+    final english = AppLocale.usesEnglishFallback;
     final activeId = ref.read(appearanceProvider).themePackId;
     await ref.read(themeLibraryProvider).remove(pack.id);
     ref.invalidate(userThemesProvider);
@@ -168,16 +205,20 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
     if (!mounted) return;
     showBriefNotice(
       context,
-      AppLocale.isEnglish ? 'Saved and applied "${saved.displayName('en')}".' : '已保存并启用「${saved.displayName('zh')}」。',
+      AppLocale.usesEnglishFallback ? 'Saved and applied "${saved.displayName('en')}".' : '已保存并启用「${saved.displayName('zh')}」。',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final english = AppLocale.isEnglish;
+    final l10n = context.l10n;
+    final english = AppLocale.usesEnglishFallback;
     final lang = english ? 'en' : 'zh';
     final activeId = ref.watch(appearanceProvider.select((s) => s.themePackId));
+    final previewId = ref.watch(themePreviewOverrideProvider.select((p) => p?.pack.id));
     final userThemes = ref.watch(userThemesProvider).value ?? const <ThemePack>[];
+    final pluginThemes = ref.watch(pluginThemePacksProvider);
+    final fallbackReason = ref.watch(pluginThemeFallbackReasonProvider);
     final workshopAvailable = ref.watch(workshopAvailableProvider);
 
     return Column(
@@ -189,7 +230,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
           icon: AppIcons.theme,
           title: english ? 'Mist Glass (Default)' : '晨雾玻璃（默认）',
           subtitle: english ? 'Translucent glass chrome with ambient hue glow' : '半透明磨砂玻璃与柔和环境光晕',
-          trailing: activeId == null
+          trailing: activeId == null && previewId == null
               ? Icon(AppIcons.selected, size: 18, color: Theme.of(context).colorScheme.primary)
               : null,
           onTap: () => unawaited(_selectPack(null)),
@@ -200,7 +241,7 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
             key: ValueKey('theme-pack-${pack.id}'),
             pack: pack,
             languageCode: lang,
-            selected: activeId == pack.id,
+            selected: activeId == pack.id && previewId == null,
             onTap: () => unawaited(_selectPack(pack.id)),
             onCustomize: () => unawaited(_openStudio(pack)),
             onExport: () => unawaited(_exportZip(pack)),
@@ -212,12 +253,46 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
             key: ValueKey('theme-pack-${pack.id}'),
             pack: pack,
             languageCode: lang,
-            selected: activeId == pack.id,
+            selected: activeId == pack.id && previewId == null,
             onTap: () => unawaited(_selectPack(pack.id)),
             onCustomize: () => unawaited(_openStudio(pack, true)),
             onExport: () => unawaited(_exportZip(pack)),
             onDelete: () => unawaited(_removePack(pack)),
           ),
+        ],
+        if (pluginThemes.isNotEmpty || fallbackReason != PluginThemeFallbackReason.none) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(ListPageRow.horizontal, 6, ListPageRow.horizontal, 4),
+            child: Text(
+              l10n.plugslotsThemesSection,
+              key: const ValueKey('plugin-themes-section-header'),
+              style: groupTitleStyle(context),
+            ),
+          ),
+          if (fallbackReason == PluginThemeFallbackReason.safeMode)
+            _PluginThemeNoticeRow(
+              key: const ValueKey('plugin-theme-fallback-safe-mode'),
+              message: l10n.plugslotsThemeSafeModeFallback,
+            )
+          else if (fallbackReason == PluginThemeFallbackReason.unavailable)
+            _PluginThemeNoticeRow(
+              key: const ValueKey('plugin-theme-fallback-unavailable'),
+              message: l10n.plugslotsThemeUnavailableFallback,
+            ),
+          for (final entry in pluginThemes) ...[
+            const SizedBox(height: 2),
+            _PluginThemeRow(
+              key: ValueKey('theme-pack-${entry.pack.id}'),
+              source: entry.source,
+              pack: entry.pack,
+              selected: activeId == entry.pack.id && previewId == null,
+              previewing: previewId == entry.pack.id,
+              onPreview: () => _startPluginPreview(entry.pack),
+              onCancelPreview: _clearPluginPreview,
+              onApply: () => unawaited(_selectPack(entry.pack.id, pluginSnapshot: entry.pack)),
+            ),
+          ],
         ],
         const SizedBox(height: 2),
         ListPageRow(
@@ -261,29 +336,14 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
 
 enum _PackMenuAction { customize, exportZip, delete }
 
-class _ThemePackRow extends StatelessWidget {
-  const _ThemePackRow({
-    super.key,
-    required this.pack,
-    required this.languageCode,
-    required this.selected,
-    required this.onTap,
-    required this.onCustomize,
-    required this.onExport,
-    this.onDelete,
-  });
+class _ThemePackSwatch extends StatelessWidget {
+  const _ThemePackSwatch({required this.pack, required this.selected});
 
   final ThemePack pack;
-  final String languageCode;
   final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onCustomize;
-  final VoidCallback onExport;
-  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final brightness = Theme.of(context).brightness;
     final dark = brightness == Brightness.dark;
     final accent = AppAccent.fromThemePack(pack);
@@ -317,6 +377,219 @@ class _ThemePackRow extends StatelessWidget {
         colors: [top, bottom],
       ),
     };
+    return SizedBox(
+      width: 30,
+      height: 30,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          gradient: bgGradient,
+          shape: SquircleBorder(
+            borderRadius: const BorderRadius.all(Radius.circular(9)),
+            side: BorderSide(
+              color: selected ? seed : seed.withValues(alpha: dark ? 0.55 : 0.4),
+              width: selected ? 1.8 : 1.0,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(4.5),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Container(
+                  width: 13,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: bubble,
+                    borderRadius: const BorderRadius.all(Radius.circular(3)),
+                    border: Border.all(color: seed.withValues(alpha: 0.3), width: 0.5),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(color: seed, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 3),
+                  Expanded(
+                    child: Container(
+                      height: 3.5,
+                      decoration: BoxDecoration(
+                        color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.22),
+                        borderRadius: const BorderRadius.all(Radius.circular(2)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PluginThemeNoticeRow extends StatelessWidget {
+  const _PluginThemeNoticeRow({super.key, required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(ListPageRow.horizontal, 4, ListPageRow.horizontal, 6),
+      child: Row(
+        children: [
+          Icon(AppIcons.info, size: 15, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginThemeRow extends StatelessWidget {
+  const _PluginThemeRow({
+    super.key,
+    required this.source,
+    required this.pack,
+    required this.selected,
+    required this.previewing,
+    required this.onPreview,
+    required this.onCancelPreview,
+    required this.onApply,
+  });
+
+  final NativeTheme source;
+  final ThemePack pack;
+  final bool selected;
+  final bool previewing;
+  final VoidCallback onPreview;
+  final VoidCallback onCancelPreview;
+  final VoidCallback onApply;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final l10n = context.l10n;
+    final sourceName = (source.pluginTitle != null && source.pluginTitle!.trim().isNotEmpty)
+        ? source.pluginTitle!.trim()
+        : source.package;
+    final originText = l10n.plugslotsPluginSource(sourceName);
+    final subtitle = pack.description.isNotEmpty ? '$originText · ${pack.description}' : originText;
+
+    return ListPageRow(
+      leading: _ThemePackSwatch(pack: pack, selected: selected || previewing),
+      title: source.label,
+      badge: DecoratedBox(
+        key: ValueKey('plugin-theme-source-${pack.id}'),
+        decoration: ShapeDecoration(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.72),
+          shape: Squircle.border(6),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 14,
+                child: FittedBox(child: PluginMark(name: sourceName)),
+              ),
+              const SizedBox(width: 4),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Text(
+                  sourceName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      subtitle: subtitle,
+      trailing: previewing
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.tonal(
+                  key: ValueKey('plugin-theme-apply-${pack.id}'),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  onPressed: onApply,
+                  child: Text(l10n.plugslotsThemeApply),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  key: ValueKey('plugin-theme-cancel-preview-${pack.id}'),
+                  icon: Icon(AppIcons.close, size: 18, color: scheme.onSurfaceVariant),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onCancelPreview,
+                ),
+              ],
+            )
+          : selected
+          ? Icon(AppIcons.selected, size: 18, color: scheme.primary)
+          : TextButton(
+              key: ValueKey('plugin-theme-preview-${pack.id}'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 32),
+              ),
+              onPressed: onPreview,
+              child: Text(l10n.plugslotsThemePreview),
+            ),
+      onTap: onApply,
+    );
+  }
+}
+
+class _ThemePackRow extends StatelessWidget {
+  const _ThemePackRow({
+    super.key,
+    required this.pack,
+    required this.languageCode,
+    required this.selected,
+    required this.onTap,
+    required this.onCustomize,
+    required this.onExport,
+    this.onDelete,
+  });
+
+  final ThemePack pack;
+  final String languageCode;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onCustomize;
+  final VoidCallback onExport;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final subtitle = pack.description.isNotEmpty
         ? pack.description
         : [
@@ -324,65 +597,10 @@ class _ThemePackRow extends StatelessWidget {
             if (pack.typography.readingFont != 'system') pack.typography.readingFont,
             ...pack.tags,
           ].join(' · ');
-    final english = languageCode == 'en';
+    final english = !languageCode.startsWith('zh');
 
     return ListPageRow(
-      leading: SizedBox(
-        width: 30,
-        height: 30,
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            gradient: bgGradient,
-            shape: SquircleBorder(
-              borderRadius: const BorderRadius.all(Radius.circular(9)),
-              side: BorderSide(
-                color: selected ? seed : seed.withValues(alpha: dark ? 0.55 : 0.4),
-                width: selected ? 1.8 : 1.0,
-              ),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(4.5),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Container(
-                    width: 13,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: bubble,
-                      borderRadius: const BorderRadius.all(Radius.circular(3)),
-                      border: Border.all(color: seed.withValues(alpha: 0.3), width: 0.5),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(color: seed, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 3),
-                    Expanded(
-                      child: Container(
-                        height: 3.5,
-                        decoration: BoxDecoration(
-                          color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.22),
-                          borderRadius: const BorderRadius.all(Radius.circular(2)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      leading: _ThemePackSwatch(pack: pack, selected: selected),
       title: pack.displayName(languageCode),
       subtitle: subtitle,
       trailing: Row(

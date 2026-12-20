@@ -21,10 +21,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart' show WebViewPlatform;
 
 import '../../state/hosts_state.dart';
+import '../../state/root_state.dart';
 import '../../state/sessions_state.dart';
 import '../../ui_config/ui_config_ignores.dart' show uiHostKey;
+import '../../update/version.dart' show AppVersion;
 import 'native_model.dart';
 import 'native_platform.dart';
 import 'native_file_platform.dart';
@@ -601,17 +604,32 @@ final nativePlatformFeaturesProvider = FutureProvider<Set<String>>((ref) {
   return ref.watch(nativeMediaPlatformProvider).capabilities();
 });
 
+/// Whether this platform can host an offline sandbox canvas WebView
+/// (Android, iOS, HarmonyOS; false on Windows/Linux/headless tests).
+bool get nativeCanvasWebViewSupported => debugNativeCanvasWebView ?? WebViewPlatform.instance != null;
+
+@visibleForTesting
+bool? debugNativeCanvasWebView;
+
 /// Sets the features the app offers: nothing until a plugin on the active
-/// host declares a capability; then `micro` (drawn in Flutter) and what the
-/// platform reports.
+/// host declares a capability (or a v1.5 bridge/surface is active). Then
+/// `micro` (drawn in Flutter), what the platform reports, and supported v1.5
+/// capabilities (`hooks`, `before-send`, `attach`, `prompt`, `open-params`,
+/// plus `canvas` when [nativeCanvasWebViewSupported] is true). `host-root` is
+/// offered only on the phone's own engine while its Root is unlocked.
 final nativeCapabilityDiscoveryProvider = FutureProvider.autoDispose<void>((ref) async {
-  final declarations = ref
-      .watch(nativeContributionsProvider)
-      .plugins
-      .where((p) => p.native)
-      .expand((p) => p.capabilities)
-      .toSet();
+  final plugins = ref.watch(nativeContributionsProvider).plugins.where((p) => p.native).toList(growable: false);
+  final declarations = plugins.expand((p) => p.capabilities).toSet();
+  final bridgeVersion = AppVersion.tryParse(ref.watch(nativeRawContributionsProvider.select((s) => s.value?.bridge)));
+  final isV15Bridge = bridgeVersion != null && bridgeVersion.compareTo(const AppVersion(0, 5, 0)) >= 0;
+  final hasV15Decl = declarations.any(const {'canvas', 'hooks', 'before-send', 'attach'}.contains);
+  final hasV15Surface = plugins.any((p) => p.hasV15Surface);
+
   final media = declarations.any({'audio', 'voice', 'micro', 'overlay'}.contains);
+  final hostRoot =
+      declarations.contains('host-root') &&
+      ref.watch(activeHostProvider.select((h) => h.isLocal)) &&
+      ref.watch(localRootUnlockedProvider);
   final bridge = ref.watch(nativeBridgeProvider);
   // Establish both dependencies before awaiting: a host switch can dispose this
   // discovery while either platform probe is still pending.
@@ -621,7 +639,17 @@ final nativeCapabilityDiscoveryProvider = FutureProvider.autoDispose<void>((ref)
       : Future.value(false);
   final (mediaFeatures, fileSupported) = await (mediaProbe, fileProbe).wait;
   if (!ref.mounted) return;
-  final features = {if (media) 'micro', ...mediaFeatures, if (fileSupported) 'files'};
+  final features = {
+    if (media) 'micro',
+    ...mediaFeatures,
+    if (fileSupported) 'files',
+    if (hostRoot) 'host-root',
+    if ((isV15Bridge || declarations.contains('canvas')) && nativeCanvasWebViewSupported) 'canvas',
+    if (isV15Bridge || declarations.contains('hooks')) 'hooks',
+    if (isV15Bridge || declarations.contains('before-send')) 'before-send',
+    if (isV15Bridge || declarations.contains('attach')) 'attach',
+    if (isV15Bridge || hasV15Decl || hasV15Surface) ...const ['prompt', 'open-params'],
+  };
   ref.read(nativeFeatureStateProvider.notifier).setFeatures(features);
 });
 

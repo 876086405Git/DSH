@@ -1,0 +1,13 @@
+{
+  "phoneKeepTitle": "{mode, select, shizuku{Mantener canal Shizuku} sui{Mantener canal Sui} root{Mantener canal root} adb{Mantener canal ADB directo} other{Mantener este canal}}",
+  "phoneKeepRootDescription": "Tras una desconexión, un cierre de la app o un reinicio del teléfono, DSH Go volverá a solicitar acceso a tu gestor root; el gestor seguirá decidiendo.",
+  "phoneKeepSharedDescription": "Tras una desconexión, un cierre de la app o un reinicio del teléfono, DSH Go se reconectará usando el permiso ya concedido, sin pedirte autorización nueva.",
+  "phoneKeepAdbDescription": "Tras una desconexión, un cierre de la app o un reinicio del teléfono, DSH Go se reconectará por Wi-Fi usando el emparejamiento existente; si tiene el permiso de \"Restaurar accesibilidad automáticamente\", también intentará activar la depuración inalámbrica una vez.",
+  "phoneKeepRestoring": "Reconectando",
+  "phoneKeepWaiting": "Esperando a que el canal esté disponible",
+  "phoneKeepWaitingService": "Esperando a que el servicio se inicie",
+  "phoneKeepWaitingPermission": "Sin autorización; se reconectará en cuanto la concedas",
+  "phoneKeepWaitingNetwork": "Esperando conexión Wi-Fi",
+  "phoneKeepNotPaired": "Sin emparejar; completa primero el emparejamiento de depuración inalámbrica",
+  "phoneKeepFailed": "No se pudo reconectar; volverá a intentarlo al abrir la app o iniciar una tarea"
+}

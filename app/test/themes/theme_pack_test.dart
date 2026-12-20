@@ -238,14 +238,25 @@ void main() {
     expect(() => ThemePack.parse(seamManifest({'extends': 'not-a-built-in'})), throwsFormatException);
   });
 
-  test('localized text prefers the matching language and falls back to the other', () {
+  test('localized text prefers Chinese for zh and English for all other locales', () {
     const both = ThemeLocalizedText(zh: '你好', en: 'Hello');
     expect(both.resolve('en'), 'Hello');
     expect(both.resolve('zh'), '你好');
-    expect(both.resolve('ja'), '你好');
+    expect(both.resolve('zh-CN'), '你好');
+    for (final code in const ['ja', 'ru', 'es', 'ko']) {
+      expect(both.resolve(code), 'Hello', reason: code);
+    }
     expect(both.resolve(null), '你好');
     expect(const ThemeLocalizedText(zh: '你好').resolve('en'), '你好');
     expect(const ThemeLocalizedText(en: 'Hello').resolve('zh'), 'Hello');
+
+    const named = ThemePack(id: 'demo', name: '示例', titleZh: '示例主题', titleEn: 'Demo Theme');
+    expect(named.displayName('zh'), '示例主题');
+    expect(named.displayName('zh-CN'), '示例主题');
+    for (final code in const ['en', 'ja', 'ru', 'es', 'ko']) {
+      expect(named.displayName(code), 'Demo Theme', reason: code);
+    }
+    expect(named.displayName(), '示例');
   });
 
   test('validator accepts WebP and GIF images only when the header matches the extension', () {

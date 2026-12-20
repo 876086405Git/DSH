@@ -31,6 +31,9 @@ enum PairingStep {
   /// Claiming the session with this phone's identity.
   claiming,
 
+  /// The computer's self-hosted relay requires an access token before pairing can finish.
+  needsRelayToken,
+
   /// Showing the code until the computer submitted it.
   showingCode,
 
@@ -148,11 +151,12 @@ class PairingFlowController extends Notifier<PairingFlowState> {
 
   void _offerComputer(GatewayPairLink link) {
     _epoch++;
+    final server = [...link.addresses, if (link.relay != null) link.relay!].join('\n');
     state = PairingFlowState(
       step: PairingStep.confirming,
       link: link,
       offer: RelayPairingOffer(
-        server: link.addresses.join('\n'),
+        server: server,
         hostName: link.name,
         hostPlatform: '',
         fingerprint: '',
@@ -161,19 +165,51 @@ class PairingFlowController extends Notifier<PairingFlowState> {
     );
   }
 
-  Future<void> _pairComputer(GatewayPairLink link) async {
+  /// Retries pairing the scanned computer link with a self-hosted relay access token.
+  Future<void> submitRelayToken(String token) async {
+    final link = state.link;
+    if (state.step != PairingStep.needsRelayToken || link == null) return;
+    final trimmed = token.trim();
+    if (trimmed.isEmpty) {
+      state = PairingFlowState(
+        step: PairingStep.needsRelayToken,
+        link: link,
+        offer: state.offer,
+        error: RelayPairingError(RelayPairingErrorKind.other, appL10n.computerPairRelayTokenHint),
+      );
+      return;
+    }
+    await _pairComputer(link, relayToken: trimmed);
+  }
+
+  Future<void> _pairComputer(GatewayPairLink link, {String? relayToken}) async {
     final epoch = ++_epoch;
-    state = PairingFlowState(step: PairingStep.claiming, link: link, offer: state.offer);
+    final offer = state.offer;
+    state = PairingFlowState(step: PairingStep.claiming, link: link, offer: offer);
     try {
-      final computer = await ref.read(computersProvider.notifier).pair(link);
+      final computer = await ref.read(computersProvider.notifier).pair(link, relayToken: relayToken);
       if (!_current(epoch)) return;
       state = PairingFlowState(step: PairingStep.done, link: link, computer: computer);
     } on GatewayException catch (e) {
+      if (!_current(epoch)) return;
+      if (e.code == 'relay-auth') {
+        state = PairingFlowState(
+          step: PairingStep.needsRelayToken,
+          link: link,
+          offer: offer,
+          error: relayToken != null && relayToken.isNotEmpty
+              ? RelayPairingError(RelayPairingErrorKind.other, appL10n.computerPairErrRelayAuthInvalid)
+              : null,
+        );
+        return;
+      }
       _fail(
         epoch,
         RelayPairingError(RelayPairingErrorKind.other, switch (e.code) {
           'expired' => appL10n.computerPairErrExpired,
-          'unreachable' || 'timeout' || 'closed' => appL10n.computerPairErrUnreachable,
+          'busy' => appL10n.computerPairErrRelayBusy,
+          'unreachable' || 'timeout' || 'closed' =>
+            link.relay != null ? appL10n.computerPairErrRelayUnreachable : appL10n.computerPairErrUnreachable,
           _ => appL10n.computerPairErrRefused,
         }),
       );

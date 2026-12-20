@@ -575,7 +575,10 @@ class ChatController extends Notifier<ChatState> {
   Duration? _skew;
   bool _sameClock = false;
 
-  DshClient? get _client => ref.read(activeConnectionProvider).value?.client;
+  DshClient? get _client {
+    final conn = ref.read(activeConnectionProvider).value;
+    return conn != null && conn.hasDsh ? conn.client : null;
+  }
 
   bool get _canControl =>
       _synchronized && (_followEpoch?.isCurrent ?? true) && identical(_snapshotGeneration, _client?.mux.generation);
@@ -668,7 +671,12 @@ class ChatController extends Notifier<ChatState> {
 
     ref.onCancel(releaseLater);
     ref.onResume(() => release?.cancel());
-    final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+    final client = ref.watch(
+      activeConnectionProvider.select((c) {
+        final conn = c.value;
+        return conn != null && conn.hasDsh ? conn.client : null;
+      }),
+    );
     ref.onDispose(() {
       // Invalidation runs before a lazy rebuild replaces the still-mounted Ref.
       _modelChange = null;
@@ -2475,10 +2483,11 @@ class ChatController extends Notifier<ChatState> {
   /// The banner for a failed action, with its raw error folded under it.
   void _showError(ChatError failure) => state = state.copyWith(error: failure.text, errorDetail: failure.detail);
 
-  /// Per-reply lookups over the loaded log, valid until it changes.
+  /// Per-message lookups over the loaded log, valid until it changes.
   (int?, int?)? _lookupKey;
   final Map<int, int?> _branchPoints = {};
   final Map<int, String?> _replyIds = {};
+  final Map<int, String?> _userIds = {};
 
   void _checkLookups() {
     final key = (_transcript.oldestSeq, _transcript.newestSeq);
@@ -2486,6 +2495,7 @@ class ChatController extends Notifier<ChatState> {
     _lookupKey = key;
     _branchPoints.clear();
     _replyIds.clear();
+    _userIds.clear();
   }
 
   /// Where "从这里分叉" cuts for [item]: the `turn/end` of the turn it
@@ -2507,6 +2517,22 @@ class ChatController extends Notifier<ChatState> {
       for (final event in _transcript.eventsFrom(seq)) {
         if (event.seq == seq) {
           final id = event is AssistantMessageEvent ? event.message.id : '';
+          return id.isEmpty ? null : id;
+        }
+        if (event.seq > seq) break;
+      }
+      return null;
+    });
+  }
+
+  /// DSH `message.id` of the durable user prompt [item].
+  String? userMessageId(UserChatItem item) {
+    final seq = item.seq;
+    _checkLookups();
+    return _userIds.putIfAbsent(seq, () {
+      for (final event in _transcript.eventsFrom(seq)) {
+        if (event.seq == seq) {
+          final id = event is UserMessageEvent ? event.message.id : '';
           return id.isEmpty ? null : id;
         }
         if (event.seq > seq) break;

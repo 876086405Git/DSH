@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_scope_busy">Los recursos en segundo plano están ocupados o limpiándose. Espera a que termine la tarea anterior.</string>
+    <string name="phone_scope_history_full">Este servicio ha guardado 256 registros de tareas finalizadas. Limpia todas las tareas, desactiva el canal y vuelve a seleccionarlo manualmente. No se reiniciará automáticamente.</string>
+    <string name="phone_scope_mode_mismatch">Este servicio está en modo de compatibilidad. Limpia y desactiva el canal antes de volver a conectar manualmente.</string>
+</resources>

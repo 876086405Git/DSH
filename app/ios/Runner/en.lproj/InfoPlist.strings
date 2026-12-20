@@ -1,0 +1,14 @@
+"NSLocalNetworkUsageDescription" = "Connects to DSH hosts you choose and, when enabled, this iPhone's local developer service for phone control.";
+"NSRemindersFullAccessUsageDescription" = "Reads or changes reminders when you approve a request from the on-device engine.";
+"NSRemindersUsageDescription" = "Reads or changes reminders when you approve a request from the on-device engine.";
+"NSContactsUsageDescription" = "Looks up or adds contacts when you approve a request from the on-device engine.";
+"NSLocationWhenInUseUsageDescription" = "Reads your location for requests you approve. If you enable background location protection, location updates support active on-device tasks; the protection feature does not store or send coordinates.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Only when you enable background location protection, uses location updates while an on-device task runs in the background. Coordinates are not stored or sent; this can increase battery use.";
+"NSCameraUsageDescription" = "Takes photos to send to DSH as attachments.";
+"NSCalendarsUsageDescription" = "Opens the calendar editor when you approve adding an event.";
+"NSMicrophoneUsageDescription" = "Used for voice input.";
+"NSSpeechRecognitionUsageDescription" = "Turns voice input into text. Where the phone can't do it by itself, the audio goes to Apple's speech service.";
+"NSPhotoLibraryUsageDescription" = "Picks images to send to DSH as attachments.";
+"NSPhotoLibraryAddUsageDescription" = "Saves generated images to your photo library.";
+"New chat" = "New chat";
+"Voice input" = "Voice input";
