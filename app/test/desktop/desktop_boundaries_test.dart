@@ -11,7 +11,7 @@ import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/device_hub_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
-import 'package:dsh_remote/dsh_remote.dart' show GatewayDialer, GatewayIdentity, GatewaySession, GatewayTarget;
+import 'package:dsh_remote/dsh_remote.dart' show GatewayDialer, GatewayIdentity, GatewayPath, GatewaySession, GatewayTarget;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +60,7 @@ class _FallbackDialer extends GatewayDialer {
     String? pair,
     Duration timeout = const Duration(seconds: 5),
     void Function(String address)? onAddress,
+    void Function(GatewayPath path)? onPath,
   }) async {
     onAddress?.call(address);
     return _StubSession();
@@ -171,7 +172,7 @@ void main() {
     // Rename fails when SharedPreferences refuses the write -> shows SnackBar and keeps original name.
     await tester.tap(find.descendant(of: row, matching: find.byTooltip('编辑')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'renamed');
+    await tester.enterText(find.byKey(const ValueKey('computer-edit-name')), 'renamed');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

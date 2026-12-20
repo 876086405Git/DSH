@@ -1,0 +1,24 @@
+{
+  "name": "dsh-go-gateway-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-knowledge blind WebSocket relay for dsh-Go (dsh-go-relay/1)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "dsh-go-relay": "./bin/dsh-go-relay.js"
+  },
+  "exports": {
+    ".": "./src/server.js",
+    "./hub": "./src/hub.js",
+    "./crypto": "./src/crypto.js",
+    "./ice": "./src/ice.js",
+    "./ws": "./src/ws.js"
+  },
+  "scripts": {
+    "start": "node ./bin/dsh-go-relay.js",
+    "test": "node --test test/*.test.mjs"
+  }
+}

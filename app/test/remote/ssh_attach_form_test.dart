@@ -51,8 +51,9 @@ void main() {
     );
     await tester.ensureVisible(token);
     await tester.enterText(token, 'synthetic-token');
-    await tester.ensureVisible(find.byType(Switch));
-    await tester.tap(find.byType(Switch));
+    final compression = find.byKey(const ValueKey('ssh-form-compression'));
+    await tester.ensureVisible(compression);
+    await tester.tap(compression);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();

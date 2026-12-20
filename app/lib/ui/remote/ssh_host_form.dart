@@ -29,10 +29,13 @@ import '../common/brief_notice.dart';
 /// Add or edit an SSH host, with a "测试连接" that runs the real connect flow
 /// and shows each step.
 class SshHostFormPage extends ConsumerStatefulWidget {
-  const SshHostFormPage({super.key, this.existing, this.initialStatus});
+  const SshHostFormPage({super.key, this.existing, this.initialDshMode, this.initialStatus});
 
   /// Null to add a new host.
   final SshHostConfig? existing;
+
+  /// Default connection mode when adding a new host (ignored when [existing] is set).
+  final SshDshMode? initialDshMode;
 
   /// Pre-filled test progress (goldens).
   @visibleForTesting
@@ -55,7 +58,8 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   final _passphrase = TextEditingController();
   final _attachToken = TextEditingController();
   late final _remotePort = TextEditingController(text: '${widget.existing?.remotePort ?? 3080}');
-  late SshDshMode _dshMode = widget.existing?.dshMode ?? SshDshMode.managed;
+  late SshDshMode _dshMode = widget.existing?.dshMode ?? widget.initialDshMode ?? SshDshMode.managed;
+  late bool _joinHive = widget.existing?.joinHive ?? (widget.initialDshMode == SshDshMode.none);
   late bool _compression = widget.existing?.compression ?? true;
 
   late SshAuthMethod _auth = widget.existing?.auth ?? SshAuthMethod.password;
@@ -136,6 +140,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
     'clearPassphrase': _clearSavedPassphrase,
     'auth': _auth.name,
     'dshMode': _dshMode.name,
+    'joinHive': _joinHive,
     'remotePort': _remotePort.text,
     'attachToken': _attachToken.text,
     'compression': _compression,
@@ -255,6 +260,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       dshMode: _dshMode,
       remotePort: remotePort ?? 3080,
       compression: _compression,
+      joinHive: _joinHive,
       launchCommand: _command.text.trim().isEmpty ? defaultDshLaunchCommand : _command.text.trim(),
       workingDirectory: _cwd.text.trim().isEmpty ? null : _cwd.text.trim(),
       hostKeyType: keyValid ? _keyType : null,
@@ -732,9 +738,9 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
               ],
             ),
             SettingsSection(
-              title: 'DSH',
+              title: l10n.remoteSshConnectionMode,
               footer: _dshMode == SshDshMode.none
-                  ? null
+                  ? Text(l10n.remoteSshAgentHostFooter)
                   : Text.rich(
                       TextSpan(
                         children: [
@@ -753,15 +759,15 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                     FormFieldBlock(
                       label: l10n.remoteDshMode,
                       helper: switch (_dshMode) {
+                        SshDshMode.none => l10n.remoteSshModeAgentHostHelp,
                         SshDshMode.managed => l10n.remoteManagedHelp,
                         SshDshMode.attachOnly => l10n.remoteAttachOnlyHelp,
-                        SshDshMode.none => l10n.remoteAgentsOnlyHelp,
                       },
                       child: SegmentedPill<SshDshMode>(
                         segments: [
+                          PillSegment(SshDshMode.none, l10n.remoteAgentsOnly),
                           PillSegment(SshDshMode.managed, l10n.remoteManaged),
                           PillSegment(SshDshMode.attachOnly, l10n.remoteAttachOnly),
-                          PillSegment(SshDshMode.none, l10n.remoteAgentsOnly),
                         ],
                         selected: _dshMode,
                         onChanged: (v) => setState(() {
@@ -823,6 +829,14 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                   ],
                 ),
                 SettingsSwitchTile(
+                  key: const ValueKey('ssh-form-join-hive'),
+                  title: l10n.remoteSshJoinHive,
+                  subtitle: l10n.remoteSshJoinHiveHelp,
+                  value: _joinHive,
+                  onChanged: (v) => setState(() => _joinHive = v),
+                ),
+                SettingsSwitchTile(
+                  key: const ValueKey('ssh-form-compression'),
                   title: l10n.remoteSshCompression,
                   subtitle: l10n.remoteSshCompressionHelp,
                   value: _compression,

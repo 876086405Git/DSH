@@ -61,6 +61,7 @@ const _copiedCode = <LicenseEntry>[
   LicenseEntryWithLineBreaks(<String>['DSHA'], _dshaMit),
   LicenseEntryWithLineBreaks(<String>['Libraries.dev'], _librariesDevMit),
   LicenseEntryWithLineBreaks(<String>['Paper Shaders'], _paperShadersNotice + _apache2),
+  LicenseEntryWithLineBreaks(<String>['werift'], _weriftMit),
 ];
 
 /// Libraries bundled by Gradle.
@@ -262,6 +263,22 @@ The liquid-metal material in app/shaders/fx/metal_liquid.frag is the
 Libraries.dev metal-fx, translated to Flutter GLSL.
 
 ''';
+
+/// werift-webrtc 0.29.4 (`runtime/agent-host/lib/vendor/werift/werift-dc.mjs`) and its four
+/// inlined MIT transitive dependencies.
+const _weriftMit = '''
+werift-webrtc 0.29.4 (https://github.com/shinyoshiaki/werift-webrtc)
+MIT License
+
+Copyright (c) shinyoshiaki
+
+Inlined MIT dependencies:
+- dns-packet@5.6.1 — Copyright (c) 2016 Mathias Buus
+- multicast-dns@7.2.5 — Copyright (c) 2015 Mathias Buus
+- thunky@1.1.0 — Copyright (c) 2018 Mathias Buus
+- @leichtgewicht/ip-codec@2.0.5 — Copyright (c) 2021 Martin Heidegger
+
+$_mitTerms''';
 
 /// Shizuku-API (`dev.rikka.shizuku:api`, `provider`).
 /// tawc's tawcroot launcher (libtawcroot.so), commit a49a4075; everything outside tawc's deps/ is MIT.

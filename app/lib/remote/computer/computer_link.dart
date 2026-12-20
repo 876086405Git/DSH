@@ -166,6 +166,13 @@ class ComputerLink implements HostLink {
   HostLinkError _roadError(GatewayException error) => switch (error.code) {
     'unknown' => HostLinkError(HostLinkErrorKind.authFailed, appL10n.computerErrUnknown(_label)),
     'version' => HostLinkError(HostLinkErrorKind.other, appL10n.computerErrVersion(_label)),
+    'relay-auth' => HostLinkError(HostLinkErrorKind.authFailed, appL10n.computerErrRelayAuth(_label)),
+    'busy' => HostLinkError(
+      HostLinkErrorKind.unavailable,
+      appL10n.computerErrRelayBusy(_label),
+      detail: error.message.isEmpty ? null : error.message,
+      retryable: true,
+    ),
     _ => HostLinkError(
       HostLinkErrorKind.unreachable,
       appL10n.computerErrUnreachable(_label),
@@ -231,6 +238,7 @@ class ComputerLink implements HostLink {
       client ??= _useAgentsOnly(address);
       _checkOpen();
       _emit(HostLinkStatus(HostLinkPhase.connected, completed: HostLinkStep.values.toSet()));
+      _road.onConnected();
       _startProbe();
       return client;
     } catch (e) {

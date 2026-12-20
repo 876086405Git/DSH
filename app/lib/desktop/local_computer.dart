@@ -349,6 +349,9 @@ class LocalComputerController extends ThisComputerController {
   Future<void>? _stopping;
   DshConnection? _connection;
   void Function()? _cancelWatch;
+  StreamSubscription<RemoteAccountState>? _remoteSub;
+  Timer? _remoteRetry;
+  RemoteAccountState? _remoteAccount;
   AgentHostPlace? _place;
   Completer<AgentHostPlace> _placed = Completer<AgentHostPlace>();
 
@@ -358,6 +361,7 @@ class LocalComputerController extends ThisComputerController {
       _round++;
       _cancelWatch?.call();
       _cancelWatch = null;
+      _stopRemoteWatch();
       _connection?.close();
     });
     unawaited(_run(++_round));
@@ -375,6 +379,14 @@ class LocalComputerController extends ThisComputerController {
 
   bool _current(int round) => ref.mounted && _stopping == null && round == _round;
 
+  void _stopRemoteWatch({bool clearAccount = false}) {
+    _remoteRetry?.cancel();
+    _remoteRetry = null;
+    unawaited(_remoteSub?.cancel());
+    _remoteSub = null;
+    if (clearAccount) _remoteAccount = null;
+  }
+
   /// Stops watching and shuts down this computer's host so quitting leaves no orphan process behind.
   Future<void> stopForQuit() => _stopping ??= _stopForQuit();
 
@@ -382,6 +394,7 @@ class LocalComputerController extends ThisComputerController {
     _round++;
     _cancelWatch?.call();
     _cancelWatch = null;
+    _stopRemoteWatch(clearAccount: true);
     _place = null;
     _connection?.close();
     _connection = null;
@@ -395,8 +408,64 @@ class LocalComputerController extends ThisComputerController {
     if (_stopping != null) return Future.value();
     _cancelWatch?.call();
     _cancelWatch = null;
+    _stopRemoteWatch(clearAccount: true);
     state = const ThisComputer();
     return _run(++_round);
+  }
+
+  void _startRemoteWatch(DshConnection connection, int round, int epoch, {int retryAttempt = 0}) {
+    _stopRemoteWatch(clearAccount: retryAttempt == 0);
+    var attempt = retryAttempt;
+
+    void scheduleRetry() {
+      if (!_current(round) || !identical(_connection, connection)) return;
+      final configured = ref.read(localComputerRetryProvider);
+      final base = configured <= Duration.zero ? const Duration(milliseconds: 20) : configured;
+      final factor = 1 << attempt.clamp(0, 3);
+      final rawDelay = base * factor;
+      const maxDelay = Duration(seconds: 30);
+      final delay = rawDelay > maxDelay ? maxDelay : rawDelay;
+      _remoteRetry?.cancel();
+      _remoteRetry = Timer(delay, () {
+        _remoteRetry = null;
+        if (!_current(round) || !identical(_connection, connection)) return;
+        _startRemoteWatch(connection, round, epoch, retryAttempt: attempt + 1);
+      });
+    }
+
+    late StreamSubscription<RemoteAccountState> sub;
+    sub = connection.watchRemoteAccount().listen(
+      (next) {
+        if (!_current(round) || !identical(_remoteSub, sub) || !identical(_connection, connection)) return;
+        attempt = 0;
+        _remoteAccount = next;
+        if (state.phase == ThisComputerPhase.ready) {
+          state = ThisComputer(
+            phase: ThisComputerPhase.ready,
+            gateway: state.gateway,
+            remoteAccount: next,
+            hostEpoch: epoch,
+          );
+        }
+      },
+      onError: (Object error) {
+        // Older hosts without `/dsh-go/v1/remote-account` return 404: leave remoteAccount null cleanly.
+        if (!identical(_remoteSub, sub)) return;
+        _remoteSub = null;
+        if (error is DshHttpException && error.statusCode == 404) {
+          _remoteAccount = null;
+          return;
+        }
+        scheduleRetry();
+      },
+      onDone: () {
+        if (!identical(_remoteSub, sub)) return;
+        _remoteSub = null;
+        scheduleRetry();
+      },
+      cancelOnError: true,
+    );
+    _remoteSub = sub;
   }
 
   Future<void> _run(int round) async {
@@ -407,6 +476,10 @@ class LocalComputerController extends ThisComputerController {
         if (!_current(round)) return;
         _cancelWatch?.call();
         _cancelWatch = null;
+        _remoteRetry?.cancel();
+        _remoteRetry = null;
+        await _remoteSub?.cancel();
+        _remoteSub = null;
         _connection?.close();
         final connection = _connection = found.connection(Uri(scheme: 'http', host: '127.0.0.1', port: found.port));
         _place = found;
@@ -414,12 +487,18 @@ class LocalComputerController extends ThisComputerController {
         if (!_placed.isCompleted) _placed.complete(found);
         // The SSE watch sends the current gateway state immediately as its first event.
         final epoch = _ups;
+        _startRemoteWatch(connection, round, epoch);
         await watchGateway(
           connection,
           (next) {
             if (!_current(round)) return;
             announced = true;
-            state = ThisComputer(phase: ThisComputerPhase.ready, gateway: next, hostEpoch: epoch);
+            state = ThisComputer(
+              phase: ThisComputerPhase.ready,
+              gateway: next,
+              remoteAccount: _remoteAccount,
+              hostEpoch: epoch,
+            );
           },
           onCancel: (cancel) {
             if (_current(round)) {
@@ -440,6 +519,7 @@ class LocalComputerController extends ThisComputerController {
       }
       // The host went away or the watch ended: look for it again, which starts it when it is gone.
       if (!_current(round)) return;
+      _stopRemoteWatch();
       _place = null;
       _connection?.close();
       _connection = null;
@@ -449,11 +529,30 @@ class LocalComputerController extends ThisComputerController {
     }
   }
 
-  Future<void> _do(String action, {String? link, String? name, String? id}) async {
+  Future<void> _do(String action, {String? link, String? relayToken, String? name, String? id}) async {
     final connection = _connection ?? (throw StateError('the host is not up'));
-    final gateway = await connection.gatewayDo(action, link: link, name: name, id: id);
+    final gateway = await connection.gatewayDo(action, link: link, relayToken: relayToken, name: name, id: id);
     if (ref.mounted && _connection == connection) {
-      state = ThisComputer(phase: ThisComputerPhase.ready, gateway: gateway, hostEpoch: _ups);
+      state = ThisComputer(
+        phase: ThisComputerPhase.ready,
+        gateway: gateway,
+        remoteAccount: _remoteAccount,
+        hostEpoch: _ups,
+      );
+    }
+  }
+
+  Future<void> _remoteDo(String action, {Map<String, Object?> params = const {}}) async {
+    final connection = _connection ?? (throw StateError('the host is not up'));
+    final next = await connection.remoteAccountDo(action, params: params);
+    if (ref.mounted && _connection == connection) {
+      _remoteAccount = next;
+      state = ThisComputer(
+        phase: state.phase,
+        gateway: state.gateway,
+        remoteAccount: next,
+        hostEpoch: _ups,
+      );
     }
   }
 
@@ -464,13 +563,111 @@ class LocalComputerController extends ThisComputerController {
   Future<void> cancelPairing() => _do('cancel');
 
   @override
-  Future<void> join(String link) => _do('join', link: link);
+  Future<void> join(String link, {String? relayToken}) => _do('join', link: link, relayToken: relayToken);
 
   @override
   Future<void> rename(String name) => _do('rename', name: name);
 
   @override
   Future<void> remove(String deviceId) => _do('remove', id: deviceId);
+
+  @override
+  Future<void> configureRelay({
+    bool? enabled,
+    String? url,
+    bool clearUrl = false,
+    String? token,
+    bool clearToken = false,
+  }) async {
+    final connection = _connection ?? (throw StateError('the host is not up'));
+    final gateway = await connection.gatewayRelay(
+      enabled: enabled,
+      url: url,
+      clearUrl: clearUrl,
+      token: token,
+      clearToken: clearToken,
+    );
+    if (ref.mounted && _connection == connection) {
+      state = ThisComputer(
+        phase: ThisComputerPhase.ready,
+        gateway: gateway,
+        remoteAccount: _remoteAccount,
+        hostEpoch: _ups,
+      );
+    }
+  }
+
+  @override
+  Future<({List<RemoteAccountProvider> providers, bool supportsPairing})> remoteAccountProviders({
+    String? serverUrl,
+  }) async {
+    final connection = _connection ?? (throw StateError('the host is not up'));
+    return connection.remoteAccountProviders(serverUrl: serverUrl);
+  }
+
+  @override
+  Future<void> remoteSetServer(String serverUrl) => _remoteDo('set-server', params: {'serverUrl': serverUrl});
+
+  @override
+  Future<void> remoteOAuthStart(String providerId, {String? serverUrl}) => _remoteDo(
+    'oauth-start',
+    params: {'providerId': providerId, 'serverUrl': ?serverUrl},
+  );
+
+  @override
+  Future<void> remoteOAuthCancel() => _remoteDo('oauth-cancel');
+
+  @override
+  Future<RemotePasswordLoginResult> remoteLoginPassword(
+    String email,
+    String password, {
+    String? serverUrl,
+  }) async {
+    final connection = _connection ?? (throw StateError('the host is not up'));
+    final result = await connection.remoteAccountLoginPassword(email, password, serverUrl: serverUrl);
+    if (result case RemotePasswordSignedIn(:final state)) {
+      if (ref.mounted && _connection == connection) {
+        _remoteAccount = state;
+        this.state = ThisComputer(
+          phase: this.state.phase,
+          gateway: this.state.gateway,
+          remoteAccount: state,
+          hostEpoch: _ups,
+        );
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<void> remoteLogin2fa(String challengeToken, String code) =>
+      _remoteDo('login-2fa', params: {'challengeToken': challengeToken, 'code': code});
+
+  @override
+  Future<void> remotePairStart({String? serverUrl}) =>
+      _remoteDo('pair-start', params: {'serverUrl': ?serverUrl});
+
+  @override
+  Future<void> remotePairConfirm(String code) => _remoteDo('pair-confirm', params: {'code': code});
+
+  @override
+  Future<void> remotePairCancel() => _remoteDo('pair-cancel');
+
+  @override
+  Future<void> remoteRefreshHosts() => _remoteDo('refresh-hosts');
+
+  @override
+  Future<void> remoteConnectHost(String hostId) => _remoteDo('connect-host', params: {'hostId': hostId});
+
+  @override
+  Future<void> remoteDisconnectHost({String? hostId}) =>
+      _remoteDo('disconnect-host', params: {'hostId': ?hostId});
+
+  @override
+  Future<void> remoteRemoveHost(String hostId) => _remoteDo('remove-host', params: {'hostId': hostId});
+
+  @override
+  Future<void> remoteLogout() => _remoteDo('logout');
 
   @override
   Future<WindowsFirewallResult> allowFirewall() async {

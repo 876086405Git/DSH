@@ -20,5 +20,7 @@ flutter:
     - lib/agents/
     - lib/gateway/
     - lib/hive/
+    - lib/remote/
     - lib/service/
     - lib/vendor/agent-backends/
+    - lib/vendor/werift/

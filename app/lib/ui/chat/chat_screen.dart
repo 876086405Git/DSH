@@ -22,6 +22,7 @@ import '../../desktop/ui/file_drop_overlay.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/computer/computer_link.dart' show ComputerLink;
+import '../../remote/computer/unified_computer_link.dart' show UnifiedComputerLink;
 import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
 import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
@@ -1866,30 +1867,39 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     };
   }
 
-  /// What a host without DSH offers: start/install on a computer, or open external agents on SSH.
+  /// What a host without DSH offers: start/install on a computer, open external agents on SSH,
+  /// or show an explanatory message on agents-only DSH Remote hosts.
   ChatIdleAction _noDshAction(HostRef host) {
     final l10n = context.l10n;
     final link = ref.read(hostLinkProvider(host));
-    if (link is ComputerLink) {
-      final install = !link.dshInstalled;
+    final ComputerLink? computerLink = switch (link) {
+      ComputerLink() => link,
+      UnifiedComputerLink() => link.activeComputerLink,
+      _ => null,
+    };
+    if (computerLink != null) {
+      final install = !computerLink.dshInstalled;
       return ChatIdleAction(
         message: install ? l10n.computerNoDshTitle : l10n.computerDshIdleTitle,
         label: install ? l10n.computerInstallDsh : l10n.computerStartDsh,
         onTap: () async {
           final messenger = ScaffoldMessenger.maybeOf(context);
           try {
-            await link.useDsh(install: install);
+            await computerLink.useDsh(install: install);
           } catch (e) {
             messenger?.showSnackBar(SnackBar(content: Text(l10n.computerDshFailed('$e'))));
           }
         },
       );
     }
-    return ChatIdleAction(
-      message: l10n.remoteAgentsOnlyConnected,
-      label: l10n.agentBackendGroup,
-      onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage()))),
-    );
+    if (host.kind == HostKind.ssh) {
+      return ChatIdleAction(
+        message: l10n.remoteAgentsOnlyConnected,
+        label: l10n.agentBackendGroup,
+        onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage()))),
+      );
+    }
+    return ChatIdleAction(message: l10n.computerNoDshTitle);
   }
 
   @override

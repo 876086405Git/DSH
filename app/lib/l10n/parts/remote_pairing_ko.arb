@@ -1,7 +1,5 @@
 {
   "remotePairEntry": "QR 코드로 컴퓨터 페어링",
-  "remotePairEntryHint": "컴퓨터의 Remote 플러그인 QR 코드를 스캔하세요. Remote 계정이 필요 없어요 (먼저 DeepSeek 로그인 필요).",
-  "remotePairAddComputer": "QR 코드로 컴퓨터 추가",
   "remotePairTitle": "컴퓨터 페어링",
   "remotePairSubtitle": "Remote 계정 없이 바로 연결하며, DeepSeek 비밀번호나 로그인 자격 증명은 전송되지 않아요",
   "remotePairNeedsDeepSeek": "먼저 DeepSeek에 로그인하세요",

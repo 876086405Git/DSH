@@ -19,6 +19,44 @@ class GatewayPairing {
 
 enum GatewayPath { lan, p2p, relay }
 
+enum GatewayRelayStatus { off, connecting, connected, error }
+
+class GatewayRelayState {
+  const GatewayRelayState({
+    this.enabled = false,
+    this.url,
+    this.hasToken = false,
+    this.status = GatewayRelayStatus.off,
+    this.error,
+  });
+
+  final bool enabled;
+  final String? url;
+  final bool hasToken;
+  final GatewayRelayStatus status;
+  final String? error;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GatewayRelayState &&
+      enabled == other.enabled &&
+      url == other.url &&
+      hasToken == other.hasToken &&
+      status == other.status &&
+      error == other.error;
+
+  @override
+  int get hashCode => Object.hash(enabled, url, hasToken, status, error);
+
+  static GatewayRelayState fromJson(JsonMap json) => GatewayRelayState(
+    enabled: json['enabled'] == true,
+    url: asString(json['url']),
+    hasToken: json['hasToken'] == true,
+    status: GatewayRelayStatus.values.asNameMap()[json['status']] ?? GatewayRelayStatus.off,
+    error: asString(json['error']),
+  );
+}
+
 class GatewayDevice {
   const GatewayDevice({
     required this.id,
@@ -66,6 +104,7 @@ class GatewayState {
     this.addresses = const [],
     this.firewall,
     this.pairing,
+    this.relay,
     this.devices = const [],
   });
 
@@ -79,6 +118,9 @@ class GatewayState {
   /// (the firewall will ask, or phones will not get in); null when unknown or not applicable.
   final String? firewall;
   final GatewayPairing? pairing;
+
+  /// Relay configuration and connection status; null on older hosts without relay support.
+  final GatewayRelayState? relay;
   final List<GatewayDevice> devices;
 
   @override
@@ -91,6 +133,7 @@ class GatewayState {
       _listEquals(addresses, other.addresses) &&
       firewall == other.firewall &&
       pairing == other.pairing &&
+      relay == other.relay &&
       _listEquals(devices, other.devices);
 
   @override
@@ -102,6 +145,7 @@ class GatewayState {
     Object.hashAll(addresses),
     firewall,
     pairing,
+    relay,
     Object.hashAll(devices),
   );
 
@@ -117,6 +161,7 @@ class GatewayState {
   static GatewayState fromJson(JsonMap json) {
     DateTime? time(Object? value) => value is int ? DateTime.fromMillisecondsSinceEpoch(value) : null;
     final pairing = asMapOrEmpty(json['pairing']);
+    final relay = asMap(json['relay']);
     return GatewayState(
       id: asString(json['id']) ?? '',
       name: asString(json['name']) ?? '',
@@ -128,6 +173,7 @@ class GatewayState {
         (final link?, final expires?) => GatewayPairing(link: link, expires: expires),
         _ => null,
       },
+      relay: relay == null ? null : GatewayRelayState.fromJson(relay),
       devices: [
         for (final each in asListOrEmpty(json['devices']).map(asMapOrEmpty))
           GatewayDevice(

@@ -6,7 +6,7 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:dsh_remote/dsh_remote.dart' show GatewayPairLink;
+import 'package:dsh_remote/dsh_remote.dart' show GatewayPairLink, RemoteDshClient;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +22,7 @@ import 'computers_state.dart';
 import 'connection_state.dart';
 import 'hosts_state.dart';
 import 'settings_state.dart';
+import 'unified_hosts.dart';
 
 /// This phone among the Hosts. What it passes on from one to another: who is there, the
 /// rooms, and what they say to each other; never a person's chats.
@@ -83,8 +84,8 @@ final _hiveDefaultsProvider = Provider.autoDispose.family<void, _HiveHostClient>
 });
 
 /// Keeps this phone's cross-device [HiveNode] bridge alive while connected to a paired
-/// computer or agent-host-enabled SSH host with [AppSettings.hiveAcross] enabled, so both
-/// sides keep seeing each other in Hive even when [HivePage] is not open on the phone.
+/// computer, relay, or agent-host/joinHive SSH host with [AppSettings.hiveAcross] enabled,
+/// so both sides keep seeing each other in Hive even when [HivePage] is not open on the phone.
 final hiveAcrossBridgeProvider = Provider.autoDispose<void>((ref) {
   if (isDesktop) return;
   final across = ref.watch(settingsProvider.select((s) => s.loaded && s.hiveAcross));
@@ -95,12 +96,18 @@ final hiveAcrossBridgeProvider = Provider.autoDispose<void>((ref) {
   if (remote == null || activeConn!.isLocal || !remote.canReachAgentBackends) return;
   if (active.kind == HostKind.computer && !active.isThisComputer) {
     if (activeConn.kind != HostKind.computer) return;
+  } else if (active.kind == HostKind.relay) {
+    if (activeConn.kind != HostKind.relay) return;
   } else if (active.kind == HostKind.ssh) {
-    if (activeConn.kind != HostKind.ssh || remote.agentHost == null) return;
+    if (activeConn.kind != HostKind.ssh) return;
+    final sshConfig = ref.watch(hostsProvider.select((s) => s.sshById(active.id)));
+    final explicitJoinOrAgentsOnly = sshConfig != null && (sshConfig.joinHive || sshConfig.dshMode == SshDshMode.none);
     final sshOn =
-        (ref.watch(_hiveSshAgentHostIdsProvider).value?.contains(active.id) ?? false) ||
-        (ref.exists(agentHostProvider(active)) &&
-            ref.watch(agentHostProvider(active).select((v) => v.on || v.service != null)));
+        explicitJoinOrAgentsOnly ||
+        (remote.agentHost != null &&
+            ((ref.watch(_hiveSshAgentHostIdsProvider).value?.contains(active.id) ?? false) ||
+                (ref.exists(agentHostProvider(active)) &&
+                    ref.watch(agentHostProvider(active).select((v) => v.on || v.service != null)))));
     if (!sshOn) return;
   } else {
     return;
@@ -128,14 +135,18 @@ final _observedSshAgentHostsProvider = NotifierProvider<_ObservedSshAgentHosts, 
   _ObservedSshAgentHosts.new,
 );
 
+bool _isPinnedJoinHiveSsh(SshHostConfig h) =>
+    h.joinHive && h.hostKeyFingerprint != null && h.hostKeyFingerprint!.isNotEmpty;
+
 /// Saved SSH hosts whose standalone `agent-host` is enabled (`agent_host.on.<id>`
-/// in SharedPreferences, agents-only `SshDshMode.none` unless opted out, or
-/// discovered active in this session and not explicitly turned off).
+/// in SharedPreferences, pinned `joinHive` hosts, or discovered active in this
+/// session and not explicitly turned off). Unpinned SSH hosts are never auto-dialed
+/// for `joinHive`.
 final _hiveSshAgentHostIdsProvider = FutureProvider.autoDispose<List<String>>((ref) async {
   final sshHosts = ref.watch(
     hostsProvider.select(
       (s) => [
-        for (final h in s.ssh) '${h.id}\t${h.dshMode.name}',
+        for (final h in s.ssh) '${h.id}\t${_isPinnedJoinHiveSsh(h) ? 1 : 0}',
       ].join('\n'),
     ),
   );
@@ -152,19 +163,29 @@ final _hiveSshAgentHostIdsProvider = FutureProvider.autoDispose<List<String>>((r
   for (final line in sshHosts.split('\n')) {
     final parts = line.split('\t');
     final id = parts[0];
-    final isAgentsOnly = parts.length > 1 && parts[1] == SshDshMode.none.name;
+    final joinedPinned = parts.length > 1 && parts[1] == '1';
     final pref = prefs?.getBool('agent_host.on.$id');
-    if (pref == true || (pref == null && (isAgentsOnly || observed.contains(id)))) {
+    // On desktop, SshHostConfig.joinHive is the explicit Hive toggle so leaving Hive
+    // removes the host even if agent_host.on.<id> was previously true or observed.
+    if (joinedPinned || (!isDesktop && (pref == true || (pref == null && observed.contains(id))))) {
       enabled.add(id);
     }
   }
   return enabled;
 });
 
-/// Whether any cross-device host (paired computer or agent-host-enabled SSH host) is configured.
+/// Whether any cross-device host (paired computer, online relay host, or Hive-enabled SSH host) is configured.
 final hiveHasCrossDeviceHostsProvider = Provider.autoDispose<bool>((ref) {
-  final hasComputers = ref.watch(computersProvider.select((s) => s.computers.isNotEmpty));
-  if (hasComputers) return true;
+  final computers = ref.watch(computersProvider.select((s) => s.computers));
+  if (computers.isNotEmpty) return true;
+  final hasJoinSsh = ref.watch(hostsProvider.select((s) => s.ssh.any(_isPinnedJoinHiveSsh)));
+  if (hasJoinSsh) return true;
+  if (!isDesktop) {
+    final relayHosts = ref.watch(
+      relayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
+    );
+    if (unmergedRelayHosts(relayHosts, computers).isNotEmpty) return true;
+  }
   final sshIds = ref.watch(_hiveSshAgentHostIdsProvider).value ?? const <String>[];
   return sshIds.isNotEmpty;
 });
@@ -362,28 +383,82 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
   final hiveAcross = ref.watch(settingsProvider.select((s) => s.loaded && s.hiveAcross));
   if (!hiveAcross) return near;
   ref.watch(_hiveIntroductionsProvider);
+  final computers = ref.watch(computersProvider.select((s) => s.computers));
+  final sshHosts = ref.watch(hostsProvider.select((s) => s.ssh));
+  final relayHosts = isDesktop
+      ? const <RelayHost>[]
+      : ref.watch(
+          relayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
+        );
   final otherComputers = [
-    for (final computer in ref.watch(computersProvider.select((s) => s.computers.map((c) => c.id).toList())))
-      if (HostRef.computer(computer) != active && HostRef.computer(computer) != here) HostRef.computer(computer),
+    for (final computer in computers)
+      if (HostRef.computer(computer.id) != active && HostRef.computer(computer.id) != here)
+        HostRef.computer(computer.id),
   ];
+  final otherRelays = [
+    for (final relay in unmergedRelayHosts(relayHosts, computers))
+      if (relay.online && HostRef.relay(relay.id, name: relay.name) != active)
+        HostRef.relay(relay.id, name: relay.name),
+  ];
+  // Strictly enforce TOFU for concurrent joinHive auto-dial: unpinned SSH hosts never auto-connect.
+  final pinnedJoinSsh = [
+    for (final ssh in sshHosts)
+      if (_isPinnedJoinHiveSsh(ssh) && HostRef.ssh(ssh.id) != active && HostRef.ssh(ssh.id) != here)
+        HostRef.ssh(ssh.id),
+  ];
+  final pinnedJoinSshSet = pinnedJoinSsh.toSet();
   final otherSsh = [
     for (final sshId in ref.watch(_hiveSshAgentHostIdsProvider).value ?? const <String>[])
-      if (HostRef.ssh(sshId) != active && HostRef.ssh(sshId) != here) HostRef.ssh(sshId),
+      if (HostRef.ssh(sshId) != active &&
+          HostRef.ssh(sshId) != here &&
+          !pinnedJoinSshSet.contains(HostRef.ssh(sshId)))
+        HostRef.ssh(sshId),
   ];
-  final direct = <HiveSource>[...near];
-  final directHostIds = <String>{
-    for (final s in direct)
-      if (s.view.id.isNotEmpty) s.view.id,
-  };
+
+  // Guard against duplicate HiveSources when a paired computer, relay host, or SSH host
+  // reaches the same underlying host (matching view.id or gatewayId).
+  final seenDirectIds = <String>{};
+  void markDirect(HiveSource s) {
+    if (s.view.id.isNotEmpty) seenDirectIds.add(s.view.id);
+    final gatewayId = s.client?.remoteCarrier?.gatewayId;
+    if (gatewayId != null && gatewayId.isNotEmpty) seenDirectIds.add(gatewayId);
+    if (s.host.kind == HostKind.computer && !s.host.isThisComputer && s.host.id.isNotEmpty) {
+      seenDirectIds.add(s.host.id);
+    }
+  }
+
+  bool isDuplicateDirect(HiveSource s) {
+    if (s.view.id.isNotEmpty && seenDirectIds.contains(s.view.id)) return true;
+    final gatewayId = s.client?.remoteCarrier?.gatewayId;
+    if (gatewayId != null && gatewayId.isNotEmpty && seenDirectIds.contains(gatewayId)) return true;
+    if (s.host.kind == HostKind.computer && !s.host.isThisComputer && seenDirectIds.contains(s.host.id)) {
+      return true;
+    }
+    return false;
+  }
+
+  final direct = <HiveSource>[];
+  for (final s in near) {
+    if (direct.isNotEmpty && isDuplicateDirect(s)) continue;
+    markDirect(s);
+    direct.add(s);
+  }
   void addDirect(HostRef host, HostConnection? conn, {required bool requireConnected}) {
     if (requireConnected && conn == null) return;
     final candidate = source(host, conn, phone: false);
     if (requireConnected && candidate.view.id.isEmpty) return;
-    if (candidate.view.id.isNotEmpty && !directHostIds.add(candidate.view.id)) return;
+    if (isDuplicateDirect(candidate)) return;
+    markDirect(candidate);
     direct.add(candidate);
   }
 
   for (final host in otherComputers) {
+    addDirect(host, ref.watch(remoteConnectionProvider(host)).value, requireConnected: false);
+  }
+  for (final host in otherRelays) {
+    addDirect(host, ref.watch(remoteConnectionProvider(host)).value, requireConnected: false);
+  }
+  for (final host in pinnedJoinSsh) {
     addDirect(host, ref.watch(remoteConnectionProvider(host)).value, requireConnected: false);
   }
   for (final host in otherSsh) {
@@ -394,6 +469,7 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
   // deduplicated against direct sources and matched with online gateway devices on desktop.
   final gatewayDevices = _gatewayDevices(ref);
   final seenHostIds = <String>{
+    ...seenDirectIds,
     for (final s in direct)
       if (s.view.id.isNotEmpty) s.view.id,
   };

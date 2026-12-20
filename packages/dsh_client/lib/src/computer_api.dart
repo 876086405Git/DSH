@@ -36,14 +36,38 @@ extension ComputerApi on DshConnection {
   Future<GatewayState> gatewayState() async =>
       GatewayState.fromJson(_answer(await get(_gateway, timeout: const Duration(seconds: 20))));
 
-  /// [action]: `pair`, `cancel`, `join` (with [link]), `rename` (with [name]) or `remove` (with [id]).
-  Future<GatewayState> gatewayDo(String action, {String? link, String? name, String? id}) async {
+  /// [action]: `pair`, `cancel`, `join` (with [link] and optional [relayToken]),
+  /// `rename` (with [name]), `remove` (with [id]) or `relay`.
+  Future<GatewayState> gatewayDo(String action, {String? link, String? relayToken, String? name, String? id}) async {
     final json = _answer(
       await postJson(_gateway, {
         'action': action,
         'link': ?link,
+        'relayToken': ?relayToken,
         'name': ?name,
         'id': ?id,
+      }, timeout: const Duration(seconds: 30)),
+    );
+    return json.containsKey('id') ? GatewayState.fromJson(json) : gatewayState();
+  }
+
+  /// Updates the host's gateway relay settings (`POST /dsh-go/v1/gateway` with `action: 'relay'`).
+  ///
+  /// Omit [token] to keep the existing relay token; pass [clearToken] `true` to clear it.
+  /// Pass [clearUrl] `true` to clear the configured relay URL.
+  Future<GatewayState> gatewayRelay({
+    bool? enabled,
+    String? url,
+    bool clearUrl = false,
+    String? token,
+    bool clearToken = false,
+  }) async {
+    final json = _answer(
+      await postJson(_gateway, {
+        'action': 'relay',
+        'enabled': ?enabled,
+        if (clearUrl) 'url': null else 'url': ?url,
+        if (clearToken) 'token': null else 'token': ?token,
       }, timeout: const Duration(seconds: 30)),
     );
     return json.containsKey('id') ? GatewayState.fromJson(json) : gatewayState();

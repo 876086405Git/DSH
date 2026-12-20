@@ -13,12 +13,21 @@ enum ThisComputerPhase { starting, ready, failed }
 
 @immutable
 class ThisComputer {
-  const ThisComputer({this.phase = ThisComputerPhase.starting, this.gateway, this.error, this.hostEpoch = 0});
+  const ThisComputer({
+    this.phase = ThisComputerPhase.starting,
+    this.gateway,
+    this.remoteAccount,
+    this.error,
+    this.hostEpoch = 0,
+  });
 
   final ThisComputerPhase phase;
 
   /// Null until the host answers.
   final GatewayState? gateway;
+
+  /// Null until the host answers `/dsh-go/v1/remote-account` (or on older hosts).
+  final RemoteAccountState? remoteAccount;
   final Object? error;
 
   /// Incremented whenever the local host restarts so listeners (e.g. DSH presence) notice a fresh host even if its gateway state matches.
@@ -29,11 +38,12 @@ class ThisComputer {
       other is ThisComputer &&
       phase == other.phase &&
       gateway == other.gateway &&
+      remoteAccount == other.remoteAccount &&
       error == other.error &&
       hostEpoch == other.hostEpoch;
 
   @override
-  int get hashCode => Object.hash(phase, gateway, error, hostEpoch);
+  int get hashCode => Object.hash(phase, gateway, remoteAccount, error, hostEpoch);
 }
 
 abstract class ThisComputerController extends Notifier<ThisComputer> {
@@ -45,9 +55,18 @@ abstract class ThisComputerController extends Notifier<ThisComputer> {
   Future<void> cancelPairing();
 
   /// Pairs with the computer whose `dshgo://pair` link this is.
-  Future<void> join(String link);
+  Future<void> join(String link, {String? relayToken});
   Future<void> rename(String name);
   Future<void> remove(String deviceId);
+
+  /// Updates this computer's self-hosted gateway relay configuration.
+  Future<void> configureRelay({
+    bool? enabled,
+    String? url,
+    bool clearUrl = false,
+    String? token,
+    bool clearToken = false,
+  });
 
   /// Elevates (Windows UAC, after user consent) to add the Private-network inbound allow rule
   /// for the bundled `node.exe` and refreshes [GatewayState.firewall].
@@ -55,6 +74,42 @@ abstract class ThisComputerController extends Notifier<ThisComputer> {
 
   /// Re-reads [GatewayState.firewall] from the host without elevating.
   Future<void> refreshFirewall() async {}
+
+  // ── Built-in DSH Remote account (`/dsh-go/v1/remote-account`) ──────────────
+
+  Future<({List<RemoteAccountProvider> providers, bool supportsPairing})> remoteAccountProviders({
+    String? serverUrl,
+  }) async => (providers: const <RemoteAccountProvider>[], supportsPairing: false);
+
+  Future<void> remoteSetServer(String serverUrl) async {}
+
+  Future<void> remoteOAuthStart(String providerId, {String? serverUrl}) async {}
+
+  Future<void> remoteOAuthCancel() async {}
+
+  Future<RemotePasswordLoginResult> remoteLoginPassword(
+    String email,
+    String password, {
+    String? serverUrl,
+  }) async => RemotePasswordSignedIn(state.remoteAccount ?? const RemoteAccountState());
+
+  Future<void> remoteLogin2fa(String challengeToken, String code) async {}
+
+  Future<void> remotePairStart({String? serverUrl}) async {}
+
+  Future<void> remotePairConfirm(String code) async {}
+
+  Future<void> remotePairCancel() async {}
+
+  Future<void> remoteRefreshHosts() async {}
+
+  Future<void> remoteConnectHost(String hostId) async {}
+
+  Future<void> remoteDisconnectHost({String? hostId}) async {}
+
+  Future<void> remoteRemoveHost(String hostId) async {}
+
+  Future<void> remoteLogout() async {}
 }
 
 /// The desktop app gives the real one (app/lib/desktop/local_computer.dart); tests a fake.

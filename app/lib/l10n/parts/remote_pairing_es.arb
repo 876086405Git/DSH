@@ -1,7 +1,5 @@
 {
   "remotePairEntry": "Emparejar equipo con QR",
-  "remotePairEntryHint": "Escanea el código QR del plugin Remote en tu equipo; sin cuenta Remote (inicia sesión en DeepSeek primero).",
-  "remotePairAddComputer": "Añadir equipo con QR",
   "remotePairTitle": "Emparejar un equipo",
   "remotePairSubtitle": "Sin cuenta Remote; nunca se envían tu contraseña ni tus tokens de DeepSeek.",
   "remotePairNeedsDeepSeek": "Inicia sesión en DeepSeek primero",

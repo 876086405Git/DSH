@@ -19,6 +19,7 @@ Future<String?> showTextPrompt(
   String? confirm,
   int? maxLength,
   bool mono = false,
+  bool obscure = false,
   TextInputType? keyboardType,
   String? Function(String text)? validate,
   void Function(ModalRoute<Object?> route, Route<dynamic>? nextRoute)? onRouteChanged,
@@ -35,6 +36,7 @@ Future<String?> showTextPrompt(
       confirm: confirm ?? l10n.commonSave,
       maxLength: maxLength,
       mono: mono,
+      obscure: obscure,
       keyboardType: keyboardType,
       validate: validate,
     ),
@@ -47,6 +49,7 @@ class _TextPrompt extends StatefulWidget {
     required this.initial,
     required this.confirm,
     required this.mono,
+    this.obscure = false,
     this.hint,
     this.caption,
     this.maxLength,
@@ -61,6 +64,7 @@ class _TextPrompt extends StatefulWidget {
   final String confirm;
   final int? maxLength;
   final bool mono;
+  final bool obscure;
   final TextInputType? keyboardType;
   final String? Function(String text)? validate;
 
@@ -92,8 +96,9 @@ class _TextPromptState extends State<_TextPrompt> {
     final field = TextField(
       controller: _controller,
       autofocus: true,
-      autocorrect: !widget.mono,
-      enableSuggestions: !widget.mono,
+      obscureText: widget.obscure,
+      autocorrect: !widget.mono && !widget.obscure,
+      enableSuggestions: !widget.mono && !widget.obscure,
       maxLength: widget.maxLength,
       keyboardType: widget.keyboardType,
       style: widget.mono ? AppType.mono(size: 14) : null,

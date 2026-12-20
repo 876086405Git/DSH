@@ -343,8 +343,8 @@ class ChatEmptyState extends StatelessWidget {
     // the same height, swapped in place.
     final Widget? slot = retry != null
         ? EmptyPrimaryPill(key: const ValueKey('reconnect'), label: l10n.viewEmptyReconnect, onTap: retry)
-        : idle != null
-        ? EmptyPrimaryPill(key: ValueKey(idle.label), label: idle.label, onTap: idle.onTap)
+        : idle != null && idle.label != null && idle.onTap != null
+        ? EmptyPrimaryPill(key: ValueKey(idle.label), label: idle.label!, onTap: idle.onTap!)
         : workspace != null && connected
         ? ConstrainedBox(
             key: const ValueKey('workspace'),
@@ -601,11 +601,11 @@ class ChatEmptyState extends StatelessWidget {
 
 /// [ChatEmptyState.idle]: what the subtitle says and the pill under it.
 class ChatIdleAction {
-  const ChatIdleAction({required this.message, required this.label, required this.onTap});
+  const ChatIdleAction({required this.message, this.label, this.onTap});
 
   final String message;
-  final String label;
-  final VoidCallback onTap;
+  final String? label;
+  final VoidCallback? onTap;
 }
 
 class _CollapsibleSuggestions extends StatefulWidget {

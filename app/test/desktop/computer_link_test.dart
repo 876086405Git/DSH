@@ -94,6 +94,9 @@ class _Road implements ComputerRoad {
   void dropDsh() => dshDrops++;
 
   @override
+  void onConnected() {}
+
+  @override
   Future<void> close() async => closed = true;
 }
 
@@ -320,6 +323,31 @@ void main() {
     expect(l.status.error!.kind, HostLinkErrorKind.authFailed);
     expect(l.status.error!.retryable, isFalse);
     expect(road.connects, 1);
+  });
+
+  test('relay-auth fails immediately with an actionable auth error instead of unreachable', () async {
+    road.failures.add(const GatewayException('relay-auth', 'invalid relay token'));
+    final l = link();
+    await expectLater(l.open(), throwsA(isA<HostLinkError>()));
+    expect(l.status.phase, HostLinkPhase.failed);
+    expect(l.status.error!.kind, HostLinkErrorKind.authFailed);
+    expect(l.status.error!.retryable, isFalse);
+    expect(l.status.error!.message, contains('中继访问令牌'));
+    expect(road.connects, 1);
+  });
+
+  test('relay busy maps to a retryable unavailable error and recovers when the relay frees up', () async {
+    road.failures.add(const GatewayException('busy', 'host is busy'));
+    final seen = <HostLinkStatus>[];
+    final l = link();
+    l.statuses.listen(seen.add);
+    await l.open();
+    expect(l.status.isConnected, isTrue);
+    expect(road.connects, 2);
+    final busyStatus = seen.firstWhere((s) => s.phase == HostLinkPhase.reconnecting);
+    expect(busyStatus.error!.kind, HostLinkErrorKind.unavailable);
+    expect(busyStatus.error!.retryable, isTrue);
+    expect(busyStatus.error!.message, contains('中继'));
   });
 
   test('gives up after the retries and says how often', () async {

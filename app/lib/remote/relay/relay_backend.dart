@@ -54,6 +54,7 @@ class RelayHost {
     required this.online,
     this.platform,
     this.harnessVersion,
+    this.identityKey,
     this.fingerprint,
     this.trust = RelayTrust.pinned,
   });
@@ -67,6 +68,9 @@ class RelayHost {
   /// e.g. `darwin`, `linux`, `windows`.
   final String? platform;
   final String? harnessVersion;
+
+  /// Base64url 32-byte X25519 Noise static public key from the Server descriptor.
+  final String? identityKey;
 
   /// `ABCD EF01 2345` of the Host's identity key, to compare with the Host.
   final String? fingerprint;
@@ -169,6 +173,17 @@ abstract interface class RelayNetworkBackend {
   Future<RemoteNetworkStatus?> inspectNetwork(DshClient client);
 }
 
+/// Optional per-host teardown for multi-host backends: closing one [RelayHostLink]
+/// cancels or closes only [hostId] without tearing down sibling host tunnels.
+abstract interface class RelayMultiHostBackend {
+  Future<void> disconnectHost(String hostId, {DshClient? client});
+}
+
+/// Optional host-authoritative membership revocation for stale or offline Remote hosts.
+abstract interface class RelayHostRemovalBackend {
+  Future<void> removeHost(RelayHost host);
+}
+
 /// The relay turned off: nothing to sign in to or connect to.
 class UnavailableRelayBackend implements RelayBackend {
   const UnavailableRelayBackend();
@@ -245,6 +260,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
   DshClient? _client;
   Future<DshClient>? _opening;
   bool _closed = false;
+  bool _connecting = false;
   Future<RemoteNetworkStatus?>? _networkInspection;
   int _networkEpoch = 0;
 
@@ -324,16 +340,26 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     if (previous != null) unawaited(previous.close().catchError((_) {}));
     // States from an earlier attempt's client (closing now) are stale.
     (RelayConnectionState, HostLinkError?)? latestState;
-    final client = await backend.connectHost(
-      host,
-      onState: (state, error) {
-        if (attempt != _attempt) return;
-        latestState = (state, error);
-        _onRelayState(state, error);
-      },
-    );
+    _connecting = true;
+    final DshClient client;
+    try {
+      client = await backend.connectHost(
+        host,
+        onState: (state, error) {
+          if (attempt != _attempt) return;
+          latestState = (state, error);
+          _onRelayState(state, error);
+        },
+      );
+    } finally {
+      _connecting = false;
+    }
     if (_closed) {
-      await client.close();
+      if (backend is RelayMultiHostBackend) {
+        await (backend as RelayMultiHostBackend).disconnectHost(hostId, client: client).catchError((_) {});
+      } else {
+        await client.close().catchError((_) {});
+      }
       throw StateError('link closed');
     }
     _client = client;
@@ -467,8 +493,17 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     _delay.cancel();
     await _kickSub?.cancel();
     final client = _client;
+    final connecting = _connecting;
     _client = null;
-    if (client != null) await client.close().catchError((_) {});
+    if (client != null) {
+      if (backend is RelayMultiHostBackend) {
+        await (backend as RelayMultiHostBackend).disconnectHost(hostId, client: client).catchError((_) {});
+      } else {
+        await client.close().catchError((_) {});
+      }
+    } else if (connecting && backend is RelayMultiHostBackend) {
+      await (backend as RelayMultiHostBackend).disconnectHost(hostId).catchError((_) {});
+    }
     await _statuses.close();
     await _clients.close();
   }

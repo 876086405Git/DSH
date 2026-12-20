@@ -19838,7 +19838,7 @@ abstract class L10n {
   /// No description provided for @computerPairEntry.
   ///
   /// In zh, this message translates to:
-  /// **'扫码配对电脑'**
+  /// **'扫一扫连接电脑'**
   String get computerPairEntry;
 
   /// No description provided for @computerPairSubtitle.
@@ -19906,6 +19906,138 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'名称'**
   String get computerRename;
+
+  /// No description provided for @computerScanConnectSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持桌面版配对码与 DSH Remote 二维码，自动识别'**
+  String get computerScanConnectSubtitle;
+
+  /// No description provided for @computerErrRelayAuth.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 的中继访问令牌无效或未提供，请检查令牌后重新配对。'**
+  String computerErrRelayAuth(String name);
+
+  /// No description provided for @computerErrRelayBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 的中继连接数已满，请稍后重试。'**
+  String computerErrRelayBusy(String name);
+
+  /// No description provided for @computerPairRelay.
+  ///
+  /// In zh, this message translates to:
+  /// **'中继'**
+  String get computerPairRelay;
+
+  /// No description provided for @computerPairRelayTokenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要中继访问令牌'**
+  String get computerPairRelayTokenTitle;
+
+  /// No description provided for @computerPairRelayTokenBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'该自建中继启用了访问令牌校验。请输入中继令牌以继续配对，令牌仅保存在本机安全存储中。'**
+  String get computerPairRelayTokenBody;
+
+  /// No description provided for @computerPairRelayTokenHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入中继访问令牌'**
+  String get computerPairRelayTokenHint;
+
+  /// No description provided for @computerPairRelayTokenSubmit.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续配对'**
+  String get computerPairRelayTokenSubmit;
+
+  /// No description provided for @computerPairErrRelayAuthInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'中继访问令牌无效，请检查后重试。'**
+  String get computerPairErrRelayAuthInvalid;
+
+  /// No description provided for @computerPairErrRelayBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'中继当前连接数已达上限，请稍后再试。'**
+  String get computerPairErrRelayBusy;
+
+  /// No description provided for @computerPairErrRelayUnreachable.
+  ///
+  /// In zh, this message translates to:
+  /// **'连不上这台电脑。请确认它在线，且中继服务可用。'**
+  String get computerPairErrRelayUnreachable;
+
+  /// No description provided for @computerRelayUrlLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'自建中继地址（可选）'**
+  String get computerRelayUrlLabel;
+
+  /// No description provided for @computerRelayUrlHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空仅走局域网；免登录，不依赖 DSH Remote'**
+  String get computerRelayUrlHelp;
+
+  /// No description provided for @computerRelayTokenLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'中继访问令牌（可选）'**
+  String get computerRelayTokenLabel;
+
+  /// No description provided for @computerScopeLanOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅局域网'**
+  String get computerScopeLanOnly;
+
+  /// No description provided for @computerScopeCrossNetwork.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持跨网'**
+  String get computerScopeCrossNetwork;
+
+  /// No description provided for @computerScopeRelay.
+  ///
+  /// In zh, this message translates to:
+  /// **'自建中继'**
+  String get computerScopeRelay;
+
+  /// No description provided for @computerPairScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围'**
+  String get computerPairScope;
+
+  /// No description provided for @computerPairLanOnlyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前二维码仅支持同一局域网直连；如需移动网络跨网访问，请在电脑端「设备」开启「自建中继（免登录）」或登录「DSH Remote」。'**
+  String get computerPairLanOnlyHint;
+
+  /// No description provided for @computerPairRelayCrossNetHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同一局域网优先直连，切到外部网络时自动经自建中继端到端加密连接。'**
+  String get computerPairRelayCrossNetHint;
+
+  /// No description provided for @computerSectionLanOnlyFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'标有「仅局域网」的电脑需与手机同 Wi-Fi；如需外出跨网，请在电脑端「设备」开启自建中继（免登录）或登录 DSH Remote，也可点右侧设置补填中继地址。'**
+  String get computerSectionLanOnlyFooter;
+
+  /// No description provided for @computerPairedLanOnlyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接「{name}」（仅局域网）· 跨网请在电脑端开启自建中继或 DSH Remote'**
+  String computerPairedLanOnlyNotice(String name);
 
   /// No description provided for @desktopChats.
   ///
@@ -20678,7 +20810,7 @@ abstract class L10n {
   /// No description provided for @desktopPhoneStep3.
   ///
   /// In zh, this message translates to:
-  /// **'同一局域网直连，外出自动切换加密中继'**
+  /// **'同一局域网即扫即连；如需外出跨网，可在「设备」开启自建中继或 DSH Remote'**
   String get desktopPhoneStep3;
 
   /// No description provided for @desktopFirewallAllowed.
@@ -20728,6 +20860,342 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'新版本 {version} 已就绪'**
   String desktopUpdateReadyPill(String version);
+
+  /// No description provided for @desktopCrossNetworkSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'跨网连接'**
+  String get desktopCrossNetworkSection;
+
+  /// No description provided for @desktopRelayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自建中继'**
+  String get desktopRelayTitle;
+
+  /// No description provided for @desktopRelayNoLoginBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'免登录'**
+  String get desktopRelayNoLoginBadge;
+
+  /// No description provided for @desktopRelayHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'无需账号，填自己的中继地址即可跨网加密直连'**
+  String get desktopRelayHint;
+
+  /// No description provided for @desktopRelayDeployNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持 Docker 或 Cloudflare Worker 独立部署，不依赖 DSH Remote'**
+  String get desktopRelayDeployNote;
+
+  /// No description provided for @desktopRelayStatusOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭'**
+  String get desktopRelayStatusOff;
+
+  /// No description provided for @desktopRelayStatusStandby.
+  ///
+  /// In zh, this message translates to:
+  /// **'待机'**
+  String get desktopRelayStatusStandby;
+
+  /// No description provided for @desktopRelayStatusConnecting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在连接…'**
+  String get desktopRelayStatusConnecting;
+
+  /// No description provided for @desktopRelayStatusConnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连接'**
+  String get desktopRelayStatusConnected;
+
+  /// No description provided for @desktopRelayStatusError.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接出错'**
+  String get desktopRelayStatusError;
+
+  /// No description provided for @desktopRelayConfigure.
+  ///
+  /// In zh, this message translates to:
+  /// **'配置'**
+  String get desktopRelayConfigure;
+
+  /// No description provided for @desktopRelayUrlLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'中继地址'**
+  String get desktopRelayUrlLabel;
+
+  /// No description provided for @desktopRelayUrlHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'https://relay.example.com'**
+  String get desktopRelayUrlHint;
+
+  /// No description provided for @desktopRelayInvalidUrl.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的 https:// 中继地址（仅本机或局域网允许 http://）'**
+  String get desktopRelayInvalidUrl;
+
+  /// No description provided for @desktopRelayTokenLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'访问令牌（可选）'**
+  String get desktopRelayTokenLabel;
+
+  /// No description provided for @desktopRelayTokenHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅中继启用 RELAY_TOKEN 时填写'**
+  String get desktopRelayTokenHint;
+
+  /// No description provided for @desktopRelayTokenKeepHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已配置，留空保持不变'**
+  String get desktopRelayTokenKeepHint;
+
+  /// No description provided for @desktopRelayTokenConfigured.
+  ///
+  /// In zh, this message translates to:
+  /// **'已配置令牌'**
+  String get desktopRelayTokenConfigured;
+
+  /// No description provided for @desktopRelayTokenClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除令牌'**
+  String get desktopRelayTokenClear;
+
+  /// No description provided for @desktopRelayTokenWillClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存后将清除已配置令牌'**
+  String get desktopRelayTokenWillClear;
+
+  /// No description provided for @desktopRelaySaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能保存中继配置，请稍后再试'**
+  String get desktopRelaySaveFailed;
+
+  /// No description provided for @desktopJoinRelayTokenBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'该链接指向的中继需要访问令牌，请输入后继续加入。'**
+  String get desktopJoinRelayTokenBody;
+
+  /// No description provided for @desktopJoinRelayAuthFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'中继访问令牌无效，没能加入'**
+  String get desktopJoinRelayAuthFailed;
+
+  /// No description provided for @desktopRemoteAccountTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH Remote'**
+  String get desktopRemoteAccountTitle;
+
+  /// No description provided for @desktopRemoteOptionalBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选'**
+  String get desktopRemoteOptionalBadge;
+
+  /// No description provided for @desktopRemoteAccountHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'用同一账号跨网连多台电脑，也支持自建服务端'**
+  String get desktopRemoteAccountHint;
+
+  /// No description provided for @desktopRemoteHostOnline.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机已上线'**
+  String get desktopRemoteHostOnline;
+
+  /// No description provided for @desktopRemoteHostOnlyBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对主机模式'**
+  String get desktopRemoteHostOnlyBadge;
+
+  /// No description provided for @desktopRemoteHostOnlyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前通过手机扫码配对上线，手机可远程连接此电脑；完整账号登录后可加入其他主机的蜂巢'**
+  String get desktopRemoteHostOnlyHint;
+
+  /// No description provided for @desktopRemoteServerLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务器地址'**
+  String get desktopRemoteServerLabel;
+
+  /// No description provided for @desktopRemoteServerApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用'**
+  String get desktopRemoteServerApply;
+
+  /// No description provided for @desktopRemoteInvalidServer.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的 https:// 服务器地址（仅本机或局域网允许 http://）'**
+  String get desktopRemoteInvalidServer;
+
+  /// No description provided for @desktopRemoteOAuthWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在浏览器中完成授权登录…'**
+  String get desktopRemoteOAuthWaiting;
+
+  /// No description provided for @desktopRemotePairStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'手机扫码配对'**
+  String get desktopRemotePairStart;
+
+  /// No description provided for @desktopRemotePairQrHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'用手机版 DSH Go 扫一扫，输入手机上显示的 8 位验证码完成绑定'**
+  String get desktopRemotePairQrHint;
+
+  /// No description provided for @desktopRemotePairClaimedBy.
+  ///
+  /// In zh, this message translates to:
+  /// **'已由「{name}」扫码'**
+  String desktopRemotePairClaimedBy(String name);
+
+  /// No description provided for @desktopRemotePairCodeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入 8 位验证码'**
+  String get desktopRemotePairCodeHint;
+
+  /// No description provided for @desktopRemotePairConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认绑定'**
+  String get desktopRemotePairConfirm;
+
+  /// No description provided for @desktopRemotePasswordLogin.
+  ///
+  /// In zh, this message translates to:
+  /// **'邮箱密码登录'**
+  String get desktopRemotePasswordLogin;
+
+  /// No description provided for @desktopRemote2faHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入两步验证码'**
+  String get desktopRemote2faHint;
+
+  /// No description provided for @desktopRemote2faSubmit.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证并登录'**
+  String get desktopRemote2faSubmit;
+
+  /// No description provided for @desktopRemoteSiblingHosts.
+  ///
+  /// In zh, this message translates to:
+  /// **'同账号的其他主机'**
+  String get desktopRemoteSiblingHosts;
+
+  /// No description provided for @desktopRemoteNoSiblingHosts.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无其他主机，点刷新获取最新列表'**
+  String get desktopRemoteNoSiblingHosts;
+
+  /// No description provided for @desktopRemoteJoinHive.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入蜂巢'**
+  String get desktopRemoteJoinHive;
+
+  /// No description provided for @desktopRemoteDisconnectHive.
+  ///
+  /// In zh, this message translates to:
+  /// **'断开'**
+  String get desktopRemoteDisconnectHive;
+
+  /// No description provided for @desktopRemoteInHive.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入蜂巢'**
+  String get desktopRemoteInHive;
+
+  /// No description provided for @desktopRemoteActionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作没能完成，请稍后重试'**
+  String get desktopRemoteActionFailed;
+
+  /// No description provided for @desktopRemoteCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起'**
+  String get desktopRemoteCollapse;
+
+  /// No description provided for @desktopSshTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'SSH 主机'**
+  String get desktopSshTitle;
+
+  /// No description provided for @desktopSshHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'直连自有服务器，无需中继，也可免装 DSH'**
+  String get desktopSshHint;
+
+  /// No description provided for @desktopSshLeaveHive.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出蜂巢'**
+  String get desktopSshLeaveHive;
+
+  /// No description provided for @desktopSshHiveEnabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用蜂巢'**
+  String get desktopSshHiveEnabled;
+
+  /// No description provided for @desktopSshHiveUnverified.
+  ///
+  /// In zh, this message translates to:
+  /// **'待验证指纹'**
+  String get desktopSshHiveUnverified;
+
+  /// No description provided for @desktopPairScopeLanOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前二维码仅限局域网 · 开启右侧「自建中继」或「DSH Remote」即可跨网'**
+  String get desktopPairScopeLanOnly;
+
+  /// No description provided for @desktopPairScopeRelay.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附带自建中继 · 支持跨网连接'**
+  String get desktopPairScopeRelay;
+
+  /// No description provided for @desktopPairScopeLanWithRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'二维码仅局域网 · 已通过 DSH Remote 支持跨网'**
+  String get desktopPairScopeLanWithRemote;
 
   /// No description provided for @desktopWindowTrayHardwareRender.
   ///
@@ -43442,13 +43910,13 @@ abstract class L10n {
   /// No description provided for @remoteManaged.
   ///
   /// In zh, this message translates to:
-  /// **'托管启动'**
+  /// **'托管 DSH'**
   String get remoteManaged;
 
   /// No description provided for @remoteAttachOnly.
   ///
   /// In zh, this message translates to:
-  /// **'只连接'**
+  /// **'已有 DSH'**
   String get remoteAttachOnly;
 
   /// No description provided for @remoteAgentsOnly.
@@ -43468,12 +43936,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'仅转发到远端 127.0.0.1 指定端口，不启停或重启 DSH。'**
   String get remoteAttachOnlyHelp;
-
-  /// No description provided for @remoteAgentsOnlyHelp.
-  ///
-  /// In zh, this message translates to:
-  /// **'跳过 DSH，仅连接远端 Agent 主机（Antigravity、Codex、Claude、蜂群等），需要 Node 22+。'**
-  String get remoteAgentsOnlyHelp;
 
   /// No description provided for @remoteAgentsOnlyConnected.
   ///
@@ -44861,12 +45323,6 @@ abstract class L10n {
   /// **'远程 · {platform}'**
   String remoteRemotePlatform(String platform);
 
-  /// No description provided for @remoteRelaySwitchWarning.
-  ///
-  /// In zh, this message translates to:
-  /// **'DSH Remote 一次只连一台主机，切换会断开上一台'**
-  String get remoteRelaySwitchWarning;
-
   /// No description provided for @remoteConnectComputer.
   ///
   /// In zh, this message translates to:
@@ -44960,7 +45416,7 @@ abstract class L10n {
   /// No description provided for @remoteSshRequirements.
   ///
   /// In zh, this message translates to:
-  /// **'需要那台主机开着 SSH，并装好 DSH'**
+  /// **'只需远端开启 SSH；支持仅 Agent（免装 DSH）或完整 DSH'**
   String get remoteSshRequirements;
 
   /// No description provided for @remoteAddSshHost.
@@ -45071,12 +45527,6 @@ abstract class L10n {
   /// **'没能刷新主机列表'**
   String get remoteErrRefreshHosts;
 
-  /// No description provided for @remoteSwitchWarning.
-  ///
-  /// In zh, this message translates to:
-  /// **'一次只连一台主机，切换会断开上一台'**
-  String get remoteSwitchWarning;
-
   /// No description provided for @remoteHostOfflineHint.
   ///
   /// In zh, this message translates to:
@@ -45134,7 +45584,7 @@ abstract class L10n {
   /// No description provided for @remoteRelaySignInHelp.
   ///
   /// In zh, this message translates to:
-  /// **'无需配置网络，连接端到端加密'**
+  /// **'用 DSH Remote 账号跨网同步多台电脑（可选）'**
   String get remoteRelaySignInHelp;
 
   /// No description provided for @remoteBrowserSignIn.
@@ -45158,7 +45608,7 @@ abstract class L10n {
   /// No description provided for @remoteSelfHostedEmailSignIn.
   ///
   /// In zh, this message translates to:
-  /// **'自建服务器 · 邮箱登录'**
+  /// **'自建服务端 · 邮箱登录'**
   String get remoteSelfHostedEmailSignIn;
 
   /// No description provided for @remoteBrowserSignInPending.
@@ -46757,23 +47207,77 @@ abstract class L10n {
   /// **'连不上这台电脑'**
   String get execHostErrUnavailable;
 
+  /// No description provided for @remoteSshConnectionMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接方式'**
+  String get remoteSshConnectionMode;
+
+  /// No description provided for @remoteSshModeAgentHostHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'免装 DSH，只需远端有 Node 22+，自动托管 Agent 并可加入蜂巢'**
+  String get remoteSshModeAgentHostHelp;
+
+  /// No description provided for @remoteSshAgentHostFooter.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅需远端已安装 Node 22+，首次连接时自动部署轻量 Agent 主机。'**
+  String get remoteSshAgentHostFooter;
+
+  /// No description provided for @remoteSshJoinHive.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动加入蜂巢'**
+  String get remoteSshJoinHive;
+
+  /// No description provided for @remoteSshJoinHiveHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开后无需切换主机，蜂巢里也能直接调度它的 Agent'**
+  String get remoteSshJoinHiveHelp;
+
+  /// No description provided for @remoteRemoveHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除主机'**
+  String get remoteRemoveHost;
+
+  /// No description provided for @remoteRemoveHostTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除「{name}」？'**
+  String remoteRemoveHostTitle(String name);
+
+  /// No description provided for @remoteRemoveHostBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将解除当前设备与该主机的连接授权，不影响账号下的其他设备。需要重连时可重新配对或登录。'**
+  String get remoteRemoveHostBody;
+
+  /// No description provided for @remoteHostRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移除「{name}」'**
+  String remoteHostRemoved(String name);
+
+  /// No description provided for @remoteErrRemoveHostUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前服务器暂不支持直接移除设备，请前往网页控制台管理'**
+  String get remoteErrRemoveHostUnsupported;
+
+  /// No description provided for @remoteOpenConsoleShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'网页控制台'**
+  String get remoteOpenConsoleShort;
+
   /// No description provided for @remotePairEntry.
   ///
   /// In zh, this message translates to:
   /// **'扫码配对电脑'**
   String get remotePairEntry;
-
-  /// No description provided for @remotePairEntryHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'扫电脑上 Remote 插件的二维码，免注册 Remote 账号（需先登录 DeepSeek）'**
-  String get remotePairEntryHint;
-
-  /// No description provided for @remotePairAddComputer.
-  ///
-  /// In zh, this message translates to:
-  /// **'扫码添加电脑'**
-  String get remotePairAddComputer;
 
   /// No description provided for @remotePairTitle.
   ///

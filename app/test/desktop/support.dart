@@ -89,7 +89,12 @@ List<GatewayDevice> sampleDevices() => [
   GatewayDevice(id: 'p2', name: 'iPad', platform: 'ios', lastSeen: desktopNow.subtract(const Duration(hours: 3))),
 ];
 
-GatewayState sampleGateway({GatewayPairing? pairing, List<GatewayDevice>? devices, String? firewall}) => GatewayState(
+GatewayState sampleGateway({
+  GatewayPairing? pairing,
+  List<GatewayDevice>? devices,
+  String? firewall,
+  GatewayRelayState? relay = const GatewayRelayState(),
+}) => GatewayState(
   id: 'k3f9a',
   name: '书房电脑',
   listening: true,
@@ -97,14 +102,28 @@ GatewayState sampleGateway({GatewayPairing? pairing, List<GatewayDevice>? device
   addresses: const ['192.168.1.8:47120'],
   firewall: firewall,
   pairing: pairing,
+  relay: relay,
   devices: devices ?? sampleDevices(),
 );
 
 class FakeComputer extends ThisComputerController {
-  FakeComputer(this.initial, {this.firewallResult = const WindowsFirewallResult.allowed()});
+  FakeComputer(
+    this.initial, {
+    this.firewallResult = const WindowsFirewallResult.allowed(),
+    this.onJoin,
+    this.onConfigureRelay,
+  });
 
   final ThisComputer initial;
   final WindowsFirewallResult firewallResult;
+  final Future<void> Function(String link, {String? relayToken})? onJoin;
+  final Future<void> Function({
+    bool? enabled,
+    String? url,
+    bool clearUrl,
+    String? token,
+    bool clearToken,
+  })? onConfigureRelay;
   final calls = <String>[];
 
   @override
@@ -118,10 +137,13 @@ class FakeComputer extends ThisComputerController {
     List<GatewayDevice>? devices,
     String? name,
     String? firewall,
+    GatewayRelayState? relay,
+    bool clearRelay = false,
   }) {
     final g = _gateway;
     state = ThisComputer(
       phase: ThisComputerPhase.ready,
+      remoteAccount: state.remoteAccount,
       gateway: GatewayState(
         id: g.id,
         name: name ?? g.name,
@@ -130,9 +152,22 @@ class FakeComputer extends ThisComputerController {
         addresses: g.addresses,
         firewall: firewall ?? g.firewall,
         pairing: clearPairing ? null : pairing ?? g.pairing,
+        relay: clearRelay ? null : relay ?? g.relay,
         devices: devices ?? g.devices,
       ),
     );
+  }
+
+  static GatewayPairing _withRelayInLink(GatewayPairing pairing, GatewayRelayState? relay) {
+    final uri = Uri.tryParse(pairing.link);
+    if (uri == null) return pairing;
+    final params = Map<String, String>.from(uri.queryParameters);
+    if (relay != null && relay.enabled && relay.url != null && relay.url!.isNotEmpty) {
+      params['r'] = relay.url!;
+    } else {
+      params.remove('r');
+    }
+    return GatewayPairing(link: uri.replace(queryParameters: params).toString(), expires: pairing.expires);
   }
 
   /// A phone took the code.
@@ -144,14 +179,43 @@ class FakeComputer extends ThisComputerController {
   @override
   Future<void> pair() async {
     calls.add('pair');
-    _set(pairing: samplePairing(const Duration(minutes: 5)));
+    _set(pairing: _withRelayInLink(samplePairing(const Duration(minutes: 5)), _gateway.relay));
   }
 
   @override
   Future<void> cancelPairing() async => _set(clearPairing: true);
 
   @override
-  Future<void> join(String link) async => calls.add('join $link');
+  Future<void> join(String link, {String? relayToken}) async {
+    calls.add(relayToken == null ? 'join $link' : 'join $link [token]');
+    if (onJoin != null) await onJoin!(link, relayToken: relayToken);
+  }
+
+  @override
+  Future<void> configureRelay({
+    bool? enabled,
+    String? url,
+    bool clearUrl = false,
+    String? token,
+    bool clearToken = false,
+  }) async {
+    calls.add('relay enabled=$enabled url=$url clearUrl=$clearUrl hasToken=${token != null} clearToken=$clearToken');
+    if (onConfigureRelay != null) {
+      await onConfigureRelay!(enabled: enabled, url: url, clearUrl: clearUrl, token: token, clearToken: clearToken);
+    }
+    final current = _gateway.relay ?? const GatewayRelayState();
+    final nextUrl = clearUrl ? null : (url ?? current.url);
+    final nextEnabled = enabled ?? (nextUrl != null ? current.enabled : false);
+    final nextHasToken = clearToken ? false : (token != null && token.isNotEmpty ? true : current.hasToken);
+    final nextRelay = GatewayRelayState(
+      enabled: nextEnabled && nextUrl != null,
+      url: nextUrl,
+      hasToken: nextHasToken,
+      status: nextEnabled && nextUrl != null ? GatewayRelayStatus.connected : GatewayRelayStatus.off,
+    );
+    final nextPairing = _gateway.pairing == null ? null : _withRelayInLink(_gateway.pairing!, nextRelay);
+    _set(relay: nextRelay, pairing: nextPairing);
+  }
 
   @override
   Future<void> rename(String name) async => _set(name: name);

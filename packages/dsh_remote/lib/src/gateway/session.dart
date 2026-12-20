@@ -6,11 +6,77 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:dsh_client/dsh_client.dart' show GatewayPath;
+
 import '../crypto/noise_ik.dart';
+import '../transport/peer_connection.dart';
 import '../util/bytes.dart';
 import 'channel.dart';
 
 const _prologue = 'dsh-go-gateway/1';
+final _iceServerScheme = RegExp(r'^(stuns?|turns?):', caseSensitive: false);
+
+/// Parses a JSON `iceServers` array (`[{urls: string|string[], username?, credential?}]`)
+/// into [RemoteIceServer] entries, skipping malformed items.
+List<RemoteIceServer> parseGatewayIceServers(Object? raw) {
+  if (raw is! List) return const [];
+  final result = <RemoteIceServer>[];
+  for (final item in raw) {
+    final map = asMap(item);
+    if (map == null) continue;
+    final rawUrls = map['urls'];
+    final List<String> urls;
+    if (rawUrls is String) {
+      final trimmed = rawUrls.trim();
+      urls = _iceServerScheme.hasMatch(trimmed) ? [trimmed] : const [];
+    } else if (rawUrls is List) {
+      urls = [
+        for (final entry in rawUrls)
+          if (entry is String && _iceServerScheme.hasMatch(entry.trim())) entry.trim(),
+      ];
+    } else {
+      continue;
+    }
+    if (urls.isEmpty) continue;
+    final username = asString(map['username']);
+    final credential = asString(map['credential']);
+    result.add(
+      RemoteIceServer(
+        List<String>.unmodifiable(urls),
+        username: username != null && username.isNotEmpty ? username : null,
+        credential: credential != null && credential.isNotEmpty ? credential : null,
+      ),
+    );
+  }
+  return result.isEmpty ? const [] : List<RemoteIceServer>.unmodifiable(result);
+}
+
+final Expando<GatewayPath> _sessionInitialPath = Expando<GatewayPath>('gatewaySessionInitialPath');
+final Expando<List<RemoteIceServer>> _sessionRelayIceServers = Expando<List<RemoteIceServer>>(
+  'gatewaySessionRelayIceServers',
+);
+
+/// Records the transport metadata for [session] without adding members to the [GatewaySession]
+/// interface (preserving lightweight test doubles that `implement GatewaySession`).
+void attachGatewaySessionMetadata(
+  GatewaySession session, {
+  GatewayPath? initialPath,
+  List<RemoteIceServer>? relayIceServers,
+}) {
+  if (initialPath != null) _sessionInitialPath[session] = initialPath;
+  if (relayIceServers != null && relayIceServers.isNotEmpty) {
+    _sessionRelayIceServers[session] = List<RemoteIceServer>.unmodifiable(relayIceServers);
+  }
+}
+
+/// Transport path and relay-provided ICE servers associated with a [GatewaySession].
+extension GatewaySessionMetadata on GatewaySession {
+  /// Transport path (`lan`, `p2p`, or `relay`) that established this session, when known.
+  GatewayPath? get initialPath => _sessionInitialPath[this];
+
+  /// Optional STUN/TURN servers received from the relay `ready` frame for this session.
+  List<RemoteIceServer> get relayIceServers => _sessionRelayIceServers[this] ?? const [];
+}
 
 /// A refusal or a break: [code] is `unknown`, `expired`, `version` (the host said so),
 /// or `handshake`, `closed`, `timeout`, `reset`.
@@ -46,6 +112,8 @@ class GatewayHostInfo {
     required this.platform,
     required this.version,
     required this.token,
+    this.caps = const [],
+    this.iceServers = const [],
   });
 
   final String name;
@@ -55,6 +123,14 @@ class GatewayHostInfo {
 
   /// For the host's HTTP interface; it only travels inside the encrypted connection.
   final String token;
+
+  /// Capabilities advertised by the host in its handshake reply (e.g. `['p2p']`).
+  final List<String> caps;
+
+  /// Optional STUN/TURN servers advertised by the host for WebRTC P2P upgrade.
+  final List<RemoteIceServer> iceServers;
+
+  bool get supportsP2p => caps.contains('p2p');
 }
 
 class GatewayTimings {
@@ -103,6 +179,9 @@ class GatewaySession {
 
   /// Connects over [channel]: the handshake, and the host's answer. [hostKey] is the public key
   /// the host is known by; a different host fails it. [pair] is a pairing secret on first contact.
+  ///
+  /// When [canCommit] is provided, it is invoked synchronously right before the activating ping
+  /// frame is sent; returning `false` aborts and destroys [channel] without sending the ping.
   static Future<GatewaySession> connect(
     GatewayByteChannel channel, {
     required GatewayIdentity identity,
@@ -110,7 +189,9 @@ class GatewaySession {
     required String name,
     required String platform,
     String? pair,
+    List<String> caps = const [],
     GatewayTimings timings = const GatewayTimings(),
+    bool Function()? canCommit,
   }) async {
     final noise = NoiseIkSession(
       role: NoiseRole.initiator,
@@ -146,7 +227,17 @@ class GatewaySession {
     try {
       channel.write(
         gatewayFrame(
-          noise.writeHandshake(utf8.encode(jsonEncode({'v': 1, 'name': name, 'platform': platform, 'pair': ?pair}))),
+          noise.writeHandshake(
+            utf8.encode(
+              jsonEncode({
+                'v': 1,
+                'name': name,
+                'platform': platform,
+                'pair': ?pair,
+                if (caps.isNotEmpty) 'caps': caps,
+              }),
+            ),
+          ),
         ),
       );
       final reply = await answer.future.timeout(
@@ -164,12 +255,21 @@ class GatewaySession {
       final info = asMapOrEmpty(json);
       if (asString(info['error']) case final error?) throw GatewayException(error);
       if (info['v'] != 1) throw const GatewayException('version');
+      if (canCommit != null && !canCommit()) {
+        throw const GatewayException('cancelled', 'session superseded before activation');
+      }
+      final rawCaps = info['caps'];
+      final hostCaps = rawCaps is List
+          ? List<String>.unmodifiable(rawCaps.whereType<String>().where((cap) => cap.isNotEmpty))
+          : const <String>[];
       final host = GatewayHostInfo(
         name: asString(info['name']) ?? '',
         id: asString(info['id']) ?? '',
         platform: asString(info['platform']) ?? '',
         version: asString(info['version']) ?? '',
         token: asString(info['token']) ?? '',
+        caps: hostCaps,
+        iceServers: parseGatewayIceServers(info['iceServers']),
       );
       final ready = GatewaySession._(channel, noise, timings, host).._subscription = subscription;
       session = ready;

@@ -536,6 +536,11 @@ class RemoteServerApi {
   /// `DELETE /api/v1/devices/self`: revokes this device on the Server.
   Future<void> revokeSelf(String accessToken) => _request('DELETE', '/api/v1/devices/self', bearer: accessToken);
 
+  /// `DELETE /api/v1/device-memberships/{peerDeviceId}` (upstream `docs/device-pairing-v1.md` §6):
+  /// revokes only this device's membership with [peerDeviceId] without deleting the peer or account.
+  Future<void> revokeMembership(String accessToken, String peerDeviceId) =>
+      _request('DELETE', '/api/v1/device-memberships/${Uri.encodeComponent(peerDeviceId)}', bearer: accessToken);
+
   /// Discovers one authorized Host's gateway using this client device's token.
   Future<Uri> discoverHostGateway(String accessToken, String hostId) async {
     final path = '/api/v1/routing/hosts/${Uri.encodeComponent(hostId)}';
@@ -707,7 +712,11 @@ class RemoteServerApi {
     // A proxy may throttle a registration with a misleading DEVICE_REVOKED body.
     final code = switch (status) {
       429 => 'RATE_LIMITED',
-      404 when path.startsWith('/api/v1/routing/hosts/') && (serverCode == null || serverCode.isEmpty) => 'NOT_FOUND',
+      405 => 'METHOD_NOT_FOUND',
+      404
+          when (path.startsWith('/api/v1/routing/hosts/') || path.startsWith('/api/v1/device-memberships/')) &&
+              (serverCode == null || serverCode.isEmpty) =>
+        'NOT_FOUND',
       _ => serverCode ?? _statusCode(status),
     };
     final message =

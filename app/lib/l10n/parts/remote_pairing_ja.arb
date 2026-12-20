@@ -1,7 +1,5 @@
 {
   "remotePairEntry": "QR コードでパソコンをペアリング",
-  "remotePairEntryHint": "パソコンの Remote プラグインの QR コードを読み取ります。Remote アカウント不要（先に DeepSeek へログインが必要）",
-  "remotePairAddComputer": "QR スキャンでパソコンを追加",
   "remotePairTitle": "パソコンをペアリング",
   "remotePairSubtitle": "Remote アカウント登録不要。DeepSeek のパスワードや認証情報は送信されません",
   "remotePairNeedsDeepSeek": "先に DeepSeek アカウントにログインしてください",

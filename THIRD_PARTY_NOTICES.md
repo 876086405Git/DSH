@@ -389,6 +389,19 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 - 打包方式：`tooling/whale-island/build.mjs` 从 `tooling/whale-island/package.json` 锁定的 `three` npm 包离线打包进单文件 `app/assets/whale_island/index.html`（零外网 CDN 请求）；未修改 Three.js 源码，仅按需 tree-shake 打包。
 - 条款兼容性：MIT 与本项目 AGPL-3.0 兼容；发行前须核对打包产物中的 `three` 锁定版本与本声明一致，并按 `app/lib/ui/common/third_party_licenses.dart` 的约定同步 App 内「开源许可」页登记。
 
+### werift 0.29.4（MIT）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | werift-webrtc 0.29.4，https://github.com/shinyoshiaki/werift-webrtc （npm 包 `werift@0.29.4`） |
+| 版权人 | Copyright (c) shinyoshiaki |
+| 许可 | MIT（全文见文末「MIT License」） |
+| 用途 | 独立主机（`runtime/agent-host`）在 Node 22 下经加密 `p2p` 流协商 WebRTC DataChannel（`dsh-gw`）直连的纯 JS WebRTC 实现（ICE / DTLS / SCTP / DataChannel） |
+
+- `runtime/agent-host/lib/vendor/werift/werift-dc.mjs`：由 `werift@0.29.4` 仅导出 `RTCPeerConnection`、`RTCSessionDescription`、`RTCIceCandidate` 经 `esbuild --bundle --minify --format=esm --platform=node --target=node22` 离线打包，SHA256 `926dbd415ac27e4d95fe9ca65b3a578c371cc81610befd80fd72dd41e037c53e`（与同目录 `manifest.json` 一致）；未修改上游源码。
+- 同时内联的传递依赖均为 MIT：`dns-packet@5.6.1`（Copyright (c) 2016 Mathias Buus）、`multicast-dns@7.2.5`（Copyright (c) 2015 Mathias Buus）、`thunky@1.1.0`（Copyright (c) 2018 Mathias Buus）、`@leichtgewicht/ip-codec@2.0.5`（Copyright (c) 2021 Martin Heidegger）。
+- 条款兼容性：MIT 与本项目 AGPL-3.0 兼容。
+
 ## 三、随 App 分发的原生库
 
 以下库作为 Gradle 依赖打包进 APK，未复制进源码。

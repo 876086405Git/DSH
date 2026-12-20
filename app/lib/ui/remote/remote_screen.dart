@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dsh_remote/dsh_remote.dart' show normalizeGatewayRelayUrl;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import '../../state/connection_state.dart';
 import '../../state/device_hub_state.dart';
 import '../../state/computers_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/unified_hosts.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
 import '../common/ask_ai.dart';
@@ -116,13 +118,67 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       return;
     }
     final l10n = context.l10n;
+    final canRemove = !account.hostsFailed && ref.read(relayBackendProvider) is RelayHostRemovalBackend;
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          persist: false,
           content: Text(account.hostsFailed ? l10n.remoteErrRefreshHosts : l10n.remoteHostOfflineHint(host.name)),
+          action: canRemove
+              ? SnackBarAction(label: l10n.remoteRemoveHost, onPressed: () => unawaited(_removeRelayHost(now)))
+              : null,
         ),
       );
+  }
+
+  Future<void> _removeRelayHost(RelayHost host) async {
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final sure = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.remoteRemoveHostTitle(host.name)),
+        content: Text(l10n.remoteRemoveHostBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: DshColors.of(dialog).danger,
+              foregroundColor: Theme.of(dialog).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l10n.desktopRemove),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      await ref.read(relayAccountProvider.notifier).removeHost(host);
+      if (!mounted) return;
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.remoteHostRemoved(host.name))));
+    } on HostLinkError catch (error) {
+      if (!mounted) return;
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            persist: false,
+            content: Text(error.message),
+            action: error.kind == HostLinkErrorKind.unavailable
+                ? SnackBarAction(label: l10n.remoteOpenConsoleShort, onPressed: _openConsole)
+                : null,
+          ),
+        );
+    } on Object {
+      if (!mounted) return;
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.commonFailedTryAgain)));
+    }
   }
 
   /// A host added while this phone has nothing to run on (no runtime, first
@@ -160,8 +216,25 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       children: [
         const _AccountCard(),
         _ActiveCard(active: active),
-        if (signedIn) _RelayHostsSection(onUse: (h) => unawaited(_use(h)), onOffline: _useOffline),
-        const _ComputersSection(),
+        SettingsSection(
+          children: [
+            SettingsTile(
+              key: const ValueKey('remote-unified-scan'),
+              icon: AppIcons.qrCode,
+              tinted: false,
+              spot: Spots.pairComputer,
+              subtitle: l10n.computerScanConnectSubtitle,
+              onTap: () => Navigator.of(context).push(RemotePairingPage.route()),
+            ),
+          ],
+        ),
+        if (signedIn)
+          _RelayHostsSection(
+            onUse: (h) => unawaited(_use(h)),
+            onOffline: _useOffline,
+            onRemove: (h) => unawaited(_removeRelayHost(h)),
+          ),
+        _ComputersSection(onUse: (h) => unawaited(_use(h))),
         SettingsSection(
           title: l10n.remoteSshHosts,
           footer: Text(l10n.remoteSshRequirements),
@@ -333,14 +406,31 @@ class _ActiveCard extends ConsumerWidget {
     final view = HostStatusView.ofLink(status);
     final name = ref.watch(hostNameProvider(active)) ?? l10n.commonRemoteHost;
     final ssh = active.kind == HostKind.ssh ? ref.watch(hostsProvider).sshById(active.id) : null;
+    final computer = active.kind == HostKind.computer
+        ? ref.watch(computersProvider.select((s) => s.byId(active.id)))
+        : null;
+    final matchedRelay = computer == null
+        ? null
+        : ref.watch(
+            relayAccountProvider.select((a) {
+              final value = a.value;
+              if (value == null || !value.signedIn) return null;
+              return matchingRelayHost(computer, value.hosts);
+            }),
+          );
     final error = status.error;
     // Errors a retry can't fix go to the host's settings (SSH) or the trust
-    // check (relay) instead.
+    // check (relay or merged computer fallback) instead.
     final needsLogin = active.kind == HostKind.relay && error?.kind == HostLinkErrorKind.notLoggedIn;
     final needsSettings = ssh != null && error != null && !error.retryable;
-    final needsTrust =
+    final needsRelayTrust =
         active.kind == HostKind.relay &&
         (error?.kind == HostLinkErrorKind.hostKeyMismatch || error?.kind == HostLinkErrorKind.hostKeyUnverified);
+    final needsComputerRelayTrust =
+        active.kind == HostKind.computer &&
+        error?.kind == HostLinkErrorKind.hostKeyMismatch &&
+        matchedRelay != null;
+    final needsTrust = needsRelayTrust || needsComputerRelayTrust;
     void reconnect() => ref.read(remoteConnectionProvider(active).notifier).retry();
     final failed = status.phase == HostLinkPhase.failed && error != null;
     // No runtime on this phone: 本机 is nowhere to go back to.
@@ -411,6 +501,27 @@ class _ActiveCard extends ConsumerWidget {
                     ? (
                         l10n.remoteHostKeyTrustAgain,
                         () async {
+                          if (needsComputerRelayTrust) {
+                            final relayAccount = ref.read(relayAccountProvider.notifier);
+                            final backend = ref.read(relayBackendProvider);
+                            await relayAccount.refresh();
+                            if (!context.mounted) return;
+                            final freshComputer = ref.read(computersProvider).byId(active.id) ?? computer;
+                            final freshHosts = ref.read(relayAccountProvider).value?.hosts ?? const <RelayHost>[];
+                            final target =
+                                (freshComputer == null ? null : matchingRelayHost(freshComputer, freshHosts)) ??
+                                matchedRelay;
+                            final ok = await showAppDialog<bool>(
+                              context: context,
+                              barrierDismissible: false,
+                              builder: (_) => RelayTrustDialog(host: target, keyChanged: true),
+                            );
+                            if (ok != true) return;
+                            await backend.forgetHost(target);
+                            await relayAccount.refresh();
+                            if (context.mounted) reconnect();
+                            return;
+                          }
                           if (await activateHost(context, ref, active)) {
                             reconnect();
                           }
@@ -508,34 +619,45 @@ class _EdgeIconButton extends StatelessWidget {
   }
 }
 
-/// Computers paired by their DSH Go code (no account, no SSH).
+/// Computers paired by their DSH Go code (unified with matching same-key DSH Remote hosts).
 class _ComputersSection extends ConsumerWidget {
-  const _ComputersSection();
+  const _ComputersSection({required this.onUse});
+
+  final ValueChanged<HostRef> onUse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final computers = ref.watch(computersProvider.select((s) => s.computers));
+    if (computers.isEmpty) return const SizedBox.shrink();
+    final relayHosts = ref.watch(
+      relayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
+    );
     final active = ref.watch(activeHostProvider);
+    final hasLanOnly = computers.any(
+      (c) => !computerHasCrossNetwork(c, matchingRelay: matchingRelayHost(c, relayHosts)),
+    );
     return SettingsSection(
       title: l10n.computerSectionTitle,
-      footer: Text(l10n.computerSectionFooter),
+      footer: Text(hasLanOnly ? l10n.computerSectionLanOnlyFooter : l10n.computerSectionFooter),
       children: [
         for (final computer in computers)
           Builder(
             builder: (context) {
               final host = HostRef.computer(computer.id);
-              final view = active == host ? watchHostStatus(ref, host) : null;
+              final matchedRelay = matchingRelayHost(computer, relayHosts);
+              final view = active == host
+                  ? watchHostStatus(ref, host)
+                  : matchedRelay != null && matchedRelay.online
+                  ? HostStatusView.ofRelayHost(matchedRelay)
+                  : null;
               return SettingsTile(
                 key: ValueKey('computer-${computer.id}'),
                 icon: hostKindIcon(HostKind.computer),
                 tinted: false,
                 title: computer.name,
-                subtitle: computer.addresses.firstOrNull,
-                onTap: () async {
-                  final navigator = Navigator.of(context);
-                  if (await activateHost(context, ref, host) && navigator.mounted) unawaited(navigator.maybePop());
-                },
+                subtitle: unifiedComputerSubtitle(computer, matchingRelay: matchedRelay, l10n: l10n),
+                onTap: () => onUse(host),
                 value: view == null ? null : _HostState(view),
                 trailing: _EdgeIconButton(
                   icon: const Icon(AppIcons.configure, size: 20),
@@ -545,40 +667,25 @@ class _ComputersSection extends ConsumerWidget {
               );
             },
           ),
-        SettingsTile(
-          icon: AppIcons.qrCode,
-          tinted: false,
-          spot: Spots.pairComputer,
-          title: l10n.computerPairEntry,
-          onTap: () => Navigator.of(context).push(RemotePairingPage.route(computers: true)),
-        ),
       ],
     );
   }
 }
 
-/// Renames a paired computer, or removes it.
+/// Renames a paired computer, edits its optional self-hosted relay, or removes it.
 Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer computer) async {
   final l10n = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final result = await showAppDialog<(String, String)>(
-    context: context,
-    builder: (_) => _EditComputerDialog(initialName: computer.name),
-  );
-  if (result == null || !context.mounted) return;
   final computers = ref.read(computersProvider.notifier);
-  final (action, nextName) = result;
-  if (action == 'save') {
-    try {
-      await computers.rename(computer.id, nextName);
-    } on Object {
-      if (context.mounted) {
-        messenger
-          ?..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(l10n.commonSaveFailedRetry)));
-      }
-    }
-  } else if (action == 'remove') {
+  final hasToken = await computers.hasRelayToken(computer.id);
+  if (!context.mounted) return;
+  final result = await showAppDialog<_EditComputerResult>(
+    context: context,
+    builder: (_) => _EditComputerDialog(computer: computer, hasToken: hasToken),
+  );
+  if (result == null) return;
+  if (result.remove) {
+    if (!context.mounted) return;
     final sure = await showAppDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -601,40 +708,205 @@ Future<void> _editComputer(BuildContext context, WidgetRef ref, PairedComputer c
         }
       }
     }
+    return;
+  }
+  try {
+    final nextName = result.name.trim();
+    if (nextName.isNotEmpty && nextName != computer.name) {
+      await computers.rename(computer.id, nextName);
+    }
+    await computers.updateRelay(
+      computer.id,
+      relay: result.relay,
+      clearRelay: result.clearRelay,
+      relayToken: result.relayToken,
+      clearToken: result.clearToken,
+    );
+  } on Object {
+    if (context.mounted) {
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.commonSaveFailedRetry)));
+    }
   }
 }
 
-class _EditComputerDialog extends StatefulWidget {
-  const _EditComputerDialog({required this.initialName});
+class _EditComputerResult {
+  const _EditComputerResult.save({
+    required this.name,
+    this.relay,
+    this.clearRelay = false,
+    this.relayToken,
+    this.clearToken = false,
+  }) : remove = false;
 
-  final String initialName;
+  const _EditComputerResult.remove()
+    : remove = true,
+      name = '',
+      relay = null,
+      clearRelay = false,
+      relayToken = null,
+      clearToken = false;
+
+  final bool remove;
+  final String name;
+  final String? relay;
+  final bool clearRelay;
+  final String? relayToken;
+  final bool clearToken;
+}
+
+class _EditComputerDialog extends StatefulWidget {
+  const _EditComputerDialog({required this.computer, required this.hasToken});
+
+  final PairedComputer computer;
+  final bool hasToken;
 
   @override
   State<_EditComputerDialog> createState() => _EditComputerDialogState();
 }
 
 class _EditComputerDialogState extends State<_EditComputerDialog> {
-  late final _name = TextEditingController(text: widget.initialName);
+  late final _name = TextEditingController(text: widget.computer.name);
+  late final _url = TextEditingController(text: widget.computer.relay ?? '');
+  final _token = TextEditingController();
+  bool _obscureToken = true;
+  bool _clearToken = false;
+  String? _urlError;
 
   @override
   void dispose() {
     _name.dispose();
+    _url.dispose();
+    _token.dispose();
     super.dispose();
+  }
+
+  void _save() {
+    final rawUrl = _url.text.trim();
+    String? normalized;
+    if (rawUrl.isNotEmpty) {
+      try {
+        normalized = normalizeGatewayRelayUrl(rawUrl);
+      } on ArgumentError {
+        setState(() => _urlError = context.l10n.desktopRelayInvalidUrl);
+        return;
+      }
+    }
+    final rawToken = _token.text.trim();
+    Navigator.pop(
+      context,
+      _EditComputerResult.save(
+        name: _name.text,
+        relay: normalized,
+        clearRelay: normalized == null,
+        relayToken: rawToken.isNotEmpty ? rawToken : null,
+        clearToken: _clearToken && rawToken.isEmpty,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
+    final l10n = context.l10n, colors = DshColors.of(context);
     return AlertDialog(
-      title: Text(widget.initialName),
-      content: TextField(
-        controller: _name,
-        decoration: InputDecoration(labelText: l10n.computerRename),
+      title: Text(widget.computer.name),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('computer-edit-name'),
+                controller: _name,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: l10n.computerRename),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('computer-edit-relay-url'),
+                controller: _url,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.next,
+                style: AppType.mono(size: 13.5),
+                onChanged: (_) {
+                  if (_urlError != null) setState(() => _urlError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: l10n.computerRelayUrlLabel,
+                  hintText: l10n.desktopRelayUrlHint,
+                  helperText: l10n.computerRelayUrlHelp,
+                  helperMaxLines: 2,
+                  errorText: _urlError,
+                  errorMaxLines: 2,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('computer-edit-relay-token'),
+                controller: _token,
+                obscureText: _obscureToken,
+                autocorrect: false,
+                enableSuggestions: false,
+                onChanged: (value) {
+                  if (value.isNotEmpty && _clearToken) setState(() => _clearToken = false);
+                },
+                onSubmitted: (_) => _save(),
+                decoration: InputDecoration(
+                  labelText: l10n.computerRelayTokenLabel,
+                  hintText: _clearToken
+                      ? l10n.desktopRelayTokenWillClear
+                      : widget.hasToken
+                      ? l10n.desktopRelayTokenKeepHint
+                      : l10n.desktopRelayTokenHint,
+                  suffixIcon: IconButton(
+                    tooltip: _obscureToken ? l10n.remoteShow : l10n.commonHide,
+                    icon: Icon(_obscureToken ? AppIcons.showSecret : AppIcons.hideSecret, size: 18),
+                    onPressed: () => setState(() => _obscureToken = !_obscureToken),
+                  ),
+                ),
+              ),
+              if (widget.hasToken && !_clearToken) ...[
+                const SizedBox(height: 4),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    key: const ValueKey('computer-edit-relay-token-clear'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.danger,
+                      minimumSize: const Size(0, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => setState(() {
+                      _clearToken = true;
+                      _token.clear();
+                    }),
+                    child: Text(l10n.desktopRelayTokenClear),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, ('remove', '')), child: Text(l10n.computerRemove)),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: colors.danger),
+          onPressed: () => Navigator.pop(context, const _EditComputerResult.remove()),
+          child: Text(l10n.computerRemove),
+        ),
         TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonCancel)),
-        FilledButton(onPressed: () => Navigator.pop(context, ('save', _name.text)), child: Text(l10n.commonSave)),
+        FilledButton(
+          key: const ValueKey('computer-edit-save'),
+          onPressed: _save,
+          child: Text(l10n.commonSave),
+        ),
       ],
     );
   }
@@ -652,6 +924,11 @@ class _SshRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final view = active ? watchHostStatus(ref, HostRef.ssh(config.id)) : null;
+    final subtitle = [
+      config.address,
+      if (config.dshMode == SshDshMode.none) l10n.remoteAgentsOnly,
+      if (config.joinHive) l10n.hiveTitle,
+    ].join(' · ');
     return Semantics(
       selected: active,
       inMutuallyExclusiveGroup: true,
@@ -659,7 +936,7 @@ class _SshRow extends ConsumerWidget {
         icon: hostKindIcon(HostKind.ssh),
         tinted: false,
         title: config.name,
-        subtitle: config.address,
+        subtitle: subtitle,
         onTap: onTap,
         value: view == null ? null : _HostState(view),
         trailing: _EdgeIconButton(
@@ -674,35 +951,40 @@ class _SshRow extends ConsumerWidget {
 
 // ── DSH Remote hosts ─────────────────────────────────────────────────────────
 
-/// The signed-in account's hosts (the account itself is [_AccountCard]).
+/// The signed-in account's hosts not already unified into [_ComputersSection]
+/// (the account itself is [_AccountCard]).
 class _RelayHostsSection extends ConsumerWidget {
-  const _RelayHostsSection({required this.onUse, required this.onOffline});
+  const _RelayHostsSection({required this.onUse, required this.onOffline, required this.onRemove});
 
   final ValueChanged<HostRef> onUse;
   final ValueChanged<RelayHost> onOffline;
+  final ValueChanged<RelayHost> onRemove;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
+    final computers = ref.watch(computersProvider.select((s) => s.computers));
+    final hosts = unmergedRelayHosts(account.hosts, computers);
+    // All DSH Remote hosts are already merged under paired computers: avoid duplicating or showing empty copy.
+    if (!account.hostsFailed && account.hosts.isNotEmpty && hosts.isEmpty) return const SizedBox.shrink();
     final active = ref.watch(activeHostProvider);
     final notifier = ref.read(relayAccountProvider.notifier);
+    final canRemove = ref.watch(relayBackendProvider) is RelayHostRemovalBackend;
     return SettingsSection(
       title: 'DSH Remote',
-      footer: account.hostsFailed && account.hosts.isNotEmpty
+      footer: account.hostsFailed && hosts.isNotEmpty
           ? Text(l10n.remoteErrRefreshHosts, style: TextStyle(color: DshColors.of(context).danger))
-          : account.hosts.length > 1
-          ? Text(l10n.remoteSwitchWarning)
           : null,
       children: [
-        if (account.hosts.isEmpty && account.hostsFailed)
+        if (hosts.isEmpty && account.hostsFailed)
           SettingsTile(
             icon: AppIcons.refresh,
             tinted: false,
             title: l10n.remoteErrHostsRetry,
             onTap: () => unawaited(notifier.refresh()),
           )
-        else if (account.hosts.isEmpty)
+        else if (hosts.isEmpty)
           SettingsTile(
             icon: AppIcons.computer,
             tinted: false,
@@ -710,21 +992,15 @@ class _RelayHostsSection extends ConsumerWidget {
             subtitle: l10n.remoteRelaySetupHelp,
           )
         else
-          for (final h in account.hosts)
+          for (final h in hosts)
             _RelayRow(
               host: h,
               active: active == HostRef.relay(h.id),
               onTap: h.online || active == HostRef.relay(h.id)
                   ? () => onUse(HostRef.relay(h.id, name: h.name))
                   : () => onOffline(h),
+              onRemove: canRemove && !h.online && active != HostRef.relay(h.id) ? () => onRemove(h) : null,
             ),
-        if (ref.watch(relayPairingSupportProvider).value ?? false)
-          SettingsTile(
-            icon: AppIcons.qrCode,
-            tinted: false,
-            title: l10n.remotePairAddComputer,
-            onTap: () => Navigator.of(context).push(RemotePairingPage.route()),
-          ),
       ],
     );
   }
@@ -776,21 +1052,6 @@ class _LoginCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          if (!account.loggingIn && available && (ref.watch(relayPairingSupportProvider).value ?? false)) ...[
-            FilledButton.tonalIcon(
-              onPressed: () => Navigator.of(context).push(RemotePairingPage.route()),
-              icon: const Icon(AppIcons.qrCode, size: 18),
-              label: Text(l10n.remotePairEntry),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 12),
-              child: Text(
-                l10n.remotePairEntryHint,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
-              ),
-            ),
-          ],
           if (account.loggingIn)
             _Waiting(url: account.loginUrl, onCancel: notifier.cancelLogin)
           else if (account.providers.isEmpty)
@@ -898,11 +1159,12 @@ class _Waiting extends StatelessWidget {
 }
 
 class _RelayRow extends ConsumerWidget {
-  const _RelayRow({required this.host, required this.active, required this.onTap});
+  const _RelayRow({required this.host, required this.active, required this.onTap, this.onRemove});
 
   final RelayHost host;
   final bool active;
   final VoidCallback? onTap;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -934,7 +1196,27 @@ class _RelayRow extends ConsumerWidget {
                 )
               : _HostState(view),
         ),
-        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
+        trailing: SizedBox(
+          width: 28,
+          height: 36,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: active
+                ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+                : onRemove != null
+                ? IconButton(
+                    key: ValueKey('remote-remove-${host.id}'),
+                    tooltip: context.l10n.remoteRemoveHost,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 36),
+                    visualDensity: VisualDensity.compact,
+                    color: DshColors.of(context).textTertiary,
+                    icon: const Icon(AppIcons.remove, size: 19),
+                    onPressed: onRemove,
+                  )
+                : null,
+          ),
+        ),
         chevron: false,
       ),
     );

@@ -1,7 +1,5 @@
 {
   "remotePairEntry": "Сопрячь компьютер по QR",
-  "remotePairEntryHint": "Отсканируйте QR-код в плагине Remote на компьютере. Аккаунт Remote не нужен (сначала войдите в DeepSeek).",
-  "remotePairAddComputer": "Добавить компьютер по QR",
   "remotePairTitle": "Сопряжение с компьютером",
   "remotePairSubtitle": "Без аккаунта Remote; пароль и токены DeepSeek не передаются.",
   "remotePairNeedsDeepSeek": "Сначала войдите в DeepSeek",

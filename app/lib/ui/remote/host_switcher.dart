@@ -11,6 +11,7 @@ import '../../state/computers_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/slim_mode_state.dart';
+import '../../state/unified_hosts.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
@@ -94,6 +95,7 @@ class HostSheet extends ConsumerWidget {
     final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
     final account = ref.watch(relayAccountProvider).value;
     final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
+    final unmergedRelays = unmergedRelayHosts(relayHosts, computers);
     final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
 
     Future<void> pick(HostRef host) async {
@@ -147,13 +149,17 @@ class HostSheet extends ConsumerWidget {
                       onTap: () => pick(HostRef.thisComputer),
                     ),
                   for (final c in computers)
-                    _HostRow(
-                      host: HostRef.computer(c.id),
-                      title: c.name,
-                      subtitle: c.addresses.firstOrNull ?? '',
-                      active: active == HostRef.computer(c.id),
-                      onTap: () => pick(HostRef.computer(c.id)),
-                    ),
+                    () {
+                      final matchedRelay = matchingRelayHost(c, relayHosts);
+                      return _HostRow(
+                        host: HostRef.computer(c.id),
+                        title: c.name,
+                        subtitle: unifiedComputerSubtitle(c, matchingRelay: matchedRelay, l10n: l10n),
+                        active: active == HostRef.computer(c.id),
+                        relay: matchedRelay != null && matchedRelay.online ? matchedRelay : null,
+                        onTap: () => pick(HostRef.computer(c.id)),
+                      );
+                    }(),
                   for (final h in ssh)
                     _HostRow(
                       host: HostRef.ssh(h.id),
@@ -162,7 +168,7 @@ class HostSheet extends ConsumerWidget {
                       active: active == HostRef.ssh(h.id),
                       onTap: () => pick(HostRef.ssh(h.id)),
                     ),
-                  for (final h in relayHosts)
+                  for (final h in unmergedRelays)
                     _HostRow(
                       host: HostRef.relay(h.id, name: h.name),
                       title: h.name,
@@ -175,14 +181,6 @@ class HostSheet extends ConsumerWidget {
                     ),
                 ],
               ),
-              if (relayHosts.length > 1)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset + 8, 0, SheetTitleBar.inset + 8, 12),
-                  child: Text(
-                    l10n.remoteRelaySwitchWarning,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
-                  ),
-                ),
               const AgentBackendSection(),
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
@@ -204,12 +202,12 @@ class HostSheet extends ConsumerWidget {
                       },
                     ),
                   SettingsTile(
-                    icon: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty ? AppIcons.add : AppIcons.configure,
+                    icon: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty ? AppIcons.add : AppIcons.configure,
                     tinted: false,
-                    title: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
+                    title: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty
                         ? l10n.remoteConnectComputer
                         : l10n.remoteManageHosts,
-                    subtitle: ssh.isEmpty && relayHosts.isEmpty && computers.isEmpty
+                    subtitle: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty
                         ? l10n.remoteConnectionMethods
                         : null,
                     onTap: () {

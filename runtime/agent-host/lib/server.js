@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createDiagnosticLog } from './diagnostic-log.js';
 import { createDsh } from './dsh.js';
 import { Gateway } from './gateway/gateway.js';
+import { RemoteManager } from './remote/manager.js';
 import { claimHost, DEFAULT_DATA_ROOT, lastHost } from './instance.js';
 import { readAutostart, setAutostart } from './service/autostart.js';
 import { readInstalled, RUNNER } from './service/install.js';
@@ -17,6 +18,7 @@ import { AGENTS_CHANNEL_PATH, createAgentRoutes } from './agents/routes.js';
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const SERVICE_PATH = '/dsh-go/v1/agent-host';
 const GATEWAY_PATH = '/dsh-go/v1/gateway';
+const REMOTE_ACCOUNT_PATH = '/dsh-go/v1/remote-account';
 const DSH_PATH = '/dsh-go/v1/dsh';
 const COOKIE = 'dsh-go-agents-auth';
 
@@ -30,12 +32,12 @@ function send(res, status, body) {
   res.end(bytes);
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = 4096) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    if ((bytes += buffer.length) > 4096) return {};
+    if ((bytes += buffer.length) > maxBytes) return {};
     chunks.push(buffer);
   }
   try { return Object(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { return {}; }
@@ -48,7 +50,7 @@ function error(res, status, code, message) { send(res, status, { error: { code, 
  * is then called once it has closed to let the installed version take over. [gateway] and [dsh] are for tests:
  * options of the Gateway (gateway/gateway.js) and of createDsh (dsh.js).
  */
-export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = DEFAULT_DATA_ROOT, logger, build, onRestart, gateway: gatewayOptions, dsh: dshOptions } = {}) {
+export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = DEFAULT_DATA_ROOT, logger, build, onRestart, gateway: gatewayOptions, dsh: dshOptions, remote: remoteOptions, hub: hubOptions } = {}) {
   await mkdir(dataRoot, { recursive: true });
   const last = await lastHost(dataRoot), lastPort = Number(last?.url?.split(':').at(-1));
   const token = last?.token ?? randomBytes(32).toString('base64url');
@@ -64,10 +66,10 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     });
   const diagnosticLog = createDiagnosticLog(dataRoot, logger);
   const cliEnv = new CliEnvironmentManager();
-  const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [], cliEnv });
+  const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [], cliEnv, ...hubOptions });
   const routes = createAgentRoutes({ send, getHub: () => hub });
   const startedAt = Date.now();
-  let closing, release, restarting, gateway, autostartReading;
+  let closing, release, restarting, gateway, remote, autostartReading;
   const dsh = createDsh({ dataRoot, cliEnv, ...dshOptions });
 
   const server = createServer((req, res) => {
@@ -100,6 +102,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     }
     if (url.pathname === SERVICE_PATH) return service(req, res, url);
     if (url.pathname === GATEWAY_PATH) return gateway.handle(req, res, url, { send, readJson, error });
+    if (url.pathname === REMOTE_ACCOUNT_PATH) return remote.handle(req, res, url, { send, readJson: r => readJson(r, 16384), error });
     if (url.pathname === DSH_PATH) return dshRoute(req, res);
     if (!await routes.handle(req, res, url.pathname, url)) error(res, 404, 'not-found', 'no such route');
   }
@@ -183,6 +186,7 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   const close = ({ restart = false } = {}) => closing ??= (async () => {
     clearInterval(restarting);
     routes.dispose();
+    remote?.close();
     gateway?.close();
     const stopped = new Promise((resolve, reject) => server.close(failure => failure ? reject(failure) : resolve()));
     server.closeIdleConnections?.();
@@ -210,9 +214,12 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
       // DSH_GO_GATEWAY_HOST: where the gateway listens (default every interface); 127.0.0.1 for runs that must not meet a firewall.
       ...process.env.DSH_GO_GATEWAY_HOST ? { listen: { host: process.env.DSH_GO_GATEWAY_HOST } } : {}, ...gatewayOptions,
     });
+    remote = new RemoteManager({
+      dataRoot, hub, gateway, dsh, version: VERSION, logger: diagnosticLog, ...remoteOptions,
+    });
   } catch (failure) {
     await close();
     throw failure;
   }
-  return { url: `http://${hostname}:${address.port}/?token=${token}`, close, gateway, dsh };
+  return { url: `http://${hostname}:${address.port}/?token=${token}`, close, gateway, dsh, remote, hub };
 }

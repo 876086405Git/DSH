@@ -1,0 +1,19 @@
+services:
+  gateway-relay:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${RELAY_PORT:-8787}:8787"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      BASE_PATH: "${BASE_PATH:-/}"
+      RELAY_TOKEN: "${RELAY_TOKEN:-}"
+      HEARTBEAT_MS: "${HEARTBEAT_MS:-25000}"
+      STUN_URLS: "${STUN_URLS:-}"
+      TURN_URLS: "${TURN_URLS:-}"
+      TURN_SECRET: "${TURN_SECRET:-}"
+      TURN_TTL_SEC: "${TURN_TTL_SEC:-3600}"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true

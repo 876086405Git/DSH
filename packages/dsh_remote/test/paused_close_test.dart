@@ -8,7 +8,6 @@ import 'support/fake_remote.dart';
 void main() {
   late FakeRemoteServer server;
   late FakeRemoteHost firstHost;
-  FakeRemoteHost? secondHost;
   late MemorySecretStore secrets;
   late RemoteAccount account;
   late RemoteHost firstTarget;
@@ -16,7 +15,6 @@ void main() {
   setUp(() async {
     server = await FakeRemoteServer.start();
     firstHost = await FakeRemoteHost.start(server, name: 'Alpha');
-    secondHost = null;
     secrets = MemorySecretStore();
     account = RemoteAccount(secrets: secrets, serverUrl: server.url);
     await account.loginWithPassword(FakeRemoteServer.account, FakeRemoteServer.password);
@@ -25,7 +23,6 @@ void main() {
 
   tearDown(() async {
     await account.close();
-    await secondHost?.close();
     await firstHost.close();
     await server.close();
     expect(server.protocolErrors, isEmpty);
@@ -82,19 +79,17 @@ void main() {
     }
   });
 
-  test('a paused old carrier observer does not hold up selecting another Host', () async {
-    secondHost = await FakeRemoteHost.start(server, name: 'Beta');
-    final secondTarget = (await account.listHosts()).singleWhere((host) => host.id == secondHost!.deviceId);
+  test('a paused old carrier observer does not hold up reconnecting the same Host', () async {
     final oldClient = await account.connectHost(firstTarget);
     final sub = oldClient.remoteCarrier!.states.listen((_) {})..pause();
-    final switching = account.connectHost(secondTarget);
+    final switching = account.connectHost(firstTarget);
     try {
       final nextClient = await switching.timeout(const Duration(seconds: 2));
       expect(oldClient.remoteCarrier!.isClosed, isTrue);
-      expect(nextClient.remoteCarrier!.hostId, secondTarget.id);
+      expect(nextClient.remoteCarrier!.hostId, firstTarget.id);
       expect(nextClient.mux.generation, isNotNull);
       expect(account.activeClient, same(nextClient));
-      await _eventually(() => firstHost.connections.isEmpty && secondHost!.connections.length == 1);
+      await _eventually(() => firstHost.connections.length == 1);
       sub.resume();
       await Future<void>.delayed(Duration.zero);
       expect(account.activeClient, same(nextClient), reason: 'late old notifications do not replace the new owner');

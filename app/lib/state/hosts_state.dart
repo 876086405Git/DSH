@@ -282,6 +282,15 @@ class HostsController extends Notifier<HostsState> {
     if (host == null) return;
     await _saveLoaded(host.copyWith(hostKeyType: () => null, hostKeyFingerprint: () => null));
   }
+
+  /// Updates concurrent Hive membership in place without touching secrets or host key.
+  Future<bool> setSshJoinHive(String id, bool joinHive) async {
+    if (!await _waitForSnapshot()) return false;
+    final host = state.sshById(id);
+    if (host == null) return false;
+    if (host.joinHive == joinHive) return true;
+    return _saveLoaded(host.copyWith(joinHive: joinHive));
+  }
 }
 
 final hostsProvider = NotifierProvider<HostsController, HostsState>(HostsController.new);
@@ -798,6 +807,21 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
       await recheck();
       if (_isCurrent(epoch, backend)) state = AsyncData(_now.copyWith(refreshing: false, hostsFailed: true));
     }
+  }
+
+  /// Host-authoritatively revokes this device's membership with [host], forgets it if active,
+  /// drops it from the in-memory host list, and reconciles with a fresh server listing.
+  Future<void> removeHost(RelayHost host) async {
+    final backend = _backend;
+    if (backend is! RelayHostRemovalBackend) {
+      throw HostLinkError(HostLinkErrorKind.unavailable, appL10n.remoteErrRemoveHostUnsupported);
+    }
+    final epoch = _epoch;
+    await (backend as RelayHostRemovalBackend).removeHost(host);
+    if (!_isCurrent(epoch, backend)) return;
+    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.relay(host.id)));
+    state = AsyncData(_now.copyWith(hosts: [for (final h in _now.hosts) if (h.id != host.id) h]));
+    unawaited(refresh());
   }
 }
 

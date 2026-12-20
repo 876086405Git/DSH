@@ -10816,7 +10816,7 @@ class L10nKo extends L10n {
   String get computerSectionFooter => '데스크톱용 DSH Go가 설치된 컴퓨터는 표시되는 페어링 QR 코드를 스캔하면 돼요. 계정이나 SSH는 필요하지 않아요.';
 
   @override
-  String get computerPairEntry => 'QR 스캔으로 컴퓨터 페어링';
+  String get computerPairEntry => 'QR 스캔으로 컴퓨터 연결';
 
   @override
   String get computerPairSubtitle => '컴퓨터의 DSH Go에 표시된 QR 코드를 스캔하거나 페어링 링크를 붙여넣으세요';
@@ -10852,6 +10852,80 @@ class L10nKo extends L10n {
 
   @override
   String get computerRename => '이름';
+
+  @override
+  String get computerScanConnectSubtitle => '데스크톱 페어링 코드와 DSH Remote QR 코드를 자동으로 인식해요';
+
+  @override
+  String computerErrRelayAuth(String name) {
+    return '$name의 릴레이 액세스 토큰이 유효하지 않거나 누락되었어요. 토큰을 확인하고 다시 페어링해 주세요.';
+  }
+
+  @override
+  String computerErrRelayBusy(String name) {
+    return '$name의 릴레이가 혼잡해요. 잠시 후 다시 시도해 주세요.';
+  }
+
+  @override
+  String get computerPairRelay => '릴레이';
+
+  @override
+  String get computerPairRelayTokenTitle => '릴레이 액세스 토큰 필요';
+
+  @override
+  String get computerPairRelayTokenBody => '이 자체 호스팅 릴레이는 액세스 토큰이 필요해요. 페어링을 계속하려면 입력하세요. 토큰은 이 기기의 보안 저장소에만 저장돼요.';
+
+  @override
+  String get computerPairRelayTokenHint => '릴레이 액세스 토큰 입력';
+
+  @override
+  String get computerPairRelayTokenSubmit => '페어링 계속';
+
+  @override
+  String get computerPairErrRelayAuthInvalid => '릴레이 액세스 토큰이 올바르지 않아요. 확인 후 다시 시도해 주세요.';
+
+  @override
+  String get computerPairErrRelayBusy => '릴레이 연결 수가 한도에 도달했어요. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get computerPairErrRelayUnreachable => '이 컴퓨터에 연결할 수 없어요. 온라인 상태이고 릴레이 서비스에 연결 가능한지 확인해 주세요.';
+
+  @override
+  String get computerRelayUrlLabel => '자체 릴레이 URL (선택)';
+
+  @override
+  String get computerRelayUrlHelp => '비워 두면 LAN만 사용해요 — 로그인 불필요, DSH Remote와 무관해요';
+
+  @override
+  String get computerRelayTokenLabel => '릴레이 액세스 토큰 (선택)';
+
+  @override
+  String get computerScopeLanOnly => 'LAN 전용';
+
+  @override
+  String get computerScopeCrossNetwork => '원격 지원';
+
+  @override
+  String get computerScopeRelay => '자체 릴레이';
+
+  @override
+  String get computerPairScope => '연결 범위';
+
+  @override
+  String get computerPairLanOnlyHint =>
+      '이 QR 코드는 같은 LAN에서만 연결됩니다. 모바일 네트워크 등 외부에서 접속하려면 PC의 ‘기기’에서 자체 릴레이(로그인 불필요)를 켜거나 DSH Remote에 로그인하세요.';
+
+  @override
+  String get computerPairRelayCrossNetHint => '같은 LAN에서는 직접 연결되고, 외부 네트워크에서는 암호화된 자체 릴레이로 자동 전환됩니다.';
+
+  @override
+  String get computerSectionLanOnlyFooter =>
+      '‘LAN 전용’ 컴퓨터는 휴대폰과 같은 Wi-Fi가 필요합니다. 외부에서 접속하려면 PC의 ‘기기’에서 자체 릴레이(로그인 불필요)나 DSH Remote를 켜거나 오른쪽 설정에서 릴레이 주소를 입력하세요.';
+
+  @override
+  String computerPairedLanOnlyNotice(String name) {
+    return '‘$name’ 연결됨(LAN 전용) · 외부 접속은 PC에서 자체 릴레이 또는 DSH Remote를 켜세요';
+  }
 
   @override
   String get desktopChats => '채팅';
@@ -11260,7 +11334,7 @@ class L10nKo extends L10n {
   String get desktopPhoneStep2 => '스캔을 눌러 왼쪽 QR 코드를 비추세요';
 
   @override
-  String get desktopPhoneStep3 => '같은 LAN에서는 직접 연결되고 외출 시 암호화 릴레이로 자동 전환됩니다';
+  String get desktopPhoneStep3 => '같은 LAN에서는 바로 연결되며, 외부 접속은 ‘기기’에서 자체 릴레이나 DSH Remote를 켜면 됩니다';
 
   @override
   String get desktopFirewallAllowed => 'LAN 인바운드 규칙이 허용되었습니다';
@@ -11289,6 +11363,176 @@ class L10nKo extends L10n {
   String desktopUpdateReadyPill(String version) {
     return '새 버전 $version 준비됨';
   }
+
+  @override
+  String get desktopCrossNetworkSection => '네트워크 간 연결';
+
+  @override
+  String get desktopRelayTitle => '자체 호스팅 릴레이';
+
+  @override
+  String get desktopRelayNoLoginBadge => '로그인 불필요';
+
+  @override
+  String get desktopRelayHint => '계정 없이 자체 릴레이 URL만 입력하면 다른 네트워크에서도 암호화 연결돼요';
+
+  @override
+  String get desktopRelayDeployNote => 'Docker 또는 Cloudflare Workers로 단독 배포할 수 있으며 DSH Remote에 의존하지 않아요';
+
+  @override
+  String get desktopRelayStatusOff => '꺼짐';
+
+  @override
+  String get desktopRelayStatusStandby => '대기 중';
+
+  @override
+  String get desktopRelayStatusConnecting => '연결 중…';
+
+  @override
+  String get desktopRelayStatusConnected => '연결됨';
+
+  @override
+  String get desktopRelayStatusError => '오류';
+
+  @override
+  String get desktopRelayConfigure => '설정';
+
+  @override
+  String get desktopRelayUrlLabel => '릴레이 URL';
+
+  @override
+  String get desktopRelayUrlHint => 'https://relay.example.com';
+
+  @override
+  String get desktopRelayInvalidUrl => '올바른 https:// 릴레이 URL을 입력하세요 (http://는 로컬/사설 네트워크에서만 허용)';
+
+  @override
+  String get desktopRelayTokenLabel => '액세스 토큰 (선택)';
+
+  @override
+  String get desktopRelayTokenHint => '릴레이에서 RELAY_TOKEN이 필요한 경우에만 입력';
+
+  @override
+  String get desktopRelayTokenKeepHint => '설정됨 — 비워 두면 유지됩니다';
+
+  @override
+  String get desktopRelayTokenConfigured => '토큰 설정됨';
+
+  @override
+  String get desktopRelayTokenClear => '토큰 지우기';
+
+  @override
+  String get desktopRelayTokenWillClear => '저장 시 설정된 토큰이 삭제됩니다';
+
+  @override
+  String get desktopRelaySaveFailed => '릴레이 설정을 저장하지 못했어요. 다시 시도해 주세요.';
+
+  @override
+  String get desktopJoinRelayTokenBody => '이 링크의 릴레이에는 액세스 토큰이 필요해요. 계속 참여하려면 입력하세요.';
+
+  @override
+  String get desktopJoinRelayAuthFailed => '릴레이 액세스 토큰이 거부되어 참여하지 못했어요';
+
+  @override
+  String get desktopRemoteAccountTitle => 'DSH Remote';
+
+  @override
+  String get desktopRemoteOptionalBadge => '선택';
+
+  @override
+  String get desktopRemoteAccountHint => '같은 계정으로 여러 컴퓨터에 다른 네트워크에서 연결하고 자체 서버도 지원해요';
+
+  @override
+  String get desktopRemoteHostOnline => '호스트 온라인';
+
+  @override
+  String get desktopRemoteHostOnlyBadge => '페어링 호스트 모드';
+
+  @override
+  String get desktopRemoteHostOnlyHint => '모바일 QR 페어링으로 온라인 상태예요. 다른 호스트 하이브에 참여하려면 계정으로 로그인하세요.';
+
+  @override
+  String get desktopRemoteServerLabel => '서버 URL';
+
+  @override
+  String get desktopRemoteServerApply => '적용';
+
+  @override
+  String get desktopRemoteInvalidServer => '올바른 https:// 서버 URL을 입력하세요 (http://는 로컬/사설 네트워크에서만 허용)';
+
+  @override
+  String get desktopRemoteOAuthWaiting => '브라우저에서 로그인을 완료해 주세요…';
+
+  @override
+  String get desktopRemotePairStart => '모바일 QR로 페어링';
+
+  @override
+  String get desktopRemotePairQrHint => '모바일 DSH Go로 스캔한 뒤 휴대폰에 표시된 8자리 코드를 입력하세요';
+
+  @override
+  String desktopRemotePairClaimedBy(String name) {
+    return '‘$name’에서 스캔함';
+  }
+
+  @override
+  String get desktopRemotePairCodeHint => '8자리 코드 입력';
+
+  @override
+  String get desktopRemotePairConfirm => '페어링 확인';
+
+  @override
+  String get desktopRemotePasswordLogin => '이메일 및 비밀번호';
+
+  @override
+  String get desktopRemote2faHint => '2단계 인증 코드를 입력하세요';
+
+  @override
+  String get desktopRemote2faSubmit => '인증 후 로그인';
+
+  @override
+  String get desktopRemoteSiblingHosts => '같은 계정의 다른 호스트';
+
+  @override
+  String get desktopRemoteNoSiblingHosts => '아직 다른 호스트가 없어요. 새로고침해서 확인하세요';
+
+  @override
+  String get desktopRemoteJoinHive => '하이브 합류';
+
+  @override
+  String get desktopRemoteDisconnectHive => '연결 해제';
+
+  @override
+  String get desktopRemoteInHive => '하이브 연결됨';
+
+  @override
+  String get desktopRemoteActionFailed => '작업을 완료하지 못했어요. 다시 시도해 주세요.';
+
+  @override
+  String get desktopRemoteCollapse => '접기';
+
+  @override
+  String get desktopSshTitle => 'SSH 호스트';
+
+  @override
+  String get desktopSshHint => '직접 서버에 연결해요 — 릴레이 없이, DSH를 설치하지 않아도 돼요';
+
+  @override
+  String get desktopSshLeaveHive => '하이브 제외';
+
+  @override
+  String get desktopSshHiveEnabled => '하이브 켜짐';
+
+  @override
+  String get desktopSshHiveUnverified => '지문 미확인';
+
+  @override
+  String get desktopPairScopeLanOnly => 'LAN 전용 QR · 오른쪽에서 자체 릴레이 또는 DSH Remote를 켜면 원격 연결 가능';
+
+  @override
+  String get desktopPairScopeRelay => '자체 릴레이 포함 · 원격 연결 지원';
+
+  @override
+  String get desktopPairScopeLanWithRemote => 'LAN QR · DSH Remote로 원격 연결 활성화됨';
 
   @override
   String get desktopWindowTrayHardwareRender => '하드웨어 렌더링으로 복원 후 다시 시작';
@@ -23857,10 +24101,10 @@ class L10nKo extends L10n {
   String get remoteDshMode => '인스턴스 관리';
 
   @override
-  String get remoteManaged => '관리형 실행';
+  String get remoteManaged => '관리형 DSH';
 
   @override
-  String get remoteAttachOnly => '연결만';
+  String get remoteAttachOnly => '기존 DSH';
 
   @override
   String get remoteAgentsOnly => 'Agent 전용';
@@ -23870,9 +24114,6 @@ class L10nKo extends L10n {
 
   @override
   String get remoteAttachOnlyHelp => '원격 127.0.0.1의 지정 포트에만 포워딩하며, DSH를 시작·중지·재시작하지 않아요.';
-
-  @override
-  String get remoteAgentsOnlyHelp => 'DSH를 건너뛰고 원격 에이전트 호스트만 사용해요(Antigravity, Codex, Claude, Hive 등). Node 22+가 필요해요.';
 
   @override
   String get remoteAgentsOnlyConnected => 'SSH 연결됨(Agent 전용)';
@@ -24670,9 +24911,6 @@ class L10nKo extends L10n {
   }
 
   @override
-  String get remoteRelaySwitchWarning => 'DSH Remote는 한 번에 한 호스트만 연결해요. 전환하면 이전 호스트 연결이 끊어져요.';
-
-  @override
   String get remoteConnectComputer => '컴퓨터 또는 서버 연결';
 
   @override
@@ -24718,7 +24956,7 @@ class L10nKo extends L10n {
   String get remoteSshHosts => 'SSH 호스트';
 
   @override
-  String get remoteSshRequirements => '호스트에 SSH가 켜져 있고 DSH가 설치되어 있어야 해요';
+  String get remoteSshRequirements => '호스트에 SSH만 켜져 있으면 돼요 — 에이전트 전용(DSH 불필요) 또는 전체 DSH 지원';
 
   @override
   String get remoteAddSshHost => 'SSH 호스트 추가';
@@ -24783,9 +25021,6 @@ class L10nKo extends L10n {
   String get remoteErrRefreshHosts => '호스트 목록을 새로고침하지 못했어요';
 
   @override
-  String get remoteSwitchWarning => '한 번에 한 호스트만 연결해요. 전환하면 이전 호스트 연결이 끊어져요.';
-
-  @override
   String remoteHostOfflineHint(String name) {
     return '\'$name\' 호스트가 오프라인이에요. 컴퓨터에서 DSH를 시작한 뒤 다시 시도하세요.';
   }
@@ -24815,7 +25050,7 @@ class L10nKo extends L10n {
   String get remoteRelaySignInTitle => 'DSH Remote 로그인';
 
   @override
-  String get remoteRelaySignInHelp => '네트워크 설정이 필요 없으며 종단간 암호화로 연결돼요';
+  String get remoteRelaySignInHelp => 'DSH Remote 계정으로 여러 컴퓨터를 다른 네트워크에서 동기화해요 (선택)';
 
   @override
   String get remoteBrowserSignIn => '브라우저에서 로그인';
@@ -25715,13 +25950,44 @@ class L10nKo extends L10n {
   String get execHostErrUnavailable => '이 컴퓨터에 연결할 수 없어요';
 
   @override
+  String get remoteSshConnectionMode => '연결 방식';
+
+  @override
+  String get remoteSshModeAgentHostHelp => 'DSH 설치 없이 호스트에 Node 22+만 있으면 에이전트를 자동 관리하고 하이브에도 합류해요';
+
+  @override
+  String get remoteSshAgentHostFooter => '호스트에 Node 22+만 있으면 첫 연결 시 경량 에이전트 호스트를 자동으로 배치해요.';
+
+  @override
+  String get remoteSshJoinHive => '하이브 자동 합류';
+
+  @override
+  String get remoteSshJoinHiveHelp => '호스트를 전환하지 않고도 하이브에서 이 호스트의 에이전트를 바로 호출할 수 있어요';
+
+  @override
+  String get remoteRemoveHost => '호스트 제거';
+
+  @override
+  String remoteRemoveHostTitle(String name) {
+    return '‘$name’을(를) 제거할까요?';
+  }
+
+  @override
+  String get remoteRemoveHostBody => '이 기기와 호스트 간의 연결 권한을 해제합니다. 계정의 다른 기기에는 영향을 주지 않습니다. 다시 연결하려면 재페어링하거나 로그인하세요.';
+
+  @override
+  String remoteHostRemoved(String name) {
+    return '‘$name’을(를) 제거했습니다';
+  }
+
+  @override
+  String get remoteErrRemoveHostUnsupported => '이 서버는 아직 호스트 직접 제거를 지원하지 않습니다. 웹 콘솔에서 관리해 주세요.';
+
+  @override
+  String get remoteOpenConsoleShort => '웹 콘솔';
+
+  @override
   String get remotePairEntry => 'QR 코드로 컴퓨터 페어링';
-
-  @override
-  String get remotePairEntryHint => '컴퓨터의 Remote 플러그인 QR 코드를 스캔하세요. Remote 계정이 필요 없어요 (먼저 DeepSeek 로그인 필요).';
-
-  @override
-  String get remotePairAddComputer => 'QR 코드로 컴퓨터 추가';
 
   @override
   String get remotePairTitle => '컴퓨터 페어링';
