@@ -6,21 +6,23 @@
 
 最新共存版 APK 在 Releases 里，不用自己构建：
 
-**[⬇️ DSH Go 共存版 v2.0.0 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v2.0.0)**
+**[⬇️ DSH Go 共存版 v2.2.0 (arm64)](https://github.com/876086405Git/DSH/releases/tag/coexist-v2.2.0)**
 
 ```
-文件：dsh-go-2.0.0-coexist-arm64.apk
-大小：734.5 MB（770,186,010 字节）
-SHA-256：83e1c34420d4e7c24ceae9f98047b31ba3cdb61040d71da55e677e0fc3e03167
+文件：dsh-go-2.2.0-coexist-arm64.apk
+大小：738.5 MB（774,422,465 字节）
+SHA-256：e682886d51420e1a8d99a7203134e1bcb38a973f4df6905caf62ad2f4835dc0d
 ```
 
 国内直连慢或超时的话，在下载地址前加 `https://gh-proxy.com/`：
 
 ```
-https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v2.0.0/dsh-go-2.0.0-coexist-arm64.apk
+https://gh-proxy.com/https://github.com/876086405Git/DSH/releases/download/coexist-v2.2.0/dsh-go-2.2.0-coexist-arm64.apk
 ```
 
-旧版本兜底：[coexist-v1.9.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.9.0)（1.9.0）、[coexist-v1.8.2](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.2)（1.8.2）、[coexist-v1.8.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.1)（1.8.1）、[coexist-v1.7.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.7.0)（1.7.0）、[coexist-v1.6.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)（1.6.1）、[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）。
+旧版本兜底：[coexist-v2.0.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v2.0.0)（2.0.0）、[coexist-v1.9.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.9.0)（1.9.0）、[coexist-v1.8.2](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.2)（1.8.2）、[coexist-v1.8.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.8.1)（1.8.1）、[coexist-v1.7.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.7.0)（1.7.0）、[coexist-v1.6.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.6.1)（1.6.1）、[coexist-v1.5.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.5.0)（1.5.0）、[coexist-v1.4.1](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.1)（1.4.1）、[coexist-v1.4.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.4.0)（1.4.0）、[coexist-v1.3.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.3.0)（1.3.0）、[coexist-v1.2.0](https://github.com/876086405Git/DSH/releases/tag/coexist-v1.2.0)（1.2.0）。
+
+> 2.1.0 / 2.1.1 / 2.1.2 未单独发版；2.2.0 是从 2.0.0 直接合并两版官方改动得到，直接从 2.0.0 升级即可。
 
 > Release 标签用 `coexist-` 前缀（`coexist-v2.0.0`），和本仓库插件的 `v2.0.0` 区分开。
 
@@ -124,13 +126,13 @@ flutter pub get
 flutter build apk --release \
   --flavor arm64 \
   --target-platform android-arm64 \
-  --build-name 1.6.1 \
+  --build-name 2.2.0 \
   --build-number <构建号> \
-  --dart-define=DSH_APP_VERSION=1.6.1+<构建号> \
+  --dart-define=DSH_APP_VERSION=2.2.0+<构建号> \
   --dart-define=DSH_COEXIST_BUILD=true
 ```
 
-产物：`app/build/app/outputs/flutter-apk/app-arm64-release.apk`（约 685MB）
+产物：`app/build/app/outputs/flutter-apk/app-arm64-release.apk`（约 738.5MB）
 
 ---
 
@@ -182,7 +184,7 @@ flutter build apk --release \
 | **官方 pub 包是纯 FFI** | `Unresolved reference 'OfflineRecognizer'` | `sherpa_onnx 1.13.4` 只有 3 个 .so，**没有 Kotlin 类和 `libsherpa-onnx-jni.so`**；内置模型必须用本地 AAR |
 | **GitHub 直连不通** | `Could not connect to github.com port 443` | 用 `gh-proxy.com` 镜像下载 AAR |
 | **`TARGET_RATE` 访问不了** | `Cannot access 'companion object': it is private` | `private` → `internal` |
-| **模拟器验不了** | `CANNOT LINK EXECUTABLE ".../lib/arm64/libproot.so"` | x86_64 模拟器跑不了 arm64 的 PRoot，**官方包同样如此**；语音与引擎必须在 arm64 真机验 |
+| **模拟器验不了** | 早期版本 x86_64 模拟器报 `CANNOT LINK EXECUTABLE ".../lib/arm64/libproot.so"` | 旧版模拟器跑不了 arm64 PRoot，语音与引擎必须在 arm64 真机验；**2.1.0/2.2.0 实测 x86_64 模拟器点 Start engine 后本地引擎可 Running（`ps` 有 libproot.so）、设置显示 DSH 0.3.0-rc.2**；内置语音/麦克风的实际效果仍未在真机验证 |
 | **官方删了 `VoiceMode.offline`** | 合并 `v1.2.0` 后 `voice_settings_page.dart` 的 switch 非穷尽，编译失败 | 官方从 `v1.2.0` 起就不再声明 `offline`（`v1.3.0` 同样没有）；合并时用官方新结构（`wordsForIos` / `harmonyLocal`）再补回 `VoiceMode.offline => l10n.voiceModeOfflineHint` |
 | **l10n 冲突别手改** | 手写并集会把 `app_zh.arb` 写成坏 JSON | 文案不手改：只改 `app/lib/l10n/parts/*.arb`，再跑 `python app/tool/l10n_merge.py` 重新生成 arb 与 `gen/` |
 | **「两边都保留」会把同一部件渲染两遍** | 合并 `v1.7.0` 后输入栏出现两个「上下文已用 64%」 | 官方把配件抽成了 `accessorySlot`（内部已含 `accessory`），旧行 `if (accessory != null) ...[accessory, ...]` 必须删掉，只留 `accessorySlot`。**解完冲突必须 `git diff v1.7.0 -- <文件>` 复核**，确认只剩本分支真正的语义差异；analyze 和构建都不会暴露这类重复渲染 |
@@ -190,6 +192,9 @@ flutter build apk --release \
 | **官方把语音桥换了位置** | 合并 `v1.8.1` 时 `app/lib/ui/chat/voice/voice_bridge.dart` 整文件冲突 | 官方把实现搬到 `app/lib/voice/voice_bridge.dart`、旧路径只剩 `export`；内置模型的 `VoiceOfflineStatus` 与 `offlineStatus/prepareOffline/startOffline/stopOffline` 必须**移植到新文件**，否则编译过但语音功能丢失 |
 | **bridge 路由改懒加载** | `runtime/bridge/dsh-go-bridge/lib/index.js` 三处冲突 | 官方把 `createXxxRoutes` 改成 `getXxx()` 动态 import；共存版的 prompt-enhance 要保留「静态 import + 创建 + 分发」三处，直接「两边都留」会残留两套创建逻辑 |
 | **parts/arb 冲突别用文本拼** | 手工给 ours 末尾补逗号做文本合并后，`json.load` 在文件末尾报 `Expecting ',' delimiter` | 两边都是往文件末尾追加键；合并应**按 JSON 对象做**（官方 dict 为底，ours 的键补进去），再用 `python app/tool/l10n_merge.py` 重生成；该脚本跑 gen-l10n 需要 `FLUTTER=<flutter.bat>` 环境变量，否则报 `flutter not found` |
+| **合并 v2.2.0：聊天页 1 块 32 行冲突** | `chat_screen.dart` 同一个 ✨ 挂载点；官方把 Composer 参数缩进 28→26，并在 `onStop` 前加了 `onDesktopPaste` / `hasDesktopClipboardAttachment` | 以官方新缩进为准，保留官方两行；把 `enhance: PromptEnhanceButton(...)` 整块缩进 −2，挂在 `hasAttachments` 之后 |
+| **新语言缺共存文案（l10n --check 报 132 问题）** | v2.1.1 新增 ja/ru/es/ko 后，33 个共存键（chatEnhance* 16、voiceModeOffline/Hint 2、提示词增强设置与鲸鱼岛 15）只有 zh/en；Flutter 会静默回退中文，编译不报错 | 给 4 个语言的 `parts/*.arb` 补齐 132 条翻译，跑 `python app/tool/l10n_merge.py` 重生成（`FLUTTER=<flutter.bat>`）；`--check` 112 parts / 11731 keys 通过 |
+| **runtime 换 talloc 不改 baseId** | v2.2.0 把 `TALLOC_VERSION` 从 2.5.0 升到 2.6.0（带新 deb 校验和），需要重打 runtime | 跑 `runtime/build-runtime.sh`；产物后缀变 `30e83f872cfc`，`upgrade.baseId` 仍是 `4e5b05da…`，跨版本升级不拦 |
 
 ---
 
@@ -197,14 +202,14 @@ flutter build apk --release \
 
 | 项 | 值 |
 |---|---|
-| 官方基线 | `v2.0.0`（`1d00824ab`）；本分支基于它合并（含官方 1.9.1 / 1.9.2），当前 HEAD 见下表 |
+| 官方基线 | `v2.2.0`（`c6b58d342`）；本分支基于它合并（先合 `v2.1.0` `605d8742f`，再直接合 `v2.2.0`，把 2.1.1 / 2.1.2 一并带入；**2.1.0/2.1.1/2.1.2 未单独发版**） |
 | 本分支 HEAD | 见 `git log -1`（随文档一起提交，不写死 SHA） |
-| versionName / versionCode | `2.0.0` / `12160839` |
-| APK 体积 / SHA-256 | 734.5 MB（770,186,010 字节）/ `83e1c34420d4e7c24ceae9f98047b31ba3cdb61040d71da55e677e0fc3e03167` |
+| versionName / versionCode | `2.2.0` / `12210805` |
+| APK 体积 / SHA-256 | 738.5 MB（774,422,465 字节）/ `e682886d51420e1a8d99a7203134e1bcb38a973f4df6905caf62ad2f4835dc0d` |
 | 备份分支 | `backup/coexist-v1.3.0-1126-0157`（1.3.0 状态，回滚用） |
-| 合并规模 | `v1.9.0 → v2.0.0`：909 文件、+160739/−10689；2 文件冲突已解（`chat_screen.dart` 官方重构 banner→`ChatChrome.composer` 列表，✨ 增强按钮重新挂到官方新 `Composer(` 调用的 `enhance:` 参数；`remote_endpoints.dart` 双向新增都保留：`plugin.route.call` + `pluginManager/installBundle`）。`composer.dart` 自动合并保留了 `enhance` 字段与 `actions` 列表插入位 |
-| 内置引擎 | `r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5`（arm64 `…-e8c29532b145`；proot 5.1.107.105）；`upgrade.baseId` = `4e5b05da…`，与官方 r15/r16/r17 一致 |
-| 验证 | 2.0.0：`flutter analyze` No issues found（164.8s，`pub get` 后）；模拟器（x64 测试包 754.9 MB）：安装 71s、启动进 Tavern 后返回首页六入口（含 Enhance prompt）/ 设置→本地引擎显示 **DSH 0.3.0-rc.2** / 设置→语音第 6 档 Bundled model + SenseVoice / logcat 4027 行 0 FATAL、0 ANR、0 CANNOT LINK、0 Fatal signal。**arm64 包尚未真机安装验证** |
+| 合并规模 | `v2.0.0 → v2.2.0`：**1742 文件、+495347/−19110**；`v2.1.0` 合并提交 `c35dea534`（2 文件 8 块冲突：`.gitignore`、`settings_state.dart`，双向新增全保留）、`v2.2.0` 合并提交 `47504c8bb`（`chat_screen.dart` 1 块 32 行：官方缩进 28→26 + `onDesktopPaste` 两行，保留共存 `enhance:` 块）；另补 `a29b4fd7f`（生成文案）、`23b3b1a4b`（4 语言 132 条翻译） |
+| 内置引擎 | `r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-30e83f872cfc`（arm64；talloc 2.6.0，proot 5.1.107.105）；`upgrade.baseId` = `4e5b05da…`，与官方 r15–r17 一致 |
+| 验证 | 2.2.0：`flutter analyze` No issues found（合并后 192s；l10n 补齐后 64s 复验）；`l10n_merge.py --check` 通过（112 parts / 11731 keys）；共存功能 12 项核对在；x64 测试包 758.9 MB（sha256 `324c1daf…`）在模拟器走完 2.1.0→2.2.0 升级（先出现 Updating runtime、聊天文件保留）→ 冷启点 Start engine 后 This phone 正常（`ps` 有 libproot.so）→ 设置→本地引擎显示 **DSH 0.3.0-rc.2** → 设置→语音 Bundled model / SenseVoice 仍在；logcat 3555 行 0 FATAL / 0 ANR / 0 CANNOT LINK / 0 Fatal signal。**arm64 正式包尚未真机安装验证；内置语音/麦克风实际效果未实测** |
 | 1.9.0 真机验证记录 | Redmi 25053RT47C（Android 17 / arm64-v8a）覆盖安装：引擎从 0.2.2-rc.1 平滑升到 0.3.0-rc.1，`DSH is listening at 127.0.0.1:3080`、startup app 261ms / dsh 7495ms，对话与 home 无损。**遗留**：4 个插件因 0.3 版本门槛被跳过（dsh-media / dshmarket / dsh-go-exam-helper 可升级解决，`@zyfgood/dsh-whale-girl` 需 `dsh plugin allow-version` 或等作者更新） |
 | v1.4.0 升级中的修复 | 官方 v1.4.0 给 `_apply` 加了 `input.text != _draftText` 守卫，移植的内置模型分支漏写 `_draftText`，转写结果会丢失；已补（见提交 `fix(voice)`） |
 | v1.7.0 官方变化提示 | 官方这版把域名迁到 `chimneys.ai`（新源 `dl.chimneys.ai`，旧 `dl.dshtui.com` 已 NXDOMAIN），并自带 `.run` 内测并存包；本分支的关更新逻辑不受影响 |
@@ -213,6 +218,9 @@ flutter build apk --release \
 | v1.9.0 官方变化提示 | **引擎跳到 DSH `0.3.0-rc.1`**（Node 24.22.3 / proot 5.1.107.105），runtime 升到 r16。`RuntimeUpgradeCompatibility.kt` 里 `baseId` 不同会直接拒绝升级（`runtime_upgrade_blocked:base`），而共存版历史包的 baseId 与官方不同 —— 本分支加了共存适配：**Ubuntu 版本相同且 `python3` 字节一致时允许跨 base 接管**（引擎升级只换 `ENGINE_PATHS`，不碰 `/usr` 与 `/var`） |
 | 插件门槛（0.3） | 0.3 引擎对插件版本有硬约束，老插件会被 `skipping profile bundle`：`@ccch1mneyyy/dsh-media` 需 0.3.3、`dshmarket` 需 1.88.1、`dsh-go-exam-helper` 需 1.7.16；`@zyfgood/dsh-whale-girl` 0.3.0 的 `engines.dsh` 仍是 `<0.3.0-0`，只能豁免 |
 | v2.0.0 官方变化提示 | 引擎升到 **DSH `0.3.0-rc.2`**（runtime r17，重跑 `runtime/build-runtime.sh` 即可；本分支重建后 arm64 `baseId` 与官方 r15–r17 相同，真机跨 r16→r17 升级不拦）。官方重写 `app/lib/ui/chat/chat_screen.dart`（banner 区改为 `ChatChrome.composer` 列表，删掉旧 `PetPerch` 大块）；合并时 `composer.dart` 自动保留 `enhance`，但 ✨ 挂载点必须改到新 `Composer(` 调用，旧的已随重构删除 |
+| v2.1.1 官方变化提示 | 985 文件、+309416/−5472：多 Agent 自定义模型渠道与本地协议互转网关、新增 ja/ru/es/ko 四语界面、Windows 桌面端剪贴板/拖拽与本机 WSL CLI 扫描；runtime pin 未变（仍是 r17 / 0.3.0-rc.2） |
+| v2.1.2 官方变化提示 | 178 文件、+10586/−1346：Windows 桌面端一键安装器/首启向导/应用内自更新、Agent 扫描与连接控制面从 `dsh web` 解耦、蜂巢群管改名与水晶成员轮盘；runtime 仍 r17 |
+| v2.2.0 官方变化提示 | 486 文件、+93770/−4807：跨网自建盲中继与 WebRTC P2P、内置 DSH Remote、SSH 蜂巢、NA v1.5 插件协议、全接缝 UI 插槽、离线轻沙箱画布、声明式主题包；runtime 重打（talloc 2.5.0→2.6.0，新后缀 `30e83f872cfc`），`baseId` 不变 |
 
 ---
 
