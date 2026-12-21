@@ -277,5 +277,20 @@
   "whaleIslandCardVerseForestLetter": "Письмо на полпути,\nа деревья за окном стали чуть зеленее.",
   "whaleIslandCardVerseSunsetAmber": "Когда солнце садится,\nв домике зажигается свет.",
   "whaleIslandCardVerseDeepseaCabin": "Снаружи — глубокое море.\nВнутри — тёплый свет лампы.",
-  "whaleIslandCardVerseSakuraLoft": "Чай наполовину остыл,\nа лепестки всё падают."
+  "whaleIslandCardVerseSakuraLoft": "Чай наполовину остыл,\nа лепестки всё падают.",
+  "whaleIslandPosterSubtitle": "1 из 829 440 уникальных диорам · Нумерованное издание",
+  "whaleIslandGithubIdTag": "ID #{id}",
+  "settingsEnhanceTitle": "Улучшение запросов",
+  "settingsEnhanceModel": "Модель для улучшения",
+  "settingsEnhanceTest": "Проверить подключение",
+  "settingsEnhanceTestHint": "Отправьте один минимальный запрос с этим ключом и моделью для проверки связи",
+  "settingsEnhanceTesting": "Проверка…",
+  "settingsEnhanceTestOk": "Подключение работает",
+  "settingsEnhanceTestOkReply": "Подключение работает. Ответ модели: {reply}",
+  "settingsEnhanceNoKey": "Ключ API ещё не настроен — добавьте его в разделе «Модели»",
+  "settingsEnhanceBadKey": "Ключ API недействителен или истёк",
+  "settingsEnhanceBusy": "Слишком много запросов; попробуйте чуть позже",
+  "settingsEnhanceNetwork": "Сеть недоступна или время ожидания истекло",
+  "settingsEnhanceServer": "Сервис модели вернул ошибку",
+  "settingsEnhanceIncomplete": "Вывод модели был обрезан"
 }

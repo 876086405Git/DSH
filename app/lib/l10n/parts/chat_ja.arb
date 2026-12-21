@@ -447,5 +447,21 @@
   "chatRetrying": "再試行中…",
   "chatContinuing": "続行中…",
   "chatHtmlPage": "ウェブページ",
-  "chatHtmlFixMessage": "ウェブページ「{title}」の実行中にエラーが発生しました：\n{errors}\n修正した完全なHTMLをもう一度出力してください。"
+  "chatHtmlFixMessage": "ウェブページ「{title}」の実行中にエラーが発生しました：\n{errors}\n修正した完全なHTMLをもう一度出力してください。",
+  "chatEnhanceAction": "プロンプトを強化",
+  "chatEnhanceUndoAction": "元に戻す",
+  "chatEnhanceCancelAction": "強化をキャンセル",
+  "chatEnhanceEmptyInput": "先に内容を入力してください",
+  "chatEnhanceInputChanged": "入力内容が変わったため、今回の結果は反映されませんでした",
+  "chatEnhanceFilled": "強化結果を入力しました · そのまま編集・送信できます。↺ で元の文に戻せます",
+  "chatEnhanceFilledWithContext": "会話の文脈をふまえて強化しました · ↺ で元の文に戻せます",
+  "chatEnhanceTrimmedSuffix": "（{limit} 文字の上限に合わせて短縮）",
+  "chatEnhanceUndone": "最適化前の内容に戻しました",
+  "chatEnhanceUnavailable": "現在のホストはまだプロンプト強化に対応していません",
+  "chatEnhanceNoModel": "利用できるモデルがありません",
+  "chatEnhanceBusy": "前回の処理がまだ実行中です。少しお待ちください",
+  "chatEnhanceTimeout": "強化がタイムアウトしました。もう一度お試しください",
+  "chatEnhanceIncomplete": "結果が不完全です（モデルの出力が途中で切れました）— 入力欄には反映していません",
+  "chatEnhanceFailed": "強化に失敗しました：{reason}。下書きは変更されていません",
+  "chatEnhanceNotConnected": "まだエンジンに接続されていません。接続してから再試行してください"
 }

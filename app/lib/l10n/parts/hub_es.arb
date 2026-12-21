@@ -277,5 +277,20 @@
   "whaleIslandCardVerseForestLetter": "A mitad de una carta,\nlos árboles tras la ventana reverdecen un poco más.",
   "whaleIslandCardVerseSunsetAmber": "Al ponerse el sol,\nla casita se iluminó.",
   "whaleIslandCardVerseDeepseaCabin": "Fuera, el mar profundo.\nDentro, una lámpara cálida.",
-  "whaleIslandCardVerseSakuraLoft": "El té medio frío,\nlas flores siguen cayendo."
+  "whaleIslandCardVerseSakuraLoft": "El té medio frío,\nlas flores siguen cayendo.",
+  "whaleIslandPosterSubtitle": "1 de 829,440 dioramas únicos · Edición numerada",
+  "whaleIslandGithubIdTag": "ID #{id}",
+  "settingsEnhanceTitle": "Mejora de prompts",
+  "settingsEnhanceModel": "Modelo para la mejora",
+  "settingsEnhanceTest": "Probar conexión",
+  "settingsEnhanceTestHint": "Envía una petición mínima con esta clave y este modelo para comprobar la conexión",
+  "settingsEnhanceTesting": "Probando…",
+  "settingsEnhanceTestOk": "Conexión correcta",
+  "settingsEnhanceTestOkReply": "Conectado. El modelo respondió: {reply}",
+  "settingsEnhanceNoKey": "Aún no hay clave de API — añádela en «Modelos»",
+  "settingsEnhanceBadKey": "La clave de API no es válida o ha caducado",
+  "settingsEnhanceBusy": "Demasiadas solicitudes; inténtalo de nuevo en un momento",
+  "settingsEnhanceNetwork": "La red no está disponible o se agotó el tiempo de espera",
+  "settingsEnhanceServer": "El servicio del modelo devolvió un error",
+  "settingsEnhanceIncomplete": "La salida del modelo se cortó"
 }

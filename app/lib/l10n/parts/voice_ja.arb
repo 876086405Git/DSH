@@ -78,5 +78,7 @@
   "voiceCloudSection": "クラウド認識サービス",
   "voiceCloudFooter": "録音はこのサービスへ送信して認識されます。キーはこの端末内にのみ保存されます。",
   "voiceCloudBaseHelper": "/v1 まで入力してください。アプリは …/audio/transcriptions を呼び出します",
-  "voiceCloudModelHelper": "例：whisper-1、FunAudioLLM/SenseVoiceSmall"
+  "voiceCloudModelHelper": "例：whisper-1、FunAudioLLM/SenseVoiceSmall",
+  "voiceModeOffline": "内蔵モデル",
+  "voiceModeOfflineHint": "SenseVoice はアプリ内で動作し、エンジンやシステムの認識機能は使いません。この端末でもリモートホストでも使えます"
 }

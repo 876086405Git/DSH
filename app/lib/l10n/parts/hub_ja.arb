@@ -277,5 +277,20 @@
   "whaleIslandCardVerseForestLetter": "手紙を書きかけているうちに、\n窓の外の木々がまた少し青くなった。",
   "whaleIslandCardVerseSunsetAmber": "陽が沈むころ、\n小さな部屋に灯りがともった。",
   "whaleIslandCardVerseDeepseaCabin": "キャビンの外は深い海、\n中にはあたたかな灯り。",
-  "whaleIslandCardVerseSakuraLoft": "お茶がぬるくなっても、\n花びらはまだ舞っている。"
+  "whaleIslandCardVerseSakuraLoft": "お茶がぬるくなっても、\n花びらはまだ舞っている。",
+  "whaleIslandPosterSubtitle": "829,440 種の希少な遺伝子 · 世界に唯一の番号付きコレクション",
+  "whaleIslandGithubIdTag": "ID #{id}",
+  "settingsEnhanceTitle": "プロンプト強化",
+  "settingsEnhanceModel": "強化に使うモデル",
+  "settingsEnhanceTest": "接続をテスト",
+  "settingsEnhanceTestHint": "現在のキーとモデルで最小のリクエストを 1 回送り、接続できるか確認します",
+  "settingsEnhanceTesting": "テスト中…",
+  "settingsEnhanceTestOk": "接続は正常です",
+  "settingsEnhanceTestOkReply": "接続できました。モデルの返答：{reply}",
+  "settingsEnhanceNoKey": "API キーがまだ設定されていません。「モデル」で追加してください",
+  "settingsEnhanceBadKey": "API キーが無効か、有効期限が切れています",
+  "settingsEnhanceBusy": "リクエストが多すぎます。少し待ってから再試行してください",
+  "settingsEnhanceNetwork": "ネットワークに接続できないか、タイムアウトしました",
+  "settingsEnhanceServer": "モデルサービスでエラーが発生しました",
+  "settingsEnhanceIncomplete": "モデルの出力が途中で切れました"
 }

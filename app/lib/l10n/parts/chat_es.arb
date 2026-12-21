@@ -447,5 +447,21 @@
   "chatRetrying": "Reintentando…",
   "chatContinuing": "Continuando…",
   "chatHtmlPage": "Página web",
-  "chatHtmlFixMessage": "La página «{title}» tuvo errores:\n{errors}\nCorrígelos y devuelve el HTML completo de nuevo."
+  "chatHtmlFixMessage": "La página «{title}» tuvo errores:\n{errors}\nCorrígelos y devuelve el HTML completo de nuevo.",
+  "chatEnhanceAction": "Mejorar prompt",
+  "chatEnhanceUndoAction": "Restaurar original",
+  "chatEnhanceCancelAction": "Cancelar mejora",
+  "chatEnhanceEmptyInput": "Escribe algo primero",
+  "chatEnhanceInputChanged": "El texto cambió, así que este resultado no se aplicó",
+  "chatEnhanceFilled": "Mejorado · edítalo o envíalo, o toca ↺ para recuperar lo que tenías",
+  "chatEnhanceFilledWithContext": "Mejorado con el contexto de la conversación · toca ↺ para recuperar lo que tenías",
+  "chatEnhanceTrimmedSuffix": " (se aplicó el límite de {limit} caracteres)",
+  "chatEnhanceUndone": "Se restauró lo que habías escrito",
+  "chatEnhanceUnavailable": "Este host aún no admite la mejora de prompts",
+  "chatEnhanceNoModel": "No hay ningún modelo disponible",
+  "chatEnhanceBusy": "La anterior aún está en curso; espera un momento",
+  "chatEnhanceTimeout": "La mejora agotó el tiempo de espera; inténtalo de nuevo",
+  "chatEnhanceIncomplete": "El resultado quedó incompleto (se cortó la salida del modelo); no se aplicó",
+  "chatEnhanceFailed": "Error al mejorar: {reason}; tu borrador no cambió",
+  "chatEnhanceNotConnected": "Aún no estás conectado al motor; vuelve a intentarlo cuando lo estés"
 }

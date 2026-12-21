@@ -447,5 +447,21 @@
   "chatRetrying": "Повтор…",
   "chatContinuing": "Продолжение…",
   "chatHtmlPage": "Веб-страница",
-  "chatHtmlFixMessage": "На странице «{title}» возникли ошибки:\n{errors}\nИсправьте их и снова выдайте полный HTML."
+  "chatHtmlFixMessage": "На странице «{title}» возникли ошибки:\n{errors}\nИсправьте их и снова выдайте полный HTML.",
+  "chatEnhanceAction": "Улучшить запрос",
+  "chatEnhanceUndoAction": "Восстановить исходный",
+  "chatEnhanceCancelAction": "Отменить улучшение",
+  "chatEnhanceEmptyInput": "Сначала введите текст",
+  "chatEnhanceInputChanged": "Текст изменился, поэтому результат не был применён",
+  "chatEnhanceFilled": "Улучшено · отредактируйте или отправьте; ↺ вернёт исходный текст",
+  "chatEnhanceFilledWithContext": "Улучшено с учётом переписки · ↺ вернёт исходный текст",
+  "chatEnhanceTrimmedSuffix": " (применён лимит {limit} символов)",
+  "chatEnhanceUndone": "Исходный текст восстановлен",
+  "chatEnhanceUnavailable": "Этот хост пока не поддерживает улучшение запросов",
+  "chatEnhanceNoModel": "Нет доступной модели",
+  "chatEnhanceBusy": "Предыдущий запрос ещё выполняется, подождите немного",
+  "chatEnhanceTimeout": "Время улучшения истекло, попробуйте снова",
+  "chatEnhanceIncomplete": "Результат неполный (вывод модели обрезан) и не был применён",
+  "chatEnhanceFailed": "Не удалось улучшить: {reason}; черновик не изменён",
+  "chatEnhanceNotConnected": "Движок ещё не подключён; повторите после подключения"
 }

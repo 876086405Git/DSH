@@ -447,5 +447,21 @@
   "chatRetrying": "다시 시도 중…",
   "chatContinuing": "계속 진행 중…",
   "chatHtmlPage": "웹페이지",
-  "chatHtmlFixMessage": "웹페이지 '{title}' 실행 중 오류가 발생했어요:\n{errors}\n오류를 수정한 뒤 전체 HTML을 다시 보내 주세요."
+  "chatHtmlFixMessage": "웹페이지 '{title}' 실행 중 오류가 발생했어요:\n{errors}\n오류를 수정한 뒤 전체 HTML을 다시 보내 주세요.",
+  "chatEnhanceAction": "프롬프트 강화",
+  "chatEnhanceUndoAction": "원래대로 복원",
+  "chatEnhanceCancelAction": "강화 취소",
+  "chatEnhanceEmptyInput": "먼저 내용을 입력하세요",
+  "chatEnhanceInputChanged": "입력 내용이 바뀌어 이번 결과는 적용되지 않았습니다",
+  "chatEnhanceFilled": "강화 결과를 입력했습니다 · 그대로 편집하거나 보낼 수 있고, ↺를 누르면 원래대로 돌아갑니다",
+  "chatEnhanceFilledWithContext": "대화 맥락을 반영해 강화했습니다 · ↺를 누르면 원래대로 돌아갑니다",
+  "chatEnhanceTrimmedSuffix": "({limit}자 제한에 맞춰 간결하게 다듬음)",
+  "chatEnhanceUndone": "최적화 전 내용으로 되돌렸습니다",
+  "chatEnhanceUnavailable": "현재 호스트는 아직 프롬프트 강화를 지원하지 않습니다",
+  "chatEnhanceNoModel": "사용할 수 있는 모델이 없습니다",
+  "chatEnhanceBusy": "이전 작업이 아직 진행 중입니다. 잠시만 기다려 주세요",
+  "chatEnhanceTimeout": "강화 시간이 초과되었습니다. 다시 시도하세요",
+  "chatEnhanceIncomplete": "결과가 불완전하여(모델 출력이 잘림) 입력란에 반영하지 않았습니다",
+  "chatEnhanceFailed": "강화 실패: {reason}. 초안은 그대로 유지됩니다",
+  "chatEnhanceNotConnected": "아직 엔진에 연결되지 않았습니다. 연결된 후 다시 시도하세요"
 }

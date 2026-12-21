@@ -7692,56 +7692,56 @@ class L10nJa extends L10n {
   }
 
   @override
-  String get chatEnhanceAction => '增强提示词';
+  String get chatEnhanceAction => 'プロンプトを強化';
 
   @override
-  String get chatEnhanceUndoAction => '恢复原文';
+  String get chatEnhanceUndoAction => '元に戻す';
 
   @override
-  String get chatEnhanceCancelAction => '取消增强';
+  String get chatEnhanceCancelAction => '強化をキャンセル';
 
   @override
-  String get chatEnhanceEmptyInput => '先输入内容';
+  String get chatEnhanceEmptyInput => '先に内容を入力してください';
 
   @override
-  String get chatEnhanceInputChanged => '输入内容已变化，本次结果未填入';
+  String get chatEnhanceInputChanged => '入力内容が変わったため、今回の結果は反映されませんでした';
 
   @override
-  String get chatEnhanceFilled => '已填入增强结果 · 可直接编辑或发送；点 ↺ 恢复原文';
+  String get chatEnhanceFilled => '強化結果を入力しました · そのまま編集・送信できます。↺ で元の文に戻せます';
 
   @override
-  String get chatEnhanceFilledWithContext => '已填入增强结果（已结合上文）· 点 ↺ 恢复原文';
+  String get chatEnhanceFilledWithContext => '会話の文脈をふまえて強化しました · ↺ で元の文に戻せます';
 
   @override
   String chatEnhanceTrimmedSuffix(int limit) {
-    return '（已按 $limit 字上限精简）';
+    return '（$limit 文字の上限に合わせて短縮）';
   }
 
   @override
-  String get chatEnhanceUndone => '已恢复优化前的内容';
+  String get chatEnhanceUndone => '最適化前の内容に戻しました';
 
   @override
-  String get chatEnhanceUnavailable => '当前 Host 还不支持提示词增强';
+  String get chatEnhanceUnavailable => '現在のホストはまだプロンプト強化に対応していません';
 
   @override
-  String get chatEnhanceNoModel => '没有可用的模型';
+  String get chatEnhanceNoModel => '利用できるモデルがありません';
 
   @override
-  String get chatEnhanceBusy => '上一次还在生成，稍等一下';
+  String get chatEnhanceBusy => '前回の処理がまだ実行中です。少しお待ちください';
 
   @override
-  String get chatEnhanceTimeout => '增强超时，请重试';
+  String get chatEnhanceTimeout => '強化がタイムアウトしました。もう一度お試しください';
 
   @override
-  String get chatEnhanceIncomplete => '结果不完整（模型输出被截断），未填入';
+  String get chatEnhanceIncomplete => '結果が不完全です（モデルの出力が途中で切れました）— 入力欄には反映していません';
 
   @override
   String chatEnhanceFailed(String reason) {
-    return '增强失败：$reason；草稿未改动';
+    return '強化に失敗しました：$reason。下書きは変更されていません';
   }
 
   @override
-  String get chatEnhanceNotConnected => '还没连上引擎，连接后再试';
+  String get chatEnhanceNotConnected => 'まだエンジンに接続されていません。接続してから再試行してください';
 
   @override
   String get commonCancel => 'キャンセル';
@@ -16417,7 +16417,7 @@ class L10nJa extends L10n {
   String get whaleIslandCardVerseSakuraLoft => 'お茶がぬるくなっても、\n花びらはまだ舞っている。';
 
   @override
-  String get whaleIslandPosterSubtitle => '829,440 种绝版基因 · 全球唯一顺号藏品';
+  String get whaleIslandPosterSubtitle => '829,440 種の希少な遺伝子 · 世界に唯一の番号付きコレクション';
 
   @override
   String whaleIslandGithubIdTag(int id) {
@@ -16425,45 +16425,45 @@ class L10nJa extends L10n {
   }
 
   @override
-  String get settingsEnhanceTitle => '提示词增强';
+  String get settingsEnhanceTitle => 'プロンプト強化';
 
   @override
-  String get settingsEnhanceModel => '增强用的模型';
+  String get settingsEnhanceModel => '強化に使うモデル';
 
   @override
-  String get settingsEnhanceTest => '测试连接';
+  String get settingsEnhanceTest => '接続をテスト';
 
   @override
-  String get settingsEnhanceTestHint => '用当前 key 和模型发一次最小请求，确认能连通';
+  String get settingsEnhanceTestHint => '現在のキーとモデルで最小のリクエストを 1 回送り、接続できるか確認します';
 
   @override
-  String get settingsEnhanceTesting => '正在测试…';
+  String get settingsEnhanceTesting => 'テスト中…';
 
   @override
-  String get settingsEnhanceTestOk => '连接正常';
+  String get settingsEnhanceTestOk => '接続は正常です';
 
   @override
   String settingsEnhanceTestOkReply(String reply) {
-    return '连接正常，模型回复：$reply';
+    return '接続できました。モデルの返答：$reply';
   }
 
   @override
-  String get settingsEnhanceNoKey => '还没配 API key，先到「模型」里填一个';
+  String get settingsEnhanceNoKey => 'API キーがまだ設定されていません。「モデル」で追加してください';
 
   @override
-  String get settingsEnhanceBadKey => 'API key 无效或已过期';
+  String get settingsEnhanceBadKey => 'API キーが無効か、有効期限が切れています';
 
   @override
-  String get settingsEnhanceBusy => '请求太频繁，稍后再试';
+  String get settingsEnhanceBusy => 'リクエストが多すぎます。少し待ってから再試行してください';
 
   @override
-  String get settingsEnhanceNetwork => '网络不通或超时';
+  String get settingsEnhanceNetwork => 'ネットワークに接続できないか、タイムアウトしました';
 
   @override
-  String get settingsEnhanceServer => '模型服务出错';
+  String get settingsEnhanceServer => 'モデルサービスでエラーが発生しました';
 
   @override
-  String get settingsEnhanceIncomplete => '模型输出被截断';
+  String get settingsEnhanceIncomplete => 'モデルの出力が途中で切れました';
 
   @override
   String get iosSaveToFiles => '「ファイル」に保存';
@@ -37355,10 +37355,10 @@ class L10nJa extends L10n {
   String get voiceModeCloudHint => 'WhisperやSiliconFlowなどのOpenAI互換音声文字起こしAPI';
 
   @override
-  String get voiceModeOffline => '内置模型';
+  String get voiceModeOffline => '内蔵モデル';
 
   @override
-  String get voiceModeOfflineHint => 'SenseVoice 跑在 App 里，不依赖引擎和系统识别，本机与远程都能用';
+  String get voiceModeOfflineHint => 'SenseVoice はアプリ内で動作し、エンジンやシステムの認識機能は使いません。この端末でもリモートホストでも使えます';
 
   @override
   String get voiceCloudSection => 'クラウド認識サービス';

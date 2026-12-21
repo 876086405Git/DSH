@@ -7710,56 +7710,56 @@ class L10nKo extends L10n {
   }
 
   @override
-  String get chatEnhanceAction => '增强提示词';
+  String get chatEnhanceAction => '프롬프트 강화';
 
   @override
-  String get chatEnhanceUndoAction => '恢复原文';
+  String get chatEnhanceUndoAction => '원래대로 복원';
 
   @override
-  String get chatEnhanceCancelAction => '取消增强';
+  String get chatEnhanceCancelAction => '강화 취소';
 
   @override
-  String get chatEnhanceEmptyInput => '先输入内容';
+  String get chatEnhanceEmptyInput => '먼저 내용을 입력하세요';
 
   @override
-  String get chatEnhanceInputChanged => '输入内容已变化，本次结果未填入';
+  String get chatEnhanceInputChanged => '입력 내용이 바뀌어 이번 결과는 적용되지 않았습니다';
 
   @override
-  String get chatEnhanceFilled => '已填入增强结果 · 可直接编辑或发送；点 ↺ 恢复原文';
+  String get chatEnhanceFilled => '강화 결과를 입력했습니다 · 그대로 편집하거나 보낼 수 있고, ↺를 누르면 원래대로 돌아갑니다';
 
   @override
-  String get chatEnhanceFilledWithContext => '已填入增强结果（已结合上文）· 点 ↺ 恢复原文';
+  String get chatEnhanceFilledWithContext => '대화 맥락을 반영해 강화했습니다 · ↺를 누르면 원래대로 돌아갑니다';
 
   @override
   String chatEnhanceTrimmedSuffix(int limit) {
-    return '（已按 $limit 字上限精简）';
+    return '($limit자 제한에 맞춰 간결하게 다듬음)';
   }
 
   @override
-  String get chatEnhanceUndone => '已恢复优化前的内容';
+  String get chatEnhanceUndone => '최적화 전 내용으로 되돌렸습니다';
 
   @override
-  String get chatEnhanceUnavailable => '当前 Host 还不支持提示词增强';
+  String get chatEnhanceUnavailable => '현재 호스트는 아직 프롬프트 강화를 지원하지 않습니다';
 
   @override
-  String get chatEnhanceNoModel => '没有可用的模型';
+  String get chatEnhanceNoModel => '사용할 수 있는 모델이 없습니다';
 
   @override
-  String get chatEnhanceBusy => '上一次还在生成，稍等一下';
+  String get chatEnhanceBusy => '이전 작업이 아직 진행 중입니다. 잠시만 기다려 주세요';
 
   @override
-  String get chatEnhanceTimeout => '增强超时，请重试';
+  String get chatEnhanceTimeout => '강화 시간이 초과되었습니다. 다시 시도하세요';
 
   @override
-  String get chatEnhanceIncomplete => '结果不完整（模型输出被截断），未填入';
+  String get chatEnhanceIncomplete => '결과가 불완전하여(모델 출력이 잘림) 입력란에 반영하지 않았습니다';
 
   @override
   String chatEnhanceFailed(String reason) {
-    return '增强失败：$reason；草稿未改动';
+    return '강화 실패: $reason. 초안은 그대로 유지됩니다';
   }
 
   @override
-  String get chatEnhanceNotConnected => '还没连上引擎，连接后再试';
+  String get chatEnhanceNotConnected => '아직 엔진에 연결되지 않았습니다. 연결된 후 다시 시도하세요';
 
   @override
   String get commonCancel => '취소';
@@ -16447,7 +16447,7 @@ class L10nKo extends L10n {
   String get whaleIslandCardVerseSakuraLoft => '차가 반쯤 식어 가는 동안에도\n꽃잎은 계속 흩날려요.';
 
   @override
-  String get whaleIslandPosterSubtitle => '829,440 种绝版基因 · 全球唯一顺号藏品';
+  String get whaleIslandPosterSubtitle => '829,440가지 희귀 유전자 · 전 세계 유일한 번호 부여 컬렉션';
 
   @override
   String whaleIslandGithubIdTag(int id) {
@@ -16455,45 +16455,45 @@ class L10nKo extends L10n {
   }
 
   @override
-  String get settingsEnhanceTitle => '提示词增强';
+  String get settingsEnhanceTitle => '프롬프트 강화';
 
   @override
-  String get settingsEnhanceModel => '增强用的模型';
+  String get settingsEnhanceModel => '강화에 사용할 모델';
 
   @override
-  String get settingsEnhanceTest => '测试连接';
+  String get settingsEnhanceTest => '연결 테스트';
 
   @override
-  String get settingsEnhanceTestHint => '用当前 key 和模型发一次最小请求，确认能连通';
+  String get settingsEnhanceTestHint => '현재 키와 모델로 최소한의 요청을 한 번 보내 연결을 확인합니다';
 
   @override
-  String get settingsEnhanceTesting => '正在测试…';
+  String get settingsEnhanceTesting => '테스트 중…';
 
   @override
-  String get settingsEnhanceTestOk => '连接正常';
+  String get settingsEnhanceTestOk => '연결 정상';
 
   @override
   String settingsEnhanceTestOkReply(String reply) {
-    return '连接正常，模型回复：$reply';
+    return '연결되었습니다. 모델 응답: $reply';
   }
 
   @override
-  String get settingsEnhanceNoKey => '还没配 API key，先到「模型」里填一个';
+  String get settingsEnhanceNoKey => 'API 키가 아직 없습니다. \'모델\'에서 추가하세요';
 
   @override
-  String get settingsEnhanceBadKey => 'API key 无效或已过期';
+  String get settingsEnhanceBadKey => 'API 키가 유효하지 않거나 만료되었습니다';
 
   @override
-  String get settingsEnhanceBusy => '请求太频繁，稍后再试';
+  String get settingsEnhanceBusy => '요청이 너무 많습니다. 잠시 후 다시 시도하세요';
 
   @override
-  String get settingsEnhanceNetwork => '网络不通或超时';
+  String get settingsEnhanceNetwork => '네트워크에 연결할 수 없거나 시간이 초과되었습니다';
 
   @override
-  String get settingsEnhanceServer => '模型服务出错';
+  String get settingsEnhanceServer => '모델 서비스에서 오류가 발생했습니다';
 
   @override
-  String get settingsEnhanceIncomplete => '模型输出被截断';
+  String get settingsEnhanceIncomplete => '모델 출력이 잘렸습니다';
 
   @override
   String get iosSaveToFiles => '\'파일\'에 저장';
@@ -37414,10 +37414,10 @@ class L10nKo extends L10n {
   String get voiceModeCloudHint => 'OpenAI 호환 음성 전사 API(예: Whisper, SiliconFlow)';
 
   @override
-  String get voiceModeOffline => '内置模型';
+  String get voiceModeOffline => '내장 모델';
 
   @override
-  String get voiceModeOfflineHint => 'SenseVoice 跑在 App 里，不依赖引擎和系统识别，本机与远程都能用';
+  String get voiceModeOfflineHint => 'SenseVoice는 앱 안에서 실행되며 엔진이나 시스템 인식기를 사용하지 않습니다. 이 기기에서도 원격 호스트에서도 작동합니다';
 
   @override
   String get voiceCloudSection => '클라우드 인식 서비스';

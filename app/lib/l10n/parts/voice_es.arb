@@ -78,5 +78,7 @@
   "voiceCloudSection": "Servicio de reconocimiento en la nube",
   "voiceCloudFooter": "Las grabaciones se envían a este servicio. La clave se guarda solo en este teléfono.",
   "voiceCloudBaseHelper": "Hasta /v1; la app solicitará …/audio/transcriptions",
-  "voiceCloudModelHelper": "Por ejemplo: whisper-1 o FunAudioLLM/SenseVoiceSmall"
+  "voiceCloudModelHelper": "Por ejemplo: whisper-1 o FunAudioLLM/SenseVoiceSmall",
+  "voiceModeOffline": "Modelo integrado",
+  "voiceModeOfflineHint": "SenseVoice se ejecuta dentro de la app, sin usar el motor ni el reconocedor del sistema; funciona también con un host remoto"
 }

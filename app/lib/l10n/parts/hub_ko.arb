@@ -277,5 +277,20 @@
   "whaleIslandCardVerseForestLetter": "편지를 반쯤 쓰는 사이\n창밖 나무들이 조금 더 푸르러졌어요.",
   "whaleIslandCardVerseSunsetAmber": "해가 천천히 저물어 갈 때\n작은 집의 불빛이 환하게 켜져요.",
   "whaleIslandCardVerseDeepseaCabin": "창밖에는 아주 깊은 바다,\n선실 안에는 포근한 불빛.",
-  "whaleIslandCardVerseSakuraLoft": "차가 반쯤 식어 가는 동안에도\n꽃잎은 계속 흩날려요."
+  "whaleIslandCardVerseSakuraLoft": "차가 반쯤 식어 가는 동안에도\n꽃잎은 계속 흩날려요.",
+  "whaleIslandPosterSubtitle": "829,440가지 희귀 유전자 · 전 세계 유일한 번호 부여 컬렉션",
+  "whaleIslandGithubIdTag": "ID #{id}",
+  "settingsEnhanceTitle": "프롬프트 강화",
+  "settingsEnhanceModel": "강화에 사용할 모델",
+  "settingsEnhanceTest": "연결 테스트",
+  "settingsEnhanceTestHint": "현재 키와 모델로 최소한의 요청을 한 번 보내 연결을 확인합니다",
+  "settingsEnhanceTesting": "테스트 중…",
+  "settingsEnhanceTestOk": "연결 정상",
+  "settingsEnhanceTestOkReply": "연결되었습니다. 모델 응답: {reply}",
+  "settingsEnhanceNoKey": "API 키가 아직 없습니다. '모델'에서 추가하세요",
+  "settingsEnhanceBadKey": "API 키가 유효하지 않거나 만료되었습니다",
+  "settingsEnhanceBusy": "요청이 너무 많습니다. 잠시 후 다시 시도하세요",
+  "settingsEnhanceNetwork": "네트워크에 연결할 수 없거나 시간이 초과되었습니다",
+  "settingsEnhanceServer": "모델 서비스에서 오류가 발생했습니다",
+  "settingsEnhanceIncomplete": "모델 출력이 잘렸습니다"
 }

@@ -78,5 +78,7 @@
   "voiceCloudSection": "Облачный сервис распознавания",
   "voiceCloudFooter": "Записи отправляются в этот сервис. Ключ хранится только на этом телефоне.",
   "voiceCloudBaseHelper": "Укажите путь до /v1; приложение обращается к …/audio/transcriptions",
-  "voiceCloudModelHelper": "Например, whisper-1 или FunAudioLLM/SenseVoiceSmall"
+  "voiceCloudModelHelper": "Например, whisper-1 или FunAudioLLM/SenseVoiceSmall",
+  "voiceModeOffline": "Встроенная модель",
+  "voiceModeOfflineHint": "SenseVoice работает внутри приложения, не используя движок и системное распознавание; подходит и для удалённого хоста"
 }
