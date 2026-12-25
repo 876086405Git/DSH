@@ -1,0 +1,7 @@
+node_modules/
+test/test-run/
+.DS_Store
+Thumbs.db
+*.tgz
+pnpm-debug.log*
+*.log

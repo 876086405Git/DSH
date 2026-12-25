@@ -3,7 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/876086405Git/DSH?display_name=tag&label=release&color=2ea44f)](https://github.com/876086405Git/DSH/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/876086405Git/DSH/total?label=downloads)](https://github.com/876086405Git/DSH/releases)
 [![Last commit](https://img.shields.io/github/last-commit/876086405Git/DSH/main)](https://github.com/876086405Git/DSH/commits/main)
-[![Plugins](https://img.shields.io/badge/plugins-4-blue)](#插件列表)
+[![Plugins](https://img.shields.io/badge/plugins-5-blue)](#插件列表)
 
 DeepSeek Harness（DSH）插件源码仓库，每个插件一个独立包。另附一个配套工具：DSH 全自动升级工具。
 
@@ -15,6 +15,7 @@ DeepSeek Harness（DSH）插件源码仓库，每个插件一个独立包。另�
 | `dsh-prompt-enhance` | 会话输入框的「提示词增强」按钮，生成后自动填入并可一键撤回 |
 | [`dsh-session-watchdog`](#dsh-session-watchdog--会话哨兵) | 实时监控会话；异常停止提醒并按**真实会话内容**自动续跑；任务完成弹窗 + 6 种叮咚提示音 |
 | [`dsh-restart-button`](#dsh-restart-button--重启按钮) | 侧栏底部一键重启桌面端，**全程无控制台闪窗**；设置面板里自动隐藏 |
+| [`dsh-live-task-progress`](plugins/dsh-live-task-progress/README.md) | 输入框上方实时显示长任务进度与预计剩余时间，支持暂停 / 继续、查看实时日志和可续传下载 |
 
 ## 配套工具
 
@@ -27,6 +28,7 @@ DeepSeek Harness（DSH）插件源码仓库，每个插件一个独立包。另�
 ```text
 plugins/
 ├─ dsh-checkup/            DSH体检中心：安装前预检 + 环境体检 + 军械库四类检查
+├─ dsh-live-task-progress/ 任务进度条：实时进度与预计剩余时间、暂停 / 继续、日志查看
 ├─ dsh-prompt-enhance/     提示词增强：一键把输入框内容改写成结构化提示词
 ├─ dsh-restart-button/     重启按钮：侧栏一键重启桌面端，无控制台闪窗
 └─ dsh-session-watchdog/   会话哨兵：异常停止提醒 + 真实上下文续跑 + 任务完成铃声

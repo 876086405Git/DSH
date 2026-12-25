@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Task progress",
+    "description": "Shows task progress, elapsed time and ETA above the composer. Follow or copy live output, stop tasks and skip waits. The download_file tool supports parallel ranges, pause, resume across jobs and optional SHA-256 verification."
+  }
+}

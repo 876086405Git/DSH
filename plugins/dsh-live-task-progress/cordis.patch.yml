@@ -1,0 +1,5 @@
+- insert:
+    - id: task-progress
+      name: dsh-live-task-progress
+      config:
+        appearAfterMs: 10000

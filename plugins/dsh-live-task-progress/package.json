@@ -1,0 +1,76 @@
+{
+  "name": "dsh-live-task-progress",
+  "version": "0.3.0",
+  "description": "Live DSH task progress, ETA and output controls with resumable parallel downloads and optional SHA-256 verification.",
+  "license": "MIT",
+  "author": "HuanYuOWQ (https://github.com/HuanYuOWQ)",
+  "homepage": "https://github.com/HuanYuOWQ/dsh-live-task-progress#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HuanYuOWQ/dsh-live-task-progress.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HuanYuOWQ/dsh-live-task-progress/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "task-progress",
+    "eta",
+    "download"
+  ],
+  "type": "module",
+  "dependencies": {
+    "undici": "8.12.4"
+  },
+  "main": "./lib/host.js",
+  "exports": {
+    ".": "./lib/host.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/host.js",
+    "lib/downloader.js",
+    "lib/transfer.js",
+    "lib/proxy.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets/icon-180.png",
+    "docs/images/*",
+    "screenshots.json",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/run-tests.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "3.20.2-alpha.3"
+  },
+  "engines": {
+    "dsh": "^0.4.0-alpha.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-job-controller",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

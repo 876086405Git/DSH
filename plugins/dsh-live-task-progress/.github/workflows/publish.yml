@@ -1,0 +1,63 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.repository == 'HuanYuOWQ/dsh-live-task-progress' && !github.event.release.prerelease
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check stable release tag and package identity
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const pkg = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))
+          assert.equal(pkg.name, 'dsh-live-task-progress')
+          assert.equal(pkg.repository.url, 'git+https://github.com/HuanYuOWQ/dsh-live-task-progress.git')
+          assert.match(pkg.version, /^\d+\.\d+\.\d+$/)
+          assert.equal(process.env.RELEASE_TAG, 'v' + pkg.version)
+          NODE
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: '11'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm test
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Publish using npm trusted publishing
+        run: npm publish --access public --ignore-scripts

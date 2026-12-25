@@ -1,0 +1,14 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="tp-icon-ink" x1="6" y1="8" x2="30" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67C7FE"/>
+      <stop offset="1" stop-color="#3F77D8"/>
+    </linearGradient>
+  </defs>
+  <circle cx="7.2" cy="12" r="1.9" fill="url(#tp-icon-ink)"/>
+  <rect x="11" y="9" width="19" height="6" rx="3" fill="url(#tp-icon-ink)" fill-opacity="0.22"/>
+  <rect x="11" y="9" width="13" height="6" rx="3" fill="url(#tp-icon-ink)"/>
+  <circle cx="7.2" cy="24" r="1.9" fill="url(#tp-icon-ink)"/>
+  <rect x="11" y="21" width="19" height="6" rx="3" fill="url(#tp-icon-ink)" fill-opacity="0.22"/>
+  <rect x="11" y="21" width="7.5" height="6" rx="3" fill="url(#tp-icon-ink)"/>
+</svg>
