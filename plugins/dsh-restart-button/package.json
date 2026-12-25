@@ -1,6 +1,6 @@
 {
   "name": "dsh-restart-button",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Adds a Restart button to the DSH desktop sidebar foot that relaunches the whole app without a console flash. | 在 DSH 桌面端侧边栏底部新增「重启」按钮：确认后无感重启整个桌面端，异常时给出可读错误。",
   "license": "MIT",

@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useRef, useCallback } = React;
+    const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
 
     const NS = 'dsh-restart-button';
     const ENDPOINT = {
@@ -370,6 +370,9 @@ window.__ModuleLoader__.load({
       // 找不到就返回 null，按钮退回文档流形态（绝不静默消失）。
       let sidebarAnchor = null;
       const sidebarListeners = new Set();
+      // 重启按钮实测宽度（CSS px）：判断两个邻居之间放不放得下居中。
+      // 由按钮组件在挂载/文案变化时回写，未量到之前按 0 处理（先居中，量到后再校正）。
+      let restartButtonWidth = 0;
 
       // 账号行右侧的邻居：ds-harness-remote 的电脑入口在「简洁」形态下会 portal 进账号行，
       // 占住侧栏右下角。两个选择器分别对应当地模式（电脑图标）和远程模式（带标签的入口）。
@@ -386,13 +389,84 @@ window.__ModuleLoader__.load({
       // 重启按钮与右侧邻居之间的最小视觉间距（CSS px）。
       const ACCOUNT_PEER_GAP = 8;
 
+      // 账号行里的右侧邻居（新版本提示、连接状态胶囊等）：它们和重启按钮同处侧栏底栏，
+      // 不避让就会被完全盖住。返回 { contentRight, peerLeft }：
+      //   contentRight = 账号/设置入口可见内容的右缘（账号按钮本身撑满剩余宽度，不能用它的 rect）
+      //   peerLeft     = 行内除入口外最靠左的那个可见邻居的左缘
+      // 找不到底栏行或没有右侧邻居时返回 null（保持原来的靠右贴边行为）。
+      function findAccountRowLayout() {
+        const slot = document.querySelector('[data-slot="settings.launcher"]');
+        let row = null;
+        if (slot) {
+          let node = slot.parentElement;
+          for (let depth = 0; depth < 6 && node !== null; depth += 1) {
+            if (node instanceof HTMLElement && getComputedStyle(node).display === 'flex') {
+              row = node;
+              break;
+            }
+            node = node.parentElement;
+          }
+        }
+        if (row === null) {
+          // 回退：宿主 SettingsRoot 底栏行的类名以 triggerRow 结尾（CSS module 前缀是构建 hash）
+          const candidates = document.querySelectorAll('[class*="triggerRow"]');
+          for (const candidate of candidates) {
+            if (candidate instanceof HTMLElement && candidate.getBoundingClientRect().width > 0) {
+              row = candidate;
+              break;
+            }
+          }
+        }
+        if (row === null) return null;
+        const rowRect = row.getBoundingClientRect();
+        // 入口按钮：优先 settings.launcher 槽里的第一个可见按钮（账号菜单或设置齿轮）
+        let entry = null;
+        const scope = slot ?? row;
+        for (const btn of scope.querySelectorAll('button')) {
+          if (!(btn instanceof HTMLElement)) continue;
+          const br = btn.getBoundingClientRect();
+          if (br.width > 0 && br.height > 0) {
+            entry = btn;
+            break;
+          }
+        }
+        if (entry === null) return null;
+        // 入口的可见内容右缘：取它内部所有叶节点（头像、昵称、图标）的最大右缘
+        let contentRight = 0;
+        for (const leaf of entry.querySelectorAll('*')) {
+          if (!(leaf instanceof HTMLElement)) continue;
+          if (leaf.children.length > 0) continue;
+          const lr = leaf.getBoundingClientRect();
+          if (lr.width <= 0 || lr.height <= 0) continue;
+          if (getComputedStyle(leaf).visibility === 'hidden') continue;
+          if (lr.right > contentRight) contentRight = lr.right;
+        }
+        if (contentRight === 0) contentRight = entry.getBoundingClientRect().right;
+        // 右侧邻居：行内除入口及其祖先外的可见元素（更新提示、连接状态胶囊等）
+        let peerLeft = null;
+        for (const el of row.querySelectorAll('*')) {
+          if (!(el instanceof HTMLElement)) continue;
+          if (el === entry || entry.contains(el) || el.contains(entry)) continue;
+          if (slot && (slot === el || slot.contains(el))) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          if (getComputedStyle(el).visibility === 'hidden') continue;
+          if (r.bottom <= rowRect.top || r.top >= rowRect.bottom) continue;
+          if (r.left < rowRect.left - 1) continue;
+          if (peerLeft === null || r.left < peerLeft) peerLeft = r.left;
+        }
+        if (peerLeft === null) return null;
+        return { contentRight, peerLeft };
+      }
+
       function publishSidebarAnchor(next) {
         const prev = sidebarAnchor;
         const same = prev === null && next === null
           || prev !== null && next !== null
           && prev.left === next.left && prev.width === next.width
           && prev.bottomInset === next.bottomInset
-          && prev.rightInset === next.rightInset;
+          && prev.rightInset === next.rightInset
+          && prev.centerX === next.centerX;
         if (same) return;
         sidebarAnchor = next;
         for (const listener of sidebarListeners) listener();
@@ -455,11 +529,28 @@ window.__ModuleLoader__.load({
           const peerInset = Math.round(rect.left + rect.width - peer.left + ACCOUNT_PEER_GAP);
           if (peerInset > rightInset) rightInset = peerInset;
         }
+        // 有新版本提示/连接状态胶囊时：它们占住右下角，重启按钮改放到
+        // 「账号内容右缘」与「最靠左的右侧邻居左缘」之间的正中（中间位置）。
+        let centerX = null;
+        const rowLayout = findAccountRowLayout();
+        if (rowLayout !== null) {
+          const leftBound = rowLayout.contentRight + ACCOUNT_PEER_GAP;
+          let rightBound = rowLayout.peerLeft - ACCOUNT_PEER_GAP;
+          if (peer !== null) rightBound = Math.min(rightBound, peer.left - ACCOUNT_PEER_GAP);
+          const room = rightBound - leftBound;
+          if (restartButtonWidth <= 0 || room >= restartButtonWidth) {
+            centerX = Math.round((leftBound + rightBound) / 2);
+          } else {
+            // 侧栏太窄放不下居中：贴着账号内容右侧放（优先保住账号入口与右侧提示，两者挤到一起时只让它们之间重叠）
+            centerX = Math.round(leftBound + restartButtonWidth / 2);
+          }
+        }
         publishSidebarAnchor({
           left: rect.left,
           width: rect.width,
           bottomInset: inset,
           rightInset,
+          centerX,
         });
       };
 
@@ -573,6 +664,24 @@ window.__ModuleLoader__.load({
         }, [logText]);
 
         const label = t('button.label');
+        const pinned = anchor !== null;
+        const buttonRef = useRef(null);
+        // 把按钮自身宽度告诉定位逻辑：判断「两邻居之间放不放得下居中」
+        useLayoutEffect(() => {
+          const el = buttonRef.current;
+          if (!el) return undefined;
+          const sync = () => {
+            const width = Math.round(el.getBoundingClientRect().width);
+            if (width > 0 && width !== restartButtonWidth) {
+              restartButtonWidth = width;
+              measureSidebar();
+            }
+          };
+          sync();
+          const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
+          ro?.observe(el);
+          return () => ro?.disconnect();
+        }, [label, pinned, settings]);
         // 定位说明：宿主把 sidebar.footer.action 渲染在 .footerActions（品牌行上方），
         // 与需求位置（侧栏最底部、账号头像右侧）不一致。
         //
@@ -580,18 +689,18 @@ window.__ModuleLoader__.load({
         // （折叠动画会加 transform），一旦在那种祖先内部，fixed 会以该祖先为参照系，
         // 结果就是横向偏左、纵向压在会话列表上（两次实测都栽在这）。
         // 挂到 body 之后坐标才等于视口坐标，跟实测值一致。
-        const pinned = anchor !== null;
         // 纵向：bottom 越大越靠上。锚点距侧栏底部 16px，使按钮中线与账号头像对齐
         // （实测 +12 偏下、+20 偏上一点，+16 为最终采用值）。
         const style = pinned ? {
           position: 'fixed',
-          left: `${Math.round(anchor.left + anchor.width - anchor.rightInset)}px`,
+          left: `${Math.round(anchor.centerX !== null ? anchor.centerX : anchor.left + anchor.width - anchor.rightInset)}px`,
           bottom: `${anchor.bottomInset + 16}px`,
-          transform: 'translateX(-100%)',
+          transform: anchor.centerX !== null ? 'translateX(-50%)' : 'translateX(-100%)',
           zIndex: 2147481000,
         } : undefined;
 
         const button = h('button', {
+          ref: buttonRef,
           type: 'button',
           className: pinned ? 'dsrb-foot dsrb-foot-pinned' : 'dsrb-foot',
           style,
